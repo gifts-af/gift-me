@@ -1,3 +1,4 @@
+import { GiftTag } from "@/components/gift-tag";
 import { Button } from "@/components/ui/button";
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { lookupProductLink, storeName, type MissingField } from "@/modules/lists/lib/product-link";
@@ -44,8 +45,8 @@ function ImagePreview({ src }: ImagePreviewProps) {
   if (!src.trim()) return null;
   if (failed) {
     return (
-      <span className="grid size-11 flex-none place-items-center rounded-md bg-muted text-[13px]" aria-hidden="true">
-        n/a
+      <span className="grid size-11 flex-none place-items-center rounded-md bg-muted" aria-hidden="true">
+        <GiftTag className="w-4/5" />
       </span>
     );
   }

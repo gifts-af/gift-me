@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { GiftTag, isBlankPhoto } from "@/components/gift-tag";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -208,13 +209,7 @@ export function SavedGifts({
         <ul className="flex flex-col">
           {gifts.map((gift) => (
             <li key={gift.id} className="flex items-center gap-3 border-t border-border py-2 first:border-t-0">
-              {gift.imageUrl ? (
-                // A store's photo, like the gift cards on My list.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={gift.imageUrl} alt="" referrerPolicy="no-referrer" className="size-12 shrink-0 rounded-md bg-muted object-contain" />
-              ) : (
-                <div className="size-12 shrink-0 rounded-md bg-muted" aria-hidden="true" />
-              )}
+              <SavedGiftPhoto url={gift.imageUrl} />
               <div className="min-w-0 flex-1">
                 {gift.productUrl ? (
                   <a
@@ -251,5 +246,32 @@ export function SavedGifts({
         </ul>
       )}
     </section>
+  );
+}
+
+/** A saved gift's store photo, or the GiftsAF tag when there isn't one or it won't load. */
+function SavedGiftPhoto({ url }: { url: string | null }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (url && failedUrl !== url) {
+    return (
+      // A store's photo, like the gift cards on My list.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={url}
+        alt=""
+        referrerPolicy="no-referrer"
+        ref={(img) => {
+          if (img && isBlankPhoto(img)) setFailedUrl(url);
+        }}
+        onLoad={(e) => isBlankPhoto(e.currentTarget) && setFailedUrl(url)}
+        onError={() => setFailedUrl(url)}
+        className="size-12 shrink-0 rounded-md bg-muted object-contain"
+      />
+    );
+  }
+  return (
+    <span className="grid size-12 shrink-0 place-items-center rounded-md bg-muted" aria-hidden="true">
+      <GiftTag className="w-4/5" />
+    </span>
   );
 }
