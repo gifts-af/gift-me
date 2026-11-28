@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ListCard } from "../list-card";
+import { ListCard, nameMatch } from "../list-card";
 
 const TOKEN = "11111111-2222-4333-8444-555555555555";
 const NOTICE = "If a gift for them is waiting on an address, it will ship to this list's owner.";
@@ -161,6 +161,47 @@ describe("ListCard add", () => {
     await userEvent.selectOptions(screen.getByLabelText("Already in your people? Link to…"), "p1");
     await userEvent.click(screen.getByRole("button", { name: "Link" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("That didn't save. Try again.");
+  });
+});
+
+// Owner, 2026-11-28: a buyer with "Vicki" already in their people added a second
+// Vicki from her list, missing the picker. A first-name match leads the card.
+describe("nameMatch", () => {
+  it("matches one unlinked person on first name, ignoring case and last names", () => {
+    expect(nameMatch("Vicki Sosbe", [{ id: "p1", name: "vicki" }, { id: "p2", name: "Mom" }])).toEqual({ id: "p1", name: "vicki" });
+  });
+  it("matches nobody when several share the first name, or none, or the owner has no name", () => {
+    expect(nameMatch("Sam", [{ id: "p1", name: "Sam A" }, { id: "p2", name: "Sam B" }])).toBeNull();
+    expect(nameMatch("Sam", [{ id: "p1", name: "Samantha" }])).toBeNull();
+    expect(nameMatch(null, [{ id: "p1", name: "Sam" }])).toBeNull();
+  });
+});
+
+describe("ListCard add, with a first-name match", () => {
+  it("leads with linking the match, and keeps adding as a new person a tap away", () => {
+    setup({ displayName: "Sam Lee", candidates: [{ id: "p1", name: "Sam" }, { id: "p2", name: "Dad" }] });
+    expect(screen.getByText("Is this your Sam?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Link to Sam" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add Sam Lee to your people" })).toHaveAttribute("href", `/people/new?list=${TOKEN}`);
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+  });
+
+  it("links the match in one tap", async () => {
+    const { linkAction } = setup({ displayName: "Sam Lee", candidates: [{ id: "p1", name: "Sam" }] });
+    await userEvent.click(screen.getByRole("button", { name: "Link to Sam" }));
+    expect(linkAction).toHaveBeenCalledWith(TOKEN, "p1");
+  });
+
+  it("offers only the others in the picker, and hides it when the match was the only one", () => {
+    setup({ displayName: "Sam", candidates: [{ id: "p1", name: "Sam" }, { id: "p2", name: "Dad" }] });
+    const picker = screen.getByLabelText("Already in your people? Link to…");
+    expect(within(picker).queryByRole("option", { name: "Sam" })).toBeNull();
+    expect(within(picker).getByRole("option", { name: "Dad" })).toBeInTheDocument();
+  });
+
+  it("hides the picker when the match is the only unlinked person", () => {
+    setup({ displayName: "Sam", candidates: [{ id: "p1", name: "Sam" }] });
+    expect(screen.queryByLabelText("Already in your people? Link to…")).toBeNull();
   });
 });
 

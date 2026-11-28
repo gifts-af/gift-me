@@ -13,6 +13,20 @@ type Action = (token: string, personId: string) => Promise<Result>;
 const TRY_AGAIN = "That didn't save. Try again.";
 const PICKER_LABEL = "Already in your people? Link to…";
 
+const firstName = (name: string) => name.trim().split(/\s+/)[0]?.toLocaleLowerCase() ?? "";
+
+/**
+ * The one unlinked person whose first name is the list owner's, or null when
+ * none or several match (owner, 2026-11-28: a buyer who already had "Vicki"
+ * added a second one from her list because the picker was easy to miss).
+ */
+export function nameMatch(displayName: string | null, candidates: { id: string; name: string }[]) {
+  const owner = displayName ? firstName(displayName) : "";
+  if (!owner) return null;
+  const found = candidates.filter((c) => firstName(c.name) === owner);
+  return found.length === 1 ? found[0] : null;
+}
+
 /** A server action that fails outright (offline, a crash) reads as a plain error (Review 2). */
 async function attempt(action: Action, token: string, personId: string): Promise<Result> {
   try {
@@ -57,7 +71,7 @@ export function ListCard({
   return (
     <section aria-label="This list and your people" className={`flex flex-col rounded-xl border border-border bg-card ${state === "signed-out" ? "gap-1 p-3 sm:gap-3 sm:p-4" : "gap-3 p-4"}`}>
       {state === "signed-out" && <SignedOut token={token} addLabel={addLabel} displayName={displayName} season={season} />}
-      {state === "add" && <Add token={token} addLabel={addLabel} candidates={candidates} linkAction={linkAction} />}
+      {state === "add" && <Add token={token} addLabel={addLabel} displayName={displayName} candidates={candidates} linkAction={linkAction} />}
       {state === "linked" && linked && <Linked token={token} linked={linked} unlinkAction={unlinkAction} />}
     </section>
   );
@@ -101,11 +115,13 @@ function SignedOut({
 function Add({
   token,
   addLabel,
+  displayName,
   candidates,
   linkAction,
 }: {
   token: string;
   addLabel: string;
+  displayName: string | null;
   candidates: { id: string; name: string }[];
   linkAction: Action;
 }) {
@@ -113,11 +129,14 @@ function Add({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function link() {
-    if (busy || !personId) return;
+  const match = nameMatch(displayName, candidates);
+  const others = match ? candidates.filter((c) => c.id !== match.id) : candidates;
+
+  async function link(id: string) {
+    if (busy || !id) return;
     setBusy(true);
     setError(null);
-    const result = await attempt(linkAction, token, personId);
+    const result = await attempt(linkAction, token, id);
     setBusy(false);
     // On success the action revalidates this page and the card turns to "is in your people".
     if (!result.ok) setError(result.error);
@@ -125,24 +144,44 @@ function Add({
 
   return (
     <>
-      <Button asChild className="max-w-full self-start whitespace-normal py-2 [overflow-wrap:anywhere]">
-        <Link href={`/people/new?list=${token}`}>{addLabel}</Link>
-      </Button>
+      {match ? (
+        <>
+          <p className="text-[15px] font-semibold [overflow-wrap:anywhere]">Is this your {match.name}?</p>
+          <Button
+            type="button"
+            className="max-w-full self-start whitespace-normal py-2 [overflow-wrap:anywhere]"
+            disabled={busy}
+            onClick={() => void link(match.id)}
+          >
+            Link to {match.name}
+          </Button>
+          <p className="text-[13px]">
+            Not them?{" "}
+            <Link href={`/people/new?list=${token}`} className="inline-flex min-h-11 items-center underline underline-offset-[3px]">
+              {addLabel}
+            </Link>
+          </p>
+        </>
+      ) : (
+        <Button asChild className="max-w-full self-start whitespace-normal py-2 [overflow-wrap:anywhere]">
+          <Link href={`/people/new?list=${token}`}>{addLabel}</Link>
+        </Button>
+      )}
       {/* Hidden, not empty, when nobody is left to link (Review 4). */}
-      {candidates.length > 0 && (
+      {others.length > 0 && (
         <form
           className="flex flex-col gap-1.5"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            void link();
+            void link(personId);
           }}
         >
           <Label htmlFor="link-person">{PICKER_LABEL}</Label>
           <div className="flex items-center gap-2">
             <NativeSelect id="link-person" value={personId} onChange={(e) => setPersonId(e.target.value)}>
               <option value="">Choose someone</option>
-              {candidates.map((c) => (
+              {others.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
