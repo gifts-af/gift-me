@@ -34,33 +34,33 @@ describe("AddGiftPanel image preview", () => {
     const img = screen.getByAltText("Preview of the gift image");
     fireLoad(img, 500);
     expect(screen.getByAltText("Preview of the gift image")).toBeInTheDocument();
-    expect(screen.queryByText("n/a")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("gift-photo-placeholder")).not.toBeInTheDocument();
   });
 
-  it('falls back to "n/a" when the preview image is a 1x1 placeholder', () => {
+  it('falls back to the GiftsAF tag when the preview image is a 1x1 placeholder', () => {
     openDetails();
     fireEvent.change(screen.getByLabelText(/Image URL/), {
       target: { value: "https://images-na.ssl-images-amazon.com/images/P/B0DQLXWNTT.01._SCLZZZZZZZ_.jpg" },
     });
     const img = screen.getByAltText("Preview of the gift image");
     fireLoad(img, 1);
-    expect(screen.getByText("n/a")).toBeInTheDocument();
+    expect(screen.getByTestId("gift-photo-placeholder")).toBeInTheDocument();
     expect(screen.queryByAltText("Preview of the gift image")).not.toBeInTheDocument();
   });
 
-  it('falls back to "n/a" when the preview image errors', () => {
+  it('falls back to the GiftsAF tag when the preview image errors', () => {
     openDetails();
     fireEvent.change(screen.getByLabelText(/Image URL/), {
       target: { value: "https://example.com/broken.jpg" },
     });
     fireEvent.error(screen.getByAltText("Preview of the gift image"));
-    expect(screen.getByText("n/a")).toBeInTheDocument();
+    expect(screen.getByTestId("gift-photo-placeholder")).toBeInTheDocument();
   });
 
   it("renders nothing when the image URL is empty", () => {
     openDetails();
     expect(screen.queryByAltText("Preview of the gift image")).not.toBeInTheDocument();
-    expect(screen.queryByText("n/a")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("gift-photo-placeholder")).not.toBeInTheDocument();
   });
 });
 
