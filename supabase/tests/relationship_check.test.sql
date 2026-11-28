@@ -19,10 +19,7 @@ select tests.act_as(:'a');
 select lives_ok(
   $$insert into public.people (name, relationship)
     select 'P ' || r, r from unnest(array[
-      'aunt', 'best_friend', 'boyfriend', 'brother', 'brother_in_law', 'daughter', 'daughter_in_law',
-      'father', 'father_in_law', 'friend', 'girlfriend', 'grandfather', 'grandmother', 'husband',
-      'mother', 'mother_in_law', 'partner', 'sister', 'sister_in_law', 'son', 'son_in_law', 'uncle',
-      'wife', 'other']) as r$$,
+      'aunt', 'best_friend', 'boss', 'boyfriend', 'brother', 'brother_in_law', 'cousin', 'coworker', 'daughter', 'daughter_in_law', 'father', 'father_in_law', 'friend', 'girlfriend', 'granddaughter', 'grandfather', 'grandmother', 'grandson', 'husband', 'mother', 'mother_in_law', 'nephew', 'niece', 'partner', 'sister', 'sister_in_law', 'son', 'son_in_law', 'teacher', 'uncle', 'wife', 'other']) as r$$,
   'every relationship the app offers is accepted');
 
 select throws_ok(

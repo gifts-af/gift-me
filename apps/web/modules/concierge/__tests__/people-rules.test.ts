@@ -35,7 +35,7 @@ describe("parsePersonForm", () => {
     expect(parsePersonForm(f, 2026)).toEqual({ ok: false, error: "Enter a name." });
   });
 
-  it.each(["", "cousin", "Mother"])("rejects relationship %j", (relationship) =>
+  it.each(["", "parent", "Mother"])("rejects relationship %j", (relationship) =>
     expect(parsePersonForm(form({ relationship }), 2026)).toEqual({ ok: false, error: "Pick a relationship." }),
   );
 
