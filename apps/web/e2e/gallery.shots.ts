@@ -54,7 +54,7 @@ const SIGNED_OUT: [name: string, url: string][] = [
 
 // Filled in by beforeAll: a fresh account with one person (with a saved gift) and a one-gift list,
 // plus a round awaiting approval and another with a gift to fix (ALL-29), and a friend's shared list.
-type Seeded = { user: Credentials; personId: string; linkedId: string; dadId: string; heldId: string; shareToken: string; friendSharePath: string;round: { id: string; ideaIds: string[] }; fix: { roundId: string; orderId: string }; past: PastGiftsSeed };
+type Seeded = { user: Credentials; samsFriend: Credentials; personId: string; linkedId: string; dadId: string; heldId: string; shareToken: string; friendSharePath: string;round: { id: string; ideaIds: string[] }; fix: { roundId: string; orderId: string }; past: PastGiftsSeed };
 const SIGNED_IN: [name: string, url: (s: Seeded) => string][] = [
   ["home", () => "/give"],
   ["gifts", () => "/gifts"],
@@ -106,13 +106,16 @@ test.describe("signed in", () => {
     await addSavedGift(user, personId, "Fly-fishing reel");
     await saveBudgets(user, personId, { any: 7500, mothers_day: 5000 });
     await addOnDemandIdeas(user, personId);
-    await saveOneGiftList(user);
+    await saveOneGiftList(user, { note: "Merino, please: cotton ones wear through." });
     await saveSharedShoeAndColor(user);
     const linkedId = await addMother(user, "Grandma Rose");
     const photo = (n: number) => `${testInfo.project.use.baseURL}/pwa-icon/192?v=${n}`;
     await linkListWithPhotos(await createFreshUser(), user, linkedId, [1, 2, 3].map(photo));
     const friendSharePath = await saveSneakerList(await createFreshUser("Sam Lee"));
-    seeded = { user, personId, linkedId, shareToken: await shareToken(user), friendSharePath, ...(await addRounds(user)) };
+    // A second buyer who already has a Sam, so Sam Lee's list asks "Is this your Sam?".
+    const samsFriend = await createFreshUser();
+    await addMother(samsFriend, "Sam");
+    seeded = { user, samsFriend, personId, linkedId, shareToken: await shareToken(user), friendSharePath, ...(await addRounds(user)) };
   });
 
   for (const [name, url] of SIGNED_IN) {
@@ -174,6 +177,25 @@ test.describe("signed in", () => {
     await page.getByRole("button", { name: "Add Allbirds Wool Runners Sneakers to my list" }).click();
     await expect(page.getByRole("dialog", { name: "Add it to your own list?" })).toBeVisible();
     await shoot(page, "shared-list-add-dialog");
+  });
+
+  // Tapping a gift on My list opens Edit gift, with its note. Cancel leaves the list as it was.
+  test("my-list-edit-gift", async ({ page }) => {
+    await signIn(page, seeded.user);
+    await page.goto("/lists");
+    await page.getByRole("button", { name: "Edit Wool socks" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit gift" });
+    await expect(dialog.getByLabel("Note")).toHaveValue("Merino, please: cotton ones wear through.");
+    await shoot(page, "my-list-edit-gift");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  });
+
+  // A buyer with one person whose first name is the list owner's is asked to link them.
+  test("shared-list-name-match", async ({ page }) => {
+    await signIn(page, seeded.samsFriend);
+    await page.goto(seeded.friendSharePath);
+    await expect(page.getByRole("button", { name: "Link to Sam" })).toBeVisible();
+    await shoot(page, "shared-list-name-match");
   });
 
   // Adding a shirt with no shirt size saved asks for one. The shirt comes off
