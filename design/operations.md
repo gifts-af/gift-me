@@ -684,7 +684,7 @@ update concierge.app_settings set value = '0' where key = 'zinc_ordering_enabled
 | `cost.record_failed` | A cost wasn't recorded (the client, the timeout setting or the write failed). The user's action went through. | **Cost tracking** below. |
 | `health.costs_failed` | The Monday costs read failed; the email says so. | **Cost tracking** below. |
 
-Log-only alerts (rows above with no health-email line) need the Vercel logs, and Hobby keeps them about an hour (ALL-135), so look soon after one fires. The health email doesn't depend on logs: it reads the database and the vendor balances.
+Log-only alerts (rows above with no health-email line) need the Vercel logs, and Vercel Pro keeps them about a day (ALL-135), so look the same day one fires. The health email doesn't depend on logs: it reads the database and the vendor balances.
 
 ### Rolling back ALL-116 (failure emails)
 
@@ -737,7 +737,7 @@ No card order is placed and Add a card is hidden; held card gifts read "paused" 
 
 Step 1 of the launch (planning 66): the owner's account alone moves to card, the owner buys one real gift under $25, and nobody else changes until it passes. Do these in order; stop at the first one that fails. Times are whatever suits the owner: there's no tick window to avoid before real users.
 
-**What gates it (and what doesn't).** Taking money needs us off **Vercel Hobby**, which is for non-commercial use only: move to a commercial plan before step 6. **Making the repo private (ALL-75) does not gate it.** Nothing secret is in the repo; ALL-75 ties the two together only because a private org repo can't deploy on Hobby. The repo stays public as a showcase until the public launch (owner). Also needed first: the owner's live Stripe account (done, sole proprietorship in the owner's name) and a support inbox that receives mail (Public details, step 4).
+**What gates it (and what doesn't).** Taking money needs us off **Vercel Hobby**, which is for non-commercial use only. **Done 2026-11-28:** the GiftsAF team is on Vercel Pro. **Making the repo private (ALL-75) does not gate it.** Nothing secret is in the repo; ALL-75 ties the two together only because a private org repo can't deploy on Hobby. The repo stays public as a showcase until the public launch (owner). Also needed first: the owner's live Stripe account (done, sole proprietorship in the owner's name) and a support inbox that receives mail (Public details, step 4).
 
 1. **Wait for every one of the owner's wallet gifts to finish.** The loaf pan (order `48bd263a`) and any other wallet gift is delivered or closed: none held, placing, unconfirmed, placed or shipped (a gift on its way would send its tracking, cancel and refund events to the app webhook after step 3, which ignores wallet orders), and no failure unresolved. Also check that the owner's is the only account connected to Zinc (`select count(*) from concierge.accounts where zinc_connected_at is not null` is 1; on 2026-11-27 it was):
    ```sql
@@ -976,7 +976,7 @@ update concierge.gift_rounds r set next_action_at = now()
 
 ## Health email (ALL-35)
 
-Once a day Vercel Cron calls `GET /api/health` at 14:00 UTC, two hours after the tick (T87). On Hobby a cron can start anywhere in its hour, so the tick runs 12:00–13:05 at the latest (it stops after 300 s) and the check 14:00–14:59: always at least about an hour apart. The route checks `CRON_SECRET` as the tick does. Its first query pings the database, which also keeps the free Supabase project from pausing (it replaced `/api/keepalive`, T22). Then it reads `concierge.health_snapshot`, the AI Gateway credit and the app's Zinc balance, and emails the owner inbox when something needs the owner. On `health_all_clear_weekday` (Monday) it always emails: the week's counts, plus "All clear" or the problems. Each line in the email carries ids only (round, order, user) and a **What to do** link to its heading below.
+Once a day Vercel Cron calls `GET /api/health` at 14:00 UTC, two hours after the tick (T87). On Pro (since 2026-11-28) crons start on the minute, so the tick runs 12:00–12:05 (it stops after 300 s) and the check starts at 14:00, about two hours apart. (On Hobby a cron could start anywhere in its hour.) The route checks `CRON_SECRET` as the tick does. Its first query pings the database, which also keeps the free Supabase project from pausing (it replaced `/api/keepalive`, T22). Then it reads `concierge.health_snapshot`, the AI Gateway credit and the app's Zinc balance, and emails the owner inbox when something needs the owner. On `health_all_clear_weekday` (Monday) it always emails: the week's counts, plus "All clear" or the problems. Each line in the email carries ids only (round, order, user) and a **What to do** link to its heading below.
 
 - **Launch numbers (ALL-58):** while `health_launch_numbers` is 1, the email goes every day and ends with six counts, each for the last 24 hours and all time: new signups, lists started (a list counts once it has a gift), gifts added, friends' lists saved, gifts claimed and people added. They come from `concierge.launch_numbers`, counts only. Accounts marked `metrics_excluded` (the team's own and test accounts) are left out; mark a new one with `insert into concierge.accounts (user_id, metrics_excluded) values ('<user id>', true) on conflict (user_id) do update set metrics_excluded = true;`. If the numbers can't be read the email says so in one line and logs `health.launch_numbers_failed`; the rest of the email is unchanged. Visitors and where they came from are in Vercel Web Analytics, not here.
 - **Turning it off:** set `health_email_enabled` to `0` in `concierge.app_settings`, no deploy needed. The ping still runs, so the database stays awake, and it logs `health.checked {result: "off"}`. Two emails still go with it at 0, because the setting can't be read first: "The database can't be reached" (the ping runs before any setting) and "The health check couldn't run" when the setting itself can't be read or the route's wiring fails.
@@ -1027,7 +1027,7 @@ Today's tick finished with `result = 'failed'`, or some rounds couldn't be hande
 
 An open round has used `round_max_attempts` claims without finishing a step. The engine logs `round_stuck` on each retry.
 
-1. Search the Vercel logs for the `round_id` (kept about an hour on Hobby, so look soon) and read the failing step's error `name` and `code`.
+1. Search the Vercel logs for the `round_id` (kept about a day on Pro, so look the same day) and read the failing step's error `name` and `code`.
 2. Fix the cause (a setting, Zinc, Resend), then reset the round's attempts: `update concierge.gift_rounds set attempts = 0 where id = 'ROUND_ID';`. The next tick tries again.
 3. To stop the engine while you look: **Round engine on/off**.
 
@@ -1059,7 +1059,7 @@ At least one idea run ended `failed` in the last day; the line has the count. Th
 
 1. If **A vendor check failed** is in the same email, start there.
 2. Find the runs: `select id, round_id, started_at, stage from concierge.idea_runs where outcome = 'failed' and finished_at > now() - interval '25 hours' order by finished_at desc;`.
-3. Read `ideas.run` in the function logs (Hobby keeps them about an hour) for `error`, `error_kind` and `error_status`. A 401 or 403 is the key; a 404 is a wrong address or model; a 5xx is the vendor's trouble. A status of 0 or none means no reply, or a reply we couldn't use: `error_kind` says which (`malformed` was an unreadable reply; `unavailable` with no status can also be a model with no price).
+3. Read `ideas.run` in the function logs (Pro keeps them about a day) for `error`, `error_kind` and `error_status`. A 401 or 403 is the key; a 404 is a wrong address or model; a 5xx is the vendor's trouble. A status of 0 or none means no reply, or a reply we couldn't use: `error_kind` says which (`malformed` was an unreadable reply; `unavailable` with no status can also be a model with no price).
 
 ### A vendor check failed
 
@@ -1101,7 +1101,7 @@ The check itself failed, so today's other lines are unknown. The line names the 
 - **`snapshot`:** `concierge.health_snapshot` failed, or its answer didn't match the shape the code expects. Usually a migration changed a table it reads, or the function and the code are out of step after a deploy or rollback. Run `select concierge.health_snapshot(now());` in the SQL editor to see the error.
 - **`wiring`:** the route couldn't build its clients, usually an environment variable missing on that deployment (`SUPABASE_SECRET_KEY`, or `GIFT_SUPABASE_SECRET_KEY` on production). Check them in Vercel and redeploy.
 
-Read `health.checked {result: "failed"}` in the function logs soon (Hobby keeps them about an hour) for the error's `name` and `code`. Once fixed, call `/api/health` with the cron secret to confirm.
+Read `health.checked {result: "failed"}` in the function logs soon (Pro keeps them about a day) for the error's `name` and `code`. Once fixed, call `/api/health` with the cron secret to confirm.
 
 ## My list saving (ALL-127)
 
