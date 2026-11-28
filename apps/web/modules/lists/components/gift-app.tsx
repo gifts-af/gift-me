@@ -17,6 +17,7 @@ import type { Gift, MyList } from "@/modules/lists/lib/lists";
 import { sizeKindsFor } from "@/modules/lists/lib/relevant-sizes";
 import type { SizeKind } from "@/lib/size-kinds";
 import AddGiftPanel, { type NewGift } from "./add-gift-panel";
+import EditGiftDialog from "./edit-gift-dialog";
 import GiftList from "./gift-list";
 import GiftSummary from "./gift-summary";
 import Link from "next/link";
@@ -311,7 +312,7 @@ export default function GiftApp({
 
   function addGift(draft: NewGift) {
     setNotice("");
-    saver.add({ ...draft, id: newId(), addedAt: Date.now() });
+    saver.add({ ...draft, id: newId(), addedAt: Date.now(), note: null });
     if (!sizeAsk) return;
     const dismissed = dismissedSizes(sizeAsk.userId);
     const kind = sizeKindsFor(draft.name).find((k) => k !== "color" && missingSizes.has(k) && !dismissed.has(k));
@@ -338,6 +339,18 @@ export default function GiftApp({
     // moves on to Undo, once its bar is on screen.
     headingRef.current?.focus();
     if (canSave && name) setAnnouncement(`Removed ${name}. Undo available.`);
+  }
+
+  // The gift open for editing, by id: a save landing meanwhile mustn't swap it out.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = editingId ? (gifts.find((g) => g.id === editingId) ?? null) : null;
+  // Next keeps this page's state when it's left: the dialog doesn't wait for the return.
+  useLayoutEffect(() => () => setEditingId(null), []);
+
+  function saveEdit(gift: Gift) {
+    saver.edit(gift);
+    setEditingId(null);
+    setAnnouncement(`Saved ${gift.name}.`);
   }
 
   function undoRemove() {
@@ -606,8 +619,9 @@ export default function GiftApp({
         )}
 
         <section aria-labelledby="list-heading" className="pt-2">
-          <GiftList gifts={gifts} onRemove={removeGift} />
+          <GiftList gifts={gifts} onRemove={removeGift} onEdit={(gift) => setEditingId(gift.id)} />
         </section>
+        {editing && <EditGiftDialog gift={editing} onSave={saveEdit} onClose={() => setEditingId(null)} />}
 
         {list.listId && !loadError && footer}
       </PageFrame>

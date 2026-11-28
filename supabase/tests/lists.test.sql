@@ -2,7 +2,7 @@
 -- share links anyone can open, and claims (design §2.2).
 begin;
 \ir _helpers.psql
-select plan(43);
+select plan(53);
 
 select tests.create_user('a@example.com', 'Aaron') as a \gset
 select tests.create_user('b@example.com', 'Bee') as b \gset
@@ -141,7 +141,8 @@ select is(
   (:'saved'::jsonb) -> 'items',
   (select jsonb_agg(jsonb_build_object(
       'id', i.id, 'name', i.name, 'price_cents', i.price_cents, 'image_url', i.image_url,
-      'product_url', i.product_url, 'asin', i.asin, 'source', i.source, 'added_at', i.added_at
+      'product_url', i.product_url, 'asin', i.asin, 'source', i.source, 'added_at', i.added_at,
+      'note', i.note
     ) order by i.position)
      from lists.list_items i where i.list_id = :'list_id'),
   'a checked save returns the gifts it wrote, in order'
@@ -210,6 +211,79 @@ select ok(
   not has_function_privilege('anon', 'lists.save_list_checked(uuid, text, jsonb, text)', 'execute')
   and has_function_privilege('authenticated', 'lists.save_list_checked(uuid, text, jsonb, text)', 'execute'),
   'only signed-in users can make a checked save'
+);
+
+-- ─── A note on a gift (ALL-192) ─────────────────────────────────────────────
+-- Saved trimmed, empty is none; a save that doesn't send the key keeps it (a
+-- tab from before notes), and null clears it. Everyone with the link sees it.
+select has_column('lists', 'list_items', 'note', 'list_items has a note');
+select tests.act_as(:'a');
+select lists.save_list_checked(:'list_id', null, '[
+  {"id": "aaaaaaaa-0000-4000-8000-000000000001", "name": "Kneeler", "price_cents": 2700, "note": "  Size M, the grey ones  "},
+  {"id": "aaaaaaaa-0000-4000-8000-000000000002", "name": "Gloves", "price_cents": 1500, "note": "   "}
+]'::jsonb, (select updated_at::text from lists.lists where id = :'list_id')) as noted \gset
+select is(
+  (select note from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000001'),
+  'Size M, the grey ones',
+  'a note is saved trimmed'
+);
+select is(
+  (select note from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000002'),
+  null,
+  'a blank note is saved as none'
+);
+select is(
+  (:'noted'::jsonb) -> 'items' -> 0 ->> 'note',
+  'Size M, the grey ones',
+  'a checked save returns the note'
+);
+
+select lists.save_list_checked(:'list_id', null, '[
+  {"id": "aaaaaaaa-0000-4000-8000-000000000001", "name": "Kneeler", "price_cents": 2700},
+  {"id": "aaaaaaaa-0000-4000-8000-000000000002", "name": "Gloves", "price_cents": 1500}
+]'::jsonb, (select updated_at::text from lists.lists where id = :'list_id'));
+select is(
+  (select note from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000001'),
+  'Size M, the grey ones',
+  'a save without the note key keeps the note'
+);
+
+select tests.act_as_anon();
+select is(
+  lists.get_shared_list(:'token') -> 'items' -> 0 ->> 'note',
+  'Size M, the grey ones',
+  'a signed-out visitor sees the note on the shared list'
+);
+select tests.act_as(:'b');
+select is(
+  lists.get_shared_list(:'token') -> 'items' -> 0 ->> 'note',
+  'Size M, the grey ones',
+  'a signed-in friend sees the note'
+);
+select tests.act_as(:'a');
+select is(
+  lists.get_shared_list(:'token') -> 'items' -> 0 -> 'claim',
+  'null'::jsonb,
+  'the owner still sees no claim on a gift with a note'
+);
+
+select throws_ok(
+  format(
+    $q$select lists.save_list_checked(%L, null, jsonb_build_array(jsonb_build_object(
+      'id', 'aaaaaaaa-0000-4000-8000-000000000001', 'name', 'Kneeler', 'price_cents', 2700, 'note', repeat('x', 501))), %L)$q$,
+    :'list_id', (select updated_at::text from lists.lists where id = :'list_id')
+  ),
+  '23514', null, 'a note over 500 characters is refused'
+);
+
+select lists.save_list_checked(:'list_id', null, '[
+  {"id": "aaaaaaaa-0000-4000-8000-000000000001", "name": "Kneeler", "price_cents": 2700, "note": null},
+  {"id": "aaaaaaaa-0000-4000-8000-000000000002", "name": "Gloves", "price_cents": 1500}
+]'::jsonb, (select updated_at::text from lists.lists where id = :'list_id'));
+select is(
+  (select note from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000001'),
+  null,
+  'a note sent as null is cleared'
 );
 
 select * from finish();

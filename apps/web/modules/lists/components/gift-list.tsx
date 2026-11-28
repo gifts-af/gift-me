@@ -4,12 +4,13 @@ import GiftCard from "./gift-card";
 
 const DEFAULT_EMPTY_MESSAGE = "Nothing here yet. Paste a link from any store above, or add a gift by hand.";
 
-// Without onRemove the list is read-only, as on a shared list. onView and
-// renderActions pass through to each card (see GiftCard).
+// Without onRemove the list is read-only, as on a shared list. onView,
+// onEdit and renderActions pass through to each card (see GiftCard).
 export type GiftListProps<G extends Gift = Gift> = {
   gifts: G[];
   onRemove?: (id: string) => void;
   onView?: (gift: G) => void;
+  onEdit?: (gift: G) => void;
   renderActions?: (gift: G) => ReactNode;
   emptyMessage?: string;
 };
@@ -18,6 +19,7 @@ export default function GiftList<G extends Gift>({
   gifts,
   onRemove,
   onView,
+  onEdit,
   renderActions,
   emptyMessage = DEFAULT_EMPTY_MESSAGE,
 }: GiftListProps<G>) {
@@ -33,7 +35,7 @@ export default function GiftList<G extends Gift>({
         // would collide and make React remove the wrong card.
         // The id is what a link to one gift on a list points at.
         <li key={gift.id} id={`gift-${gift.id}`} className="min-w-0">
-          <GiftCard gift={gift} onRemove={onRemove} onView={onView} actions={renderActions?.(gift)} />
+          <GiftCard gift={gift} onRemove={onRemove} onView={onView} onEdit={onEdit} actions={renderActions?.(gift)} />
         </li>
       ))}
     </ul>

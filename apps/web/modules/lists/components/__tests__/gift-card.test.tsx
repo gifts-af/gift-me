@@ -12,6 +12,7 @@ const baseGift: Gift = {
   asin: "B0863TXGM3",
   source: "amazon-fixture",
   addedAt: 0,
+  note: null,
 };
 
 // jsdom never fetches the image, so naturalWidth is always 0 by default.
@@ -77,5 +78,38 @@ describe("GiftCard store link (ALL-10)", () => {
       "href",
       "https://www.walmart.com/ip/Great-Value-Rice/10315394",
     );
+  });
+
+  describe("a note and editing (ALL-192)", () => {
+    it("shows the note under the price", () => {
+      render(<GiftCard gift={{ ...baseGift, note: "Size M, the grey ones" }} />);
+      expect(screen.getByText("“Size M, the grey ones”")).toBeInTheDocument();
+    });
+
+    it("shows nothing extra without a note", () => {
+      const { container } = render(<GiftCard gift={baseGift} />);
+      expect(container.textContent).not.toContain("“");
+    });
+
+    it("AC-1: has an Edit button that opens the gift", () => {
+      const onEdit = vi.fn();
+      render(<GiftCard gift={baseGift} onRemove={() => {}} onEdit={onEdit} />);
+      fireEvent.click(screen.getByRole("button", { name: "Edit Sony WH-1000XM4" }));
+      expect(onEdit).toHaveBeenCalledWith(baseGift);
+    });
+
+    it("Remove removes without opening the gift", () => {
+      const onEdit = vi.fn();
+      const onRemove = vi.fn();
+      render(<GiftCard gift={baseGift} onRemove={onRemove} onEdit={onEdit} />);
+      fireEvent.click(screen.getByRole("button", { name: /Remove Sony/ }));
+      expect(onRemove).toHaveBeenCalledWith("g1");
+      expect(onEdit).not.toHaveBeenCalled();
+    });
+
+    it("has no Edit button on a shared list", () => {
+      render(<GiftCard gift={baseGift} />);
+      expect(screen.queryByRole("button", { name: /Edit/ })).not.toBeInTheDocument();
+    });
   });
 });

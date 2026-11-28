@@ -90,6 +90,27 @@ describe.skipIf(!dbUp)("saving My list with its version", () => {
     expect((await getMyList())?.list?.version).toBe(second.version);
   });
 
+  it("saves a gift's note trimmed, reads it back, and clears it (ALL-192)", async () => {
+    const me = await signedInClient();
+    current = me.db;
+    const first = await saveList({
+      listId: null,
+      version: null,
+      items: [{ ...gift("Socks"), note: "  Size M, the grey ones " }],
+    });
+    if (!first.ok) throw new Error("first save failed");
+    expect(first.items[0].note).toBe("Size M, the grey ones");
+    expect((await getMyList())?.items[0].note).toBe("Size M, the grey ones");
+
+    const cleared = await saveList({
+      listId: first.listId,
+      version: first.version,
+      items: [{ ...first.items[0], note: "   " }],
+    });
+    if (!cleared.ok) throw new Error("second save failed");
+    expect(cleared.items[0].note).toBeNull();
+  });
+
   it("refuses a stale save with the latest gifts and version, and logs it by id", async () => {
     const me = await signedInClient();
     current = me.db;
