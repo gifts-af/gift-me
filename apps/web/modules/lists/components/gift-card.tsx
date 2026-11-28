@@ -3,6 +3,7 @@ import { useState, type ReactNode, type SyntheticEvent } from "react";
 import type { Gift } from "@/modules/lists/lib/lists";
 import { storeName } from "@/modules/lists/lib/product-link";
 import { formatCents } from "@/modules/lists/lib/format";
+import { AF, AF_ON_TAG, TAG_TILT, TAG_WITH_HEART } from "@/lib/logo-art";
 
 /**
  * `onView`, when given, intercepts the product link (the shared list asks
@@ -46,8 +47,19 @@ export default function GiftCard<G extends Gift>({ gift, onRemove, onView, onEdi
             onError={() => setImageFailed(true)}
           />
         ) : (
-          // --foreground, not the grey: grey on the grey fill is under 4.5:1.
-          <span className="text-[13px]">No image</span>
+          // No photo: the GiftsAF tag stands in, so the card never looks broken (owner,
+          // 2026-11-28). Decorative: the gift's name is the visible text below.
+          <svg
+            aria-hidden="true"
+            data-testid="gift-photo-placeholder"
+            viewBox="-4 -6 84 52"
+            className="w-2/5 max-w-24 opacity-90"
+          >
+            <g transform={`rotate(${TAG_TILT} 38 20)`}>
+              <path d={TAG_WITH_HEART} fillRule="evenodd" className="fill-sticker" />
+              <path d={AF} transform={AF_ON_TAG} fillRule="evenodd" className="fill-sticker-foreground" />
+            </g>
+          </svg>
         )}
       </div>
 
