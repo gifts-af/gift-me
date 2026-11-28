@@ -28,26 +28,26 @@ describe("GiftCard image handling", () => {
     const img = screen.getByRole("presentation", { hidden: true });
     fireLoad(img, 500);
     expect(screen.getByRole("presentation", { hidden: true })).toBeInTheDocument();
-    expect(screen.queryByText("No image")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("gift-photo-placeholder")).not.toBeInTheDocument();
   });
 
-  it('shows "No image" when the image loads as a 1x1 placeholder', () => {
+  it('shows the GiftsAF tag when the image loads as a 1x1 placeholder', () => {
     render(<GiftCard gift={baseGift} onRemove={() => {}} />);
     const img = screen.getByRole("presentation", { hidden: true });
     fireLoad(img, 1);
-    expect(screen.getByText("No image")).toBeInTheDocument();
+    expect(screen.getByTestId("gift-photo-placeholder")).toBeInTheDocument();
     expect(screen.queryByRole("presentation", { hidden: true })).not.toBeInTheDocument();
   });
 
-  it('shows "No image" when the image errors', () => {
+  it('shows the GiftsAF tag when the image errors', () => {
     render(<GiftCard gift={baseGift} onRemove={() => {}} />);
     fireEvent.error(screen.getByRole("presentation", { hidden: true }));
-    expect(screen.getByText("No image")).toBeInTheDocument();
+    expect(screen.getByTestId("gift-photo-placeholder")).toBeInTheDocument();
   });
 
-  it('shows "No image" from the start when imageUrl is null', () => {
+  it('shows the GiftsAF tag from the start when imageUrl is null', () => {
     render(<GiftCard gift={{ ...baseGift, imageUrl: null }} onRemove={() => {}} />);
-    expect(screen.getByText("No image")).toBeInTheDocument();
+    expect(screen.getByTestId("gift-photo-placeholder")).toBeInTheDocument();
     expect(screen.queryByRole("presentation", { hidden: true })).not.toBeInTheDocument();
   });
 
