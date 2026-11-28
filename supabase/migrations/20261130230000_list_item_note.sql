@@ -89,7 +89,8 @@ begin
       coalesce(item.value ->> 'source', 'manual') as source,
       coalesce((item.value ->> 'added_at')::timestamptz, now()) as added_at,
       case
-        when item.value ? 'note' then nullif(btrim(item.value ->> 'note'), '')
+        -- Any whitespace, not only spaces, so a note of blank lines is none.
+        when item.value ? 'note' then nullif(regexp_replace(item.value ->> 'note', '^\s+|\s+$', '', 'g'), '')
         else existing.note
       end as note
     from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) with ordinality as item (value, ord)

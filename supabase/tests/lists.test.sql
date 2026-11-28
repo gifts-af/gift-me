@@ -220,7 +220,7 @@ select has_column('lists', 'list_items', 'note', 'list_items has a note');
 select tests.act_as(:'a');
 select lists.save_list_checked(:'list_id', null, '[
   {"id": "aaaaaaaa-0000-4000-8000-000000000001", "name": "Kneeler", "price_cents": 2700, "note": "  Size M, the grey ones  "},
-  {"id": "aaaaaaaa-0000-4000-8000-000000000002", "name": "Gloves", "price_cents": 1500, "note": "   "}
+  {"id": "aaaaaaaa-0000-4000-8000-000000000002", "name": "Gloves", "price_cents": 1500, "note": " \n\t "}
 ]'::jsonb, (select updated_at::text from lists.lists where id = :'list_id')) as noted \gset
 select is(
   (select note from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000001'),
