@@ -2512,6 +2512,7 @@ export type Database = {
           list_id: string;
           match_key: string | null;
           name: string;
+          note: string | null;
           position: number;
           price_cents: number;
           product_id: string | null;
@@ -2531,6 +2532,7 @@ export type Database = {
           list_id: string;
           match_key?: never;
           name: string;
+          note?: string | null;
           position: number;
           price_cents: number;
           product_id?: string | null;
@@ -2549,6 +2551,7 @@ export type Database = {
           list_id?: string;
           match_key?: never;
           name?: string;
+          note?: string | null;
           position?: number;
           price_cents?: number;
           product_id?: string | null;

@@ -23,6 +23,7 @@ const item = (id: string, name: string, claim: GiftClaim | null = null): SharedG
   asin: null,
   source: "manual",
   addedAt: 0,
+  note: null,
   claim,
 });
 

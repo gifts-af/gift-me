@@ -14,6 +14,8 @@
 //   latest list comes back; this tab's own adds and removes are put back on
 //   top of it and saved once more. A second refusal shows "Couldn't save".
 //   Only gifts this tab removed are removed: never one it merely didn't see.
+// - An edit saves at once, like an add. Until a save carries it, a refused
+//   save puts it back on top of the latest list too.
 
 import type { saveList } from "../actions/lists";
 import type { Gift, MyList } from "./lists";
@@ -81,6 +83,7 @@ export function createListSaver({ initial, enabled, save, sendOnClose }: ListSav
     shareToken: string | null;
     known: Set<string>;
     removing: Set<string>;
+    edits: Map<string, Gift>;
     status: SaveStatus;
     error: string;
     notice: string;
@@ -97,6 +100,9 @@ export function createListSaver({ initial, enabled, save, sendOnClose }: ListSav
     // Gifts this tab removed (past the Undo window) that no save has
     // confirmed yet. A merge removes only these.
     removing: new Set<string>(),
+    // Gifts this tab edited, as edited, that no save has carried yet. A merge
+    // puts these over the latest list's copy.
+    edits: new Map<string, Gift>(),
     status: "idle", // 'idle' | 'saving' | 'error'
     error: "",
     notice: "",
@@ -173,6 +179,8 @@ export function createListSaver({ initial, enabled, save, sendOnClose }: ListSav
         s.known = new Set(result.items.map((g) => g.id));
         // A remove this save didn't carry is now confirmed gone.
         for (const id of s.removing) if (!sentIds.has(id)) s.removing.delete(id);
+        // An edit this save carried is saved.
+        for (const [id, gift] of s.edits) if (sent.includes(gift)) s.edits.delete(id);
         // Take the server's rows only if nothing changed mid-save.
         if (changes === at) adopt(result.items);
         if (attempt === 1) s.notice = STALE_NOTICE;
@@ -205,7 +213,7 @@ export function createListSaver({ initial, enabled, save, sendOnClose }: ListSav
   // This tab's adds and removes, put back on top of the latest list.
   function rebase(latest: Extract<SaveListResult, { stale: true }>) {
     const added = full().filter((g) => !s.known.has(g.id));
-    const kept = latest.items.filter((g) => !s.removing.has(g.id));
+    const kept = latest.items.filter((g) => !s.removing.has(g.id)).map((g) => s.edits.get(g.id) ?? g);
     const keptIds = new Set(kept.map((g) => g.id));
     const merged = [...kept, ...added.filter((g) => !keptIds.has(g.id))];
 
@@ -270,6 +278,23 @@ export function createListSaver({ initial, enabled, save, sendOnClose }: ListSav
       s.gifts = [...s.gifts, ...gifts];
       s.notice = "";
       s.dirty = true;
+      changes++;
+      publish();
+      requestSave();
+    },
+
+    /** Replaces the gift with the same id, as edited. */
+    edit(gift: Gift) {
+      const index = s.gifts.findIndex((g) => g.id === gift.id);
+      if (index === -1) return;
+      s.gifts = s.gifts.map((g, i) => (i === index ? gift : g));
+      s.notice = "";
+      s.dirty = true;
+      if (!enabled) {
+        publish();
+        return;
+      }
+      s.edits.set(gift.id, gift);
       changes++;
       publish();
       requestSave();

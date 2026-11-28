@@ -25,6 +25,7 @@ const item = (id: string, name: string, claim: GiftClaim | null = null): SharedG
   asin: null,
   source: "manual",
   addedAt: 0,
+  note: null,
   claim,
 });
 
@@ -51,6 +52,16 @@ describe("SharedList", () => {
       expect(scrolled).toEqual(["gift-b"]);
     } finally {
       window.location.hash = "";
+    }
+  });
+
+  it("AC-5: shows the owner's note under the gift, signed in or out, and offers no editing", () => {
+    const items = [{ ...item("a", "Wool socks"), note: "Size M, the grey ones" }];
+    for (const viewer of [guest, { signedIn: true, name: "Pat" }]) {
+      const view = render(<SharedList token="t" list={{ title: "t", ...unnamed, isOwner: false, viewer, items }} />);
+      expect(screen.getByText("“Size M, the grey ones”")).toBeVisible();
+      expect(screen.queryByRole("button", { name: /^Edit/ })).not.toBeInTheDocument();
+      view.unmount();
     }
   });
 

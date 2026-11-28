@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Link from "next/link";
@@ -27,6 +27,7 @@ const gift = (id: string, name: string): Gift => ({
   asin: null,
   source: "manual",
   addedAt: 0,
+  note: null,
 });
 
 const member: MyList = {
@@ -978,6 +979,75 @@ describe("GiftApp", () => {
       await shareAndCopy();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(writeText).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("editing a gift (ALL-192)", () => {
+    beforeAll(() => {
+      // jsdom has <dialog> but not its modal methods.
+      HTMLDialogElement.prototype.showModal ??= function () {
+        this.open = true;
+      };
+    });
+
+    async function editNote(name: string, note: string) {
+      await user.click(screen.getByRole("button", { name: `Edit ${name}` }));
+      await user.type(screen.getByLabelText(/Note/), note);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+    }
+
+    it("AC-1, AC-2: tapping a gift opens it; Save saves the note at once and shows it", async () => {
+      render(<GiftApp initial={member} />);
+      await editNote("Novel", "The 2nd edition");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(saveList).toHaveBeenCalledTimes(1);
+      const sent = vi.mocked(saveList).mock.calls[0][0].items;
+      expect(sent.map((g) => [g.name, g.note])).toEqual([
+        ["Kettle", null],
+        ["Novel", "The 2nd edition"],
+      ]);
+      expect(await screen.findByText("“The 2nd edition”")).toBeVisible();
+    });
+
+    it("AC-4: Cancel saves nothing and changes nothing", async () => {
+      render(<GiftApp initial={member} />);
+      await user.click(screen.getByRole("button", { name: "Edit Novel" }));
+      await user.clear(screen.getByLabelText("Name"));
+      await user.type(screen.getByLabelText("Name"), "Atlas");
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(saveList).not.toHaveBeenCalled();
+      expect(visibleNames()).toEqual(["Kettle", "Novel"]);
+    });
+
+    it("puts an edit back on top of the latest list when the save was stale", async () => {
+      const latest = [gift("a", "Kettle"), gift("b", "Novel"), gift("x", "Scarf")];
+      vi.mocked(saveList).mockResolvedValueOnce({
+        ok: false,
+        stale: true,
+        listId: "list-1",
+        shareToken: "tok",
+        version: "v9",
+        items: latest,
+      });
+      render(<GiftApp initial={member} />);
+      await editNote("Novel", "Paperback");
+      expect(saveList).toHaveBeenCalledTimes(2);
+      const retried = vi.mocked(saveList).mock.calls[1][0];
+      expect(retried.version).toBe("v9");
+      expect(retried.items.map((g) => [g.name, g.note])).toEqual([
+        ["Kettle", null],
+        ["Novel", "Paperback"],
+        ["Scarf", null],
+      ]);
+    });
+
+    it("a guest's edit stays on the device", async () => {
+      render(<GiftApp initial={null} />);
+      await addByHand("Lamp");
+      await editNote("Lamp", "Brass");
+      expect(saveList).not.toHaveBeenCalled();
+      expect(screen.getByText("“Brass”")).toBeVisible();
     });
   });
 

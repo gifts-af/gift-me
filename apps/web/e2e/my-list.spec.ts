@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { createFreshUser } from "./fresh-user";
 import { phoneLayoutProblems } from "./phone-layout";
-import { signIn } from "./sign-in";
+import { localSupabase } from "./local-supabase";
+import { session, signIn } from "./sign-in";
 
 // My list saves as you go (ALL-127, design/ui.md > My list). The rules in
 // detail are GiftApp's component tests; these check them against the real
@@ -42,6 +43,42 @@ test("adds save at once, Undo puts a gift back, and a remove saves once its wind
   await page.reload();
   await expect(gift(page, "Novel")).toBeVisible();
   await expect(gift(page, "Kettle")).toHaveCount(0);
+});
+
+// ALL-192: tap a gift, add a note, and it's saved and shown on the shared list to a signed-out visitor.
+test("editing a gift saves its note, and the shared list shows it", async ({ page, browser, baseURL }) => {
+  const owner = await createFreshUser();
+  await signIn(page, owner);
+  await page.goto("/lists");
+  await addGiftByHand(page, "Wool socks");
+  await expect(saveStatus(page)).toHaveText("Saved");
+
+  await page.getByRole("button", { name: "Edit Wool socks" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit gift" });
+  await dialog.getByLabel("Note").fill("Size M, the grey ones");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(saveStatus(page)).toHaveText("Saved");
+
+  await page.reload();
+  await expect(page.getByText("“Size M, the grey ones”")).toBeVisible();
+
+  const supabase = localSupabase();
+  const { user } = await session(owner);
+  const read = await fetch(`${supabase.url}/rest/v1/lists?select=share_token&owner_id=eq.${user.id}`, {
+    headers: { apikey: supabase.serviceRoleKey, Authorization: `Bearer ${supabase.serviceRoleKey}`, "Accept-Profile": "lists" },
+  });
+  const [list] = (await read.json()) as { share_token: string }[];
+  const signedOut = await browser.newContext({ baseURL, viewport: page.viewportSize() });
+  try {
+    const visitor = await signedOut.newPage();
+    await visitor.goto(`/share/${list.share_token}`);
+    await expect(visitor.getByRole("heading", { level: 3, name: "Wool socks" })).toBeVisible();
+    await expect(visitor.getByText("“Size M, the grey ones”")).toBeVisible();
+    await expect(visitor.getByRole("button", { name: /^Edit/ })).toHaveCount(0);
+  } finally {
+    await signedOut.close();
+  }
 });
 
 // ALL-188: a link with a name and price is added in one tap and saved.

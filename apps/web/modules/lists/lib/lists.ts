@@ -16,6 +16,8 @@ export type Gift = {
   asin: string | null;
   source: string;
   addedAt: number;
+  // The owner's note, shown on the shared list; null when there's none.
+  note: string | null;
 };
 
 // `version` is the list's updated_at as Postgres prints it. It stays a string
@@ -41,10 +43,11 @@ export type ListItemRow = {
   asin: string | null;
   source: string;
   added_at: string;
+  note: string | null;
 };
 
 export const LIST_ITEM_COLUMNS =
-  "id, name, price_cents, image_url, product_url, asin, source, added_at";
+  "id, name, price_cents, image_url, product_url, asin, source, added_at, note";
 
 export function rowToGift(row: ListItemRow): Gift {
   return {
@@ -56,6 +59,7 @@ export function rowToGift(row: ListItemRow): Gift {
     asin: row.asin,
     source: row.source,
     addedAt: Date.parse(row.added_at),
+    note: row.note ?? null,
   };
 }
 

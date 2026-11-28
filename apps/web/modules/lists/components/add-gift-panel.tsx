@@ -23,7 +23,8 @@ type Announcement = { text: string; tone: "done" | "hold" };
 type FoundLookup = Exclude<Lookup, { status: "error" }>;
 
 /** What a confirmed gift hands up: a Gift before it gets an id and a date. */
-export type NewGift = Omit<Gift, "id" | "addedAt">;
+// A new gift has no note yet; one is added by editing it.
+export type NewGift = Omit<Gift, "id" | "addedAt" | "note">;
 
 export type AddGiftPanelProps = {
   onAdd: (gift: NewGift) => void;
