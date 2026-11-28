@@ -7,10 +7,7 @@ describe("relationships", () => {
   // Alphabetical by label so a long list is easy to scan, with Other last (owner, 2026-11-16).
   it("lists them alphabetically, Other last", () => {
     expect(RELATIONSHIPS).toEqual([
-      "aunt", "best_friend", "boyfriend", "brother", "brother_in_law", "daughter", "daughter_in_law",
-      "father", "father_in_law", "friend", "girlfriend", "grandfather", "grandmother", "husband",
-      "mother", "mother_in_law", "partner", "sister", "sister_in_law", "son", "son_in_law", "uncle",
-      "wife", "other",
+      "aunt", "best_friend", "boss", "boyfriend", "brother", "brother_in_law", "cousin", "coworker", "daughter", "daughter_in_law", "father", "father_in_law", "friend", "girlfriend", "granddaughter", "grandfather", "grandmother", "grandson", "husband", "mother", "mother_in_law", "nephew", "niece", "partner", "sister", "sister_in_law", "son", "son_in_law", "teacher", "uncle", "wife", "other",
     ]);
     const labels = RELATIONSHIPS.slice(0, -1).map(relationshipLabel);
     expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
@@ -21,6 +18,13 @@ describe("relationships", () => {
     expect(relationshipLabel("uncle")).toBe("Uncle");
     expect(startingOccasions("aunt", none)).toEqual(["christmas"]);
     expect(startingOccasions("uncle", none)).toEqual(["christmas"]);
+  });
+
+  // Owner, 2026-11-28: nieces, nephews, grandchildren, cousins, work and school.
+  it("has the family, work and school ones added later, which start with Christmas only", () => {
+    const added = ["boss", "cousin", "coworker", "granddaughter", "grandson", "nephew", "niece", "teacher"] as const;
+    expect(added.map(relationshipLabel)).toEqual(["Boss", "Cousin", "Coworker", "Granddaughter", "Grandson", "Nephew", "Niece", "Teacher"]);
+    for (const r of added) expect(startingOccasions(r, none)).toEqual(["christmas"]);
   });
 
   it("labels an unknown stored value as Other", () => {
