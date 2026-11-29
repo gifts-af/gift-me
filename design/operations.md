@@ -763,7 +763,7 @@ Step 1 of the launch (planning 66): the owner's account alone moves to card, the
    select u.email, a.funding_mode from concierge.accounts a join auth.users u on u.id = a.user_id where a.funding_mode = 'connect';
    ```
    One row, the owner's. If it shows none, `select concierge.switch_account_to_card('aaron.aallen@gmail.com');` says why (`still_connected` or `wallet_order_open`) and switches once it's fixed. **If you disconnect Zinc again to fix `still_connected`, that deletes the account's one webhook, the app's included: redo step 3 and its check.** On dev the owner's dev account may switch too; turn `connect_enabled` on there or switch it back if dev approvals stop with `connect_off`.
-7. **The owner turns card payments on:**
+7. **Turn ordering and card payments on.** Check `zinc_ordering_enabled` too: it's the kill switch for all buying, and on launch day (2026-11-29) it was still 0 from the wallet test, so the first card order was held as "Buying is paused". Before you set it to 1, check that no other account has a held order. Then the owner turns card payments on:
    ```sql
    update concierge.app_settings set value = '1' where key = 'connect_enabled';
    ```
