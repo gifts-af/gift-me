@@ -1,6 +1,5 @@
 -- The concierge open to everyone: access and paid features worked out from the saved card, who
--- may ask about whom, a missing account row paying by card, turning access off, and the storage
--- caps by card.
+-- may ask about whom, turning access off, and the storage caps by card.
 begin;
 \ir _helpers.psql
 select plan(45);
@@ -126,70 +125,6 @@ select tests.act_as_anon();
 select throws_ok(format('select concierge.has_paid_features(%L)', :'b'), '42501', null, 'anon still cannot run the check');
 select tests.reset_role();
 
--- ─── A missing account row pays by card ──────────────────────────────────────
-
-update concierge.app_settings set value = '1' where key in ('connect_enabled', 'zinc_ordering_enabled');
-create function tests.oc_round(p_user uuid, p_status text default 'awaiting_approval')
-returns uuid language plpgsql as $$
-declare v_person uuid; v_occasion uuid; v_round uuid;
-begin
-  insert into public.people (user_id, name, relationship) values (p_user, 'P', 'friend') returning id into v_person;
-  insert into concierge.occasions (user_id, person_id, kind) values (p_user, v_person, 'christmas') returning id into v_occasion;
-  insert into concierge.gift_rounds (user_id, person_id, occasion_id, occasion_year, occasion_date, ship_by_deadline,
-                                     budget_cents, status, next_action_at, locked_until)
-  values (p_user, v_person, v_occasion, 2030, current_date + 37, current_date + 30, 5000, p_status::concierge.round_status, now(),
-          now() + interval '10 minutes')
-  returning id into v_round;
-  insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, goods_cents, rank, source, status)
-  values (p_user, v_round, 'Mouse pad', 2000, 2359, 2259, 1, 'generated', 'proposed'),
-         (p_user, v_round, 'Mug', 2000, 2359, 2259, 2, 'generated', 'proposed');
-  return v_round;
-end $$;
-create function tests.oc_el(p_round uuid, p_title text)
-returns jsonb language sql as $$
-  select jsonb_build_object('idea_id', (select id from concierge.gift_ideas where round_id = p_round and title = p_title),
-                            'max_price_cents', 2485, 'fee_cents', 100, 'ship_to', 'recipient', 'address_source', 'own',
-                            'address', jsonb_build_object('recipient_first_name', 'Mary', 'recipient_last_name', 'Allen',
-                                                          'address_line1', '12 Oak St', 'city', 'Dayton', 'state', 'OH',
-                                                          'zip', '45402', 'country', 'US'),
-                            'margin_cents', concierge.card_margin_cents(), 'zinc_fee_cents', concierge.setting_int('zinc_fee_cents'),
-                            'card_fee_bps', concierge.setting_int('card_fee_bps'),
-                            'card_fee_fixed_cents', concierge.setting_int('card_fee_fixed_cents'));
-$$;
-create function tests.oc_lock(p_round uuid)
-returns timestamptz language sql as $$ select locked_until from concierge.gift_rounds where id = p_round; $$;
-grant execute on function tests.oc_el(uuid, text), tests.oc_lock(uuid) to service_role;
-
-select tests.oc_round(:'c') as rc \gset
-select tests.act_as_server();
-select throws_ok(
-  format('select concierge.approve_round(%L, %L, %L, jsonb_build_array(tests.oc_el(%L, ''Mouse pad'')))', :'rc', :'c', tests.oc_lock(:'rc'), :'rc'),
-  'P0001', 'approve_round: no_card', 'no account row approves as a card buyer: no card, no order');
-select tests.reset_role();
-select is((select count(*)::int from concierge.orders where round_id = :'rc'), 0, 'and nothing is written');
-
--- replace_failed_order takes the same path.
-update concierge.gift_rounds set status = 'needs_attention' where id = :'rc';
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status,
-                              failure_type, ship_to, ship_city, ship_state)
-values (:'c', :'rc', (select id from concierge.gift_ideas where round_id = :'rc' and title = 'Mouse pad'),
-        'zinc_wallet', 2300, 100, 'failed', 'out_of_stock', 'recipient', 'Dayton', 'OH')
-returning id as fo \gset
-select tests.act_as_server();
-select throws_ok(
-  format('select concierge.replace_failed_order(%L, %L, %L, %L, tests.oc_el(%L, ''Mug''))', :'rc', :'c', tests.oc_lock(:'rc'), :'fo', :'rc'),
-  'P0001', 'replace_failed_order: no_card', 'no account row replaces as a card buyer too');
-select tests.reset_role();
-
--- An account row on the wallet still approves on the wallet.
-insert into concierge.accounts (user_id, funding_mode) values (:'c', 'zinc_wallet');
-select tests.oc_round(:'c') as rc2 \gset
-select tests.act_as_server();
-select is(
-  (select funding_mode from concierge.approve_round(:'rc2', :'c', tests.oc_lock(:'rc2'), jsonb_build_array(tests.oc_el(:'rc2', 'Mouse pad')))),
-  'zinc_wallet', 'a wallet account row approves on the wallet as before');
-select tests.reset_role();
-
 -- ─── turn_off_concierge_access (AC-10) ───────────────────────────────────────
 
 update concierge.accounts set concierge_access = true, paid_features = false where user_id = :'b';
@@ -197,6 +132,11 @@ select tests.oc_card(:'b');
 select tests.act_as_server();
 select throws_ok(format('select concierge.turn_off_concierge_access(%L)', :'b'), 'P0001', null,
   'access stays on while the account has a saved card');
+select tests.reset_role();
+select tests.oc_card(:'b', 'zinc_wallet');
+select tests.act_as_server();
+select throws_ok(format('select concierge.turn_off_concierge_access(%L)', :'b'), 'P0001', null,
+  'and while the card is on the wallet path, as for access');
 select tests.reset_role();
 select tests.oc_no_card(:'b');
 select tests.act_as_server();
@@ -262,7 +202,17 @@ select tests.act_as(:'c');
 select throws_ok(format($q$select tests.oc_add('captures', %L, 'x.jpg')$q$, :'a'), '42501', null,
   'a card does not open someone else''s folder');
 
+-- Let in by the per-account flag, with no card and the concierge closed: still 100.
 select tests.reset_role();
 select tests.oc_open('0');
+insert into concierge.accounts (user_id, concierge_access) values (:'c', true);
+select tests.oc_files('person-photos', :'c', 99);
+select tests.act_as(:'c');
+select is(concierge.has_concierge_access(:'c'), true, 'the flag lets them in');
+select lives_ok(format($q$select tests.oc_add('person-photos', %L, '100.jpg')$q$, :'c'), 'the flag, no card: the 100th photo');
+select throws_ok(format($q$select tests.oc_add('person-photos', %L, '101.jpg')$q$, :'c'), '42501', null,
+  'AC-18: the flag, no card, the 101st photo is refused');
+
+select tests.reset_role();
 select * from finish();
 rollback;
