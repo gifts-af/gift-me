@@ -30,6 +30,14 @@ describe("AccountMenu", () => {
     expect(screen.getByText("sam@example.com")).toBeInTheDocument();
   });
 
+  // The corner Feedback link is wide-screen only; phones reach feedback here.
+  it("offers Send feedback on a phone", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE);
+    render(<AccountMenu email="sam@example.com" />);
+    await userEvent.click(screen.getByRole("button", { name: "Account" }));
+    expect(await screen.findByRole("menuitem", { name: "Send feedback" })).toHaveAttribute("href", "/feedback");
+  });
+
   // My list sends a remove held for Undo before the session goes (ALL-127).
   it("waits for a page's work still on its way before signing out", async () => {
     const assign = vi.fn();
