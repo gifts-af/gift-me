@@ -205,6 +205,53 @@ describe("processCapture", () => {
     expect(events).toContainEqual(expect.objectContaining({ event: "capture.read_needs_paid_features", capture_id: "cap-1", user_id: "user-1" }));
   });
 
+  it.each([
+    ["user_limit", "user", undefined],
+    ["total_limit", "total", true],
+  ] as const)(
+    "AC-25: past the day's reads (%s), keeps the capture saved and unread, with no AI call; alerts only for the total",
+    async (answer, limit, alert) => {
+      capture();
+      store.readAnswer = answer;
+      const result = await processCapture(store, extract, recordCost, "cap-1");
+      expect(result).toEqual({ status: "pending", facts: [], reason: "read_limit" });
+      expect(calls).toHaveLength(0);
+      expect(store.downloads).toHaveLength(0);
+      expect(costs).toEqual([]);
+      expect(store.captures.get("cap-1")!.status).toBe("pending");
+      const events = log.mock.calls.map(([line]) => JSON.parse(line as string));
+      const event = events.find((e) => e.event === "capture.read_limit");
+      expect(event).toMatchObject({ capture_id: "cap-1", person_id: "p1", user_id: "user-1", limit });
+      expect(event.alert).toBe(alert);
+    },
+  );
+
+  it("AC-25: an account the database says isn't paid takes no read and calls no AI", async () => {
+    capture();
+    store.readAnswer = "not_paid";
+    expect(await processCapture(store, extract, recordCost, "cap-1")).toEqual({ status: "pending", facts: [] });
+    expect(calls).toHaveLength(0);
+    expect(store.captures.get("cap-1")!.status).toBe("pending");
+  });
+
+  it("AC-25: each read takes one place for the day; an already-read capture takes none", async () => {
+    capture();
+    await processCapture(store, extract, recordCost, "cap-1");
+    expect(store.readsTaken).toBe(1);
+    await processCapture(store, extract, recordCost, "cap-1");
+    expect(store.readsTaken).toBe(1);
+  });
+
+  it("AC-25: takes no place while reading is off or without paid features", async () => {
+    capture();
+    store.extraction.enabled = false;
+    await processCapture(store, extract, recordCost, "cap-1");
+    store.extraction.enabled = true;
+    store.paidFeatures = false;
+    await processCapture(store, extract, recordCost, "cap-1");
+    expect(store.readsTaken).toBe(0);
+  });
+
   it("makes no AI call when the paid-features check itself fails (ALL-94)", async () => {
     capture();
     store.failPaidCheck = true;

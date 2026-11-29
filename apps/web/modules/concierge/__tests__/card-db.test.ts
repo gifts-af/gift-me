@@ -444,4 +444,27 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     expect(await saveCardPhone(deps(), wallet, "5555550102")).toBe("not_card");
     expect((await account(wallet)).buyer_phone).toBeNull();
   });
+  it("AC-17: fifty card-page visits at once from one account reserve exactly card_sessions_per_day (5)", async () => {
+    const u = await newUser();
+    const clients = await Promise.all(
+      Array.from({ length: 50 }, async () => {
+        const c = new Client({ connectionString: LOCAL_DB });
+        await c.connect();
+        await c.query("set statement_timeout = 10000");
+        await c.query("set role service_role");
+        return c;
+      }),
+    );
+    try {
+      const answers = await Promise.all(
+        clients.map(async (c) => (await c.query("select concierge.reserve_card_session($1) as r", [u])).rows[0].r as string),
+      );
+      expect(answers.filter((a) => a === "ok")).toHaveLength(5);
+      expect(answers.filter((a) => a === "user_limit")).toHaveLength(45);
+      const { rows } = await pg.query("select count(*)::int as n from concierge.card_session_starts where user_id = $1", [u]);
+      expect(rows[0].n).toBe(5);
+    } finally {
+      await Promise.all(clients.map((c) => c.end()));
+    }
+  });
 });

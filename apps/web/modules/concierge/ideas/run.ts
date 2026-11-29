@@ -216,7 +216,15 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<Idea
   const plan = occasionPlan(inputs, deps.today, s.schedule);
 
   const started = await store.start(req, new Date(deps.clock()));
-  if ("refused" in started) return refuse(started.refused);
+  if ("refused" in started) {
+    // Everyone's cap reached means nobody can suggest ideas today: the owner is alerted (runbook:
+    // operations.md > Daily spend limits).
+    if (started.refused === "ondemand_limit" || started.refused === "ondemand_total_limit") {
+      const total = started.refused === "ondemand_total_limit";
+      logEvent("ideas.ondemand_limit_reached", { ...ids(req, null), limit: total ? "total" : "user", ...(total ? { alert: true } : {}) });
+    }
+    return refuse(started.refused);
+  }
   const runId = started.runId;
   t.runId = runId;
   t.stage = "started";

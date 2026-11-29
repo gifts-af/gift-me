@@ -1,7 +1,7 @@
 import { buyingWiring } from "@/lib/wiring";
 import { appSettingInt } from "@/lib/app-settings";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { runTick, tickHeartbeat, type TickHeartbeat } from "@/modules/concierge";
+import { pruneLimitRows, runTick, tickHeartbeat, type TickHeartbeat } from "@/modules/concierge";
 import { removeDeletedPhotos, runPhotoRepair } from "@/modules/lists";
 import { queueSendJobs } from "../queue";
 import { handleTick, handleTickStep, isTestClock, onlyStep, runHousekeeping } from "./tick";
@@ -29,6 +29,8 @@ export async function GET(request: Request) {
       return removeDeletedPhotos(admin, (key) => appSettingInt(key, admin));
     },
     photo_repair: () => runPhotoRepair(createAdminClient(), zinc),
+    // The day's card-visit and capture-read counts only need today's rows; older ones go.
+    limit_rows: () => pruneLimitRows(createAdminClient()),
   };
 
   // ?only=photo_repair forces just that step, without the day's rounds; any other value runs nothing.

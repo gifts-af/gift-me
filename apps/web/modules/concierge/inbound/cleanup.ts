@@ -54,6 +54,17 @@ export async function pruneExpiredActionLinks(db: SupabaseClient<Database>): Pro
 }
 
 /**
+ * Deletes the daily-limit rows (card-page visits and capture reads) more than two days old and
+ * returns how many went, logging the count. The limits count only today's rows.
+ */
+export async function pruneLimitRows(db: SupabaseClient<Database>): Promise<number> {
+  const { data, error } = await db.schema("concierge").rpc("prune_limit_rows");
+  if (error) throw new Error(`Pruning limit rows failed: ${error.message}`);
+  logEvent("housekeeping.limit_rows_pruned", { deleted: data });
+  return data;
+}
+
+/**
  * Blanks tracking numbers on orders long past delivery and returns how many orders were cleared.
  * The SQL function reads tracking_prune_days and does nothing at 0 (the off switch); it raises when
  * the setting is missing, so a lost setting shows up in the log instead of keeping numbers forever.
