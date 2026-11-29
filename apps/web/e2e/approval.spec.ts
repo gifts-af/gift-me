@@ -46,8 +46,11 @@ async function calls(base: string, match: string): Promise<number> {
   return ((await res.json()) as { count: number }).count;
 }
 
-/** Product photos come from a store's server; here any of them is one tiny picture. */
-const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+/**
+ * Product photos come from a store's server; here any of them is one tiny picture. It's 2x2,
+ * not 1x1: the app treats a 1x1 picture as a blank tracking pixel and shows the GiftsAF tag instead.
+ */
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADklEQVR4nGM4cYLhxAkACWYDIUK1MmAAAAAASUVORK5CYII=", "base64");
 async function photos(page: Page) {
   await page.context().route("https://images.e2e.test/**", (route) => route.fulfill({ contentType: "image/png", body: PIXEL }));
 }
