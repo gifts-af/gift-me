@@ -21,6 +21,7 @@ import { FakeZinc } from "./fake-zinc";
 
 vi.mock("server-only", () => ({}));
 const { giftsInProgress } = await import("../rounds/in-progress");
+const { roundView } = await import("../rounds/approval");
 
 const stack = await localStack({ api: true });
 const BASE = "https://giftsaf.test";
@@ -30,7 +31,7 @@ const ASIN = "B0BISCOFF1";
 const OTHER_ASIN = "B0TESTER22";
 const PASSWORD = "local-only-password";
 /** Ids an event may carry (E6): never a name, an address or a link. */
-const ID_FIELDS = ["event", "at", "user_id", "person_id", "round_id", "idea_id", "order_id", "list_item_id", "occasion_id", "check_id", "reason", "alert", "lookups", "cents"];
+const ID_FIELDS = ["event", "at", "user_id", "person_id", "round_id", "idea_id", "order_id", "list_item_id", "occasion_id", "check_id", "reason", "alert", "lookups", "cents", "name", "kind", "code", "status"];
 
 describe.skipIf(!stack)("buying straight from a list (real local database, fake Zinc)", () => {
   const s = stack?.supabase;
@@ -427,6 +428,63 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     expect((await orders(result.roundId))[0].max_charge_cents).toBe(v.neverMoreThanCents);
   });
 
+  it("a check-only store's gift whose link was edited between Buy and Buy now: changed, nothing written", async () => {
+    const buyer = await newUser();
+    const url = "https://www.target.com/p/fuzzy-socks";
+    const { listId, itemIds } = await jennifersList([{ name: "Fuzzy socks", url, priceCents: 1800 }]);
+    zinc.products.set(url, { priceCents: 1800 });
+    const j = await jennifer(buyer, listId);
+    const v = await viewFor(buyer, j, itemIds[0]);
+    await pg.query("update lists.list_items set product_url = 'https://www.target.com/p/slippers' where id = $1", [itemIds[0]]);
+    const refused = await buyNow(buyer, j, itemIds[0], v);
+    expect(refused).toMatchObject({ ok: false, error: "changed", view: { gift: { productUrl: "https://www.target.com/p/slippers" } } });
+    expect(await roundsOf(j.personId)).toEqual([]);
+  });
+
+  it("a check-only store's gift with no saved price is unsupported, with no lookup (AC-15)", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList([{ name: "Fuzzy socks", url: "https://www.target.com/p/fuzzy-socks", priceCents: 0 }]);
+    const j = await jennifer(buyer, listId);
+    expect(await checkListGift({ userId: buyer.id, personId: j.personId, listItemId: itemIds[0] }, deps())).toEqual({ ok: false, error: "unsupported" });
+    expect(lookups()).toBe(0);
+  });
+
+  it("a second paid call within one check (details refused, then the store check) is counted against the limit", async () => {
+    const buyer = await newUser();
+    const url = "https://www.etsy.com/listing/6525410/socks";
+    const { listId, itemIds } = await jennifersList([{ name: "Wool socks", url, priceCents: 1800 }]);
+    zinc.products.set(url, { priceCents: 1800 });
+    const j = await jennifer(buyer, listId);
+    const v = await viewFor(buyer, j, itemIds[0]);
+    expect(lookups()).toBe(2);
+    expect(v.gift.priced).toBe("list");
+    expect((await check(v.checkId)).lookups).toBe(2);
+    const lookupCents = Number((await pg.query("select concierge.setting_int('zinc_lookup_cents') as v")).rows[0].v);
+    expect(costs).toEqual([expect.objectContaining({ cents: 2 * lookupCents })]);
+
+    // One lookup short of the limit: the check takes it, and the second call is refused before it's made.
+    const limit = Number((await pg.query("select concierge.setting_int('list_buy_checks_per_day') as v")).rows[0].v);
+    await pg.query("delete from concierge.list_buy_checks where user_id = $1", [buyer.id]);
+    await pg.query("insert into concierge.list_buy_checks (user_id, list_item_id) select $1, $2 from generate_series(1, $3)", [buyer.id, itemIds[0], limit - 1]);
+    zinc.requests = [];
+    expect(await checkListGift({ userId: buyer.id, personId: j.personId, listItemId: itemIds[0] }, deps())).toEqual({ ok: false, error: "limit_user" });
+    expect(lookups()).toBe(1);
+  });
+
+  it("priced live at Buy and from the list at Buy now, same link: the same gift, bought", async () => {
+    const buyer = await newUser();
+    const url = "https://www.etsy.com/listing/6525410/socks";
+    const { listId, itemIds } = await jennifersList([{ name: "Wool socks", url, priceCents: 1800 }]);
+    zinc.catalog.set("etsy:6525410", { priceCents: 1800 });
+    zinc.products.set(url, { priceCents: 1800 });
+    const j = await jennifer(buyer, listId);
+    const v = await viewFor(buyer, j, itemIds[0]);
+    expect(v.gift.priced).toBe("live");
+    // Zinc no longer prices the listing; the store check still passes.
+    zinc.catalog.delete("etsy:6525410");
+    expect(await buyNow(buyer, j, itemIds[0], v)).toMatchObject({ ok: true });
+  });
+
   it("a store Zinc can't buy from: unsupported, nothing saved but the counted check", async () => {
     const buyer = await newUser();
     const { listId, itemIds } = await jennifersList([{ name: "Mystery", url: "https://example.org/thing", priceCents: 1800 }]);
@@ -458,6 +516,7 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     expect(await buyNow(buyer, j, itemIds[1], w)).toMatchObject({ ok: false, error: "busy" });
     await pg.query("update concierge.gift_rounds set locked_until = null where id = $1", [roundId]);
     zinc.requests = [];
+    // Nothing holds the round now, so the spent check says so.
     expect(await buyNow(buyer, j, itemIds[1], w)).toMatchObject({ ok: false, error: "check" });
     expect(lookups()).toBe(0);
   });
@@ -545,7 +604,9 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
   });
 
   /** A client whose buy_list_gift call runs `first` just before it: something changes mid-buy. */
-  function racing(first: () => Promise<unknown>) {
+  const racing = (first: () => Promise<unknown>) => racingRpc("buy_list_gift", first);
+  /** A client whose concierge `fn` call runs `first` just before it (and throws if `first` does). */
+  function racingRpc(fn: string, first: () => Promise<unknown>) {
     const real = db();
     return new Proxy(real, {
       get(target, prop, receiver) {
@@ -555,9 +616,9 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
           return new Proxy(schema, {
             get(s, p, r) {
               if (p !== "rpc") return Reflect.get(s, p, r);
-              return async (fn: string, args: Record<string, unknown>) => {
-                if (fn === "buy_list_gift") await first();
-                return (s.rpc as (f: string, a: unknown) => PromiseLike<unknown>).call(s, fn, args);
+              return async (called: string, args: Record<string, unknown>) => {
+                if (called === fn) await first();
+                return (s.rpc as (f: string, a: unknown) => PromiseLike<unknown>).call(s, called, args);
               };
             },
           });
@@ -608,18 +669,171 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     expect(await roundsOf(j.personId)).toEqual([]);
   });
 
-  it("the other gift held for the buyer: refused as needs_you with the round, and the Buy page says so (AC-6)", async () => {
+  it("the other gift paused by our switch: busy, try again, not the buyer's to fix (AC-6)", async () => {
     const buyer = await newUser();
     const { listId, itemIds } = await jennifersList();
     const j = await jennifer(buyer, listId);
     await setSwitch("zinc_ordering_enabled", false);
     const cake = await cakeTester(buyer, j);
     await setSwitch("zinc_ordering_enabled", true);
-    expect((await orders(cake.roundId))[0].status).toBe("held");
+    expect((await pg.query("select status, hold_reason from concierge.orders where id = $1", [cake.orderId])).rows[0]).toEqual({ status: "held", hold_reason: "paused" });
+    const v = await viewFor(buyer, j, itemIds[0]);
+    expect(v.occasions[0]).toMatchObject({ occasionId: j.birthday, blocked: "busy", roundId: cake.roundId });
+    expect(await buyNow(buyer, j, itemIds[0], v)).toEqual({ ok: false, error: "busy" });
+    expect(await orders(cake.roundId)).toHaveLength(1);
+  });
+
+  it("the other gift held for an address only the buyer can give: needs_you with the round (AC-6)", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    await setSwitch("zinc_ordering_enabled", false);
+    const cake = await cakeTester(buyer, j);
+    await setSwitch("zinc_ordering_enabled", true);
+    await pg.query("update concierge.orders set hold_reason = 'address' where id = $1", [cake.orderId]);
     const v = await viewFor(buyer, j, itemIds[0]);
     expect(v.occasions[0]).toMatchObject({ occasionId: j.birthday, blocked: "needs_you", roundId: cake.roundId });
-    expect(await buyNow(buyer, j, itemIds[0], v)).toMatchObject({ ok: false, error: "needs_you", roundId: cake.roundId });
+    expect(await buyNow(buyer, j, itemIds[0], v)).toEqual({ ok: false, error: "needs_you", roundId: cake.roundId });
     expect(await orders(cake.roundId)).toHaveLength(1);
+  });
+
+  it("the same check tapped twice while the first is still buying: busy, and one order (AC-10)", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    const v = await viewFor(buyer, j, itemIds[0]);
+    // The first tap has used the check and holds the round's lease while it buys.
+    const cake = await cakeTester(buyer, j);
+    await settle(buyer.id, cake.orderId, "placed");
+    await pg.query("select concierge.use_list_buy_check($1, $2, $3)", [buyer.id, itemIds[0], v.checkId]);
+    await pg.query("update concierge.gift_rounds set locked_until = now() + interval '10 minutes' where id = $1", [cake.roundId]);
+    zinc.requests = [];
+    expect(await buyNow(buyer, j, itemIds[0], v)).toEqual({ ok: false, error: "busy" });
+    expect(lookups()).toBe(0);
+    expect(await orders(cake.roundId)).toHaveLength(1);
+  });
+
+  it("a Buy now refused after its check was used (the phone went): the same check again is spent, not busy", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    const v = await viewFor(buyer, j, itemIds[0]);
+    const phoneGone = racingRpc("buy_list_gift", () => pg.query("update concierge.accounts set buyer_phone = null where user_id = $1", [buyer.id]));
+    expect(await buyNow(buyer, j, itemIds[0], v, {}, { db: phoneGone })).toEqual({ ok: false, error: "no_card" });
+    await pg.query("update concierge.accounts set buyer_phone = '5555550100' where user_id = $1", [buyer.id]);
+    zinc.requests = [];
+    expect(await buyNow(buyer, j, itemIds[0], v)).toEqual({ ok: false, error: "check" });
+    expect(lookups()).toBe(0);
+  });
+
+  it("two tabs for the same occasion at once: one order (AC-10)", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    const a = await viewFor(buyer, j, itemIds[0]);
+    const b = await viewFor(buyer, j, itemIds[0]);
+    const results = await Promise.all([buyNow(buyer, j, itemIds[0], a), buyNow(buyer, j, itemIds[0], b)]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toMatchObject({ ok: false, error: expect.stringMatching(/^(already_bought|busy)$/) });
+    expect((await pg.query("select id from concierge.orders where user_id = $1", [buyer.id])).rows).toHaveLength(1);
+    expect(await roundsOf(j.personId)).toHaveLength(1);
+  });
+
+  it("a fee changed during Buy now: nothing written, new figures at today's fee (fees_changed)", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    const v = await viewFor(buyer, j, itemIds[0]);
+    const was = (await pg.query("select value::text from concierge.app_settings where key = 'zinc_fee_cents'")).rows[0].value;
+    try {
+      // The fee goes up after the app read it, just before the transaction checks it.
+      const bump = racingRpc("buy_list_gift", () =>
+        pg.query("update concierge.app_settings set value = to_jsonb(concierge.setting_int('zinc_fee_cents') + 50) where key = 'zinc_fee_cents'"),
+      );
+      const refused = await buyNow(buyer, j, itemIds[0], v, {}, { db: bump });
+      expect(refused).toMatchObject({ ok: false, error: "price_changed" });
+      if (refused.ok || !refused.view) throw new Error("no view");
+      expect(refused.view.quote.feeCents).toBeGreaterThan(v.quote.feeCents);
+      expect(await roundsOf(j.personId)).toEqual([]);
+    } finally {
+      await pg.query("update concierge.app_settings set value = $1::jsonb where key = 'zinc_fee_cents'", [was]);
+    }
+  });
+
+  // ─── after the commit: nothing surfaces as a failed purchase ──────────────
+
+  it("placing throws after the buy committed: ok, the order held, the lease given back, the owner alerted", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    const v = await viewFor(buyer, j, itemIds[0]);
+    const broken = racingRpc("begin_placing", async () => {
+      throw new Error("connection reset");
+    });
+    const result = await buyNow(buyer, j, itemIds[0], v, {}, { db: broken });
+    expect(result).toMatchObject({ ok: true, outcome: { status: "held" } });
+    if (!result.ok) return;
+    expect((await orders(result.roundId))[0]).toMatchObject({ status: "held", list_buy: true });
+    expect((await pg.query("select locked_until from concierge.gift_rounds where id = $1", [result.roundId])).rows[0].locked_until).toBeNull();
+    expect(events("list_buy.place_failed")).toEqual([expect.objectContaining({ round_id: result.roundId, alert: true })]);
+    expect(events("list_buy.bought")).toHaveLength(1);
+  });
+
+  it("saving the address to the person fails after the buy: the gift is still placed", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    const v = await viewFor(buyer, j, itemIds[0]);
+    const real = db();
+    const failingSave = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop !== "from") return Reflect.get(target, prop, receiver);
+        return (table: string) => {
+          const q = target.from(table as "people");
+          if (table !== "people") return q;
+          return new Proxy(q, {
+            get(t, p, r) {
+              if (p !== "update") return Reflect.get(t, p, r);
+              return () => {
+                throw new Error("save failed");
+              };
+            },
+          });
+        };
+      },
+    }) as ReturnType<typeof db>;
+    const result = await buyFromList(
+      {
+        userId: buyer.id,
+        personId: j.personId,
+        listItemId: itemIds[0],
+        occasionId: v.occasionId,
+        checkId: v.checkId,
+        overBudgetConfirmed: true,
+        shipTo: { kind: "other", address: { firstName: "Jen", lastName: "Allen", line1: "9 Elm St", line2: "", city: "Dayton", state: "OH", zip: "45402" }, saveToPerson: true },
+        giftMessage: null,
+      },
+      deps({ db: failingSave }),
+    );
+    expect(result).toMatchObject({ ok: true, outcome: { status: "ordered" } });
+    expect(zinc.posts).toHaveLength(1);
+    expect(events("list_buy.place_failed")).toEqual([]);
+  });
+
+  it("telling the buyer fails after placing: ok, logged as tell_failed without an alert", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    const v = await viewFor(buyer, j, itemIds[0]);
+    // The store refuses the order, so the round needs the buyer and telling reads its failures.
+    zinc.plan.set(`https://www.amazon.com/dp/${ASIN}`, [{ status: 400, code: "product_unavailable" }]);
+    const broken = racingRpc("untold_failures", async () => {
+      throw new Error("read failed");
+    });
+    const result = await buyNow(buyer, j, itemIds[0], v, {}, { db: broken });
+    expect(result).toMatchObject({ ok: true });
+    expect(events("list_buy.place_failed")).toEqual([]);
+    expect(events("list_buy.tell_failed")).toEqual([expect.not.objectContaining({ alert: true })]);
   });
 
   // ─── the cake tester's own cap and re-buy ignore the list buy (AC-21) ─────
@@ -628,16 +842,20 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     const buyer = await newUser();
     const { listId, itemIds } = await jennifersList();
     const j = await jennifer(buyer, listId);
-    const cake = await cakeTester(buyer, j, { budget: 4500, spare: true });
+    const cake = await cakeTester(buyer, j, { spare: true });
     await settle(buyer.id, cake.orderId, "failed", "out_of_stock");
     await pg.query("select concierge.reconcile_round($1)", [cake.roundId]);
     const whiskTotal = chargeCents(1800, fees);
-    const input = { userId: buyer.id, roundId: cake.roundId, failedOrderId: cake.orderId, totalCents: whiskTotal };
-    const before = await replacementMaxCents(deps(), input);
-
     const v = await viewFor(buyer, j, itemIds[0]);
+    // A budget the whisk fits alone, but not beside the list buy: counting it would lower the whisk's cap.
+    await pg.query("update concierge.gift_rounds set budget_cents = $2 where id = $1", [cake.roundId, whiskTotal + v.quote.totalCents - 1]);
+    const input = { userId: buyer.id, roundId: cake.roundId, failedOrderId: cake.orderId, totalCents: whiskTotal };
+    const own = chargeCents(goodsCapCents(Math.floor((whiskTotal * 110) / 100), fees), fees);
+    const before = await replacementMaxCents(deps(), input);
+    expect(before).toBe(own);
+
     expect(await buyNow(buyer, j, itemIds[0], v)).toMatchObject({ ok: true });
-    expect(await replacementMaxCents(deps(), input)).toBe(before);
+    expect(await replacementMaxCents(deps(), input)).toBe(own);
     const replaced = await replaceFailedOrder(
       { userId: buyer.id, roundId: cake.roundId, failedOrderId: cake.orderId, ideaId: cake.ideaIds[1], shownMaxCents: before! },
       { ...deps(), lookup: null },
@@ -645,7 +863,7 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     expect(replaced).toMatchObject({ ok: true });
     const whisk = (await orders(cake.roundId)).find((o) => o.idea_id === cake.ideaIds[1]);
     expect(whisk).toMatchObject({ list_buy: false });
-    expect(whisk!.max_charge_cents).toBeLessThanOrEqual(before!);
+    expect(whisk!.max_charge_cents).toBe(own);
   });
 
   it("a failed list-bought gift is re-bought on its own cap, not the round's budget, and stays list_buy (AC-21, AC-23)", async () => {
@@ -696,9 +914,44 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
       today,
       setting: async (key) => Number((await pg.query("select concierge.setting_int($1) as v", [key])).rows[0].v),
     });
+    const news = () =>
+      runTrackingNews({
+        store: engine.store,
+        notify: engine.notify,
+        today,
+        setting: async (key) => Number((await pg.query("select concierge.setting_int($1) as v", [key])).rows[0].v),
+      });
     const sent = await sends(cake.roundId);
     expect(sent).toContain(`late:${listOrder}`);
     expect(sent).not.toContain(`late:${cake.orderId}`);
+
+    // Back on time: told for that gift only.
+    await pg.query("select concierge.record_tracking($1, $2, true, '[]'::jsonb, current_date + 12, now() + interval '1 minute')", [buyer.id, listOrder]);
+    await news();
+    expect(await sends(cake.roundId)).toContain(`ontime:${listOrder}`);
+    expect(await sends(cake.roundId)).not.toContain(`ontime:${cake.orderId}`);
+
+    // Delivered only when every gift has arrived.
+    const status = async () => (await pg.query("select status::text as s from concierge.gift_rounds where id = $1", [cake.roundId])).rows[0].s;
+    await pg.query("select concierge.mark_delivered($1, $2, 'zinc')", [buyer.id, listOrder]);
+    expect(await status()).not.toBe("delivered");
+    await pg.query("select concierge.mark_delivered($1, $2, 'zinc')", [buyer.id, cake.orderId]);
+    expect(await status()).toBe("delivered");
+  });
+
+  it("the round page lists both gifts (AC-14c)", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    const cake = await cakeTester(buyer, j);
+    await settle(buyer.id, cake.orderId, "placed");
+    const v = await viewFor(buyer, j, itemIds[0]);
+    expect(await buyNow(buyer, j, itemIds[0], v)).toMatchObject({ ok: true });
+    const view = await roundView(cake.roundId, await signedIn(buyer), new Date());
+    expect(view?.liveOrders.map((o) => [o.title, o.listBuy])).toEqual([
+      ["Cake tester", false],
+      ["Lotus Biscoff cookie butter", true],
+    ]);
   });
 
   // ─── helpers that need the engine or the buyer's own client ───────────────
@@ -726,10 +979,15 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     };
   }
 
-  async function asBuyer(u: User, personId: string) {
+  async function signedIn(u: User) {
     const userDb = createClient<Database>(s!.url, s!.publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const r = await userDb.auth.signInWithPassword({ email: u.email, password: PASSWORD });
     if (r.error) throw r.error;
-    return giftsInProgress(userDb, { now: new Date(), leaveAfterDays: 14, personId, gate: async () => ({ orderingOn: true, paid: true, setUp: true }) });
+    return userDb;
+  }
+
+  async function asBuyer(u: User, personId: string) {
+    const userDb = await signedIn(u);
+    return giftsInProgress(userDb,{ now: new Date(), leaveAfterDays: 14, personId, gate: async () => ({ orderingOn: true, paid: true, setUp: true }) });
   }
 });

@@ -55,6 +55,8 @@ describe("listBuyRefusalText", () => {
     ["limit_total", "Price checks are busy today. Try again tomorrow."],
     ["unsupported", "We can't buy from this store. Buy it on their site."],
     ["no_address", "Add Jennifer's address to buy this."],
+    ["unavailable", "We couldn't check the price just now. Tap Buy again in a few minutes."],
+    ["not_allowed", "Buying from a list isn't open to your account."],
   ] as const)("%s says %s", (error, text) => {
     expect(listBuyRefusalText({ ok: false, error }, who)).toBe(text);
   });

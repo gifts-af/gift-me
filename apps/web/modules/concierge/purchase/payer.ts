@@ -91,6 +91,8 @@ export function listBuyCapsForPayer(
   shownMaxCents: number | null,
 ): { caps: [number]; maxCharges: number[] | null; neverMoreThanCents: number } | "over_budget" {
   try {
+    // List buying is card-only (buy_list_gift refuses a wallet buyer). A wallet payer reaches
+    // here only through replaceFailedOrder, re-buying a list gift after the buyer switched how they pay.
     if (p.mode === "zinc_wallet") {
       const shown = shownMaxCents === null ? Number.MAX_SAFE_INTEGER : shownMaxCents - p.feeCents;
       if (shown <= 0) return "over_budget";
