@@ -45,24 +45,24 @@ flowchart LR
 | AC-3 | A gift from AC-1 | The buyer taps Buy | One price check (`listGiftQuote`, T82's store routes, at most one Zinc lookup) is counted (AC-16) and returns a **check id**. The Buy page opens in place with the gift's photo, store, "Arrives by", Price, shipping and tax, the GiftsAF fee (i), Estimated total, Most you'll pay, **For**, the occasion's budget line (AC-13), Ships to (city and state only for a list owner's shared address, T61), Gift note, the saved card, the money notice and **Buy now · about $total**. No round, idea or order row is written |
 | AC-4 | The person has enabled occasions | The Buy page opens | **For** defaults to the nearest occasion in the next 12 months that passes both tests on the engine's UTC day: this gift's own ship-by day (occasion − its slowest delivery − `safety_buffer_days`) is after today, **and** the round's `ship_by_deadline` (the existing round's, or the one `planRoundStart` gives a new round, from `planning_delivery_days`) is after today. The picker lists only occasions that pass both, each with its date. So an occasion offered is one `approve_round` will accept |
 | AC-5 | No occasion of the person's passes AC-4 (none set, or every one too close) | The buyer taps Buy | The Buy page says why ("Jennifer has no occasions yet. Add one to buy from her list." with a link to Occasions, or "This can't arrive in time for any of Jennifer's occasions.") and offers no Buy now |
-| AC-6 | The chosen occasion's round is `delivered`, `complete`, `skipped` or closed; or its lease is held (an idea run, the tick, another tab); or it has an order that's `held`, `placing` or `unconfirmed`; or it has a live wallet order | The Buy page opens or Buy now is tapped | No Buy now, with the reason: "Jennifer's birthday gift has already arrived. Pick another occasion.", "We're busy with Jennifer's birthday gift right now. Try again in a few minutes." (lease, held, placing, unconfirmed), or "Jennifer's other birthday gift was paid another way. Pick another occasion." (wallet, so a round never mixes how it's paid). Nothing is bought or written |
-| AC-7 | The Buy page is showing "Most you'll pay" M, with check id K | The buyer taps Buy now | Buy now needs K: unused, this user's, this list gift's, today's (UTC); using it marks it used. The price is checked once more **before anything is written**, and that lookup is counted too (AC-16). If the new figures fit under M: it buys, and the order's `max_price` is the lower of the new per-gift cap (AC-21) and the cap M was shown for, so `max_charge_cents` is never above M. If they don't fit: nothing is written, and the page shows the new figures with **Buy at about $new** and a fresh check id, as the fix page does (T81). A check-only store's gift (AC-15) has no second lookup; its cap is the one shown |
+| AC-6 | The chosen occasion's round is `delivered`, `complete`, `skipped` or closed; or it's `generating` (an idea search may be under way); or its lease is held (an idea run, the tick, another tab); or it has an order that's `held`, `placing` or `unconfirmed`; or it has a live wallet order | The Buy page opens or Buy now is tapped | No Buy now, with the reason: "Jennifer's birthday gift has already arrived. Pick another occasion.", "We're busy with Jennifer's birthday gift right now. Try again in a few minutes." (generating, lease, held, placing, unconfirmed), or "Jennifer's other birthday gift was paid another way. Pick another occasion." (wallet, so a round never mixes how it's paid). Nothing is bought or written |
+| AC-7 | The Buy page is showing "Most you'll pay" M, with check id K | The buyer taps Buy now | Buy now needs K: unused, this user's, this list gift's, made within `list_buy_check_minutes` (30). K is checked and marked used **before** the second lookup, so a replayed or foreign K costs nothing; M is read from K's row, never from the page. The price is checked once more before anything else is written, and that lookup is counted too (AC-16). If the new figures fit under M: it buys, and the order's `max_price` is the lower of the new per-gift cap (AC-21) and the cap M was shown for, so `max_charge_cents` is never above M. If they don't fit: nothing is written, and the page shows the new figures with **Buy at about $new** and a fresh check id, as the fix page does (T81). A check-only store's gift (AC-15) has no second lookup; its cap is the one shown |
 | AC-8 | Buy now with no round for this occasion and year yet | It succeeds | In one transaction: one `gift_rounds` row is created, leased to this request, with the dates `planRoundStart` gives that occasion and the budget `round_candidates` gives it (T73); the list gift is saved as a `source = 'list'` idea with `list_item_id`; one `list_buy` order is inserted by `approve_round`. Then the round screen's placing code places it. The round's status comes from its orders. The daily tick later creates no second round for that occasion and year (the unique key). Two tabs creating the same round at once: the second gets "busy" |
-| AC-9 | Buy now with a round that's `awaiting_approval`, `generating` or `needs_address` with no order, or `ordered` or `needs_attention` with nothing held, placing or unconfirmed | It succeeds | The transaction takes the round's lease itself (refused as busy when someone holds it), reuses the round's idea for this list gift if it has one (re-priced from the quote, put back to `proposed` if it was `rejected`) or adds one, and orders it alone. The round's other ideas and orders are left as they are; `approved_at` keeps its first value. The round's status comes from its orders (`reconcile_round`), so an open round becomes `ordered`: its approval reminders stop and no more ideas are searched for this occasion |
+| AC-9 | Buy now with a round that's `scheduled`, `awaiting_approval` or `needs_address` with no order, or `ordered` or `needs_attention` with nothing held, placing or unconfirmed | It succeeds | The transaction takes the round's lease itself (refused as busy when someone holds it), reuses the round's idea for this list gift if it has one (every quote field overwritten from the new quote: price, shipping, tax, totals, `goods_cents`, `offer_id`, seller, `retailer_product_id`, delivery days, `arrive_by`; put back to `proposed` if it was `rejected`; refused if it's `selected`, which keeps T81's once rule) or adds one, and orders it alone. The round's other ideas and orders are left as they are; `approved_at` keeps its first value. The round's status comes from its orders (`reconcile_round`), so an open round becomes `ordered`: its approval reminders stop and no more ideas are searched for this occasion |
 | AC-10 | Two Buy nows at once: two taps, two tabs, the same gift on two occasions | Both reach the server | One order. The transaction locks the round, then the account, before any check, and a check id works once, so the second gets "You've already bought this" (`already_bought`) or "busy" |
 | AC-11 | Someone else claims the gift between Buy and Buy now, or the list stops being shared | Buy now is tapped | Nothing is written; the page says "Someone else just claimed this" or "This gift is no longer shared" (`approve_round`'s `claimed` and `not_shared`, rolled back with the rest) |
 | AC-12 | The buyer had claimed the gift by hand | They buy it | The approval takes over their claim (`lists.claim_for_order`), so the list still shows one claim, by them |
-| AC-13 | The round has a budget | The Buy page opens | A line shows it with what's already ordered: "Your $30 birthday budget for Jennifer · $22.40 already ordered". When this gift takes the total over, it says how far ("$7.54 over with this one") and the button reads **Buy anyway · about $total**. It's never refused for the budget (owner, 2026-11-29) |
+| AC-13 | The round has a budget | The Buy page opens | A line shows it with what's already ordered (the round's other orders, at what they hold): "Your $30 birthday budget for Jennifer · $22.40 already ordered". When this gift takes the total over, it says how far ("$7.54 over with this one") and the button reads **Buy anyway · about $total**. It's never refused for the budget (owner, 2026-11-29), but Buy now over the budget needs the page's "Buy anyway" (`overBudgetConfirmed`), so a page that didn't show the over line can't buy over it |
 | AC-14a | A buy succeeded | The buyer goes back to the list | The gift shows "Claimed by you · Ordered" and a line at the top links to Gifts in progress. Other viewers see "Claimed by Aaron"; the list's owner sees nothing (planning 39) |
 | AC-14b | A buy succeeded, on a round with or without another gift | The order is placed | Its own "ordered" email goes (`ordered:<order id>`), card wording (ALL-98), naming this gift and the occasion. The other gift's emails are unchanged |
 | AC-14c | A buy succeeded | The buyer opens Give or the person's page | Gifts in progress shows the round's one row ("Birthday gift"), whose line follows the gift that most needs the buyer, as for any round with several gifts (ui.md > Gifts in progress); the round page lists both gifts |
 | AC-14d | Tracking and the end of the round | Each gift ships, is late or arrives | Late and back-on-time news are per gift (`late:<id>`, `ontime:<id>`); the round becomes `delivered` and its one "delivered" email goes only when every given gift has arrived; the reaction ask covers each delivered gift |
 | AC-15 | A store Zinc can only check, with a saved list price | The buyer taps Buy | It's priced as a round prices it (T82): the list's price plus the tax estimate, labelled "Price from their list", arriving in `planning_delivery_days`. With no saved price, or a store Zinc can't buy from: "We can't buy from this store. Buy it on their site." with the product link and Claim, and no Buy now |
-| AC-16 | A buyer has made `list_buy_checks_per_day` (20) price checks today, or everyone together `list_buy_checks_per_day_total` (200); every lookup counts, Buy's and Buy now's | They tap Buy or Buy now | No lookup; "You've checked a lot of prices today. Try again tomorrow." (or "Price checks are busy today. Try again tomorrow."). Counted under one lock in `concierge.list_buy_checks` (one row per lookup: user, list gift, UTC day, used), and `list_buy.check_refused` is logged with the reason. Rows older than 2 days are deleted by the daily tick's housekeeping (T42) |
+| AC-16 | A buyer has made `list_buy_checks_per_day` (20) price checks today, or everyone together `list_buy_checks_per_day_total` (200); every lookup counts, Buy's and Buy now's | They tap Buy or Buy now | No lookup; "You've checked a lot of prices today. Try again tomorrow." (or "Price checks are busy today. Try again tomorrow."). Counted under one lock in `concierge.list_buy_checks` (one row per lookup: user, list gift, time, the M it showed, used), which only the server can read or write, and `list_buy.check_refused` is logged with the reason. Rows older than 2 days are deleted by the same call that counts (T42), as `take_amazon_lookup` does |
 | AC-17 | The person has no shippable address (no saved address, no shared one) and the buyer has none either | The Buy page opens | "Add Jennifer's address to buy this." with a link to her address screen that comes back to the list: `?next=` accepts `/share/<token>` paths as well as `/rounds/` ones (revises T80's rule), and nothing else. Ships to offers the person or the buyer; another address isn't offered here |
 | AC-18 | `list_buy_enabled` set to 0 | A buyer views a list, or a Buy page already open sends Buy now | No Buy shows, and Buy now is refused with nothing written. Gifts already bought carry on |
 | AC-19 | Every list purchase | It's checked, refused or bought | One event each (`list_buy.checked`, `list_buy.check_refused`, `list_buy.bought`, `list_buy.refused` with a reason code), carrying user, person, round, idea, order and list item ids only (E6) |
-| AC-20 | A round whose only idea is a failed `list_buy` gift (the list buy created it) | The buyer taps **Remove this gift** | The failure is resolved, the claim given back, the list idea marked `rejected` (so the idea run saves fresh ideas, §6.3 step 6), and the round goes back to `scheduled`, due on its normal start date (`roundStartDate`, or today if that has passed). From there it's the occasion's normal round |
+| AC-20 | A round whose only idea is a failed `list_buy` gift (the list buy created it) | The buyer taps **Remove this gift** | The failure is resolved, the claim given back, the list idea marked `rejected` (so the idea run saves fresh ideas, §6.3 step 6), `attention_reason` cleared, and the round goes back to `scheduled`, due on its normal start date (`roundStartDate`, or today if that has passed). From there it's the occasion's normal round |
 | AC-21 | A `list_buy` order on a round with other orders | Its cap is set, or any later cap is worked out (placing's re-check, the fix page's re-buy of either gift) | The `list_buy` order's cap is its own: its estimate plus `order_price_margin_pct`, never above the cap shown (AC-7). It's left out of the round's committed spend and approval ceiling for every other order, and they're left out of its own. So adding the cookie butter never lowers the cake tester's cap or blocks its re-buy, and the other way round |
 | AC-22 | A failed gift on a round where another gift is in play (either one, list-bought or not) | The buyer opens the failed gift's fix page | It offers the fixes its failure allows, plus **Remove this gift** (outline, with "Nothing will be bought in its place. Jennifer's other birthday gift isn't affected."). Remove resolves the failure, gives its list claim back unless another live order of the buyer's has it, and the round's status comes from its other orders again. No later email tells that failure (T102's rule for failures the buyer acted on) |
 | AC-23 | A failed `list_buy` gift | Its fix page opens | Only same-gift fixes: "Check today's price" then **Buy at about $new** (a new `list_buy` order, through `replace_failed_order`, once per gift, T81), or the address or card fix; plus **Remove this gift** and **See Jennifer's list**. No next-best idea from the round is offered |
@@ -114,6 +114,7 @@ New, from the redesign. Each is a pick, not a blocker; the plan is written to th
 - **C.** Removing the only gift of a round the list buy created gives the occasion back to its normal round at its usual time? My pick: yes.
 - **D.** A gift for an occasion whose first gift has already arrived? My pick: not in this ticket.
 - **E.** "Remove this gift" on any failed gift that has another gift in play, round-screen picks included? My pick: yes.
+- **F.** No list buy while the occasion's round is still looking for ideas (`generating`): "Try again in a few minutes"? My pick: yes.
 
 ## Principles check
 
@@ -128,57 +129,61 @@ New, from the redesign. Each is a pick, not a blocker; the plan is written to th
 
 **Goal:** build the spec in five PRs, then switch it on and buy Jennifer's cookie butter.
 
-**Architecture:** one migration holds the money path in SQL (`orders.list_buy`, the check counter, `buy_list_gift`, and the `approve_round`, `drop_failed_order` and `replace_failed_order` branches). `packages/core` gets the two pure rules (per-gift cap, eligible occasions). A purchase module in `modules/concierge/purchase/list-buy.ts` runs Buy (check) and Buy now (check, transaction, placing). The share page renders Buy and the in-place Buy view; the fix page gets Remove this gift.
+**Architecture:** one migration holds the money path in SQL (`orders.list_buy`, the check table, `buy_list_gift`, an inner approval function behind `approve_round`, and the `drop_failed_order` and `replace_failed_order` branches). `packages/core` gets the two pure rules (per-gift cap, eligible occasions). `modules/concierge/purchase/list-buy.ts` runs Buy (count, look up) and Buy now (use the check, look up, one transaction, placing). The share page renders Buy and the in-place Buy view; the fix page gets Remove this gift.
 
-**Tech stack:** Supabase migrations and pgTAP, local-db Vitest (`pnpm test:db`, real database for every money test, E5), `packages/core` Vitest, Next.js server actions with zod, component tests, one Playwright journey.
+**Tech stack:** Supabase migrations and pgTAP, local-db Vitest (`pnpm test:db`, real database for every money test, E5), `packages/core` Vitest, Next.js server actions with zod, component tests, one Playwright journey (`pnpm e2e`).
 
 ### Global constraints
 
-- Settings with these defaults: `list_buy_enabled` 0, `list_buy_checks_per_day` 20, `list_buy_checks_per_day_total` 200. No fallback constants (T23).
-- The migration is expand-only (E7): new column with a default, new table, new function, `create or replace` of existing functions with the same signatures, older code still working on it.
-- Every Zinc lookup goes through `listGiftQuote` and is counted before it's made.
-- Nothing is written to `gift_rounds`, `gift_ideas` or `orders` until Buy now's checks pass, and then only inside `buy_list_gift`.
+- Settings with these defaults: `list_buy_enabled` 0, `list_buy_checks_per_day` 20, `list_buy_checks_per_day_total` 200, `list_buy_check_minutes` 30. No fallback constants (T23).
+- The migration is expand-only (E7): a column with a default, a table, new functions, `create or replace` of existing functions with the same signatures; older code runs on it.
+- `concierge.list_buy_checks` gets RLS on and `revoke all ... from public, anon, authenticated`; every new function is granted to `service_role` only (copy `lists.amazon_lookups`).
+- Every Zinc lookup goes through `listGiftQuote`, is counted before it's made, and is recorded through cost tracking as `quoteFailedOrder` records its lookup.
+- Nothing is written to `gift_rounds`, `gift_ideas` or `orders` outside `buy_list_gift`, and that only after Buy now's checks pass.
+- Money units: a card order's cap is worked on the whole charge with fee 0 and turned into a goods cap with `goodsCapCents`, as `capsForPayer` does; a wallet order's on its estimate with Zinc's fee. `listBuyCapCents` follows the same split.
 - Events ids only (E6); copy exactly as in the acceptance criteria.
-- After the migration: `pnpm db:types`, `pnpm db:map`, `design/round-engine.html`, `pnpm round-page:check`.
+- PRs touching `modules/concierge/rounds/`, the tick or `purchase/store.ts` either change `design/round-engine.html` or carry the line `Round engine page: no change, <why>` (CLAUDE.md).
 
 ### Review focus
 
-- Buy now's second lookup comes back higher but inside M: the new cap is never above the shown one (Task 1 pgTAP on `max_charge_cents`; Task 3 local-db test).
-- The tick creating the same round in the same second as Buy now: one round, and the buyer gets busy or the buy, never an error page (Task 1 pgTAP inserting the round first, then calling `buy_list_gift`).
-- A refusal inside `approve_round` (claimed) after `buy_list_gift` created the round: no `gift_rounds` row left (Task 1 pgTAP).
-- Cake tester placed, cookie butter added, cake tester fails later and is re-bought at a higher price on the fix page: its cap ignores the cookie butter (Task 3 local-db test).
-- A check id replayed, or another user's, or yesterday's: refused with no lookup (Task 3 test).
+- Buy now's second lookup comes back higher but inside M: the new cap is never above the shown one, with M read from the check row (Task 1 pgTAP on `max_charge_cents`; Task 3 local-db test).
+- The tick creating the same round in the same second as Buy now: one round; the buyer gets the buy or busy, never an error page (Task 1 pgTAP inserting the round first, then calling `buy_list_gift`).
+- A refusal inside the approval (claimed) after `buy_list_gift` created the round: no `gift_rounds` row left (Task 1 pgTAP).
+- Cake tester placed, cookie butter added, cake tester fails and is re-bought higher on the fix page: the page's "Most you'll pay" and `replaceFailedOrder` both ignore the cookie butter (Task 3 tests).
+- A check id replayed, another user's, or 31 minutes old: refused with no Zinc call (Task 1 pgTAP, Task 3 test).
 
 ### Which tasks run in parallel
 
 | Wave | Tasks | Why |
 |---|---|---|
 | 1 | **Task 1** (SQL), **Task 2** (core rules) | No shared files |
-| 2 | **Task 3** (purchase module, after 1 and 2), **Task 5** (fix page, after 1) | Different files; both read Task 1's types |
-| 3 | **Task 4** (share page and Buy view, after 3) | Calls Task 3's actions |
+| 2 | **Task 3** (purchase module, after 1 and 2) | Owns `place.ts`, `replace.ts`, the fix page's committed-spend call and `concierge/index.ts`'s new exports |
+| 3 | **Task 4** (share page and Buy view, after 3), **Task 5** (fix page's Remove, after 3) | Different files: `app/share/`, `modules/lists`, `lib/safe-next.ts` against `app/rounds/` |
 | 4 | **Task 6** (docs, switch on, Jennifer's live buy) | After everything is on production |
 
 ### Task 1: The money path in SQL (AC-6 to AC-11, AC-16, AC-20 to AC-25) [P]
 
 **Files:**
-- Create: `supabase/migrations/<timestamp>_list_buy.sql`
-- Create: `supabase/tests/list_buy.test.sql`
+- Create: `supabase/migrations/<timestamp>_list_buy.sql`, `supabase/tests/list_buy.test.sql`
 - Modify: `design/round-engine.html` (a round created and approved in one step; an `ordered` round gaining a gift; the two drop branches)
 - Regenerate: `packages/core/src/database.types.ts`, `design/database-map.html` (`list_buy_checks` given a lane in `apps/web/scripts/db-map/layout.json`)
 
 **Interfaces:**
 - Produces:
   - `orders.list_buy boolean not null default false`.
-  - `concierge.list_buy_checks (id uuid pk, user_id, list_item_id, day date, used_at timestamptz)`; `concierge.take_list_buy_check(p_user_id uuid, p_list_item_id uuid) returns jsonb` → `{"ok": true, "check_id": uuid}` or `{"ok": false, "reason": "user_limit" | "total_limit"}`, counting under one advisory lock; `concierge.prune_list_buy_checks(p_now timestamptz) returns integer` (rows older than 2 days).
-  - `concierge.buy_list_gift(p_user_id uuid, p_person_id uuid, p_occasion_id uuid, p_check_id uuid, p_round jsonb, p_idea jsonb, p_order jsonb, p_now timestamptz) returns jsonb` → `{"round_id", "lock", "order_id"}`. `p_round` carries `occasion_date`, `occasion_year`, `ship_by_deadline`, `start_date` (from Task 2); `p_idea` the quote's idea fields; `p_order` the same shape `approveAndBuy` sends plus `list_buy: true`. Raises `P0001` with these words: `check` (K missing, used, not this user's, item or day), `busy` (lease held, unique-key race, an order held, placing or unconfirmed), `arrived`, `closed`, `wallet`, `past_ship_by`, and `approve_round`'s own words (`claimed`, `not_shared`, `already_bought`, card refusals), all rolled back.
-  - `approve_round`: an element with `"list_buy": true` is allowed only when it's the only element, its idea is `source = 'list'`, and the caller is `buy_list_gift` (a transaction-local setting it sets, checked with `current_setting('concierge.list_buy', true)`); then the status rule is "open and not `delivered`/`complete`/`skipped`", the live-order rule is skipped, and `approved_at` keeps its first value. Without the mark, unchanged.
-  - `drop_failed_order`: with another order in play, resolve, release the claim, `reconcile_round`; with no other idea and no other order, mark the list idea `rejected` and set the round `scheduled` with `next_action_at` = greatest(its start date, now). Its "only gift" path unchanged.
-  - `replace_failed_order`: the new order inherits `list_buy`; a `list_buy` failure can be replaced only by the same idea.
+  - `concierge.list_buy_checks (id uuid pk, user_id uuid, list_item_id uuid, created_at timestamptz, shown_max_cents integer, used_at timestamptz)`.
+  - `concierge.take_list_buy_check(p_user_id uuid, p_list_item_id uuid) returns jsonb` → `{"ok": true, "check_id"}` or `{"ok": false, "reason": "user_limit" | "total_limit"}`; locks the user then a fixed total key, deletes this user's rows older than 2 days, counts the last 24 hours.
+  - `concierge.show_list_buy_check(p_check_id uuid, p_shown_max_cents integer) returns void`: saves the M the page showed.
+  - `concierge.use_list_buy_check(p_user_id uuid, p_list_item_id uuid, p_check_id uuid) returns integer` (the saved M): raises `check` when the id is missing, used, another user's or item's, or older than `list_buy_check_minutes`; marks it used.
+  - `concierge.approve_round_orders(p_round_id, p_user_id, p_lock, p_orders, p_list_buy boolean)`: not granted to anyone; today's `approve_round` body. `approve_round(p_round_id, p_user_id, p_lock, p_orders)` keeps its signature and calls it with false. With true: exactly one order, its idea `source = 'list'`, the status rule "open and not `delivered`, `complete`, `skipped` or `generating`", the live-order rule skipped, `approved_at` kept if already set, the order inserted with `list_buy` true.
+  - `concierge.buy_list_gift(p_user_id uuid, p_person_id uuid, p_occasion_id uuid, p_list_item_id uuid, p_shown_max_cents integer, p_round jsonb, p_idea jsonb, p_order jsonb, p_now timestamptz) returns jsonb` → `{"round_id", "lock", "order_id"}`. Checks first: `list_buy_enabled` is 1; the person is the user's and linked to the list holding the item; the occasion is the person's, enabled; `p_round`'s dates are the occasion's next date, a ship-by after today and a start date on or before it. Then: lock or insert the round, a new one with its budget by the rule of ound_candidates for this one person and occasion, not a scan of every user (unique violation → `busy`), lock the account, the AC-6 refusals, reuse or insert the idea (AC-9's field list; `selected` refused), `approve_round_orders(..., true)`, and `max_charge_cents` ≤ `p_shown_max_cents` (refused `price_changed`). Raises `P0001` with one of: `off`, `not_yours`, `bad_dates`, `busy`, `arrived`, `closed`, `generating`, `wallet`, `past_ship_by`, `price_changed`, or the approval's own words (`claimed`, `not_shared`, `already_bought`, `fees_changed` and the card refusals), always prefixed `buy_list_gift:` so the app parses one prefix.
+  - `drop_failed_order`: with another order in play, resolve, release the claim unless another live order has it, `reconcile_round`; with no other idea and no other order, mark the list idea `rejected`, clear `attention_reason`, set `scheduled` with `next_action_at` = greatest(start date, now). Its "only gift" path unchanged.
+  - `replace_failed_order`: the new order inherits `list_buy`; a `list_buy` failure can be replaced only by its own idea.
 
-- [ ] **Step 1: Write the failing pgTAP tests** for: create-and-buy on an empty occasion (one round, one idea, one `list_buy` order, leased); a `claimed` refusal leaving no round; a used, foreign or old check id refused as `check`; the unique-key race (round inserted first by "the tick", then the call) giving the buy on that round, and a held lease giving `busy`; an `ordered` round gaining a second order with the first untouched and `approved_at` unchanged; refusals `busy` (held, placing, unconfirmed), `arrived`, `wallet`, `past_ship_by`; reusing a `rejected` list idea; the unmarked path still refused on a round with a live order; a `list_buy` element sent by a plain `approve_round` call refused; `max_charge_cents` ≤ the shown maximum passed in `p_order`; the three drop branches; `replace_failed_order` inheriting the mark and refusing another idea; `take_list_buy_check` at 20 and at 200; pruning.
+- [ ] **Step 1: Write the failing pgTAP tests:** the grants (as `authenticated`, no select, insert, update or delete on `list_buy_checks`, no execute on the new functions); create-and-buy on an empty occasion; a `claimed` refusal leaving no round; `use_list_buy_check` refusing used, foreign, other-item and 31-minute-old ids; the unique-key race giving the buy on the existing round, and a held lease giving `busy`; an `ordered` round gaining a second order with the first untouched and `approved_at` unchanged; refusals `busy` (held, placing, unconfirmed), `generating`, `arrived`, `wallet`, `past_ship_by`, `not_yours` (another user's person, an occasion of another person), `bad_dates`, `off`; reusing a `rejected` idea with every quote field overwritten; a `selected` idea refused; the unmarked `approve_round` still refused on a round with a live order; `max_charge_cents` above `p_shown_max_cents` refused; the three drop branches (AC-20's `attention_reason`, AC-22's company case writing no `fail:` key yet sending nothing later because the failure is resolved); `replace_failed_order` inheriting the mark and refusing another idea; the take function at 20 and 200 and its pruning; AC-25's close with a `list_buy` order placed.
 - [ ] **Step 2: Run** `pnpm db:test`; they fail.
-- [ ] **Step 3: Write the migration.** Lock order: the round row (or the insert), then the account; the check id marked used inside the same transaction.
-- [ ] **Step 4: Run** `pnpm db:test`, `pnpm test:db` (nothing older breaks), `pnpm db:types`, `pnpm db:map`, `pnpm round-page:check`.
+- [ ] **Step 3: Write the migration.**
+- [ ] **Step 4: Run** the whole `pnpm db:test`, `pnpm test:db`, `pnpm db:types`, `pnpm db:map`, `pnpm round-page:check`.
 - [ ] **Step 5: Commit** `feat(db): buy a list gift in one transaction, as a second gift if need be (ALL-196)`.
 
 ### Task 2: The two rules in `packages/core` (AC-4, AC-21) [P]
@@ -188,36 +193,36 @@ New, from the redesign. Each is a pick, not a blocker; the plan is written to th
 
 **Interfaces:**
 - Produces:
-  - `listBuyCapCents(p: { totalCents: number; feeCents: number; marginPct: number; shownCapCents: number | null }): number`: `min(floor(totalCents × (1 + marginPct/100)) − feeCents, shownCapCents)`; throws `RangeError` at ≤ 0.
-  - `listBuyOccasions(p: { occasions: OccasionRule[]; existing: { occasionId: string; shipByDeadline: CalendarDate }[]; slowestDays: number; today: CalendarDate; s: ScheduleSettings }): { occasionId: string; occasionDate: CalendarDate; roundShipBy: CalendarDate; startDate: CalendarDate }[]`, nearest first, within 12 months, each passing both AC-4 tests (the new-round deadline from `planRoundStart`).
-  - `budgetOrders<T extends { list_buy: boolean }>(orders: T[], forListBuy: boolean): T[]`: the orders a cap may count (the other kind left out).
+  - `listBuyCapCents(p: { totalCents: number; feeCents: number; marginPct: number; shownCapCents: number }): number`, in the units of the global constraint: `min(floor(totalCents × (1 + marginPct/100)) − feeCents, shownCapCents)`; throws `RangeError` at ≤ 0.
+  - `listBuyOccasions(p: { occasions: (OccasionRule & { id: string })[]; existing: { occasionId: string; occasionYear: number; shipByDeadline: CalendarDate }[]; slowestDays: number; today: CalendarDate; s: ScheduleSettings }): { occasionId: string; occasionDate: CalendarDate; occasionYear: number; roundShipBy: CalendarDate; startDate: CalendarDate }[]`, nearest first, within 12 months, each passing both AC-4 tests (a new round's deadline and start from `planRoundStart`, including its fast-shipping fallback).
+  - `capOrders<T extends { id: string; list_buy: boolean }>(order: T, all: T[]): T[]`: the other orders a cap may count. For a `list_buy` order: none. For a round order: the round orders other than itself, never a `list_buy` one.
 
-- [ ] **Step 1: Write the failing tests:** Jennifer's case (today 2026-11-29, birthday Dec 31, 3-day delivery, buffer 2, planning 7) offers Dec 31 with round ship-by Dec 22; a 10-day gift isn't offered for an occasion 11 days out; Christmas is dropped on Dec 17; a far-off March birthday is offered with its start date in February; `listBuyCapCents` never exceeds `shownCapCents` (1240¢ total, 10%, shown 1364 → 1364; a 1300¢ re-quote → 1364, not 1430); `budgetOrders` splits a mixed list both ways.
+- [ ] **Step 1: Write the failing tests:** Jennifer's case (today 2026-11-29, birthday Dec 31, 3-day delivery, buffer 2, planning 7) offers Dec 31 with round ship-by Dec 22; a 10-day gift isn't offered for an occasion 11 days out; on Dec 17 Christmas is still offered for a 2-day gift (the fast deadline, Dec 22) and dropped on Dec 21; a March birthday is offered with its February start date; `listBuyCapCents` with a 1240¢ charge, 10% and shown 1364 is 1364, and a 1300¢ re-quote is 1364 (not 1430); `capOrders` for two `list_buy` orders and two round orders on one round.
 - [ ] **Step 2: Run** `pnpm --filter @gifts-af/core test`; they fail.
-- [ ] **Step 3: Implement** them, reusing `planRoundStart`, `shipByDeadline` and `nextOccurrence`.
+- [ ] **Step 3: Implement** them on `planRoundStart`, `shipByDeadline` and `nextOccurrence`.
 - [ ] **Step 4: Run** the tests; they pass.
 - [ ] **Step 5: Commit** `feat(core): list purchase caps and eligible occasions (ALL-196)`.
 
-### Task 3: Buy and Buy now (AC-3, AC-7 to AC-13, AC-16, AC-19, AC-21)
+### Task 3: Buy and Buy now (AC-3, AC-7 to AC-14d, AC-16, AC-18, AC-19, AC-21)
 
 Depends on Tasks 1 and 2.
 
 **Files:**
 - Create: `apps/web/modules/concierge/purchase/list-buy.ts`
-- Modify: `apps/web/modules/concierge/purchase/place.ts` (the cap re-check uses `budgetOrders`; a `list_buy` held order keeps its own cap), `replace.ts` (committed spend through `budgetOrders`; a `list_buy` re-buy capped by `listBuyCapCents`), `apps/web/modules/concierge/index.ts` (exports), the tick's housekeeping (calls `prune_list_buy_checks`)
-- Test: `apps/web/modules/concierge/__tests__/list-buy-db.test.ts` (add to `LOCAL_DB_TESTS`), `apps/web/modules/concierge/purchase/__tests__/list-buy.test.ts` (refusal mapping, with Zinc mocked)
+- Modify: `apps/web/modules/concierge/purchase/place.ts` (`recheckedCaps` counts only `capOrders`; a `list_buy` order keeps its own cap), `replace.ts` (committed spend through `capOrders`; a `list_buy` re-buy capped by `listBuyCapCents`), `apps/web/app/rounds/[id]/fix/[orderId]/page.tsx` (its `committedSpendCents` call at line ~84 through `capOrders`), `apps/web/modules/concierge/index.ts` (exports)
+- Test: `apps/web/modules/concierge/__tests__/list-buy-db.test.ts` (added to `LOCAL_DB_TESTS`), `apps/web/modules/concierge/purchase/__tests__/list-buy.test.ts` (refusal mapping, Zinc mocked)
 
 **Interfaces:**
-- Consumes: Task 1's functions, Task 2's rules, `listGiftQuote`, `destinationFor`, `moneyFields`, `readPayer`, `placeRound`, `tellCustomer`.
+- Consumes: Task 1's functions, Task 2's rules, `listGiftQuote`, `destinationFor`, `saveDestination`, `moneyFields`, `readPayer`, `withLease`, `placeRound`, `giftOutcomes`, cost tracking's lookup record.
 - Produces:
-  - `checkListGift(input: { userId: string; personId: string; listItemId: string }, deps: PurchaseDeps): Promise<ListBuyView | ListBuyRefusal>`, where `ListBuyView = { checkId; gift; quote; fee; neverMoreThanCents; occasions; budget: { budgetCents; orderedCents } | null; shipTo }`.
-  - `buyFromList(input: { userId; personId; listItemId; occasionId; checkId; shownMaxCents; overBudgetConfirmed; shipTo; giftMessage }, deps): Promise<{ ok: true; roundId: string } | ListBuyRefusal>`.
-  - `ListBuyRefusal = { ok: false; error: "off" | "not_allowed" | "check" | "limit_user" | "limit_total" | "unsupported" | "no_occasion" | "no_address" | "busy" | "arrived" | "wallet" | "past_ship_by" | "claimed" | "not_shared" | "already_bought" | "price_changed"; view?: ListBuyView }`.
+  - `checkListGift(input: { userId: string; personId: string; listItemId: string; occasionId?: string }, deps: PurchaseDeps): Promise<ListBuyView | ListBuyRefusal>`, where `ListBuyView = { checkId; gift; quote; fee; neverMoreThanCents; occasions; occasionId; budget: { budgetCents; orderedCents } | null; overBudgetCents: number | null; shipTo }`; it saves M with `show_list_buy_check`. Choosing another occasion in the picker calls it again with no lookup: the figures don't change, only the budget line, so the quote is kept in the check row's M and the view, never re-fetched.
+  - `buyFromList(input: { userId; personId; listItemId; occasionId; checkId; overBudgetConfirmed: boolean; shipTo; giftMessage }, deps): Promise<{ ok: true; roundId: string; outcome: GiftOutcome } | ListBuyRefusal>`.
+  - `ListBuyRefusal = { ok: false; error: "off" | "not_allowed" | "check" | "limit_user" | "limit_total" | "unsupported" | "no_occasion" | "no_address" | "needs_confirmation" | "busy" | "generating" | "arrived" | "closed" | "wallet" | "past_ship_by" | "not_yours" | "claimed" | "not_shared" | "already_bought" | "price_changed" | "fees_changed" | CardRefusal; view?: ListBuyView }`; `lease not held` and `bad_dates` map to `busy`.
 
-- [ ] **Step 1: Write the failing local-db tests** (real database, Zinc and Stripe faked, E5): Jennifer's case end to end (round with a placed card order; Buy then Buy now; two orders, the second `list_buy`, its cap ≤ shown, the first's cap unchanged, one claim); the price rising inside M (bought, cap = shown), above M (`price_changed`, nothing written, new check id); the check id replayed; a lookup at the 20th check refused with no Zinc call; the fix-page re-buy of the first gift ignoring the `list_buy` order's spend.
+- [ ] **Step 1: Write the failing local-db tests** (real database, Zinc and Stripe faked, E5): Jennifer's case end to end (a round with a placed card order; Buy then Buy now; two orders, the second `list_buy`, its cap ≤ M, the first's cap unchanged; one claim; the outcome is the new gift's, "ordered", even when the round's other gift has an unresolved failure; one `ordered:<id>` email for the new order only); a hand claim taken over (AC-12); the price rising inside M (bought, cap = shown) and above it (`price_changed`, nothing written, a new check id); a replayed check id with no Zinc call; the 21st check refused with no Zinc call; `list_buy_enabled` 0 refusing Buy now with nothing written (AC-18); the fix page and `replaceFailedOrder` re-buying the first gift without counting the `list_buy` order; one event per outcome with ids only (AC-19).
 - [ ] **Step 2: Run** `pnpm test:db`; they fail.
-- [ ] **Step 3: Implement** `list-buy.ts` (gating: `list_buy_enabled`, `has_paid_features`, `connect`, `connect_enabled`, `zinc_ordering_enabled`; count, look up, then `buy_list_gift`, then `placeRound` with the returned lease, then `tellCustomer`), and the `place.ts`/`replace.ts` changes.
-- [ ] **Step 4: Run** `pnpm test:db`, `pnpm test`, `pnpm lint`, `pnpm typecheck`.
+- [ ] **Step 3: Implement** `list-buy.ts` (gating: `list_buy_enabled`, `has_paid_features`, `connect`, `connect_enabled`, `zinc_ordering_enabled`; Buy: take, look up, record the cost, show; Buy now: use the check, look up, record the cost, `buy_list_gift`, `saveDestination`, `placeRound` under the returned lease with `withLease`, then `giftOutcomes` for the returned order), and the three cap changes.
+- [ ] **Step 4: Run** `pnpm test:db`, `pnpm test`, `pnpm lint`, `pnpm typecheck`; the PR body carries the round-engine line (`place.ts` changes caps, not how a round moves).
 - [ ] **Step 5: Commit** `feat: buy a gift straight from a list (ALL-196)`.
 
 ### Task 4: Buy on the shared list, and the Buy view (AC-1 to AC-5, AC-13, AC-14a, AC-15, AC-17, AC-18)
@@ -225,43 +230,43 @@ Depends on Tasks 1 and 2.
 Depends on Task 3.
 
 **Files:**
-- Create: `apps/web/app/share/[token]/buy-actions.ts` (server actions `checkListGiftAction(token, itemId)` and `buyFromListAction(form)`, zod-validated, user from the session, the person from the list's link)
-- Create: `apps/web/app/share/[token]/list-buy.tsx` (the in-place view, from `card-ui.tsx`'s `FeeInfo`, `CostLine`, `SavedCard`, `CardMoneyNotice`; the For picker with `NativeSelect`; each refusal's copy)
-- Modify: `apps/web/modules/lists/components/shared-list.tsx` (a `buy?: (gift: SharedGift) => React.ReactNode` slot beside Claim), `apps/web/app/share/[token]/page.tsx` (fills it when AC-1 holds), `apps/web/lib/safe-next.ts` (`/share/<token>`)
-- Test: `apps/web/app/share/[token]/__tests__/list-buy.test.tsx`, `apps/web/lib/__tests__/safe-next.test.ts`, `apps/web/e2e/list-buy.spec.ts` (`@layout` for the Buy row and view)
+- Create: `apps/web/app/share/[token]/buy-actions.ts` (server actions `checkListGiftAction(token, itemId, occasionId?)` and `buyFromListAction(form)`, zod-validated, the user from the session, the person from the list's link)
+- Create: `apps/web/app/share/[token]/list-buy.tsx` (a client component: the in-place view from `card-ui.tsx`'s `FeeInfo`, `CostLine`, `SavedCard`, `CardMoneyNotice`; the For picker with `NativeSelect`; each refusal's copy)
+- Modify: `apps/web/modules/lists/components/shared-list.tsx` (props `buyable?: string[]` and `buyAction?: (itemId: string) => Promise<…>`, shown beside Claim, the way `addToMine` is passed), `apps/web/app/share/[token]/page.tsx` (passes them when AC-1 holds), `apps/web/lib/safe-next.ts` (`/share/<token>`, the token's own character set only)
+- Test: `apps/web/app/share/[token]/__tests__/list-buy.test.tsx`, `apps/web/lib/__tests__/safe-next.test.ts`, `apps/web/app/share/[token]/__tests__/buy-gating.test.ts` (AC-2: no Buy and no lookup for each failing condition), `apps/web/e2e/list-buy.spec.ts` (`@layout` for the Buy row and view)
 
-- [ ] **Step 1: Write the failing tests:** Buy shows only under AC-1 and never for the owner; each refusal renders its AC copy; the For picker lists only offered occasions; the budget line and **Buy anyway** copy; `/share/abc` accepted by `safe-next`, `/share/../x` and `https://evil` refused; the journey buys Jennifer's cookie butter against the local stack with Zinc faked and sees "Claimed by you · Ordered".
+- [ ] **Step 1: Write the failing tests:** Buy shows only under AC-1, never for the owner; each AC-2 condition renders no Buy and calls no lookup; each refusal renders its AC copy; the For picker lists only offered occasions and re-renders the budget line without a lookup; the budget line and **Buy anyway**; `safe-next` accepts `/share/abc_D-1` and refuses `/share/../x`, `//evil` and `https://evil`; the journey buys Jennifer's cookie butter against the local stack with Zinc faked and sees "Claimed by you · Ordered".
 - [ ] **Step 2: Run** them; they fail.
-- [ ] **Step 3: Make them pass.** Update `pnpm gallery` and republish the screens and emails page.
+- [ ] **Step 3: Make them pass.** Run `pnpm gallery` and republish the screens and emails page.
 - [ ] **Step 4: Run** `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e -- list-buy`.
 - [ ] **Step 5: Commit** `feat: Buy on a shared list (ALL-196)`.
 
 ### Task 5: Remove this gift on the fix page (AC-20, AC-22, AC-23)
 
-Depends on Task 1. Runs alongside Task 3.
+Depends on Task 3. Runs alongside Task 4.
 
 **Files:**
-- Modify: `apps/web/modules/concierge/rounds/approval.ts` (`dropFailedOrder` reports which branch ran), `apps/web/app/rounds/ways-out.tsx` and `apps/web/app/rounds/[id]/fix/[orderId]/page.tsx` (Remove this gift with its helper line when another gift is in play or the round has nothing else; a `list_buy` failure shows only same-gift fixes and **See Jennifer's list**)
-- Test: `apps/web/app/rounds/__tests__/ways-out.test.tsx`, the drop tests in `modules/concierge/__tests__/` against the real database
+- Modify: `apps/web/modules/concierge/rounds/approval.ts` (`dropFailedOrder` returns which branch ran), `apps/web/app/rounds/ways-out.tsx` and `apps/web/app/rounds/[id]/fix/[orderId]/page.tsx` (Remove this gift with its helper line when another gift is in play, or when a list-made round has nothing else; a `list_buy` failure shows only same-gift fixes and **See Jennifer's list**)
+- Test: `apps/web/app/rounds/__tests__/ways-out.test.tsx`, a local-db test for the two branches through `dropFailedOrder` (no later failure email after Remove, AC-22)
 
-- [ ] **Step 1: Write the failing tests:** a failed gift next to a placed one shows Remove with "Nothing will be bought in its place. Jennifer's other birthday gift isn't affected."; after Remove the round reads `ordered` and the claim is gone; a `list_buy` failure shows no next-best idea; a list-made round's Remove leaves it `scheduled` with no live order.
+- [ ] **Step 1: Write the failing tests:** a failed gift next to a placed one shows Remove with "Nothing will be bought in its place. Jennifer's other birthday gift isn't affected."; after Remove the round reads `ordered`, the claim is gone and the next tick sends no failure email; a `list_buy` failure shows no next-best idea; a list-made round's Remove leaves it `scheduled` with no live order.
 - [ ] **Step 2: Run** them; they fail.
 - [ ] **Step 3: Make them pass.**
-- [ ] **Step 4: Run** `pnpm lint && pnpm typecheck && pnpm test && pnpm test:db`.
+- [ ] **Step 4: Run** `pnpm lint && pnpm typecheck && pnpm test && pnpm test:db`; the PR body carries the round-engine line or Task 1's page change covers it.
 - [ ] **Step 5: Commit** `feat: remove a failed gift that has company (ALL-196)`.
 
 ### Task 6: Docs, switch on, Jennifer's buy (E9)
 
-- [ ] Technical design §4.2 (per-gift caps), §5 (a round can gain a gift; the drop branches), §6.5 (buying from a list); `design/operations.md` > Buying from a list (settings, events, off switch, the counter's pruning); `design/ui.md` (Buy on the shared list; Remove this gift).
+- [ ] Technical design §4.2 (per-gift caps), §5 (a round can gain a gift; the drop branches), §6.5 (buying from a list); `design/operations.md` > Buying from a list (settings, events, off switch); `design/ui.md` (Buy on the shared list; Remove this gift).
 - [ ] Set `list_buy_enabled` = 1 on production.
-- [ ] Live check: the owner buys the Lotus Biscoff cookie butter from Jennifer's list for her Dec 31 birthday; check the round has two orders, the claim, the "ordered" email, the Stripe charge ≤ Most you'll pay; post on ALL-196.
+- [ ] Live check: the owner buys the Lotus Biscoff cookie butter from Jennifer's list for her Dec 31 birthday; the round has two orders, one claim, the cookie butter's own "ordered" email, and a Stripe charge ≤ Most you'll pay. Post on ALL-196.
 
 ## Before coding: consistency check
 
-- [x] Every acceptance criterion maps to a task and a test: AC-1, 2, 3, 4, 5, 13, 14a, 15, 17, 18 → Task 4; AC-3, 7 to 13, 16, 19, 21 → Task 3; AC-6 to 11, 16, 20 to 25 → Task 1; AC-4, 21 → Task 2; AC-20, 22, 23 → Task 5; AC-14b to 14d → Task 3's end-to-end test (emails and rows are the existing per-order code) and Task 6's live check.
+- [x] Every acceptance criterion maps to a task and a test: AC-1, 2, 3, 4, 5, 13, 14a, 15, 17 → Task 4; AC-3, 7 to 14d, 16, 18, 19, 21 → Task 3; AC-6 to 11, 16, 20 to 25 → Task 1; AC-4, 21 → Task 2; AC-20, 22, 23 → Task 5. AC-14c and 14d are the existing per-order code, checked in Task 3's end-to-end test (the round's row, `late:<id>`) and Task 6's live check.
 - [x] Every task traces back to a story or criterion.
-- [x] No open questions are left: owner decisions A to E are written to the picks; a "no" changes Task 1's refusals and Task 5 only.
-- [ ] Adversarial review of the plan done, blockers fixed.
+- [x] No open questions are left: owner decisions A to F are written to the picks; a "no" changes Task 1's refusals and Task 5 only.
+- [x] Adversarial reviews of the spec (twice) and the plan done; blockers fixed. A re-review of the fixed plan runs with Task 1's PR review.
 
 ## Done: evidence on the ticket (T44)
 
@@ -284,14 +289,32 @@ Fixed: "Most you'll pay" as a ceiling (AC-7); the occasion test agreeing with `a
 | Going back to `generating` couldn't save new ideas while the list idea was still on the round | Blocker | Mark it `rejected`, back to `scheduled` (AC-20) |
 | The unique index on a round's list idea | Blocker | Reuse the round's idea, re-priced, `rejected` allowed (AC-9) |
 | Uncounted Buy now lookups were free to script | Blocker | Every lookup counted; Buy now needs a single-use check id (AC-7, AC-16) |
-| Engine changes not listed (lease for more statuses, `approved_at`, `approve_round`'s status rule) | Should-fix | Listed in AC-9 and Task 1's interfaces; `claim_round_now` unchanged |
+| Engine changes not listed | Should-fix | Listed in AC-9 and Task 1's interfaces; `claim_round_now` unchanged |
 | A held, placing or unconfirmed gift dragged or blocked the new one | Should-fix | Refused as busy (AC-6, owner decision A) |
 | Re-buying a failed list gift unspecified | Should-fix | Same gift only, inherits `list_buy` (AC-23) |
 | "One database call" impossible with the Zinc re-quote | Should-fix | The sequence: check, then one transaction, then placing |
 | `?next=` for `/share/` revises T80 | Should-fix | Recorded in T104 and AC-17 |
 | Mixed funding on one round | Should-fix | Refused (AC-6) |
-| Late placing of a slow gift, T92 exposure, counter pruning, who sees "Ordered", Buy as an action | Nits | Known gaps; pruning (AC-16); AC-14a; AC-1 |
+| Late placing of a slow gift, T92, pruning, who sees "Ordered", Buy as an action | Nits | Known gaps; AC-16; AC-14a; AC-1 |
 
 ### Plan review, 2026-11-29
 
-_Filled in after the review._
+| Finding | Rank | Fix |
+|---|---|---|
+| `list_buy_checks` was writable by any signed-in user through default grants | Blocker | RLS on, grants revoked, functions for `service_role` only, pgTAP (Global constraints, Task 1) |
+| The fix page's own committed-spend call was missed | Blocker | Task 3 changes it and tests it |
+| A render-function prop can't cross from the server page to the client list | Blocker | `buyable` ids plus a server action prop (Task 4) |
+| Buy now reported the round's state, not the new gift's | Blocker | `giftOutcomes` for the returned order (Task 3) |
+| A transaction-local setting as hidden state | Should-fix | An ungranted inner function with `p_list_buy`, `approve_round` a same-signature wrapper |
+| Cap units unclear; M trusted from the client | Should-fix | Units in Global constraints; M saved on the check row (AC-7) |
+| Two `list_buy` orders could squeeze each other | Should-fix | `capOrders`: a `list_buy` cap counts no other order |
+| The check id checked only after the lookup; UTC-day expiry | Should-fix | `use_list_buy_check` first; 30-minute expiry |
+| A pruning job where an inline delete does | Should-fix | Pruned inside `take_list_buy_check` |
+| `scheduled` unspecified; `generating` mid-run | Should-fix | `scheduled` allowed; `generating` refused (AC-6, AC-9; owner decision F) |
+| Reusing an idea kept stale quote fields; `selected` slipped past T81 | Should-fix | Every field overwritten; `selected` refused (AC-9) |
+| `buy_list_gift` trusted the person, occasion and dates | Should-fix | Checked in SQL (Task 1) |
+| Refusal list incomplete | Should-fix | `fees_changed`, card refusals, `lease not held` (Task 3) |
+| AC-4 test used the wrong deadline | Should-fix | The fast-shipping fallback in the test (Task 2) |
+| ACs claimed covered with no test | Should-fix | Tests named for AC-2, 12, 14b, 18, 19, 22, 25 |
+| Wave clashes; the round-page check | Should-fix | Waves reordered; the PR-body line (Global constraints) |
+| Cost tracking, Consumes list, `attention_reason`, `round_candidates` for one person, `overBudgetConfirmed`, two refusal prefixes, the switch in SQL | Nits | Fixed in Global constraints, Task 1, Task 3, AC-13, AC-20 |
