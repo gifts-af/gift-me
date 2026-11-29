@@ -41,6 +41,7 @@ const settings = (o: Partial<IdeaSettings> = {}): IdeaSettings => ({
   amazonShippingCents: 699,
   listLookupsMax: 10,
   listMin: 3,
+  listKeepMax: 5,
   schedule: SCHEDULE,
   ...o,
 });
@@ -1138,6 +1139,177 @@ describe("runIdeas: list gifts first", () => {
     store.in = inputs({ round: ROUND, listGifts: listWorld(1, zinc) });
     await runIdeas(roundReq(), deps());
     expect(store.saved.map((i) => i.retailerProductId)).toEqual([asinOf(1), "P2"]);
+  });
+});
+
+describe("runIdeas: the list gift cap leaves room for AI ideas (T105)", () => {
+  const capped = (o: Partial<IdeaSettings> = {}) => settings({ listKeepMax: 3, ...o });
+  /** Offers lookups of list gifts (their ASINs), not the AI candidates'. */
+  const listOffers = () => zinc.calls.filter((c) => c.kind === "offers" && c.target.startsWith("B0L")).length;
+  /** Zinc's offers replies take real time, so every gift the pass would start has started before the first reply. */
+  const slowOffers = (advanceMs = 0) => {
+    zinc.onCall = async (kind) => {
+      if (kind !== "offers") return;
+      t += advanceMs;
+      await new Promise((r) => setTimeout(r, 10));
+    };
+  };
+
+  it("AC-1: with 9 qualifying list gifts and a cap of 3, the round has 3 list gifts first and 2 AI ideas", async () => {
+    store.s = capped();
+    world([2000, 2000, 2000, 2000, 2000], { zinc, gateway });
+    store.in = inputs({ round: ROUND, listGifts: listWorld(9, zinc) });
+    slowOffers();
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 5 });
+
+    expect(listOffers()).toBe(3);
+    expect(store.saved.map((i) => [i.source, i.listItemId, i.rank])).toEqual([
+      ["list", "item-1", 1],
+      ["list", "item-2", 2],
+      ["list", "item-3", 3],
+      ["generated", null, 4],
+      ["generated", null, 5],
+    ]);
+    expect(event("ideas.run")).toMatchObject({ list_kept: 3, kept: 5 });
+  });
+
+  it("AC-2 (a guard: the AI ran here before too): with 2 qualifying list gifts and a cap of 3, the round has those 2 and 3 AI ideas", async () => {
+    store.s = capped();
+    world([2000, 2000, 2000, 2000, 2000], { zinc, gateway });
+    store.in = inputs({ round: ROUND, listGifts: listWorld(2, zinc) });
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 5 });
+    expect(store.saved.map((i) => i.source)).toEqual(["list", "list", "generated", "generated", "generated"]);
+  });
+
+  it("AC-3: the cap off looks list gifts up as before, all at the rate limit, not in batches", async () => {
+    store.s = capped({ listKeepMax: 5 });
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(9, zinc) });
+    slowOffers();
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 5 });
+    expect(listOffers()).toBe(9);
+  });
+
+  it("AC-3: the cap at idea_keep_max is the off switch: 3 qualifying list gifts and no brainstorm, as before", async () => {
+    store.s = capped({ listKeepMax: 5 });
+    world([2000, 2000], { zinc, gateway });
+    // Only the first three are within the allowance.
+    store.in = inputs({ round: ROUND, listGifts: listWorld(9, zinc, 9000) });
+    for (const i of [1, 2, 3]) zinc.offers.set(asinOf(i), [rawOffer({ price: 2000 })]);
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
+    expect(gateway.messages).toBe(0);
+    expect(store.saved.map((i) => i.listItemId)).toEqual(["item-1", "item-2", "item-3"]);
+  });
+
+  it("AC-4: no list lookups past the cap, and the lookup cost counts only the calls made", async () => {
+    store.s = capped();
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(9, zinc) });
+    slowOffers();
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
+
+    // Three offers lookups and three photos: 6 cents, not 10 lookups and 3 photos.
+    expect(zinc.count("offers")).toBe(3);
+    expect(zinc.count("details")).toBe(3);
+    expect(store.finished).toEqual([{ outcome: "saved", cost: 6 }]);
+    expect(costs).toEqual([expect.objectContaining({ kind: "lookup_ideas", cents: 6 })]);
+  });
+
+  it("a list gift that doesn't qualify lets the next one be looked up, still stopping at the cap", async () => {
+    store.s = capped();
+    const gifts = listWorld(9, zinc);
+    zinc.offers.set(asinOf(2), [rawOffer({ price: 9000 })]);
+    store.in = inputs({ facts: [], round: ROUND, listGifts: gifts });
+    slowOffers();
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
+
+    expect(store.saved.map((i) => i.listItemId)).toEqual(["item-1", "item-3", "item-4"]);
+    expect(zinc.count("offers")).toBe(4);
+  });
+
+  it("the capped pass starts no gift after its start window", async () => {
+    store.s = capped();
+    // The first three are over the allowance, and their replies take past the 31 s window.
+    const gifts = listWorld(9, zinc);
+    for (const i of [1, 2, 3]) zinc.offers.set(asinOf(i), [rawOffer({ price: 9000 })]);
+    store.in = inputs({ facts: [], round: ROUND, listGifts: gifts });
+    slowOffers(11000);
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "none" });
+    expect(listOffers()).toBe(3);
+  });
+
+  describe("the capped pass's other stops", () => {
+    it("the cost cap ends it mid-batch, charging only the calls made", async () => {
+      store.s = capped({ runMaxCents: 2 });
+      store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(9, zinc) });
+      slowOffers();
+      expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 2 });
+      expect(listOffers()).toBe(2);
+      expect(store.finished).toEqual([{ outcome: "saved", cost: 2 }]);
+    });
+
+    it("idea_list_lookups_max ends it across batches", async () => {
+      store.s = capped({ listLookupsMax: 4 });
+      store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(9, zinc, 9000) });
+      slowOffers();
+      expect(await runIdeas(roundReq(), deps())).toEqual({ status: "none" });
+      expect(listOffers()).toBe(4);
+    });
+
+    it("a Zinc error on one gift lets the next batch take its place", async () => {
+      store.s = capped();
+      const gifts = listWorld(9, zinc);
+      zinc.offers.set(asinOf(2), 500);
+      store.in = inputs({ facts: [], round: ROUND, listGifts: gifts });
+      slowOffers();
+      expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
+      expect(store.saved.map((i) => i.listItemId)).toEqual(["item-1", "item-3", "item-4"]);
+      expect(listOffers()).toBe(4);
+    });
+
+    it("an error that isn't Zinc's ends it with no new batch, and the run fails", async () => {
+      store.s = capped();
+      store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(9, zinc) });
+      slowOffers();
+      const d = deps();
+      // The second gift's turn at the rate limit fails with an error that isn't Zinc's.
+      d.sleep = async () => {
+        throw new TypeError("boom");
+      };
+      expect(await runIdeas(roundReq(), d)).toEqual({ status: "failed" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(listOffers()).toBe(1);
+    });
+
+    it("the deadline ends it with no new batch", async () => {
+      store.s = capped();
+      const gifts = listWorld(9, zinc, 9000);
+      store.in = inputs({ facts: [], round: ROUND, listGifts: gifts });
+      const controller = new AbortController();
+      zinc.onCall = async (kind) => {
+        if (kind !== "offers") return;
+        controller.abort();
+        await new Promise((r) => setTimeout(r, 10));
+      };
+      expect(await runIdeas(req({ roundId: "round-1", signal: controller.signal }), deps())).toEqual({ status: "deadline" });
+      expect(listOffers()).toBe(1);
+    });
+  });
+
+  it("when the AI finds nothing, the round keeps the capped list gifts and no more", async () => {
+    store.s = capped();
+    world([2000, 2000], { zinc, gateway });
+    zinc.search.clear();
+    store.in = inputs({ round: ROUND, listGifts: listWorld(9, zinc) });
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
+    expect(gateway.messages).toBeGreaterThan(0);
+    expect(store.saved.map((i) => i.listItemId)).toEqual(["item-1", "item-2", "item-3"]);
   });
 });
 

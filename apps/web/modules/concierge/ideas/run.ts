@@ -3,6 +3,7 @@ import {
   canAffordRank,
   judgeCandidate,
   keepIdeas,
+  listPassStartWindowMs,
   matchHit,
   mentionsName,
   nextOccurrence,
@@ -37,8 +38,8 @@ import {
 } from "../zinc/products";
 import type { IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, ListGift, RunEnd, SavedIdea } from "./store";
 
-// One idea run (ALL-27): the person's own list gifts first (ALL-29), then, with too few of
-// them, brainstorm, look each candidate up on Zinc, judge it, rank, and save, each with Zinc's
+// One idea run (ALL-27): the person's own list gifts first (ALL-29), up to the list cap (T105),
+// then, with too few of them or room the cap leaves, brainstorm, look each candidate up on Zinc, judge it, rank, and save, each with Zinc's
 // photo. Every number is a setting and every client arrives in
 // `deps` (E3, T23). Money is capped as it goes (AC-29): the AI's cost from the
 // Gateway's figures, and each Zinc call at zinc_lookup_cents. Events carry ids,
@@ -284,9 +285,10 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<Idea
   const listed = await listPass(inputs.listGifts, { req, deps, s, ctx, runId, t, lookup, stopped: () => capped || stopping, halt });
   t.listKept = listed.length;
 
-  // ─── the brainstorm, only with too few list gifts and some facts (AC-28) ──
+  // ─── the brainstorm, with some facts and either too few list gifts (AC-28) or room the list cap leaves (T105) ──
   let generated: Kept[] = [];
-  const brainstormNeeded = listed.length < s.listMin && inputs.facts.length > 0 && !capped && !req.signal.aborted;
+  const roomForAi = listed.length < s.listMin || listCap(s) < s.keepMax;
+  const brainstormNeeded = roomForAi && inputs.facts.length > 0 && !capped && !req.signal.aborted;
   if (brainstormNeeded) {
     try {
       const r = await brainstormPass(inputs, plan, listed, { req, deps, s, ctx, runId, t, lookup, dropped, capped: () => capped, halt });
@@ -344,18 +346,26 @@ type Kept = { idea: Omit<SavedIdea, "rank">; photo: { retailer: ZincRetailer; pr
 
 const ON_THEIR_LIST = "On their list";
 
+/** The most list gifts a run keeps (T105); at idea_keep_max the cap is off. */
+const listCap = (s: IdeaSettings) => Math.min(s.listKeepMax, s.keepMax);
+
 /**
  * The list pass (AC-27): each gift, in list order, priced through listGiftQuote and judged.
  * Gifts start one after another as soon as the one before has taken its first lookup, so their
  * lookups run at the rate limit rather than one reply at a time. It stops at
- * idea_list_lookups_max lookups, or once idea_keep_max qualify. Every lookup is charged through
- * the run's `lookup`. Events carry the route and outcome only (E6): never the title or link.
+ * idea_list_lookups_max lookups, or once the list cap qualify. With the cap on (T105), gifts go in
+ * batches of the cap less those qualified, so no lookup is paid for past the cap, and no batch
+ * starts after the start window ideaRunWorstMs allows for. Every lookup is charged through the
+ * run's `lookup`. Events carry the route and outcome only (E6): never the title or link.
  */
 async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: () => boolean; halt: () => void }): Promise<Kept[]> {
   const { req, deps, s, ctx, runId, t, lookup } = p;
   let lookups = 0;
   let qualified = 0;
-  const enough = () => qualified >= s.keepMax;
+  const cap = listCap(s);
+  const batched = cap < s.keepMax;
+  const windowEnds = deps.clock() + listPassStartWindowMs(deps.zinc.http.timeoutMs, s.listLookupsMax, s.zincRequestsPerSecond);
+  const enough = () => qualified >= cap;
   const noExclusions: JudgeContext = { ...ctx, excluded: new Set() };
 
   const quoteOne = async (g: ListGift, entered: () => void): Promise<Kept | null> => {
@@ -454,15 +464,24 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
   };
 
   const tasks: Promise<Kept | null>[] = [];
-  for (const g of gifts) {
-    if (lookups >= s.listLookupsMax || enough() || p.stopped() || req.signal.aborted) break;
-    let release!: () => void;
-    const entered = new Promise<void>((r) => (release = r));
-    const task = quoteOne(g, release).finally(release);
-    // Awaited below with the rest; this only keeps an early failure from going unhandled meanwhile.
-    task.catch(() => {});
-    tasks.push(task);
-    await entered;
+  let next = 0;
+  const more = () => next < gifts.length && lookups < s.listLookupsMax && !enough() && !p.stopped() && !req.signal.aborted;
+  while (more()) {
+    if (batched && deps.clock() >= windowEnds) break;
+    const room = batched ? cap - qualified : Infinity;
+    const batch: Promise<Kept | null>[] = [];
+    while (batch.length < room && more()) {
+      let release!: () => void;
+      const entered = new Promise<void>((r) => (release = r));
+      const task = quoteOne(gifts[next++], release).finally(release);
+      // Awaited below with the rest; this only keeps an early failure from going unhandled meanwhile.
+      task.catch(() => {});
+      batch.push(task);
+      await entered;
+    }
+    tasks.push(...batch);
+    // Without the cap the one batch holds every gift started, as before.
+    await Promise.allSettled(batch);
   }
   // Settled, not Promise.all: every call that started is counted before the run moves on.
   const settled = await Promise.allSettled(tasks);
@@ -471,7 +490,7 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
   return settled
     .map((r) => (r.status === "fulfilled" ? r.value : null))
     .filter((k): k is Kept => k !== null)
-    .slice(0, s.keepMax);
+    .slice(0, cap);
 }
 
 /** The same flat tax judgeCandidate puts in the total. */

@@ -293,8 +293,8 @@ test("ideas that came back after None of these get their own heads-up, and the p
 
 // ─── list gifts ─────────────────────────────────────────────────────────────
 
-// AC-27, AC-28, AC-29, AC-30, AC-30a, AC-17. Folds in "after the list owner stops sharing".
-test("a linked list's gifts come first, priced by the fake Zinc, with no AI call when three qualify; then the owner stops sharing", async ({
+// AC-27, AC-28, AC-29, AC-30, AC-30a, AC-17, and the list cap (T105). Folds in "after the list owner stops sharing".
+test("a linked list's gifts come first, priced by the fake Zinc, three at most, with AI ideas after them; then the owner stops sharing", async ({
   page,
 }) => {
   test.slow();
@@ -316,7 +316,7 @@ test("a linked list's gifts come first, priced by the fake Zinc, with no AI call
   });
 
   const b = await buyer();
-  // A fact, so the run could ask the AI: the marker shows whether any prompt was sent for her.
+  // A fact, so the run can ask the AI: the marker shows whether a prompt was sent for her.
   const marker = `e2e-${randomUUID()}`;
   const person = await personFor(b.id, "Nora", { fact: `anything from ${marker}` });
   await linkList(b.creds, person.personId, list.token);
@@ -326,24 +326,25 @@ test("a linked list's gifts come first, priced by the fake Zinc, with no AI call
   // Another test's tick can hold this round's lease and be the one to finish it.
   await expect.poll(async () => (await roundOf(roundId)).status, { timeout: 30_000 }).toBe("awaiting_approval");
   const ideas = await ideasOf(roundId);
-  expect(ideas.map((i) => [i.title, i.source])).toEqual([
+  // Three list gifts qualify, the cap (idea_list_keep_max, 3), and the AI fills the rest of idea_keep_max.
+  expect(ideas.slice(0, 3).map((i) => [i.title, i.source])).toEqual([
     [listAmazon.title, "list"],
     [listEtsy.title, "list"],
     ["Enamel camp mug", "list"],
   ]);
+  expect(ideas.length).toBeGreaterThan(3);
+  expect(ideas.slice(3).every((i) => i.source === "generated")).toBe(true);
   // Photos from Zinc's product details, never the list's own.
-  expect(ideas.map((i) => i.image_url)).toEqual([listAmazon.image, listEtsy.image, null]);
-  expect(await calls(FAKE_GATEWAY_URL, marker)).toBe(0);
+  expect(ideas.slice(0, 3).map((i) => i.image_url)).toEqual([listAmazon.image, listEtsy.image, null]);
+  expect(await calls(FAKE_GATEWAY_URL, marker)).toBeGreaterThan(0);
 
   await photos(page);
   await signIn(page, b.creds);
   await page.goto(`/rounds/${roundId}`);
   await expect(page.getByRole("heading", { name: "On their list" })).toBeVisible();
-  expect(await page.getByRole("checkbox").evaluateAll((boxes) => boxes.map((b) => b.getAttribute("aria-label")))).toEqual([
-    listAmazon.title,
-    listEtsy.title,
-    "Enamel camp mug",
-  ]);
+  const boxes = await page.getByRole("checkbox").evaluateAll((boxes) => boxes.map((b) => b.getAttribute("aria-label")));
+  expect(boxes.slice(0, 3)).toEqual([listAmazon.title, listEtsy.title, "Enamel camp mug"]);
+  expect(boxes).toHaveLength(ideas.length);
   const card = (title: string) => page.locator("label").filter({ has: page.getByRole("checkbox", { name: title }) });
   await expect(card("Enamel camp mug")).toContainText("Price from their list");
   await expect(card(listAmazon.title)).not.toContainText("Price from their list");

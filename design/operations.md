@@ -970,8 +970,9 @@ The engine finds gift ideas for a round and on demand (a person's Gift ideas scr
 | `amazon_free_shipping_from_cents` | 3500 | Below this price, an Amazon lookup's free shipping isn't believed (ALL-29). `0` switches the estimate off |
 | `amazon_shipping_estimate_cents` | 699 | What's counted instead; shows as `gift_ideas.est_shipping_cents` on new ideas |
 | `idea_run_estimate_cents` | 40 | The usual cost shown in the money notice |
-| `idea_list_lookups_max` | 10 | The most Zinc lookups of a person's list gifts in one run (ALL-29, T82). The list pass also stops once `idea_keep_max` qualify |
-| `idea_list_min` | 3 | With this many list gifts qualifying the AI brainstorm doesn't run; fewer and it adds ideas up to `idea_keep_max` (ALL-29, T82) |
+| `idea_list_lookups_max` | 10 | The most Zinc lookups of a person's list gifts in one run (ALL-29, T82). The list pass also stops once `idea_list_keep_max` qualify |
+| `idea_list_keep_max` | 3 | The most list gifts one run keeps; AI ideas fill the rest of `idea_keep_max`, and no list lookup is made past it (ALL-194, T105). Set it to `idea_keep_max` (5) to turn the cap off, which brings back T82's rule. Below 1 keeps no list gifts |
+| `idea_list_min` | 3 | With the cap off only: with this many list gifts qualifying the AI brainstorm doesn't run; fewer and it adds ideas up to `idea_keep_max` (ALL-29, T82) |
 | `idea_run_max_cents` | 100 | The most one run may spend (AI plus Zinc), shown in the notice. A run stops resolving at this figure and skips ranking if its worst case wouldn't fit (`stopped: cost_cap`) |
 | `idea_round_runs_max` | 2 | Runs a round may use before it stops and emails the buyer. A new fact allows one more. A run that found nothing (`none`) is never repeated without a newer fact, even with runs left |
 | `restore_rejected_ideas_enabled` | 1 | 1 = when "None of these" brings nothing new and no search is left, the rejected ideas come back. 0 = the no-ideas email goes instead. Set it with SQL on that environment's database, no deploy needed |

@@ -158,6 +158,7 @@ One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 - **Track it link in emails (owner, 2026-11-28):** only the round screen shows "Track it" today (`trackingLink` in `packages/core/src/tracking.ts`); the shipped and delivery emails could carry it too. Wait for Zinc's answer on Amazon orders first: the loaf pan's link used a different number (17track ZPYAA…) from its tracking number (TBA…), so we don't yet know which link is right to send customers.
 - Amazon affiliate link on "buy it yourself" for list gifts only, so people keep Prime and rewards; the concierge stays buy-through-us only, since its idea runs cost us (owner, 2026-11-29).
 - A Vercel log drain to keep app events longer than runtime-log retention; wait until real card orders are flowing (owner, 2026-11-29).
+- **Fewer AI candidates when only a few slots are open (ALL-194 review, 2026-11-29):** with the list cap, a long-list round brainstorms 8 candidates (up to 16 Zinc lookups) to fill 2 slots; asking for fewer when fewer slots are open would cut that cost.
 
 ## A common thread
 
