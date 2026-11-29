@@ -14,6 +14,7 @@ The written source for where the platform is headed and how it reaches people. T
 
 - Each product works on its own and gets better with the others. Gift Concierge stays an isolated service that can be used alongside the list app or without it (D31).
 - Competitive research shows wishlist apps are crowded and mostly earn from affiliate links. A list on its own isn't the edge. Connecting it to the concierge is.
+- **Brand idea: enterprise gifting for everyone, and "we're in this together"** (planning decision 68). Companies pay platforms like Snappy and Goody to remember dates and send gifts automatically. GiftsAF gives the same power to one person and their own people. "Together" is a tone, not ownership: open, honest pricing (every fee shown), and visibly listening, so feature requests and bugs get a quick, real answer.
 
 ## 2. Roadmap
 
@@ -140,3 +141,4 @@ One number per handoff: scans per item; scans that become a paid gift; scanners 
 3. ~~**Where the list app's code lives?**~~ **Decided 2026-10-25 (T19):** it moves into the gifts-af platform repo when Jim and the owner are ready, keeping its history. **Step 1 done 2026-10-25:** the list app's repo moved to [gifts-af/GiftsAF](https://github.com/gifts-af/GiftsAF). It's built with the same stack, so **step 2 makes it the base of the one platform app (T20)** (ALL-15).
 4. **After the concierge MVP, what's first:** its public launch, or connecting it to lists?
 5. **Scan-to-gift timing:** it's the front door for go-to-market but last on the product roadmap. Should a small first version come right after the concierge MVP?
+6. ~~**What does "own together with our users" mean?**~~ **Decided 2026-11-29 (planning decision 68):** not literal ownership. It means open, honest pricing and responsiveness to features and bugs: "we're in this together".

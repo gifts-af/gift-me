@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALL-193 open concierge</title>
+<style>
+:root{
+  --background:#ffffff;--foreground:#18181b;--card:#ffffff;--muted:#f4f4f5;--muted-foreground:#71717a;
+  --border:#e4e4e7;--input:#e4e4e7;--primary:#0f766e;--primary-foreground:#ffffff;--accent:#f0fdfa;--accent-foreground:#0f766e;
+  --secondary:#f4f4f5;--destructive:#b91c1c;--success:#15803d;--warning:#b45309;--warning-soft:#fffbeb;
+  --outline:#a1a1aa;--page:#f4f4f5;--frame:#d4d4d8;--doc:#52525b;
+}
+:root[data-theme="dark"],.dk{
+  --background:#09090b;--foreground:#fafafa;--card:#18181b;--muted:#27272a;--muted-foreground:#a1a1aa;
+  --border:#27272a;--input:#3f3f46;--primary:#2dd4bf;--primary-foreground:#042f2e;--accent:#042f2e;--accent-foreground:#5eead4;
+  --secondary:#27272a;--destructive:#f87171;--success:#4ade80;--warning:#fbbf24;--warning-soft:#2a1f05;
+  --outline:#71717a;--frame:#3f3f46;
+}
+.dk{color:var(--foreground)}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--page);color:var(--foreground);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:24px 16px 64px}
+.wrap{max-width:1240px;margin:0 auto}
+h1.doc{font-size:24px;margin:0 0 4px}
+.lede{color:var(--doc);margin:0 0 16px;max-width:820px}
+h2.part{font-size:19px;margin:40px 0 4px}
+.part-note{color:var(--doc);margin:0 0 16px;max-width:820px;font-size:15px}
+.ask{background:var(--card);border:2px solid var(--primary);border-radius:16px;padding:16px 20px;max-width:820px;margin:0 0 20px}
+.ask h2{margin:0 0 8px;font-size:18px}
+.ask ol{margin:0;padding-left:22px}
+.ask li{margin:8px 0}
+.ask .pick{color:var(--accent-foreground);background:var(--accent);border-radius:6px;padding:1px 6px;font-weight:600;font-size:14px}
+.toggle{position:sticky;top:8px;z-index:5;float:right;font:600 14px system-ui;border:1px solid var(--outline);background:var(--card);color:var(--foreground);border-radius:999px;padding:8px 14px;cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.state{width:375px;max-width:100%}
+.label{font:600 12px system-ui;color:var(--primary);text-transform:uppercase;letter-spacing:.05em;margin:0 0 2px}
+.when{font-size:14px;color:var(--doc);margin:0 0 10px;min-height:42px}
+.ac{display:inline-block;font:600 11px system-ui;border:1px solid var(--outline);border-radius:999px;padding:0 7px;margin-left:4px;color:var(--doc);vertical-align:1px}
+.phone{background:var(--background);border:1px solid var(--frame);border-radius:28px;overflow:hidden;color:var(--foreground)}
+.desk{background:var(--background);border:1px solid var(--frame);border-radius:12px;overflow:hidden;width:100%;max-width:1000px;color:var(--foreground)}
+.chrome{height:30px;background:var(--muted);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:6px;padding:0 12px}
+.chrome i{width:10px;height:10px;border-radius:50%;background:var(--outline);display:block}
+.chrome span{margin-left:12px;font-size:12px;color:var(--muted-foreground);background:var(--background);border-radius:6px;padding:2px 10px}
+.bar{display:flex;align-items:center;justify-content:space-between;height:52px;padding:0 14px;border-bottom:1px solid var(--border)}
+.logo{display:inline-flex;align-items:center;gap:2px;font-weight:900;letter-spacing:-.02em;font-size:19px}
+.logo svg{height:1.2em;width:1.94em;overflow:visible}
+.tabs{display:flex;gap:16px;font-size:14px;color:var(--muted-foreground);align-items:center}
+.tabs b{color:var(--foreground)}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--muted);display:inline-block}
+.sun{width:32px;height:32px;border-radius:50%;border:1px solid var(--outline);display:inline-flex;align-items:center;justify-content:center;font-size:15px}
+.body{padding:16px;display:flex;flex-direction:column;gap:12px}
+.desk .body{max-width:640px;margin:0 auto;padding:28px 16px 36px}
+.back{font-size:15px;color:var(--primary);text-decoration:underline;text-underline-offset:3px}
+.title{font-size:22px;font-weight:700;margin:0;text-wrap:balance}
+.sec{font-size:17px;font-weight:600;margin:8px 0 0}
+.box{border:1px solid var(--border);border-radius:12px;padding:12px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:12px;font-weight:600;font-size:16px;padding:0 16px;text-align:center}
+.btn.primary{background:var(--primary);color:var(--primary-foreground);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.btn.outline{border:1.5px solid var(--outline);color:var(--foreground);background:var(--background)}
+.btn.secondary{background:var(--secondary);color:var(--foreground);border:1.5px solid var(--outline)}
+.btn.danger{border:1.5px solid var(--destructive);color:var(--destructive);background:var(--background)}
+.btn.sm{min-height:44px;font-size:15px;border-radius:10px}
+.btn svg{width:18px;height:18px}
+.link{align-self:center;color:var(--primary);font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:3px;padding:10px 0}
+.small{font-size:13px;color:var(--muted-foreground);margin:0;text-wrap:pretty}
+.cta{border:1px solid var(--border);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.cta h3{margin:0;font-size:17px;text-wrap:balance}
+.cta p{margin:0;font-size:15px;color:var(--muted-foreground);text-wrap:pretty}
+.cta .btn{align-self:flex-start}
+.ok{border-radius:12px;padding:12px;background:var(--accent);color:var(--accent-foreground);font-size:15px;display:flex;gap:10px;align-items:flex-start}
+.ok .tick{width:22px;height:22px;border-radius:50%;background:var(--primary);color:var(--primary-foreground);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.status{border:1px solid var(--border);border-radius:12px;padding:12px;font-size:15px}
+.status b{display:block;margin-bottom:2px}
+.you{display:flex;gap:12px;align-items:center;border:1px solid var(--border);border-radius:12px;padding:12px}
+.you .t{font-size:15px;font-weight:600}
+.you .s{font-size:13px;color:var(--muted-foreground)}
+.pp{display:flex;gap:12px;align-items:center;border:1px solid var(--border);border-radius:12px;padding:12px}
+.pp + .pp{margin-top:-4px}
+.init{width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--accent-foreground);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.pp .t{font-size:15px;font-weight:600}
+.pp .s{font-size:13px;color:var(--muted-foreground)}
+.list{border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.rowbtn{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:48px;padding:0 12px;font-size:15px}
+.rowbtn + .rowbtn{border-top:1px solid var(--border)}
+.rowbtn .k{color:var(--muted-foreground);text-align:right}
+.rowbtn .add{color:var(--primary);text-decoration:underline;text-underline-offset:3px;font-weight:600}
+.rowbtn .chev:after{content:" ›";color:var(--muted-foreground);font-size:18px}
+.grp{font-size:13px;font-weight:600;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:.04em;margin:8px 0 -4px}
+.hero h2{font-size:34px;font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0}
+.hero p{margin:0;font-size:16px;color:var(--muted-foreground);text-wrap:pretty}
+.callout{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:14px;align-self:flex-start}
+.callout b{font-size:12px;color:var(--accent-foreground);background:var(--accent);border-radius:999px;padding:1px 8px}
+.signin{align-self:center;font-size:14px;color:var(--muted-foreground);text-decoration:underline;text-underline-offset:3px;min-height:44px;display:flex;align-items:center}
+.points{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}
+.points b{display:block;font-size:16px}
+.points span{font-size:15px;color:var(--muted-foreground)}
+.dim{background:rgba(9,9,11,.45);padding:170px 16px 40px}
+.dialog{background:var(--card);border-radius:16px;padding:18px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+.dialog h3{margin:0;font-size:19px}
+.dialog p{margin:0;font-size:15px;color:var(--muted-foreground)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cardline{display:flex;align-items:center;gap:12px}
+.brand{font:800 12px/1 system-ui;letter-spacing:.04em;border:1px solid var(--border);border-radius:6px;padding:7px 8px;background:var(--muted);color:var(--foreground)}
+.desk .cols{display:grid;grid-template-columns:1.1fr .9fr;gap:32px;align-items:center;max-width:1000px;margin:0 auto;padding:48px 32px}
+.preview{border:1px solid var(--border);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px;background:var(--card)}
+.preview .r{display:flex;justify-content:space-between;border:1px solid var(--border);border-radius:10px;padding:10px;font-size:14px}
+.code{font-family:ui-monospace,Consolas,monospace;font-size:13px;background:var(--muted);border-radius:6px;padding:1px 6px}
+.flow{background:var(--card);border:1px solid var(--frame);border-radius:16px;padding:16px 18px;max-width:820px}
+.flow table{border-collapse:collapse;width:100%;font-size:14px}
+.flow td,.flow th{border-top:1px solid var(--border);padding:8px 6px;text-align:left;vertical-align:top}
+.flow th{color:var(--doc);font-weight:600}
+@media (max-width:700px){.desk .cols{grid-template-columns:1fr;padding:20px 16px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- The GiftsAF gift tag: TAG_WITH_HEART, AF and AF_ON_TAG from apps/web/lib/logo-art.ts -->
+  <symbol id="tag" viewBox="-4 -6 84 52" overflow="visible">
+    <g transform="rotate(-8 38 20)">
+      <path fill="#facc15" fill-rule="evenodd" d="M18 0 H72 Q76 0 76 4 V36 Q76 40 72 40 H18 L0 20 Z M13 24.1 C9.4 21.4 8.5 19.6 8.5 18.52 C8.5 17.08 9.58 16 10.84 16 C11.74 16 12.55 16.54 13 17.26 C13.45 16.54 14.26 16 15.16 16 C16.42 16 17.5 17.08 17.5 18.52 C17.5 19.6 16.6 21.4 13 24.1 Z"/>
+      <path fill="#18181b" fill-rule="evenodd" transform="translate(24.6 7.6) scale(0.95)" d="M0 26 L9 0 H16 L25 26 H18 L16.5 21 H8.5 L7 26 Z M10.2 15.5 H14.8 L12.5 8 Z M28 0 H45 V5.5 H35 V10.5 H43 V16 H35 V26 H28 Z"/>
+    </g>
+  </symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
+</svg>
+
+<div class="wrap">
+<button class="toggle" type="button" id="theme">Switch to dark</button>
+<h1 class="doc">ALL-193: the concierge opens to everyone</h1>
+<p class="lede">Mock-ups for the spec in <code>design/plans/ALL-193-open-concierge.md</code>. Phone frames at 375 px, dark copies of the main screens beside them, and the home page and Give on a computer. The button at the top right switches every frame. Everyone gets the concierge; a saved card turns on gift ideas, rounds and buying, and removing the last card turns them off. No new emails.</p>
+
+<section class="ask" aria-labelledby="ask-h">
+  <h2 id="ask-h">Questions for you</h2>
+  <ol>
+    <li><b>Do these screens look right to build?</b> Home, tour, Give, the person page, Gift ideas and Settings (parts 1 to 5). <span class="pick">My pick: yes</span></li>
+    <li><b>Cap "Suggest ideas" at 3 a day per account?</b> On-demand runs (about 40¢ each) aren't in the app-wide daily limit, so a stranger with a free-to-save card could tap it all day. <span class="pick">My pick: yes, 3</span></li>
+    <li><b>Also cap round idea runs per account?</b> One account can use the whole day's 5. <span class="pick">My pick: not yet; raise the 5 if real buyers wait</span></li>
+    <li><b>A short terms page before we open?</b> Stripe's page has no terms link yet, and strangers will be saving cards. <span class="pick">My pick: yes, before switching on</span></li>
+    <li><b>Keep $25 in the Zinc wallet, alert at $5?</b> It pays every 1¢ lookup; at $0 idea runs fail. <span class="pick">My pick: yes</span></li>
+    <li><b>File caps of 100 without a card, 500 with one?</b> Everyone has the concierge now, and captures are never pruned. <span class="pick">My pick: yes</span></li>
+    <li><b>Card page visits capped at 5 per account and 50 in all a day?</b> Against card testing, since Radar is off. <span class="pick">My pick: yes</span></li>
+    <li><b>Email past requesters by hand?</b> Today that's one person (Dylan). <span class="pick">My pick: yes, by hand</span></li>
+  </ol>
+</section>
+
+<div class="flow">
+  <table>
+    <tr><th>Where</th><th>Today (ALL-179)</th><th>After</th></tr>
+    <tr><td>Home and tour</td><td>Request concierge access</td><td><b>Get started free</b>, to sign-up, then Give</td></tr>
+    <tr><td>Give, person page, Gift ideas</td><td>The pitch and a request card without access</td><td>The concierge for everyone, with <b>Add a card to start getting gift ideas</b> until a card is saved</td></tr>
+    <tr><td>Settings</td><td>Concierge groups hidden without access</td><td>Shown for everyone; Paying for gifts reads "No card · Add a card"</td></tr>
+    <tr><td><span class="code">/request-access</span></td><td>The request form</td><td>Redirects: Give when signed in, sign-up when not</td></tr>
+  </table>
+</div>
+
+<!-- ============ 1. HOME ============ -->
+<h2 class="part">1 · Home page, signed out</h2>
+<p class="part-note">The concierge section's second button becomes <b>Get started free</b>, and "Where we're heading:" goes, because it's here now. <span class="ac">AC-13</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">1a · Phone, light</p>
+  <p class="when">The concierge section, under the list hero (unchanged, not shown).</p>
+  <div class="phone" id="home">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="sun" aria-label="Theme">☀</span></div>
+    <div class="body hero">
+      <span class="callout"><b>Reminder</b>🎂 Mom's birthday is Saturday 👀</span>
+      <h2>Gifting, handled AF.</h2>
+      <p>We remember the dates, find the gift, and ship it. You just tap yes.</p>
+      <p style="font-size:15px">Free to set up. Add a card when you want gift ideas. Nothing is bought without your yes.</p>
+      <a class="btn primary">Take the tour</a>
+      <a class="btn secondary">Get started free</a>
+      <a class="signin">Already have an account? Sign in</a>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">1b · Phone, dark</p>
+  <p class="when">Same section in the dark theme.</p>
+  <div class="phone dk" data-copy="home"></div>
+</div>
+<div class="state">
+  <p class="label">1c · The tour's last screen</p>
+  <p class="when">"A few at a time" goes. Same two choices as the home page. <span class="ac">AC-13</span></p>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="sun" aria-label="Theme">☀</span></div>
+    <div class="body">
+      <p class="title">That's the concierge</p>
+      <p class="small" style="font-size:15px">It's free to set up, and your list and your people are free. Add a card when you want gift ideas; nothing is bought without your yes.</p>
+      <a class="btn primary">Get started free</a>
+      <a class="link">Just want the list? Start it free</a>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="row" style="margin-top:28px">
+<div style="flex:1 1 100%">
+  <p class="label">1d · Computer</p>
+  <p class="when" style="min-height:0">Buttons side by side; the pick preview on the right as today.</p>
+  <div class="desk">
+    <div class="chrome"><i></i><i></i><i></i><span>giftsaf.com</span></div>
+    <div class="bar" style="padding:0 24px"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="sun" aria-label="Theme">☀</span></div>
+    <div class="cols">
+      <div class="hero" style="display:flex;flex-direction:column;gap:14px">
+        <span class="callout"><b>Reminder</b>🎂 Mom's birthday is Saturday 👀</span>
+        <h2 style="font-size:52px">Gifting, handled AF.</h2>
+        <p style="font-size:18px">We remember the dates, find the gift, and ship it. You just tap yes.</p>
+        <p>Free to set up. Add a card when you want gift ideas. Nothing is bought without your yes.</p>
+        <div style="display:flex;gap:12px"><a class="btn primary">Take the tour</a><a class="btn secondary">Get started free</a></div>
+        <a class="signin" style="align-self:flex-start">Already have an account? Sign in</a>
+      </div>
+      <div class="preview" aria-label="Picture of the pick screen"><b>Mom's birthday</b><span class="small">Pick by Mar 5</span><div class="r"><span>Le Creuset mug set</span><b>$42</b></div><div class="r"><span>Pottery class voucher</span><b>$55</b></div><div class="r"><span>Cold brew kit</span><b>$29</b></div></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ============ 2. GIVE ============ -->
+<h2 class="part">2 · Give</h2>
+<p class="part-note">One card at the top until a card is saved. It's the screen's only teal button. People, You and Gifts in progress are as today. <span class="ac">AC-1</span><span class="ac">AC-5</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">2a · New account, no card</p>
+  <p class="when">Where a new sign-up lands. "Add a card" opens Stripe's card page and comes back here.</p>
+  <div class="phone" id="give">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <div class="cta">
+        <h3>Add a card to start getting gift ideas</h3>
+        <p>Saving a card buys nothing. We'll find ideas for your people's upcoming occasions, and you approve every gift.</p>
+        <a class="btn primary"><svg><use href="#lock"/></svg>Add a card</a>
+      </div>
+      <div class="you"><span class="init">A</span><span><span class="t">You</span><br><span class="s">Your list · 4 gifts</span></span></div>
+      <p class="sec">People</p>
+      <div class="pp"><span class="init">J</span><span><span class="t">Jennifer</span><br><span class="s">Christmas, Fri, Dec 25 · Her own list</span></span></div>
+      <div class="pp"><span class="init">D</span><span><span class="t">Dad</span><br><span class="s">Birthday, Jan 14 · No list linked</span></span></div>
+      <a class="btn outline">Add someone you buy for</a>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">2b · Dark</p>
+  <p class="when">Same screen in the dark theme.</p>
+  <div class="phone dk" data-copy="give"></div>
+</div>
+<div class="state">
+  <p class="label">2c · Back from Stripe, card saved</p>
+  <p class="when">Shown once, then the card is gone for good. No phone is asked for until the first Buy. Rounds that are due start on the next daily look (7 a.m. ET). <span class="ac">AC-5</span></p>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <div class="ok" role="status"><span class="tick">✓</span><span><b>Card saved</b><br>We'll email you gift ideas ahead of your people's occasions. Nothing is bought until you say so.</span></div>
+      <div class="you"><span class="init">A</span><span><span class="t">You</span><br><span class="s">Your list · 4 gifts</span></span></div>
+      <p class="sec">People</p>
+      <div class="pp"><span class="init">J</span><span><span class="t">Jennifer</span><br><span class="s">Christmas, Fri, Dec 25 · Her own list</span></span></div>
+      <div class="pp"><span class="init">D</span><span><span class="t">Dad</span><br><span class="s">Birthday, Jan 14 · No list linked</span></span></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="row" style="margin-top:28px">
+<div class="state">
+  <p class="label">2d · Card payments paused</p>
+  <p class="when"><code>connect_enabled</code> = 0: no Add a card anywhere (ALL-98), so the card just says so.</p>
+  <div class="phone">
+    <div class="body">
+      <div class="status" role="status"><b>Gift ideas are paused right now</b>We'll email you when you can add a card. Your people and lists work as usual.</div>
+      <div class="you"><span class="init">A</span><span><span class="t">You</span><br><span class="s">Your list · 4 gifts</span></span></div>
+    </div>
+  </div>
+</div>
+<div style="flex:1 1 560px;max-width:1000px">
+  <p class="label">2e · Computer</p>
+  <p class="when" style="min-height:0">The centred column, button under the text.</p>
+  <div class="desk">
+    <div class="chrome"><i></i><i></i><i></i><span>giftsaf.com/give</span></div>
+    <div class="bar" style="padding:0 24px"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body" data-copy-body="give"></div>
+  </div>
+</div>
+</div>
+
+<!-- ============ 3. PERSON ============ -->
+<h2 class="part">3 · A person's page and Gift ideas</h2>
+<p class="part-note">Without a card, the person page has one row where Gifts in progress would be, and Gift ideas swaps its "not available on your account" line for the same prompt. <span class="ac">AC-4</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">3a · Jennifer's page, no card</p>
+  <p class="when">Add a card comes back to this page.</p>
+  <div class="phone" id="person">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <a class="back">‹ Give</a>
+      <p class="title">Jennifer</p>
+      <p class="small">Sister · Christmas, Fri, Dec 25 · Her own list</p>
+      <div class="cta">
+        <h3>Add a card to start gift ideas for Jennifer</h3>
+        <p>Saving a card buys nothing. You'll get ideas before Christmas and approve every gift.</p>
+        <a class="btn primary"><svg><use href="#lock"/></svg>Add a card</a>
+      </div>
+      <div class="list">
+        <div class="rowbtn"><span>What we know</span><span class="k chev">8 facts</span></div>
+        <div class="rowbtn"><span>About Jennifer</span><span class="k chev">Sister</span></div>
+        <div class="rowbtn"><span>Occasions</span><span class="k chev">Christmas, Birthday</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">3b · Dark</p>
+  <p class="when">Same screen in the dark theme.</p>
+  <div class="phone dk" data-copy="person"></div>
+</div>
+<div class="state">
+  <p class="label">3c · Gift ideas, no card</p>
+  <p class="when">In place of Suggest ideas and its money notice.</p>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <a class="back">‹ Jennifer</a>
+      <p class="title">Gift ideas</p>
+      <div class="cta">
+        <h3>Add a card to get gift ideas</h3>
+        <p>Saving a card buys nothing. Then you can ask for ideas here any time.</p>
+        <a class="btn primary"><svg><use href="#lock"/></svg>Add a card</a>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ============ 4. SETTINGS ============ -->
+<h2 class="part">4 · Settings</h2>
+<p class="part-note">The concierge groups ALL-179 hid now show for everyone. Removing the last card asks first, and says what stops. <span class="ac">AC-8</span><span class="ac">AC-14</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">4a · No card</p>
+  <p class="when">"Add a card" is a teal link on the row, so it reads as tappable.</p>
+  <div class="phone" id="settings">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <p class="title">Settings</p>
+      <p class="grp">Gift concierge</p>
+      <div class="list">
+        <div class="rowbtn"><span>Reminders</span><span class="k chev">Email</span></div>
+        <div class="rowbtn"><span>Gift ideas</span><span class="k chev">Up to 25% over budget</span></div>
+        <div class="rowbtn"><span>Paying for gifts</span><span class="k">No card · <span class="add">Add a card</span></span></div>
+      </div>
+      <p class="small">Gift ideas and reminders start once you add a card.</p>
+      <p class="grp">Account</p>
+      <div class="list"><div class="rowbtn"><span>Your name</span><span class="k chev">Aaron</span></div><div class="rowbtn"><span>Your address</span><span class="k chev">Added</span></div></div>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">4b · Paying for gifts, card saved</p>
+  <p class="when">As ALL-98 built it, with one more line saying what the card turns on.</p>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <a class="back">‹ Settings</a>
+      <p class="title">Paying for gifts</p>
+      <div class="box cardline"><span class="brand">VISA</span><span><b>Visa ending 4242</b><br><span class="small">Charged only when you buy a gift.</span></span></div>
+      <p class="small">Your card turns on gift ideas and reminders for your people.</p>
+      <div class="two"><a class="btn outline">Replace</a><a class="btn danger">Remove</a></div>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">4c · Removing the card</p>
+  <p class="when">The second line shows only when an approved gift is waiting to be ordered. Still refused while a gift is being sent (T101). <span class="ac">AC-6</span><span class="ac">AC-8</span></p>
+  <div class="phone">
+    <div class="dim">
+      <div class="dialog" role="dialog">
+        <h3>Remove your card?</h3>
+        <p>Gift ideas and reminders stop until you add one. Gifts on their way still arrive.</p>
+        <p>1 approved gift that hasn't been ordered yet will need a card again.</p>
+        <div class="two"><a class="btn danger">Remove card</a><a class="btn outline">Keep it</a></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="row" style="margin-top:28px">
+<div class="state">
+  <p class="label">4d · Settings, dark</p>
+  <p class="when">4a in the dark theme.</p>
+  <div class="phone dk" data-copy="settings"></div>
+</div>
+</div>
+
+<!-- ============ 5. OFF SWITCH ============ -->
+<h2 class="part">5 · The off switch</h2>
+<p class="part-note"><code>concierge_open</code> = 0 stops letting new people in. Anyone with a card, or let in by hand, carries on untouched. Someone without either sees a closed card, with no form; their people and lists stay free. The home page's button reads <b>Start a list free</b>. <span class="ac">AC-13</span><span class="ac">AC-19</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">5a · Give, switched off, no card</p>
+  <p class="when">People and You work as usual; only the concierge parts are closed.</p>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <div class="status" role="status"><b>The concierge isn't taking new people right now</b>Your people and lists are free as always.</div>
+      <div class="you"><span class="init">A</span><span><span class="t">You</span><br><span class="s">Your list · 4 gifts</span></span></div>
+      <p class="sec">People</p>
+      <div class="pp"><span class="init">J</span><span><span class="t">Jennifer</span><br><span class="s">Christmas, Fri, Dec 25 · Her own list</span></span></div>
+      <a class="btn outline">Add someone you buy for</a>
+    </div>
+  </div>
+</div>
+</div>
+
+</div>
+<script>
+(function(){
+  document.querySelectorAll('[data-copy]').forEach(function(el){el.innerHTML=document.getElementById(el.getAttribute('data-copy')).innerHTML});
+  document.querySelectorAll('[data-copy-body]').forEach(function(el){
+    el.innerHTML=document.getElementById(el.getAttribute('data-copy-body')).querySelector('.body').innerHTML;
+  });
+  var root=document.documentElement,btn=document.getElementById('theme');
+  var dark=false;
+  function set(d){dark=d;root.setAttribute('data-theme',d?'dark':'light');btn.textContent=d?'Switch to light':'Switch to dark'}
+  set(false);
+  btn.addEventListener('click',function(){set(!dark)});
+})();
+</script>
+</body>
+</html>
