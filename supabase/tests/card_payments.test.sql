@@ -168,14 +168,16 @@ select throws_ok(format('select tests.cp_approve(%L, jsonb_build_array(tests.cp_
 select is((select count(*)::int from concierge.orders where round_id = :'r2'), 0, 'and nothing is written');
 update concierge.accounts set stripe_payment_method_id = 'pm_1' where user_id = :'u';
 
--- A wallet buyer, and a buyer with no account row, approve as before (case 11, 13).
+-- A wallet buyer approves as before (case 11). A buyer with no account row is a card buyer,
+-- as a new row would be, so with no card nothing is bought (case 13, revised).
 select tests.cp_round(:'w') as rw \gset
 select is(tests.cp_approve_all(:'rw'), 1, 'a wallet buyer approves');
 select is((select funding_mode || '/' || fee_cents || '/' || coalesce(max_charge_cents::text, '-') from tests.cp_order(:'rw')),
           'zinc_wallet/100/-', 'a wallet order is as before: the sent fee, no card columns');
 select tests.cp_round(:'other') as ro \gset
-select is(tests.cp_approve_all(:'ro'), 1, 'a buyer with no account row approves');
-select is((select funding_mode from tests.cp_order(:'ro')), 'zinc_wallet', 'and pays by wallet, as before');
+select throws_ok(format('select tests.cp_approve_all(%L)', :'ro'),
+  'P0001', 'approve_round: no_card', 'a buyer with no account row approves as a card buyer: no card, no approval');
+select is((select count(*)::int from concierge.orders where round_id = :'ro'), 0, 'and nothing is written');
 
 -- A card order can't be written without its fees.
 select throws_ok(format($$insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)

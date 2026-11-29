@@ -1,5 +1,6 @@
-// People are free, and the concierge spends only on accounts with paid features. The real tick,
-// candidates query and idea-run and cost records against the local database (E5). Generating ideas
+// People are free, and the concierge spends only on accounts with paid features: a saved card, or
+// the admin flag. The real tick, candidates query and idea-run and cost records against the local
+// database (E5). Generating ideas
 // is a stand-in that saves one gift, and the email channel is faked. Skipped when the stack isn't
 // running.
 import { randomUUID } from "node:crypto";
@@ -36,6 +37,8 @@ describe.skipIf(!stack)("a free account at the daily tick (real local database)"
     idea_rounds_per_tick: 5,
     idea_round_runs_per_day: 100_000,
     cost_tracking_enabled: 1,
+    // Everyone has access; only the card turns spending on.
+    concierge_open: 1,
   };
   const set = (key: string, value: string) => pg.query("update concierge.app_settings set value = $2 where key = $1", [key, value]);
 
@@ -64,6 +67,10 @@ describe.skipIf(!stack)("a free account at the daily tick (real local database)"
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [userId, `free-account-${userId}@example.test`],
     );
+    await newPerson(userId);
+    return userId;
+  }
+  async function newPerson(userId: string): Promise<string> {
     const person = await pg.query(
       `insert into public.people (user_id, name, relationship, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
        values ($1, 'Odalys', 'friend', 'Odalys', 'Rivera', '12 Oak St', 'Dayton', 'OH', '45402', 'US') returning id`,
@@ -81,10 +88,17 @@ describe.skipIf(!stack)("a free account at the daily tick (real local database)"
       birthday.getUTCMonth() + 1,
       birthday.getUTCDate(),
     ]);
-    return userId;
+    return personId;
   }
-  const pay = (userId: string) =>
-    pg.query("insert into concierge.accounts (user_id, paid_features) values ($1, true) on conflict (user_id) do update set paid_features = true", [userId]);
+  /** A card saved on Stripe's page, as save_card leaves it, on the card path. */
+  const saveCard = (userId: string) =>
+    pg.query(
+      `insert into concierge.accounts (user_id, funding_mode, stripe_customer_id, stripe_payment_method_id) values ($1::uuid, 'connect', 'cus_' || $1::text, 'pm_' || $1::text)
+       on conflict (user_id) do update set funding_mode = 'connect', stripe_customer_id = excluded.stripe_customer_id,
+                                           stripe_payment_method_id = excluded.stripe_payment_method_id`,
+      [userId],
+    );
+  const removeCard = (userId: string) => pg.query("update concierge.accounts set stripe_payment_method_id = null where user_id = $1", [userId]);
 
   /** The real store and queries, showing only these users' rows, since the tick reads everyone's. */
   function onlyOurs(store: RoundStore): RoundStore {
@@ -142,27 +156,49 @@ describe.skipIf(!stack)("a free account at the daily tick (real local database)"
     };
   }
 
-  it("AC-20: the paid account's person gets a round; a free one's gets nothing, asked for access or not, until it's paid", async () => {
-    const paid = await newUser();
-    const free = await newUser();
-    // Someone who asked for access has an account row, not paid for.
-    const asked = await newUser();
-    await pg.query("insert into concierge.accounts (user_id, paid_features, access_requested_at) values ($1, false, now())", [asked]);
-    await pay(paid);
+  it("AC-3: an account with access and a saved card gets a round; one without a card gets nothing, flag or not, until it saves one", async () => {
+    const card = await newUser();
+    const noCard = await newUser();
+    // Let in by the old per-account flag, with no card.
+    const flagged = await newUser();
+    await pg.query("insert into concierge.accounts (user_id, concierge_access) values ($1, true)", [flagged]);
+    await saveCard(card);
     const everything = { rounds: 1, ideaRuns: 1, costEvents: 1, notifications: 1 };
 
     expect(await tick()).toMatchObject({ enabled: true, failed: 0 });
-    expect(await made(paid)).toEqual(everything);
+    expect(await made(card)).toEqual(everything);
     const nothing = { rounds: 0, ideaRuns: 0, costEvents: 0, notifications: 0 };
-    expect(await made(free)).toEqual(nothing);
-    expect(await made(asked)).toEqual(nothing);
+    expect(await made(noCard)).toEqual(nothing);
+    expect(await made(flagged)).toEqual(nothing);
 
-    // They lacked only paid features.
-    await pay(free);
-    await pay(asked);
+    // They lacked only a card.
+    await saveCard(noCard);
+    await saveCard(flagged);
     expect(await tick()).toMatchObject({ enabled: true, failed: 0 });
-    expect(await made(free)).toEqual(everything);
-    expect(await made(asked)).toEqual(everything);
-    expect(await made(paid)).toEqual(everything);
+    expect(await made(noCard)).toEqual(everything);
+    expect(await made(flagged)).toEqual(everything);
+    expect(await made(card)).toEqual(everything);
+  }, 30_000);
+
+  it("AC-7: saving a card again, the next tick makes the round that's due; one that closed in the meantime stays closed", async () => {
+    const userId = await newUser();
+    await saveCard(userId);
+    expect(await tick()).toMatchObject({ enabled: true, failed: 0 });
+    const first = await pg.query("select id from concierge.gift_rounds where user_id = $1", [userId]);
+    expect(first.rows).toHaveLength(1);
+
+    // The card goes; the round closes; another person's occasion comes due.
+    await removeCard(userId);
+    await pg.query("update concierge.gift_rounds set status = 'skipped', closed_at = now() where id = $1", [first.rows[0].id]);
+    await newPerson(userId);
+    expect(await tick()).toMatchObject({ enabled: true, failed: 0 });
+    expect((await made(userId)).rounds).toBe(1);
+
+    await saveCard(userId);
+    expect(await tick()).toMatchObject({ enabled: true, failed: 0 });
+    const rounds = await pg.query("select id, status::text, closed_at is not null as closed from concierge.gift_rounds where user_id = $1", [userId]);
+    expect(rounds.rows).toHaveLength(2);
+    expect(rounds.rows.find((r) => r.id === first.rows[0].id)).toMatchObject({ status: "skipped", closed: true });
+    expect(rounds.rows.find((r) => r.id !== first.rows[0].id)).toBeDefined();
   }, 30_000);
 });
