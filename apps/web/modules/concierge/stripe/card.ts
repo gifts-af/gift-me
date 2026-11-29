@@ -8,6 +8,7 @@ import { errorFields, logEvent } from "@/lib/log";
 import { normalizePhone } from "../zinc/connect";
 import type { DbDeps } from "../zinc/types";
 import { readPayer, type Payer } from "../purchase/payer";
+import { hasPaidFeatures } from "../paid-features";
 import { APP_DOMAIN, APP_NAME } from "@/lib/brand";
 import { EMAIL_LOGO_URL } from "@/lib/email-layout";
 import { StripeError, stripeCall } from "./client";
@@ -157,7 +158,10 @@ async function ownsTarget(d: DbDeps, userId: string, from: Exclude<CardFrom, "se
 }
 
 /**
- * Leaves for Stripe's card page. "off" while connect_enabled isn't 1; "bad_phone" when the
+ * Leaves for Stripe's card page. "off" while connect_enabled isn't 1, and while the concierge isn't
+ * open (concierge_open) to an account without paid features: a saved card turns paid features on,
+ * so until it opens only accounts that already have them (the admin flag, or a card to replace)
+ * may save one, and closing it stops newcomers adding one. "bad_phone" when the
  * account has no phone and `phone` isn't a 10-digit number (Zinc needs one for every order);
  * "not_yours" when the round, ideas or failed order aren't this buyer's.
  */
@@ -166,6 +170,10 @@ export async function startCardSession(
   i: { userId: string; from: CardFrom; phone?: string },
 ): Promise<{ url: string } | "off" | "bad_phone" | "not_yours"> {
   if ((await settingInt(d, "connect_enabled")) !== 1) return "off";
+  if ((await settingInt(d, "concierge_open")) !== 1 && !(await hasPaidFeatures(d.db, i.userId))) {
+    logEvent("card.session_refused", { user_id: i.userId, reason: "closed" });
+    return "off";
+  }
   const account = await readAccount(d, i.userId);
   let phone: string | null = null;
   if (account.buyer_phone === null) {

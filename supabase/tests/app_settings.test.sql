@@ -72,7 +72,8 @@ select set_eq(
     'connect_enabled', 'zinc_fee_cents', 'card_fee_bps', 'card_fee_fixed_cents',
     'fee_part_ai_cents', 'fee_part_running_cents', 'stripe_timeout_ms', 'card_session_minutes', 'fee_label', 'fee_pricing_note',
     'over_max_charge_days', 'card_hold_alert_days',
-    'share_season_name', 'share_season_start', 'share_season_end'
+    'share_season_name', 'share_season_start', 'share_season_end',
+    'concierge_open', 'storage_files_per_paid_account'
   ],
   'every fee, limit, default and schedule setting is seeded'
 );

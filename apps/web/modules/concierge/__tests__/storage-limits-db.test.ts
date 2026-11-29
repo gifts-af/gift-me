@@ -1,6 +1,6 @@
 // What storage takes, proved by real uploads to the real local storage, as a signed-in user and
 // through the app's own stores (E5): each bucket's size ceiling and types, and the cap on files
-// for an account without concierge access. Skipped when the stack isn't running.
+// for an account without the admin flag. Skipped when the stack isn't running.
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { Client } from "pg";
@@ -38,9 +38,9 @@ describe.skipIf(!stack)("storage limits (real local storage)", () => {
   const setting = async (key: string) => Number((await pg.query("select concierge.setting_int($1) as v", [key])).rows[0].v);
   const setCap = (value: string) =>
     pg.query("update concierge.app_settings set value = $1 where key = 'storage_files_per_account'", [value]);
-  const giveAccess = () =>
+  const giveAdminFlag = () =>
     pg.query(
-      "insert into concierge.accounts (user_id, concierge_access) values ($1, true) on conflict (user_id) do update set concierge_access = true",
+      "insert into concierge.accounts (user_id, paid_features) values ($1, true) on conflict (user_id) do update set paid_features = true",
       [user.id],
     );
 
@@ -112,7 +112,7 @@ describe.skipIf(!stack)("storage limits (real local storage)", () => {
       for (const type of [wrong, "text/html", "application/octet-stream"]) expect(await upload(bucket, 1000, type), type).toBe("415");
     });
 
-    it("refuses a file past the cap, however it gets there, and takes it with access", async () => {
+    it("refuses a file past the cap, however it gets there, and takes it with the admin flag", async () => {
       await setCap("2");
       const first = `${user.id}/first`;
       expect(await upload(bucket, 1000, "image/jpeg", { path: first })).toBeNull();
@@ -130,7 +130,7 @@ describe.skipIf(!stack)("storage limits (real local storage)", () => {
       expect(await upload(bucket, 1000, "image/jpeg")).toBeNull();
       expect(await upload(bucket, 1000, "image/jpeg")).toBe("403");
 
-      await giveAccess();
+      await giveAdminFlag();
       expect(await upload(bucket, 1000, "image/jpeg")).toBeNull();
     });
 
@@ -146,19 +146,19 @@ describe.skipIf(!stack)("storage limits (real local storage)", () => {
       expect(await carry("move", other, bucket, path, path)).toBeNull();
     });
 
-    it("gives no signed upload links, which would skip the cap when used, with access or without", async () => {
+    it("gives no signed upload links, which would skip the cap when used, with the admin flag or without", async () => {
       const sign = async () => refusal((await user.db.storage.from(bucket).createSignedUploadUrl(`${user.id}/${randomUUID()}`)).error);
       expect(await sign()).toBe("403");
       expect(await upload(bucket, 1000, "image/jpeg")).toBeNull();
-      await giveAccess();
+      await giveAdminFlag();
       expect(await sign()).toBe("403");
       expect(await upload(bucket, 1000, "image/jpeg")).toBeNull();
     });
 
-    it("keeps to your own folder, with access or without", async () => {
+    it("keeps to your own folder, with the admin flag or without", async () => {
       const path = `${(await newUser()).id}/x`;
       expect(await upload(bucket, 1000, "image/jpeg", { path })).toBe("403");
-      await giveAccess();
+      await giveAdminFlag();
       expect(await upload(bucket, 1000, "image/jpeg", { path })).toBe("403");
     });
   });

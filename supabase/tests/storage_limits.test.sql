@@ -1,5 +1,5 @@
 -- What storage takes: a size ceiling and file types per bucket, and a cap on
--- files per account without concierge access. The uploads themselves are in
+-- files per account without the admin flag (the card's cap is in open_concierge). The uploads themselves are in
 -- storage-limits-db.test.ts.
 begin;
 \ir _helpers.psql
@@ -69,17 +69,17 @@ delete from concierge.app_settings where key = 'storage_files_per_account';
 select tests.act_as(:'a');
 select is(concierge.may_store_file('person-photos'), false, 'no setting, no upload');
 
--- With access there's no cap, and someone else's folder stays closed.
+-- With the admin flag there's no cap, and someone else's folder stays closed.
 select tests.reset_role();
 insert into concierge.app_settings (key, value, description) values ('storage_files_per_account', '2', 'test');
-insert into concierge.accounts (user_id, concierge_access) values (:'a', true);
+insert into concierge.accounts (user_id, paid_features) values (:'a', true);
 select tests.act_as(:'a');
-select is(concierge.may_store_file('person-photos'), true, 'with access there is no cap');
-select lives_ok(format($q$select tests.add_file('person-photos', %L, 'p/3.jpg')$q$, :'a'), 'a photo past the cap, with access');
-select lives_ok(format($q$select tests.add_file('captures', %L, '3.jpg')$q$, :'a'), 'a capture past the cap, with access');
+select is(concierge.may_store_file('person-photos'), true, 'with the admin flag there is no cap');
+select lives_ok(format($q$select tests.add_file('person-photos', %L, 'p/3.jpg')$q$, :'a'), 'a photo past the cap, with the flag');
+select lives_ok(format($q$select tests.add_file('captures', %L, '3.jpg')$q$, :'a'), 'a capture past the cap, with the flag');
 select throws_ok(
   format($q$select tests.add_file('captures', %L, '9.jpg')$q$, :'b'),
-  '42501', null, 'access does not open someone else''s folder'
+  '42501', null, 'the flag does not open someone else''s folder'
 );
 select throws_ok(
   format($q$select tests.add_file('person-photos', %L, 'p/9.jpg')$q$, :'b'),
@@ -87,9 +87,9 @@ select throws_ok(
 );
 
 -- A signed upload link is used later with no check at all, so none is given,
--- with access or without.
+-- with the flag or without.
 select set_config('storage.operation', 'storage.object.sign_upload_url', true);
-select is(concierge.may_store_file('captures'), false, 'no signed upload link, with access');
+select is(concierge.may_store_file('captures'), false, 'no signed upload link, with the flag');
 select tests.act_as(:'b');
 select is(concierge.may_store_file('captures'), false, 'or without');
 select set_config('storage.operation', 'storage.object.upload', true);
@@ -98,7 +98,7 @@ select is(concierge.may_store_file('captures'), true, 'an ordinary upload still 
 
 -- The server (emailed notes) isn't held by the cap.
 select tests.reset_role();
-update concierge.accounts set concierge_access = false where user_id = :'a';
+update concierge.accounts set paid_features = false where user_id = :'a';
 select tests.act_as_server();
 select lives_ok(format($q$select tests.add_file('captures', %L, 'note.gif')$q$, :'a'), 'the server still stores');
 

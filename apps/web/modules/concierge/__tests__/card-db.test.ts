@@ -44,14 +44,15 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
 
   // ─── fixtures ─────────────────────────────────────────────────────────────
 
-  async function newUser(o: { phone?: string | null } = {}): Promise<string> {
+  async function newUser(o: { phone?: string | null; paid?: boolean } = {}): Promise<string> {
     const email = `card-${randomUUID()}@example.test`;
     const { data, error } = await admin!.auth.admin.createUser({ email, password: "local-only-password", email_confirm: true });
     if (error) throw error;
     users.push(data.user.id);
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone) values ($1, 'zinc_wallet', true, $2)", [
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone) values ($1, 'zinc_wallet', $3, $2)", [
       data.user.id,
       o.phone === undefined ? "5555550100" : o.phone,
+      o.paid ?? true,
     ]);
     return data.user.id;
   }
@@ -121,6 +122,36 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
       await pg.query("update concierge.app_settings set value = '1' where key = 'connect_enabled'");
     }
     expect(stripe.requests).toEqual([]);
+  });
+
+  it("AC-19: while the concierge is closed, only an account with paid features may start one, with no Stripe call otherwise", async () => {
+    const setOpen = (v: string) => pg.query("update concierge.app_settings set value = $1 where key = 'concierge_open'", [v]);
+    const openWas = (await pg.query("select value::text as v from concierge.app_settings where key = 'concierge_open'")).rows[0].v as string;
+    const newcomer = await newUser({ paid: false });
+    const flagged = await newUser();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await setOpen("0");
+      expect(await startCardSession(deps(), { userId: newcomer, from: "settings" })).toBe("off");
+      expect(stripe.requests).toEqual([]);
+      const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.includes('"card.session_refused"'));
+      expect(JSON.parse(line!)).toMatchObject({ user_id: newcomer, reason: "closed" });
+      expect(line).not.toMatch(/@|cus_|pm_/);
+
+      // Someone who already has paid features (the admin flag, or a card to replace) still may.
+      expect(await startCardSession(deps(), { userId: flagged, from: "settings" })).toHaveProperty("url");
+      // A saved card on card payments is paid features too: Replace keeps working while closed.
+      await saveCard(flagged);
+      await pg.query("update concierge.accounts set funding_mode = 'connect', paid_features = false where user_id = $1", [flagged]);
+      expect(await startCardSession(deps(), { userId: flagged, from: "settings" })).toHaveProperty("url");
+
+      // Open, anyone may.
+      await setOpen("1");
+      expect(await startCardSession(deps(), { userId: newcomer, from: "settings" })).toHaveProperty("url");
+    } finally {
+      log.mockRestore();
+      await setOpen(openWas);
+    }
   });
 
   it("AC-1, AC-21: creates a customer with our user id only and a card-only setup session", async () => {
