@@ -77,7 +77,8 @@ export default function TermsPage() {
           </p>
           <p>
             We charge your card when we order the gift, and we email you when it&apos;s ordered. If a gift can&apos;t be
-            bought, we don&apos;t charge you, or we refund the whole charge, fee included.
+            bought, we don&apos;t charge you, or we refund the whole charge, fee included. Your bank may show a pending hold
+            for a while; it drops off.
           </p>
           {/* Placeholder: the owner confirms the seller line before card payments are switched on. */}
           <p>

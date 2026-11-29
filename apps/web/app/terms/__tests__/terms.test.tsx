@@ -40,6 +40,11 @@ describe("the terms page", () => {
     expect(document.body).not.toHaveTextContent("We never charge more");
   });
 
+  it("mentions the temporary hold", () => {
+    render(<TermsPage />);
+    expect(section("Buying a gift")).toHaveTextContent("pending hold");
+  });
+
   it("gives the fee in the longer wording, with no commission", () => {
     render(<TermsPage />);
     const fee = section("The fee");
