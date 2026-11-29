@@ -30,6 +30,8 @@ export async function readUnreadCaptures(
   for (const { id } of data) {
     const result = await processCapture(store, extract, recordCost, id);
     if (result.status !== "extracted") failed++;
+    // The day's reads are used up: the rest wait unread for tomorrow too.
+    if (result.reason === "read_limit") break;
   }
   return failed === 0 ? { ok: true } : { ok: false, error: "Couldn't read them. Try again." };
 }

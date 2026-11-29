@@ -28,6 +28,9 @@ export class FakeCaptureStore implements CaptureStore {
   extraction = { enabled: true, minConfidencePct: 60, timeoutMs: 40000, readEstimateCents: 2 };
   paidFeatures = true;
   failPaidCheck = false;
+  /** What takeRead answers, and how many places were taken. */
+  readAnswer: "ok" | "user_limit" | "total_limit" = "ok";
+  readsTaken = 0;
   captures = new Map<string, StoredCapture>();
   screenshots = new Map<string, Uint8Array>();
   facts: (SavedFact & { personId: string; captureId: string | null; active: boolean })[] = [];
@@ -72,6 +75,10 @@ export class FakeCaptureStore implements CaptureStore {
   async hasPaidFeatures() {
     if (this.failPaidCheck) throw new Error("check failed");
     return this.paidFeatures;
+  }
+  async takeRead() {
+    if (this.readAnswer === "ok") this.readsTaken++;
+    return this.readAnswer;
   }
   async loadCapture(id: string) {
     return this.captures.get(id) ?? null;

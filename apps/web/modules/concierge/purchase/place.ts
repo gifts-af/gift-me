@@ -209,7 +209,7 @@ export async function placeRound(
   // A round's held orders share one way of paying (begin_placing raises on a mix).
   const card = held[0].funding_mode === "connect";
 
-  // 1. Gates, before any Zinc call: the kill switch, paid features, setup.
+  // 1. Gates, before any Zinc call: the kill switch, a card order's card, paid features, setup.
   const gate = async (reason: "paused" | "not_allowed" | "setup") =>
     outcomeOf(await roundRpc(deps, "gate_held_orders", { p_round_id: roundId, p_reason: reason }));
   if ((await setting(deps, "zinc_ordering_enabled")) !== 1) {
@@ -220,8 +220,20 @@ export async function placeRound(
     logEvent("order.paused", { ...ids, reason: "connect_off" });
     return gate("paused");
   }
-  if (!(await hasPaidFeatures(deps.db, r.user_id))) return gate("not_allowed");
   const account = await readAccount(deps, r.user_id);
+  // A card order is only sent on the card it was approved with. Checked before paid features:
+  // removing the card also ends them, and the gift should end card_needed (Buy again with a
+  // card), not sit held as not_allowed. begin_placing checks the same under the round's lock.
+  if (card) {
+    let ended: string | null = null;
+    for (const o of held) {
+      if (o.payment_method_id === (account?.stripe_payment_method_id ?? null)) continue;
+      ended = await roundRpc(deps, "fail_order", { p_order_id: o.id, p_failure_type: "card_needed" });
+      logEvent("order.not_placed", { ...ids, order_id: o.id, failure_type: "card_needed" });
+    }
+    if (ended !== null) return outcomeOf(ended);
+  }
+  if (!(await hasPaidFeatures(deps.db, r.user_id))) return gate("not_allowed");
   let key: string | ConnectKey;
   if (card) {
     // A card buyer needs only a phone; the card itself is checked by begin_placing.

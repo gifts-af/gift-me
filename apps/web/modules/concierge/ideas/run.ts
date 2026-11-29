@@ -216,7 +216,10 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<Idea
   const plan = occasionPlan(inputs, deps.today, s.schedule);
 
   const started = await store.start(req, new Date(deps.clock()));
-  if ("refused" in started) return refuse(started.refused);
+  if ("refused" in started) {
+    if (started.refused === "ondemand_limit") logEvent("ideas.ondemand_limit_reached", ids(req, null));
+    return refuse(started.refused);
+  }
   const runId = started.runId;
   t.runId = runId;
   t.stage = "started";

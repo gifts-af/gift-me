@@ -10,7 +10,8 @@ import type { CaptureStore } from "./store";
 // active straight away and marked as AI suggestions (source = capture).
 
 export type SavedFact = { id: string; category: FactCategory; value: string };
-export type Extraction = { status: "extracted" | "failed" | "pending"; facts: SavedFact[] };
+/** `reason` "read_limit": the day's reads are used up, and the capture waits unread for Read them now. */
+export type Extraction = { status: "extracted" | "failed" | "pending"; facts: SavedFact[]; reason?: "read_limit" };
 
 export class CaptureNotFound extends Error {
   constructor() {
@@ -76,6 +77,14 @@ export async function processCapture(
   if (!(await store.hasPaidFeatures())) {
     logEvent("capture.read_needs_paid_features", { ...ids, user_id: store.userId });
     return { status: "pending", facts: [] };
+  }
+
+  // Each read costs an AI call, so it takes one of the day's places first, for the account and
+  // for everyone. Past either, the capture stays saved and unread (What we know > Read them now).
+  const place = await store.takeRead();
+  if (place !== "ok") {
+    logEvent("capture.read_limit", { ...ids, user_id: store.userId, limit: place });
+    return { status: "pending", facts: [], reason: "read_limit" };
   }
 
   // Null cents: the call may have been charged, but nothing says how much.

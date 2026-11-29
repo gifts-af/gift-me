@@ -98,6 +98,7 @@ describe("recheckedCaps for a card order", () => {
     zinc_fee_cents: F.zincFeeCents,
     card_fee_bps: F.cardFeeBps,
     card_fee_fixed_cents: F.cardFeeFixedCents,
+    payment_method_id: "pm_1",
     ...o,
   });
 

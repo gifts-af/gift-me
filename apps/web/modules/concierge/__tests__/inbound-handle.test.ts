@@ -211,6 +211,16 @@ describe("handleInbound: filing", () => {
     expect(sent).toEqual([]);
   });
 
+  it("AC-25: past the day's capture reads, files the note unread and spends nothing", async () => {
+    captures.readAnswer = "user_limit";
+    expect(await receive("e1", email({ subject: "Idea", text: "Dad wants a new fly rod" }))).toBe("filed");
+    expect(captures.rows).toHaveLength(1);
+    expect(extract).not.toHaveBeenCalled();
+    expect(costs).toEqual([]);
+    expect([...captures.captures.values()].map((c) => c.status)).toEqual(["pending"]);
+    expect(events("capture.read_limit")).toMatchObject([{ user_id: USER, person_id: DAD, limit: "user_limit" }]);
+  });
+
   it("files a forwarded product email with its photo as the screenshot (AC-2)", async () => {
     const out = await receive(
       "e1",

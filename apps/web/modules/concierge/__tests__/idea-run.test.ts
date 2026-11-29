@@ -10,6 +10,7 @@ import type { IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, ListGift, RunEnd
 // The run names a list gift's store with the lists product's storeName (T19), whose index is server-only.
 vi.mock("server-only", () => ({}));
 const { runIdeas } = await import("../ideas/run");
+const { ideaRefusal } = await import("../ideas/store");
 
 const SCHEDULE: ScheduleSettings = {
   planningDeliveryDays: 7,
@@ -298,6 +299,27 @@ describe("runIdeas: nothing spent", () => {
     expect(gateway.messages).toBe(0);
     expect(zinc.calls).toEqual([]);
     expect(store.finished).toEqual([]);
+  });
+
+  it("AC-15: an on-demand run past the day's cap is refused before it spends, and logged", async () => {
+    world([2000], { zinc, gateway });
+    store.refusal = "ondemand_limit";
+    expect(await runIdeas(req(), deps())).toEqual({ status: "refused", reason: "ondemand_limit" });
+    expect(gateway.messages).toBe(0);
+    expect(zinc.calls).toEqual([]);
+    expect(event("ideas.ondemand_limit_reached")).toMatchObject({ user_id: req().userId, person_id: req().personId });
+  });
+});
+
+describe("ideaRefusal", () => {
+  it("passes every refusal start_idea_run gives", () => {
+    for (const word of ["not_found", "not_paid", "done", "busy", "limit", "daily_limit", "closed", "ondemand_limit"]) {
+      expect(ideaRefusal(word)).toBe(word);
+    }
+  });
+
+  it("fails safe on a word this code doesn't know: the run ends as a generic failure", () => {
+    expect(() => ideaRefusal("something_new")).toThrow();
   });
 });
 

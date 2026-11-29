@@ -13,7 +13,17 @@ import { readPayer } from "../purchase/payer";
 
 export type AdminDb = ReturnType<typeof createAdminClient>;
 
-export type IdeaRefusal = "not_found" | "not_paid" | "done" | "busy" | "limit" | "daily_limit" | "closed";
+const IDEA_REFUSALS = ["not_found", "not_paid", "done", "busy", "limit", "daily_limit", "closed", "ondemand_limit"] as const;
+export type IdeaRefusal = (typeof IDEA_REFUSALS)[number];
+
+/**
+ * start_idea_run's refusal word. One this code doesn't know (a newer database) throws, so the run
+ * ends as a generic failure and nothing is spent on it.
+ */
+export function ideaRefusal(word: string): IdeaRefusal {
+  if (!(IDEA_REFUSALS as readonly string[]).includes(word)) throw new Error("Starting the idea run gave an unknown refusal.");
+  return word as IdeaRefusal;
+}
 
 /** Every number a run uses, from concierge.app_settings (T23). */
 export type IdeaSettings = {
@@ -427,7 +437,7 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
       const row = data[0];
       if (row?.run_id) return { runId: row.run_id };
       if (!row?.refusal) throw new Error("Starting the idea run returned nothing.");
-      return { refused: row.refusal as IdeaRefusal };
+      return { refused: ideaRefusal(row.refusal) };
     },
 
     async progress(runId, stage, costCents) {

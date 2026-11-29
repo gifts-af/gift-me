@@ -125,6 +125,8 @@ export type OrderRow = {
   zinc_fee_cents: number | null;
   card_fee_bps: number | null;
   card_fee_fixed_cents: number | null;
+  /** The card a card order was approved with; it is only ever sent on that card. */
+  payment_method_id: string | null;
 };
 
 export type FailedOrderRow = {
@@ -172,7 +174,7 @@ export async function liveOrders(deps: DbDeps, roundId: string): Promise<OrderRo
   const { data, error } = await concierge(deps)
     .from("orders")
     .select(
-      "id, idea_id, status, hold_reason, max_price_cents, fee_cents, total_cents, idempotency_key, gift_message, ship_to, address_source, address_owner_id, created_at, resolved, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents",
+      "id, idea_id, status, hold_reason, max_price_cents, fee_cents, total_cents, idempotency_key, gift_message, ship_to, address_source, address_owner_id, created_at, resolved, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, payment_method_id",
     )
     .eq("round_id", roundId)
     .neq("status", "cancelled")
@@ -259,12 +261,14 @@ export type Account = {
   over_budget_pct: number;
   /** Our Stripe customer for a card buyer; a card order is charged to it. */
   stripe_customer_id: string | null;
+  /** The saved card, compared with the one each card order was approved with. */
+  stripe_payment_method_id: string | null;
 };
 
 export async function readAccount(deps: DbDeps, userId: string): Promise<Account | null> {
   const { data, error } = await concierge(deps)
     .from("accounts")
-    .select("zinc_connected_at, buyer_phone, auto_topup_on, over_budget_pct, stripe_customer_id")
+    .select("zinc_connected_at, buyer_phone, auto_topup_on, over_budget_pct, stripe_customer_id, stripe_payment_method_id")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) fail("Reading the account failed", error);

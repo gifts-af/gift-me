@@ -237,6 +237,25 @@ export type Database = {
         };
         Relationships: [];
       };
+      capture_reads: {
+        Row: {
+          created_at: string;
+          id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       captures: {
         Row: {
           created_at: string;
@@ -279,6 +298,25 @@ export type Database = {
           status?: string;
           text_excerpt?: string | null;
           updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      card_session_starts: {
+        Row: {
+          created_at: string;
+          id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
           user_id?: string;
         };
         Relationships: [];
@@ -1933,6 +1971,7 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: number;
       };
+      prune_limit_rows: { Args: Record<PropertyKey, never>; Returns: number };
       prune_tracking_numbers: {
         Args: Record<PropertyKey, never>;
         Returns: number;
@@ -2134,6 +2173,7 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      reserve_card_session: { Args: { p_user_id: string }; Returns: string };
       restore_rejected_ideas: {
         Args: { p_lock: string; p_now: string; p_round_id: string };
         Returns: {
@@ -2354,6 +2394,7 @@ export type Database = {
         Returns: Json;
       };
       switch_user_to_card: { Args: { p_user: string }; Returns: string };
+      take_capture_read: { Args: { p_user_id: string }; Returns: string };
       tracking_candidates: {
         Args: { p_today: string };
         Returns: {
