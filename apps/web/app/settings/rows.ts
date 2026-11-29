@@ -22,7 +22,7 @@ export function paymentRowText(s: PaymentSummary | "error"): string {
 }
 
 /** A card buyer's "Paying for gifts" row: a card saved, none, or paying by card switched off. */
-export type CardSummary = { card: "saved" | "none" | "paused" };
+export type CardSummary = { card: "saved" | "paused" } | { card: "none"; /** No paid features: ideas and reminders start with a card. */ ideasWaiting: boolean };
 
 export function cardRowText(s: CardSummary): string {
   return s.card === "saved" ? "Saved" : s.card === "none" ? "No card · Add a card" : "Paused";

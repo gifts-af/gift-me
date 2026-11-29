@@ -46,8 +46,8 @@ export function sampleEmails(link: string): SampleEmail[] {
       add("ordered-card", kind, { ...SAMPLE_DATA.ordered.data, charge: { goodsText: "$22.59", feeText: "$3.05", totalText: "$25.64" } }, links);
     }
     if (kind === "needs_attention") {
-      add("needs_attention-card_needed", kind, { ...SAMPLE_DATA.needs_attention.data, cardNeeded: { saved: false } }, links);
-      add("needs_attention-card_needed_saved", kind, { ...SAMPLE_DATA.needs_attention.data, cardNeeded: { saved: true } }, links);
+      add("needs_attention-card_needed", kind, { ...SAMPLE_DATA.needs_attention.data, cardNeeded: { saved: false, paused: true } }, links);
+      add("needs_attention-card_needed_saved", kind, { ...SAMPLE_DATA.needs_attention.data, cardNeeded: { saved: true, paused: false } }, links);
     }
     if (kind === "hold_setup") add("hold_setup-card", kind, { ...SAMPLE_DATA.hold_setup.data, card: true }, links);
     if (kind === "store_cancelled_late") {

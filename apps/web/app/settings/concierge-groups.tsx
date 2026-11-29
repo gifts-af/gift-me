@@ -5,7 +5,7 @@ import { errorFields, logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { zincWiring } from "@/lib/wiring";
-import { cardBuyer, cardVisitAllowed, getConciergeSettings, getPaymentSummary, type PaymentSummary } from "@/modules/concierge";
+import { cardBuyer, cardVisitAllowed, getConciergeSettings, getPaymentSummary, hasPaidFeatures, type PaymentSummary } from "@/modules/concierge";
 import { Group } from "./group";
 import { cardRowText, paymentRowText, type CardSummary } from "./rows";
 
@@ -24,7 +24,11 @@ async function loadPaymentSummary(): Promise<PaymentSummary | CardSummary | "err
     // Add a card that would be refused.
     const buyer = await cardBuyer({ db, now: new Date() }, userId);
     if (buyer.mode === "connect" && (await cardVisitAllowed({ db, now: new Date() }, userId))) {
-      return { card: !buyer.on ? "paused" : buyer.hasCard ? "saved" : "none" };
+      if (!buyer.on) return { card: "paused" };
+      if (buyer.hasCard) return { card: "saved" };
+      // Only an account without paid features is waiting on a card for ideas and reminders; one
+      // with the admin flag already has them.
+      return { card: "none", ideasWaiting: !(await hasPaidFeatures(db, userId)) };
     }
     const zincOn = (await zincWiring(db)) !== null;
     return await getPaymentSummary(userId, db, zincOn, new Date());
@@ -68,7 +72,7 @@ export async function ConciergeGroups() {
             <SettingsRow href="/settings/paying" label="Zinc" value={paymentRowText(payment as PaymentSummary | "error")} />
           )}
         </Group>
-        {card?.card === "none" && <p className="text-[13px] text-muted-foreground">Gift ideas and reminders start once you add a card.</p>}
+        {card?.card === "none" && card.ideasWaiting && <p className="text-[13px] text-muted-foreground">Gift ideas and reminders start once you add a card.</p>}
       </div>
     </>
   );

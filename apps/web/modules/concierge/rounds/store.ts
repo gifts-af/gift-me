@@ -203,6 +203,11 @@ export type RoundContext = {
   orders: RoundOrder[];
   /** A card is saved now; read only when a card gift ended card_needed (its email says what to do), false otherwise. */
   hasCard: boolean;
+  /**
+   * Gift ideas and reminders are off for want of a card: none saved and no paid features (the
+   * admin flag keeps them on). Read with hasCard, false otherwise.
+   */
+  ideasPaused: boolean;
   /** The person was removed (soft-deleted): emails don't link their page (ALL-116). */
   personRemoved: boolean;
   /** The round closed before its ship-by day (the cancel link, the occasion off, the person removed). */
@@ -722,10 +727,12 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
       // Whether a card is saved now, only when a card gift needs one: its email says what to do.
       // Only the answer is kept, never the card's id.
       let hasCard = false;
+      let ideasPaused = false;
       if (orders.data.some((o) => o.funding_mode === "connect" && o.failure_type === "card_needed")) {
         const acct = await concierge.from("accounts").select("stripe_payment_method_id").eq("user_id", round.user_id).maybeSingle();
         if (acct.error) fail("Reading whether a card is saved failed", acct.error);
         hasCard = !!acct.data?.stripe_payment_method_id;
+        ideasPaused = !hasCard && !(await hasPaidFeatures(db, round.user_id));
       }
       return {
         userId: round.user_id,
@@ -772,6 +779,7 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
           finalChargeCents: o.final_charge_cents,
         })),
         hasCard,
+        ideasPaused,
         personRemoved: p.deleted_at !== null,
         // Closed on a day before its ship-by day: not by the deadline.
         dateChanged: round.occasion_year === null,

@@ -289,6 +289,7 @@ export class FakeRoundStore implements RoundStore {
       ...this.ideaState.get(roundId),
       orders: [],
       hasCard: false,
+      ideasPaused: false,
       personRemoved: false,
       closedEarly: false,
       dateChanged: false,

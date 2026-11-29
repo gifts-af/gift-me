@@ -53,7 +53,7 @@ describe("failed on a card order (6b)", () => {
 
 describe("card needed (6d, 6e)", () => {
   it("AC-6, AC-9: with no card saved, add a card and tap Buy again; ideas and reminders are paused", () => {
-    const m = TEMPLATES.needs_attention({ ...OCC, reason: "", orderByText: "March 5", cardNeeded: { saved: false } }, OPEN);
+    const m = TEMPLATES.needs_attention({ ...OCC, reason: "", orderByText: "March 5", cardNeeded: { saved: false, paused: true } }, OPEN);
     expect(m.subject).toBe("Sorry, we couldn't buy Jimmy's gift yet");
     expect(m.text).toContain("Your card changed or couldn't be charged. Nothing was bought.");
     expect(m.text).toContain("Add a card and tap Buy again.");
@@ -64,11 +64,16 @@ describe("card needed (6d, 6e)", () => {
     expect(said(m)).not.toMatch(ZINC);
   });
   it("AC-6: with a card saved, tap Buy again", () => {
-    const m = TEMPLATES.needs_attention({ ...OCC, reason: "", orderByText: "March 5", cardNeeded: { saved: true } }, OPEN);
+    const m = TEMPLATES.needs_attention({ ...OCC, reason: "", orderByText: "March 5", cardNeeded: { saved: true, paused: false } }, OPEN);
     expect(m.text).toContain("Tap Buy again.");
     expect(m.text).not.toContain("Add a card");
     expect(m.text).not.toContain("paused until");
     expect(m.html).toContain(">Review and buy again</a>");
+  });
+  it("AC-10: with no card but the admin flag, ideas aren't paused, so it doesn't say so", () => {
+    const m = TEMPLATES.needs_attention({ ...OCC, reason: "", orderByText: "March 5", cardNeeded: { saved: false, paused: false } }, OPEN);
+    expect(m.text).toContain("Add a card and tap Buy again.");
+    expect(m.text).not.toContain("paused until");
   });
 });
 

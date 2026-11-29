@@ -230,9 +230,12 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     ]);
     expect(await card(u)).toBeNull();
     // The card_needed email says to add a card: none is saved now.
-    expect(await createSupabaseRoundStore(db()).roundContext(r.roundId)).toMatchObject({ hasCard: false });
+    // The admin flag keeps ideas on (AC-10); without it, ideas are paused until a card is added (AC-9).
+    expect(await createSupabaseRoundStore(db()).roundContext(r.roundId)).toMatchObject({ hasCard: false, ideasPaused: false });
+    await pg.query("update concierge.accounts set paid_features = false where user_id = $1", [u]);
+    expect(await createSupabaseRoundStore(db()).roundContext(r.roundId)).toMatchObject({ hasCard: false, ideasPaused: true });
     await pg.query("update concierge.accounts set stripe_payment_method_id = $2 where user_id = $1", [u, `pm_new_${u}`]);
-    expect(await createSupabaseRoundStore(db()).roundContext(r.roundId)).toMatchObject({ hasCard: true });
+    expect(await createSupabaseRoundStore(db()).roundContext(r.roundId)).toMatchObject({ hasCard: true, ideasPaused: false });
   });
 
   it("an order Zinc already has as declined (found after a 409) ends card_needed and clears the card", async () => {

@@ -485,18 +485,34 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
   const setOpen = (v: string) => pg.query("update concierge.app_settings set value = $1 where key = 'concierge_open'", [v]);
   const openNow = async () => (await pg.query("select value::text as v from concierge.app_settings where key = 'concierge_open'")).rows[0].v as string;
 
-  it("AC-2: access is read through has_concierge_access: a saved card lets an account in with its flag off", async () => {
+  /** The user's own client, signed in, as readAccess uses it: the function's caller rule applies. */
+  async function signedIn(userId: string) {
+    const { data, error } = await admin!.auth.admin.getUserById(userId);
+    if (error) throw error;
+    const db = createClient<Database>(s!.url, s!.publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const r = await db.auth.signInWithPassword({ email: data.user.email!, password: "local-only-password" });
+    if (r.error) throw r.error;
+    return db;
+  }
+
+  it("AC-2: access is read through has_concierge_access as the signed-in user: a saved card lets an account in with its flag off", async () => {
     const u = await newUser({ paid: false });
-    await pg.query("update concierge.accounts set funding_mode = 'connect', concierge_access = false where user_id = $1", [u]);
+    const other = await newUser({ paid: false });
+    await pg.query("update concierge.accounts set funding_mode = 'connect', concierge_access = false where user_id = any($1::uuid[])", [[u, other]]);
+    const mine = await signedIn(u);
     const openWas = await openNow();
     try {
       await setOpen("0");
-      expect(await getAccessState(admin!, u)).toEqual({ access: false });
+      expect(await getAccessState(mine, u)).toEqual({ access: false });
       await setOpen("1");
-      expect(await getAccessState(admin!, u)).toEqual({ access: true });
+      expect(await getAccessState(mine, u)).toEqual({ access: true });
       await saveCard(u);
+      await saveCard(other);
       await setOpen("0");
-      expect(await getAccessState(admin!, u)).toEqual({ access: true });
+      expect(await getAccessState(mine, u)).toEqual({ access: true });
+      // Asking about someone else answers no, even though their card would let them in (AC-11).
+      expect(await getAccessState(mine, other)).toEqual({ access: false });
+      expect(await getAccessState(admin!, other)).toEqual({ access: true });
     } finally {
       await setOpen(openWas);
     }

@@ -94,6 +94,14 @@ describe("Settings' concierge groups (AC-14)", () => {
     expect(screen.getByText("Not available yet")).toBeInTheDocument();
   });
 
+  it("AC-10: an account with the admin flag and no card gets Add a card, but not the line: its ideas already run", async () => {
+    m.allowed.mockResolvedValue(true);
+    m.paid.mockResolvedValue(true);
+    render(await ConciergeGroups());
+    expect(screen.getByRole("link", { name: /^Card/ })).toHaveTextContent("No card · Add a card");
+    expect(screen.queryByText(START_LINE)).toBeNull();
+  });
+
   it("a saved card reads Saved, with no line", async () => {
     m.allowed.mockResolvedValue(true);
     m.buyer.mockResolvedValue({ mode: "connect", on: true, hasCard: true, phone: "5555550100" });
