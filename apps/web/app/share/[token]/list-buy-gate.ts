@@ -1,3 +1,5 @@
+import { unstable_rethrow } from "next/navigation";
+import { errorFields, logEvent } from "@/lib/log";
 import type { SharedListData } from "@/modules/lists";
 
 // Who sees Buy on a shared list (T104, AC-1, AC-2) and which gifts read "Claimed by you ·
@@ -18,9 +20,22 @@ export type ListBuyFor = {
   ordered: string[];
 };
 
-/** `userId` comes from the session, never from the page. */
+/**
+ * `userId` comes from the session, never from the page. A read that fails shows the list as it
+ * was before Buy, rather than breaking the whole page.
+ */
 export async function listBuyFor(list: SharedListData, userId: string | null, reads: ListBuyReads): Promise<ListBuyFor> {
   if (!userId || !list.viewer.signedIn || list.isOwner) return { buy: null, ordered: [] };
+  try {
+    return await read(list, userId, reads);
+  } catch (error) {
+    unstable_rethrow(error); // Next's end-of-prerender signal isn't a failure (ALL-87).
+    logEvent("list_buy.gate_failed", { user_id: userId, ...errorFields(error) });
+    return { buy: null, ordered: [] };
+  }
+}
+
+async function read(list: SharedListData, userId: string, reads: ListBuyReads): Promise<ListBuyFor> {
   // Only the viewer's own claims can be on their orders: an order takes over the claim.
   const mine = list.items.filter((g) => g.claim?.mine).map((g) => g.id);
   const ordered = mine.length > 0 ? await reads.ordered(userId, mine) : [];

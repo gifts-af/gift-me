@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { holdConnectOn } from "./connect-switch";
 import { FAKE_PRODUCTS } from "./fake-zinc";
+import { createFreshUser } from "./fresh-user";
 import { MIN_TAP_PX, phoneLayoutProblems, scrollsSideways } from "./phone-layout";
 import { listBuyer, rest } from "./rounds";
 import { signIn } from "./sign-in";
@@ -33,12 +34,16 @@ test.afterEach(() => {
 
 const buyButton = (page: Page) => page.getByRole("button", { name: `Buy ${COOKIE_BUTTER.title}` });
 
-test("Jennifer's cookie butter: Buy, Buy now, and it's claimed by you and ordered", async ({ page }) => {
+const checksOf = (userId: string) => rest<{ id: string }[]>(`list_buy_checks?select=id&user_id=eq.${userId}`);
+
+test("Jennifer's cookie butter: Buy, Buy now, and it's claimed by you and ordered", async ({ page, browser, baseURL }) => {
   const b = await listBuyer([gift]);
   await signIn(page, b.creds);
   await page.goto(`/share/${b.token}`);
 
-  // Buy is a button, never a link; loading the list checks no price.
+  // Buy is a button, never a link; loading the list checks no price (T80).
+  await expect(buyButton(page)).toBeVisible();
+  expect(await checksOf(b.id)).toEqual([]);
   await buyButton(page).click();
   await expect(page.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
   await expect(page.getByRole("list", { name: "What it costs" })).toContainText("Most you'll pay");
@@ -54,9 +59,20 @@ test("Jennifer's cookie butter: Buy, Buy now, and it's claimed by you and ordere
   const orders = await rest<{ list_buy: boolean; status: string }[]>(`orders?select=list_buy,status&round_id=eq.${round.id}`);
   expect(orders).toEqual([expect.objectContaining({ list_buy: true })]);
   expect(orders[0].status).not.toBe("failed");
+  const claims = await rest<{ claimer_id: string }[]>(`gift_claims?select=claimer_id&item_id=eq.${b.itemIds[0]}`, { profile: "lists" });
+  expect(claims).toEqual([{ claimer_id: b.id }]);
   await page.reload();
   await expect(page.getByText("Claimed by you · Ordered")).toBeVisible();
   await expect(buyButton(page)).toHaveCount(0);
+
+  // Anyone else on the list sees who claimed it, and nothing about the order (AC-14a).
+  const other = await browser.newContext({ baseURL });
+  const otherPage = await other.newPage();
+  await signIn(otherPage, await createFreshUser("Sam"));
+  await otherPage.goto(`/share/${b.token}`);
+  await expect(otherPage.getByText("Claimed by Aaron")).toBeVisible();
+  await expect(otherPage.getByText(/Ordered/)).toHaveCount(0);
+  await other.close();
 });
 
 // ─── layout and pictures ─────────────────────────────────────────────────────

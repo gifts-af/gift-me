@@ -249,7 +249,7 @@ export async function listBuyer(
 ): Promise<ListBuyer> {
   const { createFreshUser } = await import("./fresh-user");
   const { token, itemIds } = await listFor(await createFreshUser("Jennifer Allen"), gifts);
-  const creds = await createFreshUser();
+  const creds = await createFreshUser("Aaron");
   const id = (await session(creds)).user.id;
   await rest("accounts?on_conflict=user_id", {
     method: "POST",

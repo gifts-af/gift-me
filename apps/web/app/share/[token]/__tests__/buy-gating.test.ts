@@ -75,6 +75,18 @@ describe("listBuyFor", () => {
     expect(r.ordered).not.toHaveBeenCalled();
   });
 
+  it("a read that fails leaves the list as it was, with no Buy, and logs it", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const r = reads();
+      r.open.mockRejectedValue(new Error("database down"));
+      expect(await listBuyFor(list(), USER, r)).toEqual({ buy: null, ordered: [] });
+      expect(log.mock.calls.map((c) => JSON.parse(String(c[0])).event)).toContain("list_buy.gate_failed");
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("asks for no orders when the viewer has claimed nothing", async () => {
     const r = reads();
     const items = list().items.map((g) => ({ ...g, claim: null }));

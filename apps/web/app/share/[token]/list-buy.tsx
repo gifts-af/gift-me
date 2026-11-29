@@ -48,7 +48,7 @@ export type ListBuyProps = {
 
 type Screen =
   | { kind: "open"; gift: SharedGift; opened: BuyOpened; claim: () => void; wasCents: number | null; alert: string | null }
-  | { kind: "refused"; gift: SharedGift; refused: BuyRefused; claim: () => void };
+  | { kind: "refused"; gift: SharedGift; refused: BuyRefused; claim: () => void; afterBuy?: boolean };
 
 /** "birthday", "Christmas": as the occasion reads mid-sentence. */
 const word = (kind: OccasionKind) => (kind === "birthday" || kind === "anniversary" ? OCCASION_NAMES[kind].toLowerCase() : OCCASION_NAMES[kind]);
@@ -106,7 +106,11 @@ export function ListBuy(p: ListBuyProps) {
     router.refresh();
   }
 
-  const close = () => setScreen(null);
+  const close = () => {
+    // A refused Buy now may mean the list changed (claimed, no longer shared): show it as it is now.
+    if (screen?.kind === "refused" && screen.afterBuy) router.refresh();
+    setScreen(null);
+  };
   const back = (
     <Button type="button" variant="link" className="self-start px-0" onClick={close}>
       {`‹ ${name}'s list`}
@@ -117,7 +121,8 @@ export function ListBuy(p: ListBuyProps) {
   if (screen?.kind === "open") {
     overlay = (
       <BuyView
-        key={screen.opened.view.checkId}
+        // Keyed by the gift, not the check: fresh figures after a refusal keep the buyer's choices.
+        key={screen.gift.id}
         back={back}
         name={name}
         token={p.token}
@@ -131,7 +136,7 @@ export function ListBuy(p: ListBuyProps) {
             const priced = r.error === "price_changed";
             setScreen({ ...screen, opened: r.opened, wasCents: priced ? screen.opened.view.quote.totalCents : null, alert: priced ? null : r.text });
           } else {
-            setScreen({ kind: "refused", gift: screen.gift, refused: r, claim: screen.claim });
+            setScreen({ kind: "refused", gift: screen.gift, refused: r, claim: screen.claim, afterBuy: true });
           }
         }}
       />
@@ -247,7 +252,7 @@ function BuyView({ back, name, token, opened, wasCents, alert, buyAction, onDone
       <PageTitle>{wasCents !== null ? "The price went up" : `Buy this for ${name}?`}</PageTitle>
       <GiftBox
         title={v.gift.title}
-        sub={`${v.gift.store} · ${v.gift.priced === "list" ? "Price from their list" : "From their list"}`}
+        sub={`${v.gift.store} · ${wasCents !== null ? `For ${OCCASION_NAMES[chosen.kind]}` : v.gift.priced === "list" ? "Price from their list" : "From their list"}`}
         photo={v.gift.imageUrl}
         price={money(v.quote.priceCents)}
       />
@@ -388,7 +393,8 @@ type RefusedProps = {
 /** Why it can't be bought (AC-5, AC-6, AC-15, AC-16, AC-17, refusals of Buy now), and the one thing to do next. */
 function Refused({ back, name, gift, refused: r, personId, token, onClose, onClaim, onRetry }: RefusedProps) {
   const retry = ["busy", "generating", "unavailable", "check"].includes(r.error);
-  const reload = r.text === "Something changed. Reload the page.";
+  // The page is out of date: only a reload can put it right.
+  const reload = ["bad_form", "not_yours", "bad_dates", "address_changed"].includes(r.error);
   return (
     <>
       {back}
