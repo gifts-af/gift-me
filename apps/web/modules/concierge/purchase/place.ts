@@ -12,10 +12,10 @@
 // Everything arrives through `deps` (E3). Events carry ids and cents only (E6).
 import {
   approvalCeilingCents,
-  canArriveInTime,
   chargeCents,
   committedSpendCents,
   goodsCapCents,
+  ideaArrivesInTime,
   isShippableAddress,
   maxPriceCents,
   PLACEABLE_HOLDS,
@@ -264,14 +264,12 @@ export async function placeRound(
     let failure: string | null = null;
     if (!idea?.product_url) failure = "failed";
     else if (
-      // No delivery range saved (ideas don't carry one until ALL-27): fail closed with the
-      // worst case the round schedule plans for (planning_delivery_days, no handling).
-      !canArriveInTime(
+      !ideaArrivesInTime(
         {
           occasionDate: r.occasion_date,
           orderDate: today,
-          handlingDaysMax: idea.delivery_days_max === null ? 0 : (idea.handling_days_max ?? 0),
-          deliveryDaysMax: idea.delivery_days_max ?? schedule.planningDeliveryDays,
+          handlingDaysMax: idea.handling_days_max,
+          deliveryDaysMax: idea.delivery_days_max,
         },
         schedule,
       )

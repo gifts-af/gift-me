@@ -7,6 +7,26 @@ import { chargeCents, type FeeInputs } from "./card-fees";
 import { compareDates, type CalendarDate } from "./dates";
 import { arriveBy, canArriveInTime, orderBy, type ScheduleSettings } from "./schedule";
 
+/**
+ * Whether a saved idea or quote ordered on `orderDate` still arrives in time, as placing checks it.
+ * No delivery range saved: fail closed with the worst case the round schedule plans for
+ * (planning_delivery_days, no handling).
+ */
+export function ideaArrivesInTime(
+  p: { occasionDate: CalendarDate; orderDate: CalendarDate; handlingDaysMax: number | null; deliveryDaysMax: number | null },
+  s: ScheduleSettings,
+): boolean {
+  return canArriveInTime(
+    {
+      occasionDate: p.occasionDate,
+      orderDate: p.orderDate,
+      handlingDaysMax: p.deliveryDaysMax === null ? 0 : (p.handlingDaysMax ?? 0),
+      deliveryDaysMax: p.deliveryDaysMax ?? s.planningDeliveryDays,
+    },
+    s,
+  );
+}
+
 /** A search hit. The brand is matched against the title. `imageUrl`: Zinc's photo, https only, when the hit has one. */
 export type ZincHit = { productId: string; title: string; priceCents: number | null; imageUrl?: string };
 

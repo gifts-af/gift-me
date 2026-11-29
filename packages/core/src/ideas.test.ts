@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   appliedBudget,
   canAffordRank,
+  ideaArrivesInTime,
   ideaRunWorstMs,
   judgeCandidate,
   keepIdeas,
@@ -207,5 +208,24 @@ describe("idea run cost", () => {
       "Suggesting ideas uses AI and live product lookups, which cost real money: usually about 40¢, at most $1.",
     );
     expect(IDEA_RUN_OFF).toBe("Gift ideas aren't available on your account yet.");
+  });
+});
+
+describe("ideaArrivesInTime", () => {
+  const at = (handlingDaysMax: number | null, deliveryDaysMax: number | null, orderDate = "2026-12-17") =>
+    ideaArrivesInTime({ occasionDate: "2026-12-25", orderDate, handlingDaysMax, deliveryDaysMax }, s);
+
+  it("counts handling plus delivery, with the safety buffer to spare", () => {
+    expect(at(2, 4)).toBe(true); // arrives Dec 23
+    expect(at(3, 4)).toBe(false); // Dec 24
+  });
+
+  it("treats a missing handling time as none", () => {
+    expect(at(null, 6)).toBe(true);
+  });
+
+  it("assumes planning_delivery_days and no handling when the delivery range is missing", () => {
+    expect(at(5, null, "2026-12-16")).toBe(true); // 7 days: Dec 23
+    expect(at(5, null)).toBe(false); // Dec 24
   });
 });
