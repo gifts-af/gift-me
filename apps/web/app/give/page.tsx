@@ -2,10 +2,10 @@ import { Suspense } from "react";
 import { AppNav } from "@/components/app-shell/app-nav";
 import { PageFrame, PageTitle } from "@/components/app-shell/page-frame";
 import { TopBar } from "@/components/app-shell/top-bar";
+import { ConciergeClosedCard } from "@/components/home/concierge-closed-card";
 import { GiftsSection } from "@/components/home/gifts-section";
 import { HomeScreenTip } from "@/components/home/home-screen-tip";
 import { PeopleSection } from "@/components/home/people-section";
-import { RequestAccessCard } from "@/components/home/request-access-card";
 import { YouCard } from "@/components/home/you-card";
 import { getMyListSummary } from "@/modules/lists";
 
@@ -40,7 +40,7 @@ export default function GivePage() {
           </div>
         </section>
         <Suspense fallback={null}>
-          <RequestAccessCard />
+          <ConciergeClosedCard />
         </Suspense>
       </PageFrame>
     </>

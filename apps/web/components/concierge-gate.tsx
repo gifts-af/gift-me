@@ -2,7 +2,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import type { ReactNode } from "react";
 import type { Database } from "@gifts-af/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ConciergePitch } from "@/components/home/concierge-pitch";
+import { ConciergeClosed } from "@/components/concierge-closed";
 import { errorFields, logEvent } from "@/lib/log";
 import { createClient } from "@/lib/supabase/server";
 import { getAccessState } from "@/modules/concierge";
@@ -28,7 +28,7 @@ export async function readAccess(): Promise<Awaited<ReturnType<typeof getAccessS
   return state;
 }
 
-/** Shown when the access check fails: never the concierge, and never the pitch. */
+/** Shown when the access check fails: never the concierge, and never the closed card. */
 export function AccessCheckFailed() {
   return (
     <p role="alert" className="text-[15px] text-muted-foreground">
@@ -38,7 +38,7 @@ export function AccessCheckFailed() {
 }
 
 /**
- * Shows a concierge page to someone with access, and the pitch to anyone else.
+ * Shows a concierge page to someone with access, and the closed card to anyone else.
  * Put everything the page shows inside, title included, and the gate inside a
  * Suspense. Server components passed as children don't run unless the gate
  * returns them. It goes in pages, not layouts, which don't run again when you
@@ -51,7 +51,7 @@ export async function ConciergeGate({ children, back }: { children: ReactNode; b
   return (
     <>
       {back}
-      {state ? <ConciergePitch requested={state.requested} /> : <AccessCheckFailed />}
+      {state ? <ConciergeClosed /> : <AccessCheckFailed />}
     </>
   );
 }

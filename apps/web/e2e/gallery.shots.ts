@@ -44,7 +44,6 @@ const SIGNED_OUT: [name: string, url: string][] = [
   ["welcome", "/welcome"],
   ["tour", "/tour"],
   ["tour-list", "/tour/list"],
-  ["request-access", "/request-access"],
   ["feedback", "/feedback"],
   ["privacy", "/privacy"],
   ["login", "/auth/login"],

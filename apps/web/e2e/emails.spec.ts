@@ -79,11 +79,7 @@ test("every email sample was rendered: 56 concierge, five forms and requests", (
       "notes_not_read",
       "notes_cant_cancel",
       "test",
-      "waitlist-owner",
-      "waitlist-confirmation",
       "feedback-owner",
-      "concierge-request-owner",
-      "concierge-request-confirmation",
     ].sort(),
   );
 });

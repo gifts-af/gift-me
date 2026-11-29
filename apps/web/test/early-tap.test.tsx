@@ -6,7 +6,6 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 const { PersonForm } = await import("@/app/people/person-form");
 const { FeedbackButton } = await import("@/components/home/feedback-dialog");
-const { RequestAccessButton } = await import("@/components/home/request-access-dialog");
 const { Tour } = await import("@/components/tour/tour");
 const { Switch } = await import("@/components/ui/switch");
 
@@ -15,7 +14,6 @@ const { Switch } = await import("@/components/ui/switch");
 // ready until then, and is ready once the page has hydrated.
 const cases: [string, ReactElement, string][] = [
   ["the tour's Next", <Tour key="tour" />, "Next"],
-  ["the home page's Request concierge access", <RequestAccessButton key="ra" variant="secondary" />, "Request concierge access"],
   ["the home page's Send feedback", <FeedbackButton key="fb" />, "Send feedback"],
   // Occasions on a person's page, and sharing my address on /lists.
   ["a switch", <Switch key="sw" aria-label="Remind me" />, "Remind me"],
