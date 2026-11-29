@@ -318,3 +318,25 @@ Fixed: "Most you'll pay" as a ceiling (AC-7); the occasion test agreeing with `a
 | ACs claimed covered with no test | Should-fix | Tests named for AC-2, 12, 14b, 18, 19, 22, 25 |
 | Wave clashes; the round-page check | Should-fix | Waves reordered; the PR-body line (Global constraints) |
 | Cost tracking, Consumes list, `attention_reason`, `round_candidates` for one person, `overBudgetConfirmed`, two refusal prefixes, the switch in SQL | Nits | Fixed in Global constraints, Task 1, Task 3, AC-13, AC-20 |
+
+### Plan re-review, 2026-11-29 (the fixed plan, run with Task 1)
+
+A fresh reviewer checked the fixed plan against the code. Fixes go into the task that owns them; where they change the text above, this table wins.
+
+| Finding | Rank | Fix (task) |
+|---|---|---|
+| The list owner edits the gift's link between Buy and Buy now, so a reused idea buys the old product with new figures | Blocker | The check row saves `retailer` and `retailer_product_id`; Buy now refuses `changed` with a fresh view when they differ; reusing an idea overwrites every list and quote field, `product_url`, `title`, `image_url` and handling days included (Tasks 1, 3) |
+| Placing's re-check would cap a lone list buy at the round budget, or squeeze a round gift's cap when both are held | Blocker | `recheckedCaps` splits held orders: a `list_buy` order gets `min(saved, listBuyCapCents(fresh, shown = saved))` with no budget ceiling; round orders go through `sequentialCaps` among themselves (Task 3) |
+| `orders.list_buy` unreadable to the fix page's column grants | Should-fix | `grant select (list_buy)` to `authenticated` (Task 1) |
+| Check rows pruned per user only (T42) | Should-fix | Prune everyone's rows older than 2 days, as `take_amazon_lookup` (Task 1) |
+| Buy now's lookup not limit-checked; no source for the fresh check id | Should-fix | `use_list_buy_check` counts and limits Buy now's lookup; a reissue function gives the fresh id without counting again (Tasks 1, 3) |
+| The For picker couldn't rebuild the budget line without trusting the client | Should-fix | The first view carries the budget line for every offered occasion; switching is client-side; `show_list_buy_check` is set-once (Tasks 1, 3, 4) |
+| The picker could default to a skipped, closed or delivered round | Should-fix | `listBuyOccasions` takes each round's status and close, and drops those (Task 2) |
+| The gift's delivery test ignored handling days | Should-fix | Same test as placing's `canArriveInTime` (Task 2) |
+| A `selected` list idea gave an unmapped error | Should-fix | Refused as `replaced`, "Pick another occasion" (Tasks 1, 3) |
+| "Busy, try again in a few minutes" is untrue for holds that wait on the buyer | Should-fix | Say why and link to the round: "Jennifer's other birthday gift needs you first" (Tasks 3, 4) |
+| `bad_dates` mapped to busy; schedule math re-derived in SQL | Should-fix | SQL checks only cheap facts; `bad_dates` logs and says "Something changed. Reload." (Tasks 1, 3) |
+| A new round's budget rule duplicated | Should-fix | Read it from `round_candidates` (Task 1) |
+| "Claimed by you · Ordered" has no data path into the lists module | Should-fix | An `ordered` ids prop from the page (Task 4) |
+| AC-10, AC-11 `not_shared`, AC-14c, AC-14d and AC-15's money path untested | Should-fix | Local-db tests: two concurrent `buyFromList`, `not_shared` rollback, the round's row and `late:<id>`, a check-only store's cap (Task 3) |
+| `approved_at` clause unread; unique race needn't be busy; `late` on a reverted round; EXECUTE granted to `public`; lists joins; lock order | Nits | Dropped; `on conflict do nothing` then lock; `late` set; revoked from `public` and `anon`; through `lists` functions; checked (Task 1) |
