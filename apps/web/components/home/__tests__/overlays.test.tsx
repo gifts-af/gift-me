@@ -9,6 +9,7 @@ vi.mock("@/app/feedback/actions", () => ({ submitFeedback: (...a: unknown[]) => 
 
 const { RequestAccessButton } = await import("@/components/home/request-access-dialog");
 const { FeedbackButton } = await import("@/components/home/feedback-dialog");
+const { FeedbackForm } = await import("@/app/feedback/feedback-form");
 
 afterEach(() => {
   vi.useRealTimers();
@@ -140,5 +141,16 @@ describe("feedback overlay", () => {
       vi.advanceTimersByTime(5000);
     });
     expect(screen.getByRole("dialog", { name: "Tell us the sad story" })).toBeInTheDocument();
+  });
+});
+
+// On the feedback page of its own, the thank-you offers a way back.
+describe("feedback page form", () => {
+  it("offers a way back once it's sent", async () => {
+    submitFeedback.mockResolvedValue({ status: "sent" });
+    render(<FeedbackForm sentNote="Sent." question="What would you like to tell us?" placeholder="" backHref="/" />);
+    fireEvent.change(screen.getByLabelText("What would you like to tell us?"), { target: { value: "It broke" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("link", { name: "Back to GiftsAF" })).toHaveAttribute("href", "/");
   });
 });

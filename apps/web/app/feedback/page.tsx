@@ -28,6 +28,7 @@ export default function FeedbackPage() {
           sentNote="It's in our inbox. If you left your email, we'll reply there."
           question="What would you like to tell us?"
           placeholder="Something broke, or please erase…"
+          backHref="/"
         />
       </main>
       <HomeFooter />

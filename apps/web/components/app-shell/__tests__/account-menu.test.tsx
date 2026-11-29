@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { onBeforeLeaving } from "@/lib/leaving-page";
 
 const signOut = vi.fn(async () => ({ error: null }));
+vi.mock("@/app/feedback/actions", () => ({ submitFeedback: vi.fn() }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut } }) }));
 const { AccountMenu } = await import("../account-menu");
 
@@ -35,7 +36,9 @@ describe("AccountMenu", () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE);
     render(<AccountMenu email="sam@example.com" />);
     await userEvent.click(screen.getByRole("button", { name: "Account" }));
-    expect(await screen.findByRole("menuitem", { name: "Send feedback" })).toHaveAttribute("href", "/feedback");
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Send feedback" }));
+    // The box opens over the page; the person stays signed in where they were.
+    expect(await screen.findByRole("dialog", { name: "Tell us the sad story" })).toBeInTheDocument();
   });
 
   // My list sends a remove held for Undo before the session goes (ALL-127).
