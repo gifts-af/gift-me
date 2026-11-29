@@ -718,6 +718,8 @@ update concierge.app_settings set value = '0' where key = 'connect_enabled';
 
 No card order is placed and Add a card is hidden; held card gifts read "paused" and nobody is asked for a card. Orders already sent settle as usual. `zinc_ordering_enabled` = 0 still stops all ordering.
 
+**Since step 2 (2026-11-29) every account pays by card, so this stops all buying on GiftsAF**, with no wallet to fall back on. It stays on; it's the escape hatch for real trouble (wrong charges, a Stripe or Zinc outage, fraud), and needs no deploy. The owner accepted that it's all or nothing (2026-11-29).
+
 ### Before the first real card order
 
 1. The owner's wallet orders are delivered or closed; the owner disconnects Zinc in Settings.
