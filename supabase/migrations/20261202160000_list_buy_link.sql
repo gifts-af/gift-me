@@ -12,9 +12,12 @@
 -- 3. occasion_budget_cents is granted to the server, so the Buy page's budget line for an
 --    occasion with no round yet reads the one rule round_candidates and buy_list_gift use.
 --
--- show_list_buy_check gains p_product_url. No deployed code calls it yet (its first caller
--- ships with this migration), so the old five-argument form is dropped rather than left
--- as an ambiguous overload for PostgREST.
+-- show_list_buy_check gains p_product_url, defaulting to null. The app merged before this
+-- migration calls it with the five named arguments; PostgREST matches by name, so that call
+-- keeps working on the new form, saving no link. That older app's buy of a check-only gift is
+-- then refused as "changed" (no link saved to compare), which is safe, and list buying is off
+-- (list_buy_enabled 0) until the app that sends the link ships with this migration. The old
+-- five-argument form is dropped rather than left beside it, where the same call would be ambiguous.
 
 alter table concierge.list_buy_checks add column product_url text;
 comment on column concierge.list_buy_checks.product_url is

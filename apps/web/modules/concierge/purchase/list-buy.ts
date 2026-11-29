@@ -34,7 +34,7 @@ import { ZincError } from "../zinc/client";
 import { listGiftQuote, listGiftRoute, type ZincStep } from "../zinc/products";
 import { destinationFor, moneyFields, orderOutcome, saveDestination, tellCustomer, type GiftOutcome, type ShipTo } from "./approve";
 import { listBuyCapsForPayer, type Payer } from "./payer";
-import { asCommitted, EMAILED_REASONS, placeRound } from "./place";
+import { asCommitted, placeRound } from "./place";
 import type { QuoteDeps } from "./replace";
 import {
   concierge,
@@ -277,10 +277,16 @@ export async function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promi
     if (code === "bad_dates") return refuse({ ok: false, error: code }, { alert: true });
     return refuse({ ok: false, error: code });
   }
-  const bought = z.object({ round_id: z.string(), lock: z.string(), order_id: z.string() }).parse(data);
+  // Bought: from here nothing may look like a failed purchase.
+  const parsed = z.object({ round_id: z.string(), lock: z.string(), order_id: z.string() }).safeParse(data);
+  if (!parsed.success) {
+    // The transaction committed but its answer can't be read: the tick places what's held; the owner looks.
+    logEvent("list_buy.bought_unreadable", { ...ids, check_id: input.checkId, alert: true });
+    return { ok: true, roundId: "", outcome: { orderId: "", title: ctx.item.name, status: "held", reason: "unconfirmed" } };
+  }
+  const bought = parsed.data;
   const roundIds = { ...ids, round_id: bought.round_id, order_id: bought.order_id };
-  // Bought: from here nothing may look like a failed purchase. A crash in placing leaves the
-  // order held (needs_attention/retry) for the tick, with the lease given back.
+  // A crash in placing leaves the order held (needs_attention/retry) for the tick, with the lease given back.
   try {
     await withLease(deps, bought.round_id, bought.lock, async () => {
       let ideaId: string | null = null;
@@ -290,13 +296,23 @@ export async function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promi
         // Only the event's idea id is missing; the gift is bought and still placed.
       }
       logEvent("list_buy.bought", { ...roundIds, idea_id: ideaId, check_id: input.checkId, cents: fit.neverMoreThanCents });
-      await saveDestination(deps, input.userId, input.personId, dest, roundIds);
+      try {
+        await saveDestination(deps, input.userId, input.personId, dest, roundIds);
+      } catch (e) {
+        // Bookkeeping: the gift is placed whatever happens to the person's saved address.
+        logEvent("list_buy.address_save_failed", { ...roundIds, ...errorFields(e) });
+      }
       // Placed as the round screen places a gift, under the lease the transaction took.
       await placeRound(bought.round_id, bought.lock, deps);
     });
-    await tellCustomer(deps, bought.round_id, { round_id: bought.round_id, user_id: input.userId }, false);
   } catch (e) {
     logEvent("list_buy.place_failed", { ...roundIds, ...errorFields(e), alert: true });
+  }
+  try {
+    await tellCustomer(deps, bought.round_id, { round_id: bought.round_id, user_id: input.userId }, false);
+  } catch (e) {
+    // The tick tells them instead.
+    logEvent("list_buy.tell_failed", { ...roundIds, ...errorFields(e) });
   }
   return { ok: true, roundId: bought.round_id, outcome: await orderOutcome(deps, bought.round_id, bought.order_id) };
 }
@@ -729,24 +745,35 @@ const IN_FLIGHT = ["held", "placing", "unconfirmed"];
  * address), so the page sends them to the round. A pause, a retry or a gift being placed is ours:
  * "busy, try again".
  */
-const needsBuyer = (o: OrderRow) => o.status === "held" && o.hold_reason !== null && EMAILED_REASONS.includes(o.hold_reason);
+const needsBuyer = (o: OrderRow) => o.status === "held" && o.hold_reason !== null && BUYER_HOLDS.includes(o.hold_reason);
+/** The hold reasons the buyer is emailed about (orders.hold_reason allows no "unconfirmed"; that's a status). */
+const BUYER_HOLDS: readonly string[] = ["funds", "setup", "address"];
 
 async function waitsOnBuyer(deps: ListBuyDeps, roundId: string): Promise<boolean> {
   return (await liveOrders(deps, roundId)).some(needsBuyer);
 }
 
-/** Why a check Buy now couldn't use was refused: bought with already, in use by another tap, or simply stale. */
-async function whyCheckRefused(deps: ListBuyDeps, input: { userId: string; listItemId: string; checkId: string }): Promise<"check" | "busy" | "already_bought"> {
-  const { data, error } = await concierge(deps).from("list_buy_checks").select("user_id, list_item_id, used_at, bought_at, reissued_at").eq("id", input.checkId).maybeSingle();
+/**
+ * Why a check Buy now couldn't use was refused: bought with already; busy only while another tap
+ * really is buying (one of the person's rounds holds its lease now); otherwise spent or stale.
+ */
+async function whyCheckRefused(
+  deps: ListBuyDeps,
+  input: { userId: string; personId: string; listItemId: string; checkId: string },
+): Promise<"check" | "busy" | "already_bought"> {
+  const { data, error } = await concierge(deps).from("list_buy_checks").select("user_id, list_item_id, bought_at").eq("id", input.checkId).maybeSingle();
   if (error) fail("Reading the price check failed", error);
   if (!data || data.user_id !== input.userId || data.list_item_id !== input.listItemId) return "check";
   if (data.bought_at !== null) return "already_bought";
-  // Used by another tap that may still be buying: within one round lease (a buy's longest run).
-  if (data.used_at !== null && data.reissued_at === null) {
-    const leaseMs = (await setting(deps, "round_lock_minutes")) * 60_000;
-    if (Date.parse(data.used_at) > deps.now.getTime() - leaseMs) return "busy";
-  }
-  return "check";
+  const leased = await concierge(deps)
+    .from("gift_rounds")
+    .select("id")
+    .eq("person_id", input.personId)
+    .eq("user_id", input.userId)
+    .gte("locked_until", deps.now.toISOString())
+    .limit(1);
+  if (leased.error) fail("Reading the person's rounds failed", leased.error);
+  return leased.data.length > 0 ? "busy" : "check";
 }
 
 /**

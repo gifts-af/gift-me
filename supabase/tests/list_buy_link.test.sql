@@ -2,7 +2,7 @@
 -- paid lookup counted within one check, and the server reading a new round's budget.
 begin;
 \ir _helpers.psql
-select plan(14);
+select plan(16);
 
 update concierge.app_settings set value = '1' where key in ('zinc_ordering_enabled', 'connect_enabled', 'list_buy_enabled');
 
@@ -80,10 +80,18 @@ select is(concierge.count_list_buy_lookup(:'u', :'k'), null, 'a second lookup wi
 select is((select lookups from concierge.list_buy_checks where id = :'k'), 2, 'on the check it belongs to');
 select throws_ok(format('select concierge.count_list_buy_lookup(%L, %L)', :'other', :'k'),
   'P0001', 'count_list_buy_lookup: check', 'another buyer''s check can''t be counted on');
-insert into concierge.list_buy_checks (user_id, list_item_id) select :'u', :'item' from generate_series(1, 18);
+insert into concierge.list_buy_checks (user_id, list_item_id)
+select :'u', :'item' from generate_series(1, concierge.setting_int('list_buy_checks_per_day') - 2);
 select is(concierge.count_list_buy_lookup(:'u', :'k'), 'user_limit', 'at the daily limit it''s refused');
 select is((select lookups from concierge.list_buy_checks where id = :'k'), 2, 'and nothing is counted');
-delete from concierge.list_buy_checks where user_id = :'u';
+delete from concierge.list_buy_checks where user_id = :'u' and id <> :'k';
+-- Everyone's limit: other buyers' lookups fill the day.
+insert into concierge.list_buy_checks (user_id, list_item_id)
+select :'other', :'item'
+  from generate_series(1, concierge.setting_int('list_buy_checks_per_day_total')
+                          - (select coalesce(sum(lookups), 0)::int from concierge.list_buy_checks where created_at >= now() - interval '1 day'));
+select is(concierge.count_list_buy_lookup(:'u', :'k'), 'total_limit', 'past everyone''s daily limit it''s refused too');
+delete from concierge.list_buy_checks where user_id in (:'u', :'other');
 
 -- ─── buy_list_gift compares the link when there's no live product id ──────────
 select throws_ok(
@@ -105,6 +113,19 @@ select lives_ok(
   'a gift priced live at Buy and from its list at Buy now, same link, is bought');
 select is((select count(*)::int from concierge.orders o join concierge.gift_rounds r on r.id = o.round_id
             where r.person_id = :'person' and o.list_buy), 1, 'one list_buy order');
+
+-- Priced from the list at Buy, live at Buy now, same link: the same gift too. (The first
+-- gift is out of the way: its lease given back and its order cancelled.)
+update concierge.gift_rounds set locked_until = null where person_id = :'person';
+update concierge.orders set status = 'cancelled', hold_reason = null
+ where round_id in (select id from concierge.gift_rounds where person_id = :'person');
+insert into lists.list_items (list_id, position, name, price_cents, product_url)
+values (:'list_id', 1, 'Wool hat', 1800, 'https://www.target.com/p/hat') returning id as item2 \gset
+select lives_ok(
+  format('select concierge.buy_list_gift(%L, %L, %L, %L, %L, %L, %L, %L, now())', :'u', :'person', :'occasion', :'item2',
+         tests.lbl_check(:'u', :'item2', null, 'https://www.target.com/p/hat'), tests.lbl_dates(),
+         tests.lbl_idea('https://www.target.com/p/hat', 'P9'), tests.lbl_order()),
+  'a gift priced from its list at Buy and live at Buy now, same link, is bought');
 
 select * from finish();
 rollback;
