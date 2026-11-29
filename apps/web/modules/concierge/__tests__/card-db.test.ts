@@ -527,16 +527,22 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     const other = await newUser();
     const r = await newRound(u);
     expect(await waitingCardGifts(admin!, u)).toBe(0);
-    await newOrder(u, r.roundId, r.ideaIds[0], "held", null);
-    await newOrder(u, r.roundId, r.ideaIds[1], "held", null);
-    await newOrder(u, r.roundId, r.ideaIds[2], "placed", null);
+    // newOrder writes no hold reason, which a held order must have: made as placing, then held.
+    const held = async (userId: string, roundId: string, ideaId: string) => {
+      const id = await newOrder(userId, roundId, ideaId, "placing", null);
+      await pg.query("update concierge.orders set status = 'held', hold_reason = 'retry' where id = $1", [id]);
+    };
+    await held(u, r.roundId, r.ideaIds[0]);
+    await held(u, r.roundId, r.ideaIds[1]);
+    await newOrder(u, r.roundId, r.ideaIds[2], "placing", null);
+    const w = await newRound(u);
     await pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status)
-       values ($1, $2, $3, 'zinc_wallet', 4500, 300, 'recipient', 'Dayton', 'OH', 'held')`,
-      [u, r.roundId, (await newRound(u)).ideaIds[0]],
+      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status, hold_reason)
+       values ($1, $2, $3, 'zinc_wallet', 4500, 300, 'recipient', 'Dayton', 'OH', 'held', 'retry')`,
+      [u, w.roundId, w.ideaIds[0]],
     );
     const o = await newRound(other);
-    await newOrder(other, o.roundId, o.ideaIds[0], "held", null);
+    await held(other, o.roundId, o.ideaIds[0]);
     expect(await waitingCardGifts(admin!, u)).toBe(2);
   });
 
