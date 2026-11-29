@@ -117,10 +117,11 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
   });
 
   /**
-   * A list gift bought from Nora's list (claimed for the order) that failed, on a round of its own
-   * or next to a gift already placed: `company` adds the placed one.
+   * A list gift bought by card from Nora's list (claimed for the order) that failed, on a round of
+   * its own or next to a gift already placed: `company` adds the placed one, `otherIdea` a proposed
+   * idea beside it.
    */
-  async function failedListBuy(u: User, o: { company: boolean }) {
+  async function failedListBuy(u: User, o: { company: boolean; otherIdea?: boolean }) {
     const owner = await newUser();
     const list = await pg.query("insert into lists.lists (owner_id, title) values ($1, 'Nora''s list') returning id", [owner.id]);
     const item = await pg.query(
@@ -138,23 +139,26 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
       [u.id, personId, occasion.rows[0].id],
     );
     const roundId = round.rows[0].id as string;
-    const idea = async (title: string, source: string, listItem: string | null) =>
+    const idea = async (title: string, source: string, listItem: string | null, status = "selected") =>
       (
         await pg.query(
           `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, rank, source, list_item_id, status)
-           values ($1, $2, $3, $4, 2000, 2259, 1, $5, $6, 'selected') returning id`,
-          [u.id, roundId, personId, title, source, listItem],
+           values ($1, $2, $3, $4, 2000, 2259, 1, $5, $6, $7) returning id`,
+          [u.id, roundId, personId, title, source, listItem, status],
         )
       ).rows[0].id as string;
+    // By card, as every list buy is.
     const order = async (ideaId: string, status: string, listBuy: boolean) =>
       (
         await pg.query(
-          `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, failure_type, failed_at, list_buy, ship_to, ship_city, ship_state)
-           values ($1, $2, $3, 'zinc_wallet', 2300, 100, $4, $5, $6, $7, 'recipient', 'Dayton', 'OH') returning id`,
+          `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, failure_type, failed_at, list_buy, ship_to, ship_city, ship_state,
+                                         margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+           values ($1, $2, $3, 'connect', 2300, 0, $4, $5, $6, $7, 'recipient', 'Dayton', 'OH', 100, 100, 290, 30, 2700, 'pm_test') returning id`,
           [u.id, roundId, ideaId, status, status === "failed" ? "out_of_stock" : null, status === "failed" ? new Date() : null, listBuy],
         )
       ).rows[0].id as string;
     const placedId = o.company ? await order(await idea("Cake tester", "generated", null), "placed", false) : null;
+    if (o.otherIdea) await idea("Mug", "generated", null, "proposed");
     const listIdea = await idea("Cookie butter", "list", itemId);
     const failedId = await order(listIdea, "failed", true);
     await pg.query("select concierge.reconcile_round($1)", [roundId]);
@@ -190,6 +194,44 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     expect((await pg.query("select status from concierge.gift_ideas where id = $1", [r.listIdea])).rows[0].status).toBe("rejected");
     expect(await claimed(r.itemId)).toBe(false);
     expect(await stillToTell(r.roundId, r.failedId)).toBe(false);
+  });
+
+  it("Remove a list buy that's the only gift of a round with other ideas: back to choosing, the other idea still on offer", async () => {
+    const u = await newUser();
+    const r = await failedListBuy(u, { company: false, otherIdea: true });
+
+    expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.failedId }, deps())).toEqual({ ok: true, branch: "choosing" });
+
+    expect(await roundRow(r.roundId)).toMatchObject({ status: "awaiting_approval", attention_reason: null, locked_until: null });
+    expect(await claimed(r.itemId)).toBe(false);
+    expect(await stillToTell(r.roundId, r.failedId)).toBe(false);
+  });
+
+  it("Remove keeps the list gift's claim while another live order of the buyer's has it", async () => {
+    const u = await newUser();
+    const r = await failedListBuy(u, { company: true });
+    // The same list gift, bought again for another round (another occasion) and on its way.
+    const other = await failedRound(u, []);
+    const again = await pg.query(
+      `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, rank, source, list_item_id, status)
+       select user_id, $1, person_id, 'Cookie butter', 2000, 2259, 2, 'list', $2, 'selected' from concierge.gift_rounds where id = $1 returning id`,
+      [other.roundId, r.itemId],
+    );
+    await pg.query(
+      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
+       values ($1, $2, $3, 'zinc_wallet', 2300, 100, 'placed', 'recipient', 'Dayton', 'OH')`,
+      [u.id, other.roundId, again.rows[0].id],
+    );
+
+    expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.failedId }, deps())).toEqual({ ok: true, branch: "company" });
+    expect(await claimed(r.itemId)).toBe(true);
+  });
+
+  it("Skip refuses a round with a failed list buy, closing nothing (it's removed instead)", async () => {
+    const u = await newUser();
+    const r = await failedListBuy(u, { company: false, otherIdea: true });
+    expect(await skipRound({ userId: u.id, roundId: r.roundId, shownOrderIds: [r.failedId] }, deps())).toEqual({ ok: false, error: "list_gift" });
+    expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention", closed_at: null, locked_until: null });
   });
 
   it("refuses someone else's round", async () => {

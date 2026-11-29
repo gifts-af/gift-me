@@ -14,7 +14,7 @@ import { settingInt } from "@/lib/wiring";
 import { checkPriceAction, pickAgainAction, replaceAction, skipRoundAction, startCardAction } from "../../../actions";
 import { OtherAccount } from "../../../access";
 import { loadRound, shipToChoices } from "../../../load";
-import { removeOffer } from "../../../remove-offer";
+import { failedGiftChoices } from "../../../failed-gift-choices";
 import { FixScreen, type FixCard } from "./fix-screen";
 
 // For replaceAction on this page: replacing places the new gift at Zinc, which can run for a
@@ -110,19 +110,13 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
       view.liveOrders.map((o) => ({ ...o, list_buy: o.listBuy })),
     ).map((o) => ({ id: o.id, status: "placing", maxPriceCents: o.maxPriceCents, finalTotalCents: o.totalCents, feeCents: o.feeCents })),
   );
-  // The ways out besides buying (drop_failed_order, cancel_held): skipping only while nothing in
-  // the round is held, being ordered or on its way; picking again only when this is the one gift;
-  // removing it next to another gift, or from a round a list buy made (T104). A failed list buy
-  // has only its same-gift fixes, Remove and its list: no other idea, and no skip.
-  const remove = removeOffer({
-    order,
-    ideas: view.ideas,
-    liveOrders: view.liveOrders,
-    failedOrders: view.failedOrders,
-    roundStatus: view.round.status,
-  });
-  const canSkip = !order.listBuy && view.liveOrders.length === 0;
-  const canPick = canSkip && remove === null && view.round.status === "needs_attention" && view.failedOrders.length === 1;
+  // The ways out besides buying (drop_failed_order, cancel_held), as the round screen offers them.
+  const waysOut = failedGiftChoices(order, view);
+  // Mock-up 3i: next to one other gift on its way, the page says so.
+  const onItsWay =
+    waysOut.remove?.kind === "company" && view.liveOrders.length === 1 && ["placed", "shipped"].includes(view.liveOrders[0].status)
+      ? view.liveOrders[0].title
+      : null;
   const db = createAdminClient();
   const deps = { db, now: new Date() };
   const [lookupCents, feeCents, choices, buyer] = await Promise.all([
@@ -174,13 +168,11 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
         checkPriceAction={checkPriceAction}
         replaceAction={replaceAction}
         occasionKind={view.round.occasionKind}
-        canPick={canPick}
-        canSkip={canSkip}
+        {...waysOut}
+        onItsWay={onItsWay}
         pickAgainAction={pickAgainAction}
         skipRoundAction={skipRoundAction}
         card={card}
-        remove={remove}
-        listHref={order.listBuy ? `/people/${view.round.personId}/list` : null}
       />
     </>
   );

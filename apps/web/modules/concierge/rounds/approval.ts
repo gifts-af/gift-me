@@ -324,7 +324,7 @@ export async function dropFailedOrder(input: { userId: string; roundId: string; 
   });
 }
 
-export type SkipRoundResult = { ok: true } | { ok: false; error: "not_found" | "busy" | "not_open" | "on_its_way" };
+export type SkipRoundResult = { ok: true } | { ok: false; error: "not_found" | "busy" | "not_open" | "on_its_way" | "list_gift" };
 
 const SKIP_REFUSALS: Record<string, Extract<SkipRoundResult, { ok: false }>["error"]> = {
   "lease not held": "busy",
@@ -351,6 +351,21 @@ export async function skipRound(
   if (!lock) return { ok: false, error: round.status === "needs_attention" && round.closed_at === null ? "busy" : "not_open" };
 
   return withLease(deps, roundId, lock, async (): Promise<SkipRoundResult> => {
+    // A failed list buy is removed, never skipped: a skip would close the occasion for the year
+    // (T104, owner decision C). Under the lease, as only buy_list_gift, which takes it, adds one.
+    const listBuy = await concierge(deps)
+      .from("orders")
+      .select("id")
+      .eq("round_id", roundId)
+      .eq("status", "failed")
+      .eq("resolved", false)
+      .eq("list_buy", true)
+      .limit(1);
+    if (listBuy.error) fail("Reading the round's list gifts failed", listBuy.error);
+    if (listBuy.data.length > 0) {
+      logEvent("round.skip_refused", { round_id: roundId, user_id: userId, reason: "list_gift" });
+      return { ok: false, error: "list_gift" };
+    }
     const { error } = await concierge(deps).rpc("skip_failed_round", {
       p_round_id: roundId,
       p_user_id: userId,
@@ -469,6 +484,11 @@ export type RoundPageView = {
   liveOrders: RoundPageOrder[];
   /** Failed orders still to fix: not yet replaced, and their round still open. */
   failedOrders: RoundPageOrder[];
+  /**
+   * Every order drop_failed_order counts as still in play: all but cancelled ones and resolved
+   * failures, so a refunded gift counts (T104's Remove this gift).
+   */
+  inPlayOrderIds: string[];
   /**
    * Gifts the store cancelled, resolved or not, so one cancelled on or after the ship-by date
    * (resolved at once, so not in failedOrders) still shows with its refund.
@@ -839,6 +859,7 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
     ideas,
     liveOrders,
     failedOrders,
+    inPlayOrderIds: all.filter((o) => o.status !== "cancelled" && !(o.status === "failed" && o.resolved)).map((o) => o.id),
     storeCancelled,
     closedText,
     waiting,

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { OCCASION_NAMES } from "@/lib/occasion-format";
 import type { DropBranch } from "@/modules/concierge";
-import type { RemoveOffer } from "./remove-offer";
+import type { RemoveOffer } from "./failed-gift-choices";
 
 // A failed gift's ways out besides buying, on the fix page and the round screen's "Needs a
 // fix" (ALL-185). "Pick a different gift" drops it and goes back to choosing; "Remove this gift"
@@ -20,7 +20,7 @@ export type PickAgainResult =
   | { ok: false; error: "not_found" | "busy" | "not_open" | "not_current" | "other_gifts" | "session" | "bad_form" };
 
 /** "Jennifer" from "Jennifer Allen". */
-function firstName(name: string): string {
+export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }
 
@@ -28,7 +28,7 @@ function firstName(name: string): string {
 export function removeHelper(offer: RemoveOffer, personName: string | null, occasionKind: string | null): string {
   const word = occasionWord(occasionKind);
   const whose = personName ? `${firstName(personName)}'s` : "their";
-  if (offer.kind === "hand_back") {
+  if (offer.kind === "handed_back") {
     return `Nothing will be bought in its place. We'll look for ideas for ${whose} ${word ?? "gift"} as usual.`;
   }
   if (offer.kind === "choosing") {
@@ -39,7 +39,7 @@ export function removeHelper(offer: RemoveOffer, personName: string | null, occa
   return `Nothing will be bought in its place. ${subject} affected.`;
 }
 
-export type SkipResult = { ok: true } | { ok: false; error: "not_found" | "busy" | "not_open" | "on_its_way" | "session" | "bad_form" };
+export type SkipResult = { ok: true } | { ok: false; error: "not_found" | "busy" | "not_open" | "on_its_way" | "list_gift" | "session" | "bad_form" };
 
 const CHANGED = "This gift can't be changed now. Reload to see what happened.";
 const WORDS: Record<Extract<PickAgainResult | SkipResult, { ok: false }>["error"], string> = {
@@ -48,6 +48,7 @@ const WORDS: Record<Extract<PickAgainResult | SkipResult, { ok: false }>["error"
   not_current: CHANGED,
   other_gifts: CHANGED,
   on_its_way: "A gift is already being bought, so we didn't skip. Reload to see it.",
+  list_gift: "A gift bought from the list can't be skipped. Remove it instead.",
   not_found: "That didn't go through. Reload and try again.",
   session: "Your session ended. Sign in again.",
   bad_form: "That didn't go through. Reload and try again.",

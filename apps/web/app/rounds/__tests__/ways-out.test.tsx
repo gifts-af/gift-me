@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RoundPageIdea, RoundPageOrder } from "@/modules/concierge";
-import { FixScreen, type CheckResult, type FixResult, type FixScreenProps } from "../[id]/fix/[orderId]/fix-screen";
-import { removeOffer } from "../remove-offer";
+import { FixScreen, type CheckResult, type FixCard, type FixResult, type FixScreenProps } from "../[id]/fix/[orderId]/fix-screen";
+import { failedGiftChoices } from "../failed-gift-choices";
 import { WaysOut, type PickAgainResult, type SkipResult } from "../ways-out";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
@@ -61,37 +61,82 @@ function order(o: Partial<RoundPageOrder> = {}): RoundPageOrder {
   };
 }
 
-describe("removeOffer: when Remove this gift is offered", () => {
+type ChoicesView = Parameters<typeof failedGiftChoices>[1];
+/** A round needing attention for `order`, with two ideas and every order given counted in play. */
+function roundOf(order: RoundPageOrder, o: Partial<Omit<ChoicesView, "round">> & { status?: string } = {}): ChoicesView {
+  const liveOrders = o.liveOrders ?? [];
+  const failedOrders = o.failedOrders ?? [order];
+  return {
+    round: { status: o.status ?? "needs_attention", personId: "p1" },
+    ideas: o.ideas ?? [idea({ id: order.ideaId }), idea({ id: "b" })],
+    liveOrders,
+    failedOrders,
+    inPlayOrderIds: o.inPlayOrderIds ?? [...liveOrders, ...failedOrders].map((x) => x.id),
+  };
+}
+
+describe("failedGiftChoices: the ways out of a failed gift, on the fix page and the round screen", () => {
   const failed = order({ ideaId: "a" });
-  const base = { order: failed, ideas: [idea({ id: "a" }), idea({ id: "b" })], liveOrders: [] as RoundPageOrder[], failedOrders: [failed], roundStatus: "needs_attention" };
+  const listFailed = order({ ideaId: "a", listBuy: true });
+  const placed = order({ id: "o2", status: "placed", failureType: null });
 
-  it("next to a placed gift, round-screen picks included (owner decision E)", () => {
-    expect(removeOffer({ ...base, liveOrders: [order({ id: "o2", status: "placed", failureType: null })] })).toEqual({ kind: "company", others: 1 });
+  it("a round-screen pick that's the round's only gift: Pick a different gift and Skip, no Remove, no list", () => {
+    expect(failedGiftChoices(failed, roundOf(failed))).toEqual({ canPick: true, canSkip: true, remove: null, listHref: null });
   });
 
-  it("next to another failed gift", () => {
-    expect(removeOffer({ ...base, failedOrders: [failed, order({ id: "o2" })] })).toEqual({ kind: "company", others: 1 });
-  });
-
-  it("the only gift of a round a list buy made: handed back", () => {
-    const listFailed = order({ ideaId: "a", listBuy: true });
-    expect(removeOffer({ ...base, order: listFailed, failedOrders: [listFailed], ideas: [idea({ id: "a", source: "list" })] })).toEqual({
-      kind: "hand_back",
-      others: 0,
+  it("next to a placed gift, round-screen picks included (owner decision E): only Remove", () => {
+    expect(failedGiftChoices(failed, roundOf(failed, { liveOrders: [placed] }))).toEqual({
+      canPick: false,
+      canSkip: false,
+      remove: { kind: "company", others: 1 },
+      listHref: null,
     });
   });
 
-  it("not for a round-screen pick that's the round's only gift (Pick a different gift is its way out)", () => {
-    expect(removeOffer(base)).toBeNull();
+  it("next to another failed gift: Remove and Skip, no Pick", () => {
+    const other = order({ id: "o2" });
+    expect(failedGiftChoices(failed, roundOf(failed, { failedOrders: [failed, other] }))).toEqual({
+      canPick: false,
+      canSkip: true,
+      remove: { kind: "company", others: 1 },
+      listHref: null,
+    });
   });
 
-  it("a list buy alone on a round with other ideas: removed back to choosing, never swapped for an idea here", () => {
-    const listFailed = order({ ideaId: "a", listBuy: true });
-    expect(removeOffer({ ...base, order: listFailed, failedOrders: [listFailed] })).toEqual({ kind: "choosing", others: 0 });
+  it("next to a refunded gift, which drop_failed_order counts as in play: Remove (company)", () => {
+    // A refunded order is in neither liveOrders nor failedOrders, only in inPlayOrderIds.
+    const c = failedGiftChoices(failed, roundOf(failed, { inPlayOrderIds: [failed.id, "refunded-1"] }));
+    expect(c.remove).toEqual({ kind: "company", others: 1 });
+    expect(c.canPick).toBe(false);
   });
 
-  it("not on a round that doesn't need attention", () => {
-    expect(removeOffer({ ...base, roundStatus: "ordered", liveOrders: [order({ id: "o2", status: "placed", failureType: null })] })).toBeNull();
+  it("the only gift of a round a list buy made: handed back, with its list, and never Pick or Skip (AC-20, AC-23)", () => {
+    expect(failedGiftChoices(listFailed, roundOf(listFailed, { ideas: [idea({ id: "a", source: "list" })] }))).toEqual({
+      canPick: false,
+      canSkip: false,
+      remove: { kind: "handed_back", others: 0 },
+      listHref: "/people/p1/list",
+    });
+  });
+
+  it("a list buy alone on a round with other ideas: removed back to choosing, never Pick or Skip", () => {
+    expect(failedGiftChoices(listFailed, roundOf(listFailed))).toEqual({
+      canPick: false,
+      canSkip: false,
+      remove: { kind: "choosing", others: 0 },
+      listHref: "/people/p1/list",
+    });
+  });
+
+  it("no Skip for a round-screen gift while a failed list buy is on the round", () => {
+    const c = failedGiftChoices(failed, roundOf(failed, { failedOrders: [failed, order({ id: "o2", listBuy: true })] }));
+    expect(c.canSkip).toBe(false);
+  });
+
+  it("nothing to remove or pick on a round that doesn't need attention", () => {
+    const c = failedGiftChoices(failed, roundOf(failed, { status: "ordered", liveOrders: [placed] }));
+    expect(c.remove).toBeNull();
+    expect(c.canPick).toBe(false);
   });
 });
 
@@ -131,7 +176,7 @@ describe("WaysOut: Remove this gift", () => {
   });
 
   it("the only gift of a list-made round says the occasion goes back to its usual ideas", () => {
-    ways({ remove: { kind: "hand_back", others: 0 } });
+    ways({ remove: { kind: "handed_back", others: 0 } });
     expect(screen.getByText("Nothing will be bought in its place. We'll look for ideas for Jennifer's birthday as usual.")).toBeInTheDocument();
   });
 
@@ -180,17 +225,37 @@ describe("WaysOut: Remove this gift", () => {
   });
 });
 
-const NOTICE = "Checking today's price is a live lookup, which costs real money: about 1¢.";
 
-function fix(o: Partial<FixScreenProps> = {}) {
-  const failed = idea({ title: "Lotus Biscoff cookie butter", source: "list", listItemId: "li1" });
+const NOTICE = "Checking today's price is a live lookup, which costs real money: about 1¢.";
+const CARD: FixCard = {
+  on: true,
+  hasCard: true,
+  needsPhone: false,
+  fee: { label: "GiftsAF fee", pricingNote: "Launch pricing: at cost", zincFeeCents: 100, aiCents: 65, runningCents: 35, cardFeeBps: 290, cardFeeFixedCents: 30 },
+  fees: { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 },
+  goodsFor: { x: 1148 },
+  cardReturn: null,
+  startCard: vi.fn(async () => ({ ok: true as const, url: "https://stripe.test" })),
+  maxFor: { x: 1364 },
+};
+const CAKE_TESTER = order({ id: "o2", title: "Cake tester", status: "placed", failureType: null });
+
+/**
+ * Jennifer's failed gift `x` on its fix page, with the ways out the page works out for it
+ * (failedGiftChoices): by default a list buy next to the placed cake tester.
+ */
+function fix(o: { order?: Partial<RoundPageOrder>; idea?: Partial<RoundPageIdea>; liveOrders?: RoundPageOrder[]; props?: Partial<FixScreenProps> } = {}) {
+  const failedIdea = idea({ id: "x", title: "Lotus Biscoff cookie butter", source: "list", listItemId: "li1", ...o.idea });
+  const failed = order({ ideaId: "x", listBuy: true, ...o.order });
+  const liveOrders = o.liveOrders ?? [CAKE_TESTER];
+  const choices = failedGiftChoices(failed, roundOf(failed, { liveOrders, ideas: [failedIdea, idea({ id: "b" })] }));
   const props: FixScreenProps = {
     roundId: "r1",
     personId: "p1",
     personName: "Jennifer",
     shipByDeadline: "2026-12-22",
-    order: order({ ideaId: failed.id, listBuy: true }),
-    idea: failed,
+    order: failed,
+    idea: failedIdea,
     nextBest: null,
     budgetCents: 3000,
     overBudgetPct: 10,
@@ -203,29 +268,31 @@ function fix(o: Partial<FixScreenProps> = {}) {
     checkPriceAction: vi.fn(async (): Promise<CheckResult> => ({ ok: true, oldCents: 1240, newCents: 1300 })),
     replaceAction: vi.fn(async (): Promise<FixResult> => ({ ok: true, status: "ordered", reason: null })),
     occasionKind: "birthday",
-    canPick: false,
-    canSkip: false,
     pickAgainAction: vi.fn(async (): Promise<PickAgainResult> => ({ ok: true, branch: "company" })),
     skipRoundAction: vi.fn(async (): Promise<SkipResult> => ({ ok: true })),
-    remove: { kind: "company", others: 1 },
-    listHref: "/people/p1/list",
-    ...o,
+    ...choices,
+    onItsWay: liveOrders.length === 1 && ["placed", "shipped"].includes(liveOrders[0].status) ? liveOrders[0].title : null,
+    ...o.props,
   };
-  render(<FixScreen {...props} />);
-  return { failed };
+  return render(<FixScreen {...props} />);
 }
 
 describe("FixScreen: a failed list gift (AC-22, AC-23)", () => {
-  it("out of stock: See Jennifer's list and Remove this gift, no next-best idea and no See all ideas", () => {
+  it("out of stock next to the cake tester: says the other gift is on its way, See Jennifer's list and Remove, nothing else (mock-up 3i)", () => {
     fix();
-    expect(screen.getByRole("link", { name: "See Jennifer's list" })).toBeInTheDocument();
+    expect(screen.getByText(/Jennifer's Cake tester is still on its way\./)).toBeInTheDocument();
+    // Nothing to buy here, so no deadline to choose by.
+    expect(screen.queryByText(/Choose by/)).toBeNull();
+    expect(screen.getByRole("link", { name: "See Jennifer's list" })).toHaveAttribute("href", "/people/p1/list");
     expect(screen.getByRole("button", { name: "Remove this gift" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Or the next-best idea" })).toBeNull();
     expect(screen.queryByRole("link", { name: "See all ideas" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Pick a different gift|^Skip/ })).toBeNull();
   });
 
   it("a price rise: Check today's price, then Buy at about the new price, beside Remove", async () => {
-    fix({ order: order({ ideaId: "x", listBuy: true, failureType: "price_up" }), idea: idea({ id: "x", source: "list" }) });
+    fix({ order: { failureType: "price_up" } });
+    expect(screen.getByText(/Choose by/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
     expect(await screen.findByRole("button", { name: "Buy at about $13" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove this gift" })).toBeInTheDocument();
@@ -233,22 +300,45 @@ describe("FixScreen: a failed list gift (AC-22, AC-23)", () => {
   });
 
   it("an address failure still offers the address fix for the same gift", () => {
-    fix({ order: order({ ideaId: "x", listBuy: true, failureType: "address_rejected" }), idea: idea({ id: "x", source: "list" }) });
+    fix({ order: { failureType: "address_rejected" } });
     expect(screen.getByRole("heading", { name: "Send it somewhere else" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove this gift" })).toBeInTheDocument();
   });
 
-  it("a gift priced from the list (a store Zinc can only check) gets only Remove and See their list (T81)", () => {
-    fix({ order: order({ ideaId: "x", listBuy: true, failureType: "price_up" }), idea: idea({ id: "x", source: "list", livePrice: false }) });
+  it.each(["price_up", "out_of_stock"])("priced from the list (a store Zinc can only check), %s gets only Remove and See their list (T81)", (failureType) => {
+    fix({ order: { failureType }, idea: { livePrice: false } });
     expect(screen.queryByRole("button", { name: "Check today's price" })).toBeNull();
     expect(screen.queryByText(/We can't check today's price/)).toBeNull();
-    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.queryByRole("note")).toBeNull();
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Remove this gift"]);
     expect(screen.getByRole("link", { name: "See Jennifer's list" })).toBeInTheDocument();
   });
 
-  it("a round-screen pick with another gift in play gets Remove beside its fixes and See all ideas", () => {
-    fix({ order: order({ ideaId: "x", failureType: "out_of_stock" }), idea: idea({ id: "x" }), listHref: null });
+  it("priced from the list, an address failure still offers the address fix at the saved estimate", () => {
+    fix({ order: { failureType: "address_withdrawn" }, idea: { livePrice: false } });
+    expect(screen.getByRole("heading", { name: "Send it somewhere else" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ship it to me · buy for about/ })).toBeInTheDocument();
+  });
+
+  it("priced from the list, a card that couldn't be charged still offers Buy again at the saved estimate", () => {
+    fix({ order: { failureType: "card_needed", fundingMode: "connect" }, idea: { livePrice: false }, props: { card: CARD } });
+    expect(screen.getByRole("button", { name: /^Buy again · about/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove this gift" })).toBeInTheDocument();
+  });
+
+  it("priced from the list, a store failure that may be tried again still offers Try this gift again", () => {
+    fix({ order: { failureType: "failed", fundingMode: "connect", canRetry: true }, idea: { livePrice: false }, props: { card: CARD } });
+    expect(screen.getByRole("button", { name: /^Try this gift again · about/ })).toBeInTheDocument();
+  });
+
+  it("a list buy alone on a round with other ideas: Remove goes back to choosing, no Pick or Skip", () => {
+    fix({ liveOrders: [] });
+    expect(screen.getByText("Nothing will be bought in its place. You can still pick from Jennifer's other birthday ideas.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Pick a different gift|^Skip/ })).toBeNull();
+  });
+
+  it("a round-screen pick with another gift in play gets Remove beside its fixes and See all ideas, no list", () => {
+    fix({ order: { listBuy: false }, idea: { source: "generated", listItemId: null } });
     expect(screen.getByRole("button", { name: "Remove this gift" })).toBeInTheDocument();
     expect(screen.getByText("Nothing will be bought in its place. Jennifer's other birthday gift isn't affected.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "See all ideas" })).toBeInTheDocument();

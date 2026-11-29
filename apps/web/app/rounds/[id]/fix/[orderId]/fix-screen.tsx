@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import type { FeeSheet, RoundPageIdea, RoundPageOrder } from "@/modules/concierge";
 import { money } from "@/app/people/[id]/money";
 import { OverBudgetSheet } from "../../../over-budget-sheet";
-import type { RemoveOffer } from "../../../remove-offer";
-import { WaysOut, type PickAgainResult, type SkipResult } from "../../../ways-out";
+import type { RemoveOffer } from "../../../failed-gift-choices";
+import { firstName, WaysOut, type PickAgainResult, type SkipResult } from "../../../ways-out";
 import {
   MoneyNotice,
   Outcome,
@@ -119,6 +119,8 @@ export type FixScreenProps = {
   remove?: RemoveOffer | null;
   /** "See Jennifer's list", for a failed list buy; null otherwise. */
   listHref?: string | null;
+  /** The title of the round's one other gift when it's on its way, for "… is still on its way." */
+  onItsWay?: string | null;
 };
 
 const ADDRESS_FAILURES = new Set(["address_withdrawn", "address_rejected"]);
@@ -388,9 +390,10 @@ export function FixScreen(p: FixScreenProps) {
   const linkCls =
     "inline-flex min-h-11 items-center text-[15px] text-primary underline underline-offset-[3px]";
 
-  // A list gift priced from the list (a store Zinc can only check) can't be priced again (T81),
-  // so a failed one is only removed or looked at on the list (T104).
-  const fromListOnly = order.listBuy && !idea?.livePrice;
+  // A list gift priced from the list (a store Zinc can only check) can't be priced again (T81):
+  // after a price rise or a sell-out it's only removed or looked at on the list (T104). Its
+  // address, card and store-retry fixes still buy it at the saved estimate.
+  const fromListOnly = order.listBuy && !idea?.livePrice && (failure === "price_up" || failure === "out_of_stock");
   // A card buyer buys here only with paying by card on and a card saved; otherwise the page
   // offers Add a card, or says buying is paused (AC-12).
   const canBuyHere = (!card || (card.on && card.hasCard)) && !fromListOnly;
@@ -398,6 +401,16 @@ export function FixScreen(p: FixScreenProps) {
   // A card gift the store couldn't take, while store_failure_retries_per_gift allows another try.
   const storeRetry = failure === "failed" && order.canRetry === true && card !== undefined;
   const sameAgain = cardNeeded || storeRetry;
+  // A failed list buy with no same-gift fix (sold out, too late, a store refusal with no retry
+  // left, or priced from the list) has nothing to choose by a day: only Remove and its list.
+  const nothingToBuy = order.listBuy && (fromListOnly || !(sameAgain || addressFailure || (failure === "price_up" && idea?.livePrice)));
+  const body = [
+    words.body,
+    p.onItsWay ? `${firstName(personName)}'s ${p.onItsWay} is still on its way.` : null,
+    nothingToBuy ? null : `Choose by ${chooseBy(p.shipByDeadline)} to still arrive in time.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <>
@@ -407,14 +420,14 @@ export function FixScreen(p: FixScreenProps) {
             <h2 id="fix-what" className="font-bold text-warning">
               {words.title}
             </h2>
-            <p>{`${words.body} Choose by ${chooseBy(p.shipByDeadline)} to still arrive in time.`}</p>
+            <p>{body}</p>
           </div>
         ) : (
           <>
             <h2 id="fix-what" className="text-[17px] font-bold">
               {words.title}
             </h2>
-            <p className="text-[15px]">{`${words.body} Choose by ${chooseBy(p.shipByDeadline)} to still arrive in time.`}</p>
+            <p className="text-[15px]">{body}</p>
           </>
         )}
         {idea && (
