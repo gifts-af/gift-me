@@ -120,13 +120,36 @@ export async function createOrder(h: ZincHttp, key: string, o: ZincOrderInput): 
 const cents = z.number().int().nonnegative().max(2_147_483_647);
 const priceParts = z.object({ subtotal: cents, shipping: cents, tax: cents, total: cents }).partial();
 
+// Zinc's reason for a failed order is a short lowercase code (`retailer_unavailable`). Anything
+// else, such as Zinc's message text, is never saved or logged (E4, E6).
+const zincCode = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
+const errorDetails = z.object({ code: z.unknown() });
+
+/**
+ * Why Zinc failed an order, from its job_result: error_details.code, else error_type (Zinc's own
+ * error_type is often null). Undefined when neither is a plain code.
+ */
+export function failureCode(job: { error_type?: unknown; error_details?: unknown } | null | undefined): string | undefined {
+  const details = errorDetails.safeParse(job?.error_details);
+  const code = zincCode.safeParse(details.success ? details.data.code : undefined);
+  if (code.success) return code.data;
+  const type = zincCode.safeParse(job?.error_type);
+  return type.success ? type.data : undefined;
+}
+
 const list = z.object({
   orders: z.array(
     z.object({
       id: z.string(),
       status: z.string(),
       job_result: z
-        .object({ success: z.boolean().optional(), error_type: z.string().nullish(), price_components: z.unknown().optional() })
+        .object({
+          success: z.boolean().optional(),
+          // Read by failureCode, field by field.
+          error_type: z.unknown().optional(),
+          error_details: z.unknown().optional(),
+          price_components: z.unknown().optional(),
+        })
         .nullish(),
       connect: z.object({ final_charge: z.unknown().optional() }).nullish(),
     }),
@@ -150,7 +173,8 @@ export async function findOrderByReference(h: ZincHttp, key: string | ConnectKey
   if (!o) return null;
   const jr = o.job_result;
   if (o.status === "order_failed" || jr?.success === false) {
-    return { providerOrderId: o.id, status: "failed", ...(jr?.error_type ? { errorType: jr.error_type } : {}) };
+    const code = failureCode(jr);
+    return { providerOrderId: o.id, status: "failed", ...(code ? { errorType: code } : {}) };
   }
   if (o.status === "order_placed" || jr?.success === true) {
     const charge = cents.safeParse(o.connect?.final_charge);
@@ -181,7 +205,7 @@ export async function getOrder<T>(h: ZincHttp, key: string | ConnectKey, zincOrd
 }
 
 /**
- * A placed order's prices, as settle_order takes them. On a card order `final_charge_cents` is
+ * A placed order's prices (or a failed one's code), as settle_order takes them. On a card order `final_charge_cents` is
  * what the card was charged (connect.final_charge, assumption A7); without it settle_order works
  * the charge out from the saved fees.
  */
@@ -194,6 +218,7 @@ export function placedPrice(found: FoundOrder): PlacedPrice {
     ...(p?.taxCents !== undefined ? { tax_cents: p.taxCents } : {}),
     ...(p?.totalCents !== undefined ? { total_cents: p.totalCents } : {}),
     ...(found.finalChargeCents !== undefined ? { final_charge_cents: found.finalChargeCents } : {}),
+    ...(found.status === "failed" && found.errorType ? { failure_code: found.errorType } : {}),
   };
 }
 

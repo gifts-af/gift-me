@@ -210,6 +210,24 @@ describe("FixScreen for a card gift the store couldn't take", () => {
     expect(screen.getByRole("button", { name: "Buy this instead" })).toBeInTheDocument();
   });
 
+  it("ALL-197 AC-7: retailer_unavailable says the store isn't taking orders through us, nothing charged, and can still be tried again", () => {
+    setup({}, failed({ failureCode: "retailer_unavailable" }));
+    expect(screen.getByRole("heading", { name: "The store isn't taking orders through us right now" })).toBeInTheDocument();
+    expect(screen.getByText(/Nothing was charged\. If you see a pending hold on your card, it will drop off\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check today's price" })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Zinc|retailer_unavailable/);
+  });
+
+  it("ALL-197 AC-7: an unknown code keeps the plain store-failure words", () => {
+    setup({}, failed({ failureCode: "something_new" }));
+    expect(screen.getByRole("heading", { name: "The store couldn't take the order" })).toBeInTheDocument();
+  });
+
+  it("ALL-197 AC-7: a wallet order with a code keeps its wallet words", () => {
+    setup({}, { order: order({ failureType: "failed", failureCode: "retailer_unavailable" }) });
+    expect(screen.queryByRole("heading", { name: "The store isn't taking orders through us right now" })).toBeNull();
+  });
+
   it("AC-1: a store cancel by card says the charge is refunded to the card", () => {
     setup({}, failed({ failureType: "store_cancelled", canRetry: false }));
     expect(screen.getByText(/The whole charge is refunded to your card, fee included\./)).toBeInTheDocument();

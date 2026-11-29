@@ -298,6 +298,78 @@ describe.skipIf(!stack)("the app's Zinc webhook (real local database, fake Zinc)
     ]);
   });
 
+  // ─── Zinc's failure code ──────────────────────────────────────────────────
+
+  const failedBody = (zincId: string, data: Record<string, unknown> = {}) => JSON.stringify({ event: "order.failed", order_id: zincId, data });
+  const failureCode = async (id: string) => (await pg.query("select failure_code from concierge.orders where id = $1", [id])).rows[0].failure_code as string | null;
+  /** Zinc's failed order as it reads back: the real shape seen on 2026-11-29, with the message text. */
+  function zincFailed(o: { orderId: string; zincId: string }, jobResult: Record<string, unknown>) {
+    zinc.orders.set(o.orderId, {
+      id: o.zincId,
+      status: "order_failed",
+      job_result: { success: false, error: "This retailer is temporarily unavailable. Please try again later.", ...jobResult },
+      connect: { state: "released", secured_amount: 2274, zinc_fee: 100, final_charge: null },
+    });
+  }
+  const MESSAGE = "This retailer is temporarily unavailable";
+
+  it("AC-6: order.failed with no reason reads Zinc's order and saves error_details.code; the log has the code, never the message", async () => {
+    const u = await newUser(true);
+    const o = await newOrder(u, { connect: true });
+    zincFailed(o, { error_type: null, error_details: { code: "retailer_unavailable", message: `${MESSAGE}.`, url: null, field_errors: [] } });
+    expect(await sendApp(failedBody(o.zincId, { error_type: null }))).toEqual({ status: 200 });
+    expect(zinc.requests.map((r) => [r.method, r.path, r.key])).toEqual([["GET", `/orders/${o.zincId}`, APP_KEY]]);
+    expect(await orderRow(o.orderId)).toMatchObject({ status: "failed", failure_type: "failed" });
+    expect(await failureCode(o.orderId)).toBe("retailer_unavailable");
+    expect(events("zinc.order_settled")).toEqual([expect.objectContaining({ order_id: o.orderId, status: "failed", code: "retailer_unavailable" })]);
+    expect(log.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(MESSAGE))).toEqual([]);
+    expect(advanceRound).toHaveBeenCalledWith(o.roundId);
+  });
+
+  it("AC-6: without error_details the code falls back to job_result.error_type, and a card code there ends it card_needed", async () => {
+    const u = await newUser(true);
+    const o = await newOrder(u, { connect: true });
+    zincFailed(o, { error_type: "payment_failed", error_details: null });
+    expect(await sendApp(failedBody(o.zincId))).toEqual({ status: 200 });
+    expect(await orderRow(o.orderId)).toMatchObject({ status: "failed", failure_type: "card_needed" });
+    expect(await failureCode(o.orderId)).toBe("payment_failed");
+  });
+
+  it("AC-6: a code that isn't a plain code (the message, a number) is never saved or logged; the order still fails", async () => {
+    const u = await newUser(true);
+    const o = await newOrder(u, { connect: true });
+    zincFailed(o, { error_type: 42, error_details: { code: `${MESSAGE}.` } });
+    expect(await sendApp(failedBody(o.zincId))).toEqual({ status: 200 });
+    expect(await orderRow(o.orderId)).toMatchObject({ status: "failed", failure_type: "failed" });
+    expect(await failureCode(o.orderId)).toBeNull();
+    expect(events("zinc.order_settled")).toEqual([expect.objectContaining({ order_id: o.orderId, code: null })]);
+    expect(log.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(MESSAGE))).toEqual([]);
+  });
+
+  it("AC-6: Zinc down when reading the failure still settles it, with the event's own error_type as the code", async () => {
+    const u = await newUser(true);
+    const o = await newOrder(u, { connect: true });
+    zinc.lookupStatus = 500;
+    expect(await sendApp(failedBody(o.zincId, { error_type: "out_of_stock" }))).toEqual({ status: 200 });
+    expect(await orderRow(o.orderId)).toMatchObject({ status: "failed", failure_type: "out_of_stock" });
+    expect(await failureCode(o.orderId)).toBe("out_of_stock");
+    expect(events("zinc.failure_code_unread")).toEqual([expect.objectContaining({ order_id: o.orderId })]);
+  });
+
+  it("AC-6: the same failure twice keeps the first code; a placed order has none", async () => {
+    const u = await newUser(true);
+    const o = await newOrder(u, { connect: true });
+    zincFailed(o, { error_type: "retailer_unavailable", error_details: null });
+    await sendApp(failedBody(o.zincId));
+    zincFailed(o, { error_type: "out_of_stock", error_details: null });
+    await sendApp(failedBody(o.zincId));
+    expect(await failureCode(o.orderId)).toBe("retailer_unavailable");
+    const p = await newOrder(u, { connect: true });
+    zincPlaced(p);
+    await sendApp(placedBody(p.zincId));
+    expect(await failureCode(p.orderId)).toBeNull();
+  });
+
   it("order.placed keeps the event's prices where Zinc's order read back has none, Zinc's charge still saved", async () => {
     const u = await newUser(true);
     const o = await newOrder(u, { connect: true });

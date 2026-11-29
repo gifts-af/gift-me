@@ -52,6 +52,7 @@ export type ZincPayment = { mode: "connect"; paymentMethod: string; customer: st
 export type FoundOrder = {
   providerOrderId: string;
   status: "pending" | "placed" | "failed";
+  /** A failed order's Zinc code (failureCode): error_details.code, else error_type. */
   errorType?: string;
   /** From job_result.price_components on a placed order, when Zinc gives whole cents. */
   price?: { subtotalCents?: number; shippingCents?: number; taxCents?: number; totalCents?: number };
@@ -67,4 +68,6 @@ export type PlacedPrice = {
   tax_cents?: number;
   total_cents?: number;
   final_charge_cents?: number;
+  /** A failed order's Zinc code (failureCode); settle_order saves it on the order. */
+  failure_code?: string;
 };

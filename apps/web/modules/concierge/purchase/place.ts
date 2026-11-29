@@ -631,7 +631,7 @@ export async function sweepStalePlacing(deps: PurchaseDeps): Promise<number> {
         // Our Zinc account, not the buyer's card: the owner fixes it (design/operations.md > Alerts).
         logEvent("zinc.connect_unauthorized", { ...ids, reason: "account", code: found.errorType, alert: true });
       }
-      logEvent("order.swept", { ...ids, status: found.status });
+      logEvent("order.swept", { ...ids, status: found.status, ...(found.status === "failed" ? { code: found.errorType ?? null } : {}) });
       done++;
       // Tell the buyer now, the way the webhook does: the gift is ordered, or a failure needs them
       // (a failure after the round closed through orderPlaced, S2). A failed email never undoes

@@ -401,6 +401,24 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     ]);
   });
 
+  it("ALL-197 AC-6: the sweep finding a card order failed saves Zinc's error_details.code on it", async () => {
+    const u = await newUser(true);
+    const r = await newRound(u);
+    zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout"]);
+    await buy(u, r);
+    const [o] = await orders(r.roundId);
+    zinc.orders.set(o.id, {
+      id: "zn_unavail",
+      status: "order_failed",
+      job_result: { success: false, error: "This retailer is temporarily unavailable.", error_type: null, error_details: { code: "retailer_unavailable", message: "…" } },
+    });
+    await sweepStalePlacing(deps({ now: later() }));
+    expect((await orders(r.roundId))[0]).toMatchObject({ status: "failed", failure_type: "failed" });
+    const saved = await pg.query("select failure_code from concierge.orders where id = $1", [o.id]);
+    expect(saved.rows[0].failure_code).toBe("retailer_unavailable");
+    expect(events("order.swept")).toEqual([expect.objectContaining({ order_id: o.id, status: "failed", code: "retailer_unavailable" })]);
+  });
+
   it("Zinc charging more than the approved maximum alerts the owner (AC-4)", async () => {
     const u = await newUser(true);
     const r = await newRound(u);

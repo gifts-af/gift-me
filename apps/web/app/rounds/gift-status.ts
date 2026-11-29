@@ -21,9 +21,26 @@ const CARD_FAILED: Record<string, string> = {
   store_cancelled: "The store cancelled it · refunded to your card",
 };
 
+/**
+ * Zinc's failure codes we have words for, on a card order the store couldn't take (failure type
+ * `failed`): the round screen's line and the fix page's title. Any other code reads as the plain
+ * store failure. retailer_unavailable: Zinc isn't placing orders at that store for now, and never
+ * tried this one (design/operations.md > Card failure codes).
+ */
+export const CARD_CODE_TITLE: Record<string, string> = {
+  retailer_unavailable: "The store isn't taking orders through us right now",
+};
+
 /** A failed order's line on the round screen. A wallet order keeps its Zinc wording. */
-export function failedOrderText(order: { failureType: string | null; fundingMode?: string; refundCents: number | null }): string {
+export function failedOrderText(order: {
+  failureType: string | null;
+  failureCode?: string | null;
+  fundingMode?: string;
+  refundCents: number | null;
+}): string {
   if (order.fundingMode !== "connect") return storeCancelledText(order.refundCents);
+  const byCode = order.failureType === "failed" ? CARD_CODE_TITLE[order.failureCode ?? ""] : undefined;
+  if (byCode) return `${byCode} · nothing was charged`;
   return CARD_FAILED[order.failureType ?? ""] ?? "The store couldn't take the order · nothing was charged";
 }
 
