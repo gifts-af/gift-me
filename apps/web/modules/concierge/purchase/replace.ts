@@ -9,7 +9,7 @@
 // product's details. A gift priced from its list (no product id) can't be re-quoted. Events
 // carry ids, cents and reason codes only (E6); a Zinc failure logs only its kind, never its
 // message (a Shopify path holds the handle).
-import { committedSpendCents, estimatedTotalCents, isShippableAddress, pickOffer, type ZincOffer } from "@gifts-af/core";
+import { capOrders, committedSpendCents, estimatedTotalCents, isShippableAddress, pickOffer, type ZincOffer } from "@gifts-af/core";
 import { logEvent } from "@/lib/log";
 import type { Cost, RecordCost } from "../costs/record";
 import { hasPaidFeatures } from "../paid-features";
@@ -29,7 +29,7 @@ import {
   type Destination,
   type ShipTo,
 } from "./approve";
-import { capsForPayer, ideaTotalCents, readPayer, type Payer } from "./payer";
+import { capsForPayer, ideaTotalCents, listBuyCapsForPayer, readPayer, type Payer } from "./payer";
 import { asCommitted, placeRound } from "./place";
 import {
   claimRoundNow,
@@ -43,11 +43,14 @@ import {
   recipientAddress,
   savedSnapshots,
   setting,
+  type Account,
   type AddressSnapshot,
   type AddressSource,
   type FailedOrderRow,
   type IdeaRow,
+  type OrderRow,
   type PurchaseDeps,
+  type RoundRow,
   withLease,
 } from "./store";
 
@@ -309,15 +312,15 @@ export async function replacementMaxCents(
 ): Promise<number | null> {
   const payer = await readPayer(deps, input.userId);
   if (payer.mode !== "connect") return null;
-  const [round, account, orders, marginPct] = await Promise.all([
+  const [round, account, orders, failed, marginPct] = await Promise.all([
     readRound(deps, input.roundId),
     readAccount(deps, input.userId),
     liveOrders(deps, input.roundId),
+    readOrder(deps, input.failedOrderId),
     setting(deps, "order_price_margin_pct"),
   ]);
-  if (!round || round.user_id !== input.userId || !account) return null;
-  const committed = committedSpendCents(orders.filter((o) => o.id !== input.failedOrderId).map(asCommitted));
-  const fit = capsForPayer(round, [input.totalCents], account, true, payer, marginPct, committed);
+  if (!round || round.user_id !== input.userId || !account || !failed) return null;
+  const fit = replacementCaps(round, failed, orders, input.totalCents, account, true, payer, marginPct);
   return typeof fit === "string" ? null : fit.neverMoreThanCents;
 }
 
@@ -396,10 +399,9 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
     // The budget check and the cap, with the round's other live orders counted.
     const account = await readAccount(deps, userId);
     if (!account) return { ok: false, error: "not_allowed" };
-    const others = (await liveOrders(deps, roundId)).filter((o) => o.id !== failed.id);
-    several = others.length > 0;
-    const committed = committedSpendCents(others.map(asCommitted));
-    const fit = capsForPayer(round, [total], account, input.overBudgetConfirmed === true, payer, deps.settings.marginPct, committed);
+    const live = await liveOrders(deps, roundId);
+    several = live.some((o) => o.id !== failed.id);
+    const fit = replacementCaps(round, failed, live, total, account, input.overBudgetConfirmed === true, payer, deps.settings.marginPct);
     if (typeof fit === "string") return { ok: false, error: fit };
     const changed = shownTooLow(payer, fit.neverMoreThanCents, input.shownMaxCents);
     if (changed) {
@@ -442,6 +444,27 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
   });
   if (refused) return refused;
   return tellCustomer(deps, roundId, { round_id: roundId, user_id: userId }, several);
+}
+
+/**
+ * The replacement's cap. A list-bought gift is re-bought on its own budget (T104): its total plus
+ * the margin, with no round budget. A round gift counts only the round's other round gifts
+ * (capOrders), never a list-bought one, so neither squeezes the other's re-buy.
+ */
+function replacementCaps(
+  round: RoundRow,
+  failed: Pick<FailedOrderRow, "id" | "list_buy">,
+  live: OrderRow[],
+  totalCents: number,
+  account: Account,
+  confirmed: boolean,
+  payer: Payer,
+  marginPct: number,
+): ReturnType<typeof capsForPayer> {
+  if (failed.list_buy) return listBuyCapsForPayer(totalCents, payer, marginPct, null);
+  const counted = new Set(capOrders<{ id: string; list_buy: boolean }>(failed, live).map((o) => o.id));
+  const committed = committedSpendCents(live.filter((o) => counted.has(o.id)).map(asCommitted));
+  return capsForPayer(round, [totalCents], account, confirmed, payer, marginPct, committed);
 }
 
 /** What a re-quote costs this buyer: the wallet total, or the whole card charge at today's fees. */

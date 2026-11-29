@@ -17,6 +17,7 @@ import {
   goodsCapCents,
   ideaArrivesInTime,
   isShippableAddress,
+  listBuyCapCents,
   maxPriceCents,
   PLACEABLE_HOLDS,
   shortfallCents,
@@ -104,16 +105,57 @@ export function asCommitted(o: OrderRow): CommittedOrder {
   return { id: o.id, status, maxPriceCents: o.max_price_cents, finalTotalCents: o.total_cents, feeCents: o.fee_cents };
 }
 
+type CapIdeas = Map<string, { goods_cents: number | null; est_total_cents: number }>;
+
 /**
  * min(saved, recomputed) for each held order (AC-21); the saved cap when the recompute can't be
  * made. A card order is re-checked on whole charges worked out with the fees it was approved
- * with, never today's (AC-15), then turned back into a goods cap.
+ * with, never today's (AC-15), then turned back into a goods cap. A list-bought order has its own
+ * budget (T104): its estimate plus the margin, never above the most it was approved to charge,
+ * with no round budget; round orders count only each other (capOrders), so neither kind
+ * squeezes the other.
  */
 export function recheckedCaps(
   r: RoundRow,
   held: OrderRow[],
   all: OrderRow[],
-  ideas: Map<string, { goods_cents: number | null; est_total_cents: number }>,
+  ideas: CapIdeas,
+  overBudgetPct: number,
+  marginPct: number,
+): number[] {
+  const caps = held.map((o) => o.max_price_cents);
+  const roundHeld = held.filter((o) => !o.list_buy);
+  const roundCaps = roundHeld.length > 0 ? roundRecheckedCaps(r, roundHeld, all.filter((o) => !o.list_buy), ideas, overBudgetPct, marginPct) : [];
+  let n = 0;
+  return held.map((o, i) => (o.list_buy ? listBuyRecheckedCap(r, o, ideas, marginPct) : (roundCaps[n++] ?? caps[i])));
+}
+
+/** A list-bought order's cap re-checked on its own: never above its saved cap or its approved charge. */
+function listBuyRecheckedCap(r: RoundRow, o: OrderRow, ideas: CapIdeas, marginPct: number): number {
+  const saved = o.max_price_cents;
+  try {
+    const idea = ideas.get(o.idea_id);
+    if (!idea) throw new RangeError("No idea");
+    if (o.funding_mode !== "connect") {
+      return Math.min(saved, listBuyCapCents({ totalCents: idea.est_total_cents, feeCents: o.fee_cents, marginPct, shownCapCents: saved }));
+    }
+    if (idea.goods_cents === null || o.max_charge_cents === null) throw new RangeError("No goods total or charge cap");
+    const fees = savedFees(o);
+    const charge = listBuyCapCents({ totalCents: chargeCents(idea.goods_cents, fees), feeCents: 0, marginPct, shownCapCents: o.max_charge_cents });
+    return Math.min(saved, goodsCapCents(charge, fees));
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    logEvent("order.cap_recheck_failed", { round_id: r.id, user_id: r.user_id, order_id: o.id });
+    return saved;
+  }
+}
+
+/** The round's own orders, re-checked together against the round's budget. */
+function roundRecheckedCaps(
+  r: RoundRow,
+  held: OrderRow[],
+  all: OrderRow[],
+  ideas: CapIdeas,
   overBudgetPct: number,
   marginPct: number,
 ): number[] {

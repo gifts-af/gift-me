@@ -127,6 +127,10 @@ export type OrderRow = {
   card_fee_fixed_cents: number | null;
   /** The card a card order was approved with; it is only ever sent on that card. */
   payment_method_id: string | null;
+  /** Bought straight from the person's list: its cap is its own, outside the round's budget (T104). */
+  list_buy: boolean;
+  /** The most a card order may charge, as approved; null for a wallet order. */
+  max_charge_cents: number | null;
 };
 
 export type FailedOrderRow = {
@@ -143,13 +147,15 @@ export type FailedOrderRow = {
   address_source: AddressSource | null;
   address_owner_id: string | null;
   gift_message: string | null;
+  /** Bought straight from the list: re-bought only as itself, on its own cap (T104). */
+  list_buy: boolean;
 };
 
 /** One order, as replacing it needs; null when missing. */
 export async function readOrder(deps: DbDeps, orderId: string): Promise<FailedOrderRow | null> {
   const { data, error } = await concierge(deps)
     .from("orders")
-    .select("id, round_id, user_id, idea_id, status, failure_type, resolved, funding_mode, ship_to, address_source, address_owner_id, gift_message")
+    .select("id, round_id, user_id, idea_id, status, failure_type, resolved, funding_mode, ship_to, address_source, address_owner_id, gift_message, list_buy")
     .eq("id", orderId)
     .maybeSingle();
   if (error) fail("Loading the order failed", error);
@@ -176,7 +182,7 @@ export async function liveOrders(deps: DbDeps, roundId: string): Promise<OrderRo
   const { data, error } = await concierge(deps)
     .from("orders")
     .select(
-      "id, idea_id, status, hold_reason, max_price_cents, fee_cents, total_cents, idempotency_key, gift_message, ship_to, address_source, address_owner_id, created_at, resolved, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, payment_method_id",
+      "id, idea_id, status, hold_reason, max_price_cents, fee_cents, total_cents, idempotency_key, gift_message, ship_to, address_source, address_owner_id, created_at, resolved, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, payment_method_id, list_buy, max_charge_cents",
     )
     .eq("round_id", roundId)
     .neq("status", "cancelled")

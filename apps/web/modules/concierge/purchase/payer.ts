@@ -3,7 +3,7 @@
 // fee). A card buyer's is the whole charge: the goods plus the GiftsAF fee at today's
 // settings (planning 59, 61), which counts toward the person's budget (planning 66). Nothing
 // card-shaped is saved on the idea, so a fee change or a switch of payer never goes stale.
-import { chargeCents, goodsCapCents, type FeeInputs } from "@gifts-af/core";
+import { chargeCents, goodsCapCents, listBuyCapCents, type FeeInputs } from "@gifts-af/core";
 import type { DbDeps } from "../zinc/types";
 import { capsFor, type ApproveError } from "./approve";
 import { concierge, fail, setting, type Account, type RoundRow } from "./store";
@@ -73,6 +73,35 @@ export function capsForPayer(
     return { caps, maxCharges, neverMoreThanCents: maxCharges.reduce((a, b) => a + b, 0) };
   } catch (e) {
     // A charge too small to cover the fees: there's no room for this gift.
+    if (e instanceof RangeError) return "over_budget";
+    throw e;
+  }
+}
+
+/**
+ * A list-bought gift's goods cap and most it can cost, on its own budget (T104): its total plus
+ * the price margin, never above `shownMaxCents`, the "Most you'll pay" the buyer saw (null when
+ * nothing was shown yet). No round budget and no other order counts. Units as capsForPayer: a card
+ * buyer's cap is worked on the whole charge with fee 0, then turned into a goods cap.
+ */
+export function listBuyCapsForPayer(
+  totalCents: number,
+  p: Payer,
+  marginPct: number,
+  shownMaxCents: number | null,
+): { caps: [number]; maxCharges: number[] | null; neverMoreThanCents: number } | "over_budget" {
+  try {
+    if (p.mode === "zinc_wallet") {
+      const shown = shownMaxCents === null ? Number.MAX_SAFE_INTEGER : shownMaxCents - p.feeCents;
+      if (shown <= 0) return "over_budget";
+      const cap = listBuyCapCents({ totalCents, feeCents: p.feeCents, marginPct, shownCapCents: shown });
+      return { caps: [cap], maxCharges: null, neverMoreThanCents: cap + p.feeCents };
+    }
+    const charge = listBuyCapCents({ totalCents, feeCents: 0, marginPct, shownCapCents: shownMaxCents ?? Number.MAX_SAFE_INTEGER });
+    const cap = goodsCapCents(charge, p.fees);
+    const maxCharge = chargeCents(cap, p.fees);
+    return { caps: [cap], maxCharges: [maxCharge], neverMoreThanCents: maxCharge };
+  } catch (e) {
     if (e instanceof RangeError) return "over_budget";
     throw e;
   }

@@ -1,0 +1,775 @@
+// Buying a gift straight from someone's list (T104): Buy (checkListGift) and Buy now
+// (buyFromList). A list purchase is a round purchase: Buy now's one database transaction
+// (buy_list_gift) finds or makes this year's round for the occasion, takes its lease, adds the
+// list gift as an idea and orders it, marked list_buy, beside any gift the round already has.
+// The round screen's placing code then places it.
+//
+// Money: every Zinc lookup is counted before it's made (take_ and use_list_buy_check, the daily
+// limits), and recorded as a cost. "Most you'll pay" (M) is saved on the check row when Buy shows
+// it, and Buy now reads it back from there, never from the page. A list-bought gift has its own
+// cap: its estimate plus the price margin, never above M, and no round budget (T104). Nothing is
+// written to rounds, ideas or orders before Buy now's checks pass; a refusal rolls it all back.
+//
+// Events carry ids, cents and reason codes only (E6): never the gift's name, link or address.
+import {
+  appliedBudget,
+  arriveBy,
+  chargeCents,
+  committedSpendCents,
+  compareDates,
+  listBuyOccasions,
+  pickOffer,
+  roundStartDate,
+  type CalendarDate,
+  type OccasionKind,
+  type OccasionRule,
+} from "@gifts-af/core";
+import { storeName } from "@gifts-af/core/store-page/link";
+import { z } from "zod";
+import { logEvent } from "@/lib/log";
+import type { Cost, RecordCost } from "../costs/record";
+import { hasPaidFeatures } from "../paid-features";
+import { occasionWord } from "../rounds/emails";
+import { cardBuyer, type FeeSheet } from "../stripe/card";
+import { ZincError } from "../zinc/client";
+import { listGiftQuote, listGiftRoute, type ZincStep } from "../zinc/products";
+import { destinationFor, moneyFields, orderOutcome, saveDestination, tellCustomer, type GiftOutcome, type ShipTo } from "./approve";
+import { listBuyCapsForPayer, type Payer } from "./payer";
+import { asCommitted, placeRound } from "./place";
+import type { QuoteDeps } from "./replace";
+import {
+  concierge,
+  fail,
+  liveOrders,
+  scheduleSettings,
+  setting,
+  withLease,
+  type OrderRow,
+  type PurchaseDeps,
+} from "./store";
+
+/** Placing's deps plus the app's own Zinc key for the price lookups, and where their cost goes. */
+export type ListBuyDeps = PurchaseDeps & { lookup: QuoteDeps["lookup"]; recordCost: RecordCost };
+
+/** One occasion the gift can be bought for, with its budget line, so the For picker needs no server call. */
+export type ListBuyOccasionView = {
+  occasionId: string;
+  kind: OccasionKind;
+  occasionDate: CalendarDate;
+  /** This year's round for it, when there is one. */
+  roundId: string | null;
+  /** No live gift on it yet: this gift counts as the occasion's gift and stops its reminders. */
+  firstGift: boolean;
+  /** Why Buy now can't be used for it right now (AC-6); null when it can. */
+  blocked: "busy" | "needs_you" | "generating" | "wallet" | null;
+  /** The budget and what the round's other gifts already hold; null when there's no budget. */
+  budget: { budgetCents: number; orderedCents: number } | null;
+  /** How far this gift takes it over the budget; null when it doesn't. Buy now then needs Buy anyway. */
+  overBudgetCents: number | null;
+};
+
+/** What the Buy page shows (AC-3). Nothing but the check row is saved until Buy now. */
+export type ListBuyView = {
+  /** Buy now sends it back; it works once, for this buyer and gift, for list_buy_check_minutes. */
+  checkId: string;
+  gift: {
+    listItemId: string;
+    title: string;
+    /** The store's display name ("Amazon", "etsy.com"). */
+    store: string;
+    imageUrl: string | null;
+    productUrl: string;
+    /** "live": Zinc's price today; "list": a store Zinc can only check, priced from the list (AC-15). */
+    priced: "live" | "list";
+    arriveBy: CalendarDate;
+  };
+  /** Today's figures; `totalCents` is the whole card charge, the GiftsAF fee included. */
+  quote: { priceCents: number; shippingCents: number; taxCents: number; goodsCents: number; feeCents: number; totalCents: number };
+  /** The (i) breakdown of the GiftsAF fee, at today's settings. */
+  fee: FeeSheet;
+  /** "Most you'll pay": the most the card can be charged. */
+  neverMoreThanCents: number;
+  /** Nearest first; each passes both delivery tests (AC-4). */
+  occasions: ListBuyOccasionView[];
+  /** The default: the one asked for when it's offered, else the nearest (AC-4). */
+  occasionId: string;
+  /** The default occasion's budget line, as in `occasions`. */
+  budget: ListBuyOccasionView["budget"];
+  overBudgetCents: number | null;
+  /** Where it can ship: city and state only (T61). */
+  shipTo: { recipient: { city: string; state: string } | null; buyer: { city: string; state: string } | null };
+};
+
+export type ListBuyError =
+  | "off"
+  | "not_allowed"
+  | "no_card"
+  | "not_yours"
+  | "check"
+  | "limit_user"
+  | "limit_total"
+  | "unsupported"
+  | "unavailable"
+  | "no_occasion"
+  | "no_address"
+  | "needs_confirmation"
+  | "gift_message_too_long"
+  | "busy"
+  | "needs_you"
+  | "generating"
+  | "arrived"
+  | "closed"
+  | "wallet"
+  | "past_ship_by"
+  | "replaced"
+  | "not_shared"
+  | "claimed"
+  | "already_bought"
+  | "changed"
+  | "price_changed"
+  | "bad_dates"
+  | "address_changed";
+
+/**
+ * A refusal. `view`: fresh figures on a fresh check, for changed, price_changed and
+ * needs_confirmation. `roundId`: the round that needs the buyer first (needs_you).
+ */
+export type ListBuyRefusal = { ok: false; error: ListBuyError; view?: ListBuyView; roundId?: string; noOccasion?: "none" | "too_late" };
+
+export type ListBuyInput = {
+  userId: string;
+  personId: string;
+  listItemId: string;
+  occasionId: string;
+  checkId: string;
+  /** The page showed the over-budget line and the buyer tapped Buy anyway (AC-13). */
+  overBudgetConfirmed: boolean;
+  shipTo: ShipTo;
+  giftMessage: string | null;
+};
+
+const ON_THEIR_LIST = "On their list";
+
+// ─── Buy ────────────────────────────────────────────────────────────────────
+
+/**
+ * Buy (AC-3): one counted price lookup, then the Buy page's figures. Nothing is written but the
+ * check row, which keeps the "Most you'll pay" shown. `occasionId` picks the default occasion
+ * when it's offered.
+ */
+export async function checkListGift(
+  input: { userId: string; personId: string; listItemId: string; occasionId?: string },
+  deps: ListBuyDeps,
+): Promise<ListBuyView | ListBuyRefusal> {
+  const ids = { user_id: input.userId, person_id: input.personId, list_item_id: input.listItemId };
+  const refuse = (r: ListBuyRefusal): ListBuyRefusal => {
+    logEvent("list_buy.check_refused", { ...ids, reason: r.error });
+    return r;
+  };
+  const g = await gate(deps, input.userId);
+  if ("ok" in g) return refuse(g);
+  const ctx = await readContext(deps, input);
+  if ("ok" in ctx) return refuse(ctx);
+
+  const { data, error } = await concierge(deps).rpc("take_list_buy_check", { p_user_id: input.userId, p_list_item_id: input.listItemId });
+  if (error) fail("Taking a price check failed", error);
+  const taken = z.union([z.object({ ok: z.literal(true), check_id: z.string() }), z.object({ ok: z.literal(false), reason: z.enum(["user_limit", "total_limit"]) })]).parse(data);
+  if (!taken.ok) return refuse({ ok: false, error: taken.reason === "user_limit" ? "limit_user" : "limit_total" });
+
+  const quote = await priceGift(deps, ctx.item, input.userId);
+  if (typeof quote === "string") return refuse({ ok: false, error: quote });
+  const view = await showView(deps, ctx, g, quote, taken.check_id, input.occasionId);
+  if ("ok" in view) return refuse(view);
+  logEvent("list_buy.checked", { ...ids, check_id: view.checkId, cents: view.neverMoreThanCents });
+  return view;
+}
+
+// ─── Buy now ────────────────────────────────────────────────────────────────
+
+/**
+ * Buy now (AC-7 to AC-12): the check is used (and Buy now's lookup counted) before the price is
+ * looked up again; then one transaction buys it under M, and it's placed as the round screen
+ * places a gift. `outcome` is the new gift's own, whatever the round's other gift is doing.
+ */
+export async function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promise<{ ok: true; roundId: string; outcome: GiftOutcome } | ListBuyRefusal> {
+  const ids = { user_id: input.userId, person_id: input.personId, list_item_id: input.listItemId, occasion_id: input.occasionId };
+  const refuse = (r: ListBuyRefusal, extra: Record<string, string | boolean> = {}): ListBuyRefusal => {
+    logEvent("list_buy.refused", { ...ids, ...(r.roundId ? { round_id: r.roundId } : {}), reason: r.error, ...extra });
+    return r;
+  };
+  const g = await gate(deps, input.userId);
+  if ("ok" in g) return refuse(g);
+  const giftMessage = input.giftMessage?.trim() || null;
+  if (giftMessage && giftMessage.length > (await setting(deps, "zinc_gift_message_max_chars"))) return refuse({ ok: false, error: "gift_message_too_long" });
+  const ctx = await readContext(deps, input);
+  if ("ok" in ctx) return refuse(ctx);
+  if (!ctx.occasions.some((o) => o.id === input.occasionId)) return refuse({ ok: false, error: "not_yours" });
+  const dest = await destinationFor(deps, input.userId, input.personId, input.shipTo);
+  if (!dest) return refuse({ ok: false, error: "no_address" });
+
+  // The check, used before the lookup: a replayed, foreign or stale one costs nothing.
+  const used = await concierge(deps).rpc("use_list_buy_check", { p_user_id: input.userId, p_list_item_id: input.listItemId, p_check_id: input.checkId });
+  if (used.error) {
+    const word = used.error.code === "P0001" ? used.error.message.replace(/^use_list_buy_check: /, "") : "";
+    if (word === "check") return refuse({ ok: false, error: "check" });
+    if (word === "user_limit" || word === "total_limit") return refuse({ ok: false, error: word === "user_limit" ? "limit_user" : "limit_total" });
+    fail("Using the price check failed", used.error);
+  }
+  const shownMaxCents = used.data as number;
+  const shown = await checkRow(deps, input.checkId);
+
+  // A store Zinc can only check isn't looked up again: its price is the list's (AC-15).
+  const quote = await priceGift(deps, ctx.item, input.userId, { recheck: true });
+  if (typeof quote === "string") return refuse({ ok: false, error: quote });
+  const fresh = async (error: "changed" | "price_changed" | "needs_confirmation"): Promise<ListBuyRefusal> => {
+    const { data, error: e } = await concierge(deps).rpc("reissue_list_buy_check", { p_user_id: input.userId, p_old_check_id: input.checkId });
+    if (e) fail("Reissuing the price check failed", e);
+    const view = await showView(deps, ctx, g, quote, data as string, input.occasionId);
+    return refuse("ok" in view ? view : { ok: false, error, view });
+  };
+  // The list's link now names another product than the one shown.
+  if (quote.retailer !== shown.retailer || quote.productId !== shown.retailer_product_id) return fresh("changed");
+
+  const occasion = offeredOccasions(ctx, quote).find((o) => o.occasionId === input.occasionId);
+  if (!occasion) return refuse({ ok: false, error: "no_occasion", noOccasion: "too_late" });
+  const charge = totalOf(quote, g.payer);
+  const fit = listBuyCapsForPayer(charge, g.payer, deps.settings.marginPct, shownMaxCents);
+  if (typeof fit === "string" || charge > shownMaxCents) return fresh("price_changed");
+  const line = budgetLine(ctx, occasion.occasionId, occasion.occasionYear, charge);
+  if (line.overBudgetCents !== null && !input.overBudgetConfirmed) return fresh("needs_confirmation");
+
+  const { data, error } = await concierge(deps).rpc("buy_list_gift", {
+    p_user_id: input.userId,
+    p_person_id: input.personId,
+    p_occasion_id: input.occasionId,
+    p_list_item_id: input.listItemId,
+    p_check_id: input.checkId,
+    p_round: {
+      occasion_year: occasion.occasionYear,
+      occasion_date: occasion.occasionDate,
+      ship_by_deadline: occasion.roundShipBy,
+      start_date: occasion.startDate,
+      late: compareDates(today(deps), roundStartDate(occasion.occasionDate, ctx.schedule)) > 0,
+    },
+    p_idea: ideaFields(ctx, quote, deps, line.overBudgetCents !== null),
+    p_order: {
+      ...moneyFields(g.payer, fit.caps[0]),
+      gift_message: giftMessage,
+      ship_to: dest.ship_to,
+      address_source: dest.address_source,
+      address_owner_id: dest.address_owner_id,
+      address: dest.address,
+    },
+    p_now: deps.now.toISOString(),
+  });
+  if (error) {
+    const code = error.code === "P0001" ? refusalOfBuy(error.message) : null;
+    if (code === null) throw new Error(`Buying from the list failed: ${error.message}`);
+    if (code === "changed" || code === "price_changed") return fresh(code);
+    if (code === "busy" || code === "generating") {
+      const roundId = ctx.rounds.find((r) => r.occasion_id === input.occasionId && r.occasion_year === occasion.occasionYear)?.id;
+      if (roundId && code === "busy" && (await waitsOnBuyer(deps, roundId))) return refuse({ ok: false, error: "needs_you", roundId });
+      return refuse({ ok: false, error: code });
+    }
+    // The page's dates no longer match the occasion: never expected, so the owner is alerted.
+    if (code === "bad_dates") return refuse({ ok: false, error: code }, { alert: true });
+    return refuse({ ok: false, error: code });
+  }
+  const bought = z.object({ round_id: z.string(), lock: z.string(), order_id: z.string() }).parse(data);
+  const roundIds = { ...ids, round_id: bought.round_id, order_id: bought.order_id };
+  const ideaId = await ideaOf(deps, bought.order_id);
+  logEvent("list_buy.bought", { ...roundIds, idea_id: ideaId, check_id: input.checkId, cents: fit.neverMoreThanCents });
+  await saveDestination(deps, input.userId, input.personId, dest, roundIds);
+
+  // Placed as the round screen places a gift, under the lease the transaction took.
+  await withLease(deps, bought.round_id, bought.lock, () => placeRound(bought.round_id, bought.lock, deps));
+  await tellCustomer(deps, bought.round_id, { round_id: bought.round_id, user_id: input.userId }, false);
+  return { ok: true, roundId: bought.round_id, outcome: await orderOutcome(deps, bought.round_id, bought.order_id) };
+}
+
+// ─── refusals ───────────────────────────────────────────────────────────────
+
+const SQL_REFUSALS: Record<string, ListBuyError> = {
+  off: "off",
+  check: "check",
+  changed: "changed",
+  not_yours: "not_yours",
+  not_shared: "not_shared",
+  bad_dates: "bad_dates",
+  busy: "busy",
+  arrived: "arrived",
+  closed: "closed",
+  generating: "generating",
+  wallet: "wallet",
+  past_ship_by: "past_ship_by",
+  replaced: "replaced",
+  price_changed: "price_changed",
+  claimed: "claimed",
+  already_bought: "already_bought",
+  address_changed: "address_changed",
+  // A fee changed since the page: the page shows the new figures, as for a price change.
+  fees_changed: "price_changed",
+  connect_off: "off",
+  no_card: "no_card",
+};
+
+/** buy_list_gift's refusal as the app's code; null for anything else, which is a bug. */
+export function refusalOfBuy(message: string): ListBuyError | null {
+  const prefix = "buy_list_gift: ";
+  if (!message.startsWith(prefix)) return null;
+  return SQL_REFUSALS[message.slice(prefix.length)] ?? null;
+}
+
+/** What the Buy page says for a refusal. `name`: the person's name; `occasion`: the one picked. */
+export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasion: OccasionKind | null }): string {
+  const gift = `${o.name}'s ${o.occasion ? `${occasionWord(o.occasion)} ` : ""}gift`;
+  const other = `${o.name}'s other ${o.occasion ? `${occasionWord(o.occasion)} ` : ""}gift`;
+  switch (r.error) {
+    case "off":
+      return "Buying from lists is switched off right now.";
+    case "not_allowed":
+      return "Save a card to buy from lists.";
+    case "no_card":
+      return "Add a card and a phone number to buy this.";
+    case "check":
+      return "This price check has run out. Tap Buy again.";
+    case "limit_user":
+      return "You've checked a lot of prices today. Try again tomorrow.";
+    case "limit_total":
+      return "Price checks are busy today. Try again tomorrow.";
+    case "unsupported":
+      return "We can't buy from this store. Buy it on their site.";
+    case "unavailable":
+      return "We couldn't check the price just now. Try again in a few minutes.";
+    case "no_occasion":
+      return r.noOccasion === "none"
+        ? `${o.name} has no occasions yet. Add one to buy from this list.`
+        : `This can't arrive in time for any of ${o.name}'s occasions.`;
+    case "no_address":
+      return `Add ${o.name}'s address to buy this.`;
+    case "needs_confirmation":
+      return `This is over ${o.name}'s budget. Tap Buy anyway to buy it.`;
+    case "gift_message_too_long":
+      return "That gift note is too long.";
+    case "busy":
+    case "generating":
+      return `We're busy with ${gift} right now. Try again in a few minutes.`;
+    case "needs_you":
+      return `${other} needs you first.`;
+    case "arrived":
+      return `${gift} has already arrived. Pick another occasion.`;
+    case "closed":
+    case "past_ship_by":
+      return `It's too late to add to ${gift}. Pick another occasion.`;
+    case "wallet":
+      return `${other} was paid another way. Pick another occasion.`;
+    case "replaced":
+      return "Pick another occasion.";
+    case "not_shared":
+      return "This gift is no longer shared.";
+    case "claimed":
+      return "Someone else just claimed this.";
+    case "already_bought":
+      return "You've already bought this.";
+    case "changed":
+      return `This gift changed on ${o.name}'s list. Here's the new one.`;
+    case "price_changed":
+      return "The price changed. Here's today's.";
+    case "not_yours":
+    case "bad_dates":
+    case "address_changed":
+      return "Something changed. Reload the page.";
+  }
+}
+
+// ─── the gate and what's read ───────────────────────────────────────────────
+
+type Gate = { payer: Extract<Payer, { mode: "connect" }>; fee: FeeSheet };
+
+/** Every switch on, paid features, a card buyer with a card and a phone; read as code reads settings elsewhere (T23). */
+async function gate(deps: ListBuyDeps, userId: string): Promise<Gate | ListBuyRefusal> {
+  const [on, ordering, connect] = await Promise.all([
+    setting(deps, "list_buy_enabled"),
+    setting(deps, "zinc_ordering_enabled"),
+    setting(deps, "connect_enabled"),
+  ]);
+  if (on !== 1 || ordering !== 1 || connect !== 1) return { ok: false, error: "off" };
+  if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: "not_allowed" };
+  const buyer = await cardBuyer(deps, userId);
+  if (buyer.mode !== "connect") return { ok: false, error: "not_allowed" };
+  if (!buyer.hasCard || !buyer.phone) return { ok: false, error: "no_card" };
+  return { payer: buyer.payer, fee: buyer.fee };
+}
+
+const ListItem = z.object({
+  id: z.string(),
+  name: z.string(),
+  price_cents: z.number().int().nullable(),
+  image_url: z.string().nullable(),
+  product_url: z.string().nullable(),
+  asin: z.string().nullable(),
+});
+type Item = { id: string; name: string; url: string; asin: string | null; listPriceCents: number | null; imageUrl: string | null };
+
+type RoundRead = {
+  id: string;
+  occasion_id: string;
+  occasion_year: number | null;
+  occasion_date: CalendarDate;
+  ship_by_deadline: CalendarDate;
+  status: string;
+  closed_at: string | null;
+  budget_cents: number | null;
+  locked_until: string | null;
+};
+
+type Context = {
+  userId: string;
+  personId: string;
+  item: Item;
+  occasions: { id: string; kind: OccasionKind; rule: OccasionRule }[];
+  rounds: RoundRead[];
+  orders: Map<string, OrderRow[]>;
+  budgets: { byKind: Map<string, number | null>; byDefault: number | null };
+  schedule: Awaited<ReturnType<typeof scheduleSettings>>;
+  shipTo: ListBuyView["shipTo"];
+  now: Date;
+};
+
+/** The person (the buyer's own), the gift (on the list they link to, through the lists product, T19), occasions, rounds and addresses. */
+async function readContext(deps: ListBuyDeps, input: { userId: string; personId: string; listItemId: string }): Promise<Context | ListBuyRefusal> {
+  const person = await deps.db.from("people").select("id, relationship").eq("id", input.personId).eq("user_id", input.userId).is("deleted_at", null).maybeSingle();
+  if (person.error) fail("Loading the person failed", person.error);
+  if (!person.data) return { ok: false, error: "not_yours" };
+  const shared = await deps.db.schema("lists").rpc("item_shared", { p_item_id: input.listItemId, p_person_id: input.personId });
+  if (shared.error) fail("Checking the list gift failed", shared.error);
+  if (shared.data !== true) return { ok: false, error: "not_shared" };
+  const holder = await deps.db.schema("lists").rpc("claim_holder", { p_item_id: input.listItemId, p_user_id: input.userId });
+  if (holder.error) fail("Checking the gift's claim failed", holder.error);
+  if (holder.data === "other") return { ok: false, error: "claimed" };
+  const list = await deps.db.schema("lists").rpc("person_list", { p_person_id: input.personId });
+  if (list.error) fail("Loading the person's list failed", list.error);
+  const raw = z.object({ items: z.array(z.unknown()) }).nullable().parse(list.data)?.items ?? [];
+  const found = raw.map((i) => ListItem.safeParse(i)).find((p) => p.success && p.data.id === input.listItemId);
+  if (!found?.success) return { ok: false, error: "not_shared" };
+  if (found.data.product_url === null) return { ok: false, error: "unsupported" };
+  const item: Item = {
+    id: found.data.id,
+    name: found.data.name,
+    url: found.data.product_url,
+    asin: found.data.asin,
+    // The lists product saves 0 when it knows no price.
+    listPriceCents: found.data.price_cents !== null && found.data.price_cents > 0 ? found.data.price_cents : null,
+    imageUrl: found.data.image_url,
+  };
+  if (await alreadyBought(deps, input.userId, input.listItemId)) return { ok: false, error: "already_bought" };
+
+  const c = concierge(deps);
+  const place = async (shipTo: ShipTo) => {
+    const d = await destinationFor(deps, input.userId, input.personId, shipTo);
+    return d ? { city: d.address.city, state: d.address.state } : null;
+  };
+  const [occasions, rounds, budgets, byDefault, schedule, recipient, buyer] = await Promise.all([
+    c.from("occasions").select("id, kind, month, day").eq("person_id", input.personId).eq("user_id", input.userId).eq("enabled", true).is("deleted_at", null),
+    c
+      .from("gift_rounds")
+      .select("id, occasion_id, occasion_year, occasion_date, ship_by_deadline, status, closed_at, budget_cents, locked_until")
+      .eq("person_id", input.personId)
+      .eq("user_id", input.userId),
+    c.from("budgets").select("occasion_kind, amount_cents").eq("person_id", input.personId).eq("user_id", input.userId),
+    c.from("budget_defaults").select("base_amount_cents").eq("user_id", input.userId).eq("relationship", person.data.relationship).maybeSingle(),
+    scheduleSettings(deps),
+    place({ kind: "recipient" }),
+    place({ kind: "buyer" }),
+  ]);
+  if (occasions.error) fail("Loading occasions failed", occasions.error);
+  if (rounds.error) fail("Loading the person's rounds failed", rounds.error);
+  if (budgets.error) fail("Loading budgets failed", budgets.error);
+  if (byDefault.error) fail("Loading the default budget failed", byDefault.error);
+  if (occasions.data.length === 0) return { ok: false, error: "no_occasion", noOccasion: "none" };
+  // Where it can ship (AC-17): the person's address (a list owner's shared one, or the buyer's entry), or the buyer's own.
+  const shipTo = { recipient, buyer };
+  if (!shipTo.recipient && !shipTo.buyer) return { ok: false, error: "no_address" };
+
+  const orders = new Map<string, OrderRow[]>();
+  await Promise.all((rounds.data as RoundRead[]).map(async (r) => orders.set(r.id, await liveOrders(deps, r.id))));
+  return {
+    userId: input.userId,
+    personId: input.personId,
+    item,
+    occasions: occasions.data.map((o) => ({ id: o.id, kind: o.kind as OccasionKind, rule: toRule(o.kind, o.month, o.day) })),
+    rounds: rounds.data as RoundRead[],
+    orders,
+    budgets: { byKind: new Map(budgets.data.map((b) => [b.occasion_kind, b.amount_cents])), byDefault: byDefault.data?.base_amount_cents ?? null },
+    schedule,
+    shipTo,
+    now: deps.now,
+  };
+}
+
+function toRule(kind: string, month: number | null, day: number | null): OccasionRule {
+  if (kind === "birthday" || kind === "anniversary") {
+    if (month === null || day === null) throw new Error(`A ${kind} occasion has no date`);
+    return { kind, month, day };
+  }
+  return { kind: kind as Exclude<OccasionKind, "birthday" | "anniversary"> };
+}
+
+/** The gift is on one of the buyer's live orders already, in any round (order_is_given's rule). */
+async function alreadyBought(deps: ListBuyDeps, userId: string, itemId: string): Promise<boolean> {
+  const { data, error } = await concierge(deps)
+    .from("orders")
+    .select("status, resolved, gift_ideas!inner(list_item_id)")
+    .eq("user_id", userId)
+    .eq("gift_ideas.list_item_id", itemId);
+  if (error) fail("Loading the gift's orders failed", error);
+  return (data ?? []).some((o) => !["failed", "cancelled", "refunded"].includes(o.status) || (o.status === "failed" && !o.resolved));
+}
+
+const today = (deps: { now: Date }) => deps.now.toISOString().slice(0, 10);
+
+// ─── pricing ────────────────────────────────────────────────────────────────
+
+type Quote = {
+  priced: "live" | "list";
+  /** The store's display name, saved as the idea's retailer and on the check row. */
+  retailer: string;
+  /** Zinc's product id; null for a store Zinc can only check. */
+  productId: string | null;
+  offerId: string | null;
+  sellerName: string | null;
+  firstParty: boolean;
+  priceCents: number;
+  shippingCents: number;
+  taxCents: number;
+  goodsCents: number;
+  handlingDaysMax: number;
+  deliveryDaysMin: number;
+  deliveryDaysMax: number;
+  imageUrl: string | null;
+};
+
+/**
+ * Today's price for the gift, as the idea run prices a list gift (T82's routes): at most one
+ * Zinc lookup here, and the cost of every one made is recorded, whatever the outcome. `recheck`:
+ * Buy now, where a store Zinc can only check isn't looked up again.
+ */
+async function priceGift(deps: ListBuyDeps, item: Item, userId: string, o: { recheck?: boolean } = {}): Promise<Quote | "unsupported" | "unavailable"> {
+  const retailer = storeName(item.url);
+  if (retailer === null) return "unsupported";
+  const [taxPct, lookupCents, amazonFreeShippingFromCents, amazonShippingCents, planned] = await Promise.all([
+    setting(deps, "idea_tax_estimate_pct"),
+    setting(deps, "zinc_lookup_cents"),
+    setting(deps, "amazon_free_shipping_from_cents"),
+    setting(deps, "amazon_shipping_estimate_cents"),
+    setting(deps, "planning_delivery_days"),
+  ]);
+  const build = (q: Omit<Quote, "taxCents" | "goodsCents" | "retailer">): Quote => {
+    const taxCents = Math.round((q.priceCents * taxPct) / 100);
+    return { ...q, retailer, taxCents, goodsCents: q.priceCents + q.shippingCents + taxCents };
+  };
+  const listed = (priceCents: number) =>
+    build({ priced: "list", productId: null, offerId: null, sellerName: null, firstParty: false, priceCents, shippingCents: 0, handlingDaysMax: 0, deliveryDaysMin: planned, deliveryDaysMax: planned, imageUrl: item.imageUrl });
+  if (o.recheck && listGiftRoute(item.url, item.asin).kind === "check") {
+    return item.listPriceCents === null ? "unsupported" : listed(item.listPriceCents);
+  }
+
+  let calls = 0;
+  const step: ZincStep = async (call) => {
+    calls++;
+    return call();
+  };
+  let outcome = "priced";
+  try {
+    const q = await listGiftQuote(
+      deps.lookup.http,
+      deps.lookup.key,
+      { url: item.url, asin: item.asin, listPriceCents: item.listPriceCents },
+      step,
+      { amazonFreeShippingFromCents, amazonShippingCents },
+      new AbortController().signal,
+    );
+    if (q.kind === "listed") return listed(q.priceCents);
+    if (q.kind !== "offer" || !pickOffer([q.offer])) {
+      outcome = q.kind;
+      return "unsupported";
+    }
+    const known = q.deliveryKnown;
+    return build({
+      priced: "live",
+      productId: q.productId,
+      offerId: q.offer.offerId,
+      sellerName: q.offer.sellerName,
+      firstParty: q.offer.firstParty,
+      priceCents: q.offer.priceCents,
+      shippingCents: q.offer.shippingCents,
+      handlingDaysMax: known ? q.offer.handlingDaysMax : 0,
+      deliveryDaysMin: known ? q.offer.deliveryDaysMin : planned,
+      deliveryDaysMax: known ? q.offer.deliveryDaysMax : planned,
+      imageUrl: q.imageUrl ?? item.imageUrl,
+    });
+  } catch (e) {
+    if (!(e instanceof ZincError)) throw e;
+    // The kind only: a Shopify path holds the product handle (E6).
+    outcome = `zinc_${e.kind}`;
+    return "unavailable";
+  } finally {
+    // Zinc reports no price per lookup, so the setting's is an estimate, as quoteFailedOrder records it.
+    if (calls > 0) {
+      const cost: Cost = { userId, kind: "lookup_price_check", cents: calls * lookupCents, estimated: true };
+      try {
+        await deps.recordCost(cost);
+      } catch {
+        // Bookkeeping only.
+      }
+    }
+    if (outcome !== "priced") logEvent("list_buy.lookup", { user_id: userId, list_item_id: item.id, reason: outcome, lookups: calls });
+  }
+}
+
+/** What the gift costs this buyer: the whole card charge. */
+const totalOf = (q: Quote, payer: Gate["payer"]) => chargeCents(q.goodsCents, payer.fees);
+
+// ─── the view ───────────────────────────────────────────────────────────────
+
+/** The occasions this quote can reach (AC-4), nearest first. */
+function offeredOccasions(ctx: Context, q: Quote) {
+  return listBuyOccasions({
+    occasions: ctx.occasions.map((o) => ({ ...o.rule, id: o.id })),
+    existing: ctx.rounds.map((r) => ({
+      occasionId: r.occasion_id,
+      occasionYear: r.occasion_year,
+      occasionDate: r.occasion_date,
+      shipByDeadline: r.ship_by_deadline,
+      status: r.status,
+      closedAt: r.closed_at,
+    })),
+    delivery: { handlingDaysMax: q.handlingDaysMax, deliveryDaysMax: q.deliveryDaysMax },
+    today: today(ctx),
+    s: ctx.schedule,
+  });
+}
+
+function roundFor(ctx: Context, occasionId: string, year: number): RoundRead | undefined {
+  return ctx.rounds.find((r) => r.occasion_id === occasionId && r.occasion_year === year);
+}
+
+/** The occasion's budget line with this gift's charge (AC-13): the round's budget, else the budget a new round would get (T73). */
+function budgetLine(ctx: Context, occasionId: string, year: number, chargeCents: number): Pick<ListBuyOccasionView, "budget" | "overBudgetCents"> {
+  const round = roundFor(ctx, occasionId, year);
+  const kind = ctx.occasions.find((o) => o.id === occasionId)!.kind;
+  const budgetCents = round ? round.budget_cents : appliedBudget(ctx.budgets.byKind.get(kind) ?? null, ctx.budgets.byKind.get("any") ?? null, ctx.budgets.byDefault);
+  if (budgetCents === null) return { budget: null, overBudgetCents: null };
+  // What the round's gifts hold now, at what they hold (committedSpendCents).
+  const orderedCents = round ? committedSpendCents((ctx.orders.get(round.id) ?? []).map(asCommitted)) : 0;
+  const over = orderedCents + chargeCents - budgetCents;
+  return { budget: { budgetCents, orderedCents }, overBudgetCents: over > 0 ? over : null };
+}
+
+/** Why Buy now can't be used on this round now (AC-6), as buy_list_gift would refuse it. */
+function blockedOf(ctx: Context, round: RoundRead | undefined): ListBuyOccasionView["blocked"] {
+  if (!round) return null;
+  if (round.status === "generating") return "generating";
+  const orders = ctx.orders.get(round.id) ?? [];
+  if (orders.some((o) => WAITING.includes(o.status))) return "needs_you";
+  if (round.locked_until !== null && Date.parse(round.locked_until) >= ctx.now.getTime()) return "busy";
+  // A live wallet order: a round never mixes how it's paid (order_is_given; liveOrders already leaves out the rest).
+  if (orders.some((o) => o.funding_mode !== "connect" && o.status !== "refunded")) return "wallet";
+  return null;
+}
+
+/** A gift held, being placed or unconfirmed: the buyer is sent to the round first. */
+const WAITING = ["held", "placing", "unconfirmed"];
+
+async function waitsOnBuyer(deps: ListBuyDeps, roundId: string): Promise<boolean> {
+  return (await liveOrders(deps, roundId)).some((o) => WAITING.includes(o.status));
+}
+
+/** The view for this quote on `checkId`, whose M is saved now (set once; the same figures again change nothing). */
+async function showView(deps: ListBuyDeps, ctx: Context, g: Gate, q: Quote, checkId: string, wanted: string | undefined): Promise<ListBuyView | ListBuyRefusal> {
+  const offered = offeredOccasions(ctx, q);
+  if (offered.length === 0) return { ok: false, error: "no_occasion", noOccasion: "too_late" };
+  const charge = totalOf(q, g.payer);
+  const fit = listBuyCapsForPayer(charge, g.payer, deps.settings.marginPct, null);
+  if (typeof fit === "string") return { ok: false, error: "unsupported" };
+  const { error } = await concierge(deps).rpc("show_list_buy_check", {
+    p_user_id: ctx.userId,
+    p_check_id: checkId,
+    p_shown_max_cents: fit.neverMoreThanCents,
+    p_retailer: q.retailer,
+    // PostgREST takes null for a text argument; the generated type says string.
+    p_retailer_product_id: q.productId as string,
+  });
+  if (error) fail("Saving the price shown failed", error);
+  const occasions = offered.map((o): ListBuyOccasionView => {
+    const round = roundFor(ctx, o.occasionId, o.occasionYear);
+    return {
+      occasionId: o.occasionId,
+      kind: ctx.occasions.find((x) => x.id === o.occasionId)!.kind,
+      occasionDate: o.occasionDate,
+      roundId: round?.id ?? null,
+      firstGift: !round || (ctx.orders.get(round.id) ?? []).length === 0,
+      blocked: blockedOf(ctx, round),
+      ...budgetLine(ctx, o.occasionId, o.occasionYear, charge),
+    };
+  });
+  const chosen = occasions.find((o) => o.occasionId === wanted) ?? occasions[0];
+  return {
+    checkId,
+    gift: {
+      listItemId: ctx.item.id,
+      title: ctx.item.name,
+      store: q.retailer,
+      imageUrl: q.imageUrl,
+      productUrl: ctx.item.url,
+      priced: q.priced,
+      arriveBy: arriveBy(today(ctx), q.handlingDaysMax, q.deliveryDaysMax),
+    },
+    quote: { priceCents: q.priceCents, shippingCents: q.shippingCents, taxCents: q.taxCents, goodsCents: q.goodsCents, feeCents: charge - q.goodsCents, totalCents: charge },
+    fee: g.fee,
+    neverMoreThanCents: fit.neverMoreThanCents,
+    occasions,
+    occasionId: chosen.occasionId,
+    budget: chosen.budget,
+    overBudgetCents: chosen.overBudgetCents,
+    shipTo: ctx.shipTo,
+  };
+}
+
+/** The list gift as buy_list_gift saves it on the round: today's quote, every field (AC-9). */
+function ideaFields(ctx: Context, q: Quote, deps: ListBuyDeps, overBudget: boolean) {
+  return {
+    title: ctx.item.name,
+    retailer: q.retailer,
+    product_url: ctx.item.url,
+    image_url: q.imageUrl,
+    retailer_product_id: q.productId,
+    offer_id: q.offerId,
+    seller_name: q.sellerName,
+    first_party: q.firstParty,
+    price_cents: q.priceCents,
+    est_shipping_cents: q.shippingCents,
+    est_tax_cents: q.taxCents,
+    // The wallet-style total (goods plus the order fee) every idea keeps; a card buyer's charge comes from goods_cents.
+    est_total_cents: q.goodsCents + deps.settings.feeCents,
+    goods_cents: q.goodsCents,
+    handling_days_max: q.handlingDaysMax,
+    delivery_days_min: q.deliveryDaysMin,
+    delivery_days_max: q.deliveryDaysMax,
+    arrive_by: arriveBy(today(deps), q.handlingDaysMax, q.deliveryDaysMax),
+    reason: ON_THEIR_LIST,
+    over_budget: overBudget,
+  };
+}
+
+async function checkRow(deps: ListBuyDeps, checkId: string): Promise<{ retailer: string | null; retailer_product_id: string | null }> {
+  const { data, error } = await concierge(deps).from("list_buy_checks").select("retailer, retailer_product_id").eq("id", checkId).single();
+  if (error) fail("Reading the price check failed", error);
+  return data;
+}
+
+async function ideaOf(deps: ListBuyDeps, orderId: string): Promise<string | null> {
+  const { data, error } = await concierge(deps).from("orders").select("idea_id").eq("id", orderId).maybeSingle();
+  if (error) fail("Reading the new order failed", error);
+  return data?.idea_id ?? null;
+}

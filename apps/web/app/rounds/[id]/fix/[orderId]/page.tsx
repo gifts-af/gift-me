@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { committedSpendCents, priceCheckNotice } from "@gifts-af/core";
+import { capOrders, committedSpendCents, priceCheckNotice } from "@gifts-af/core";
 import { AppNav } from "@/components/app-shell/app-nav";
 import { BackLink, PageFrame, PageTitle } from "@/components/app-shell/page-frame";
 import { TopBar } from "@/components/app-shell/top-bar";
@@ -80,9 +80,13 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
   const idea = view.ideas.find((i) => i.id === order.ideaId) ?? null;
   // Address failures re-offer the same gift with a different address, never another one (AC-15a).
   const nextBest = ADDRESS_FAILURES.has(order.failureType ?? "") ? null : (view.ideas.find((i) => i.id === view.nextBestIdeaId) ?? null);
-  // What the round's other live orders hold, as replaceFailedOrder counts it.
+  // What the round's other live orders hold, as replaceFailedOrder counts it: a list-bought gift
+  // has its own budget, so it counts none and is never counted (capOrders, T104).
   const committed = committedSpendCents(
-    view.liveOrders.map((o) => ({ id: o.id, status: "placing", maxPriceCents: o.maxPriceCents, finalTotalCents: o.totalCents, feeCents: o.feeCents })),
+    capOrders(
+      { ...order, list_buy: order.listBuy },
+      view.liveOrders.map((o) => ({ ...o, list_buy: o.listBuy })),
+    ).map((o) => ({ id: o.id, status: "placing", maxPriceCents: o.maxPriceCents, finalTotalCents: o.totalCents, feeCents: o.feeCents })),
   );
   // The ways out besides buying (drop_failed_order, cancel_held): skipping only while nothing in
   // the round is held, being ordered or on its way; picking again only when this is the one gift.
