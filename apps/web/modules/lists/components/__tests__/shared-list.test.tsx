@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GiftClaim, SharedGift, SharedList as SharedListData } from "@/modules/lists/lib/lists";
+import { ListBuySlotContext, type ListBuySlot } from "@/lib/list-buy-slot";
 
 const router = { refresh: vi.fn(), replace: vi.fn(), push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -411,5 +412,73 @@ describe("+ My list", () => {
     } finally {
       window.history.replaceState(null, "", "/");
     }
+  });
+});
+
+// Buy on a shared list (ALL-196): the page decides who sees Buy and what's ordered, and fills the
+// Buy view; this list only shows them (T19: no concierge here).
+describe("Buy and Ordered (ALL-196)", () => {
+  const member: SharedListData["viewer"] = { signedIn: true, name: "Aaron" };
+  const list = (o: Partial<SharedListData> = {}): SharedListData => ({
+    title: "t",
+    ...unnamed,
+    isOwner: false,
+    viewer: member,
+    items: [
+      item("a", "Kettle"),
+      item("b", "Socks", { name: "Sam", mine: false }),
+      item("c", "Mug", { name: "Aaron", mine: true }),
+      item("d", "Pan", { name: "Aaron", mine: true }),
+    ],
+    ...o,
+  });
+  // The share page offers Buy through the slot (lib/list-buy-slot.tsx).
+  const withBuy = (ui: React.ReactElement, slot: Partial<ListBuySlot>) => (
+    <ListBuySlotContext.Provider value={{ ids: [], pendingId: null, onBuy: vi.fn(), ordered: [], overlay: null, notice: null, ...slot }}>{ui}</ListBuySlotContext.Provider>
+  );
+
+  it("AC-1: Buy beside Claim on the gifts it's offered for, and beside Unclaim on the viewer's own claim", async () => {
+    const onBuy = vi.fn();
+    render(withBuy(<SharedList token="t" list={list()} />, { ids: ["a", "c"], onBuy }));
+    expect(screen.getByRole("button", { name: "Claim Kettle" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Buy Kettle" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Unclaim Mug" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Buy Mug" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Buy Socks" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Buy Pan" })).toBeNull();
+    // A button that runs the page's action, never a link a prefetch could load (T80).
+    expect(screen.queryByRole("link", { name: /Buy/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Buy Kettle" }));
+    expect(onBuy).toHaveBeenCalledWith("a", expect.any(Function));
+  });
+
+  it("says Checking… on the gift whose price is being checked", () => {
+    render(withBuy(<SharedList token="t" list={list()} />, { ids: ["a"], pendingId: "a" }));
+    expect(screen.getByRole("button", { name: "Buy Kettle" })).toHaveTextContent("Checking…");
+    expect(screen.getByRole("button", { name: "Buy Kettle" })).toBeDisabled();
+  });
+
+  it("AC-2: no Buy without the page's offer", () => {
+    render(<SharedList token="t" list={list()} />);
+    expect(screen.queryByRole("button", { name: /^Buy / })).toBeNull();
+  });
+
+  it("the owner never sees Buy, even if offered", () => {
+    render(withBuy(<SharedList token="t" list={list({ isOwner: true, items: [item("a", "Kettle")] })} />, { ids: ["a"] }));
+    expect(screen.queryByRole("button", { name: "Buy Kettle" })).toBeNull();
+  });
+
+  it("AC-14a: a gift on the viewer's order reads Claimed by you · Ordered, with no Unclaim", () => {
+    render(<SharedList token="t" list={list()} ordered={["d"]} />);
+    expect(screen.getByText("Claimed by you · Ordered")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Unclaim Pan" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Unclaim Mug" })).toBeVisible();
+  });
+
+  it("the Buy view shows in place of the list, under the same top bar", () => {
+    render(withBuy(<SharedList token="t" list={list()} nav={<span>nav</span>} />, { overlay: <p>Buy this for Jennifer?</p> }));
+    expect(screen.getByText("Buy this for Jennifer?")).toBeVisible();
+    expect(screen.getByText("nav")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Claim Kettle" })).toBeNull();
   });
 });

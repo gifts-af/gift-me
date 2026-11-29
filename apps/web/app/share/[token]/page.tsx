@@ -10,10 +10,18 @@ import { APP_NAME } from "@/lib/brand";
 import { shareSeason } from "@/lib/share-season";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayForRequest } from "@/lib/today";
-import { getPerson, listPeople } from "@/modules/concierge";
+import { createClient } from "@/lib/supabase/server";
+import { getPerson, listBuyOpen, listPeople, orderedListItems } from "@/modules/concierge";
 import { SharedList, getSharedList, getSharePreview, type SharedListData } from "@/modules/lists";
 import { addFromShareAction, linkFromShareAction, unlinkFromShareAction } from "./actions";
+import { buyFromListAction, checkListGiftAction } from "./buy-actions";
+import { ListBuy } from "./list-buy";
+import { listBuyFor } from "./list-buy-gate";
 import { ListCard } from "./list-card";
+
+// For Buy now on this page: it places the gift at Zinc, which can run for a while (one
+// zinc_place_budget_ms plus a request in flight), as the round's buy page allows. Next needs a literal.
+export const maxDuration = 300;
 
 // A share link is private to whoever has it: keep it out of search (ALL-123).
 const ROBOTS = { index: false, follow: false } as const;
@@ -57,9 +65,17 @@ async function SharedListLoader({ params }: PageProps<"/share/[token]">) {
   if (!list) notFound();
   // Only signed-out visitors see the season's wording; everyone else's page is unchanged.
   const season = list.viewer.signedIn || list.isOwner ? null : await shareSeason(createAdminClient(), await todayForRequest());
+  // Buy (T104): only for a card buyer on a list linked to one of their people; nothing is looked
+  // up until Buy is tapped. The user comes from the session (list-buy-gate.ts).
+  const userId = list.viewer.signedIn && !list.isOwner ? await sessionUserId() : null;
+  const deps = { db: createAdminClient(), now: new Date() };
+  const gate = await listBuyFor(list, userId, {
+    open: (id) => listBuyOpen(deps, id),
+    ordered: (id, itemIds) => orderedListItems(deps, id, itemIds),
+  });
   // The owner sees their list without claims (product decision 39): the
   // database leaves them out, so there's nothing to spoil and no gate.
-  return (
+  const shared = (
     <SharedList
       list={list}
       token={token}
@@ -67,8 +83,28 @@ async function SharedListLoader({ params }: PageProps<"/share/[token]">) {
       top={<Card list={list} token={token} season={season} />}
       addToMine={addFromShareAction}
       season={season}
+      ordered={gate.ordered}
     />
   );
+  if (!gate.buy || !list.linkedPerson) return shared;
+  return (
+    <ListBuy
+      token={token}
+      personId={gate.buy.personId}
+      personName={list.linkedPerson.name}
+      gifts={list.items}
+      buyable={gate.buy.ids}
+      ordered={gate.ordered}
+      checkAction={checkListGiftAction}
+      buyAction={buyFromListAction}
+    >
+      {shared}
+    </ListBuy>
+  );
+}
+
+async function sessionUserId(): Promise<string | null> {
+  return (await (await createClient()).auth.getClaims()).data?.claims?.sub ?? null;
 }
 
 export default function SharePage(props: PageProps<"/share/[token]">) {

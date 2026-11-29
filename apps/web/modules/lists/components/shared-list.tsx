@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { claimGift, unclaimGift, type UnclaimResult } from "@/modules/lists/actions/claims";
 import { PageFrame } from "@/components/app-shell/page-frame";
 import { TopBar } from "@/components/app-shell/top-bar";
+import { useListBuySlot } from "@/lib/list-buy-slot";
 import type { SharedSize } from "@/lib/size-kinds";
 import { DEFAULT_LIST_TITLE } from "@/modules/lists/lib/list-title";
 import type { GiftClaim, SharedGift, SharedList as SharedListData } from "@/modules/lists/lib/lists";
@@ -36,10 +37,17 @@ export type SharedListProps = {
   addToMine?: (token: string, itemId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   /** The season a guest's after-claim offer names (app_settings share_season_*), or null outside it. */
   season?: string | null;
+  /** Gifts on the viewer's own live orders, which read "Claimed by you · Ordered". The page reads them. */
+  ordered?: string[];
 };
 
-export default function SharedList({ list, token, nav, top, addToMine, season = null }: SharedListProps) {
+export default function SharedList({ list, token, nav, top, addToMine, season = null, ordered: orderedProp = [] }: SharedListProps) {
   const router = useRouter();
+  // Buy, when the share page offers it (lib/list-buy-slot.tsx): a button, never a link, since its
+  // tap checks a price (T80). The page also shows its Buy view in place of the list through it.
+  const buy = useListBuySlot();
+  const ordered = buy?.ordered ?? orderedProp;
+  const overlay = buy?.overlay ?? null;
   // Claims change here without a reload. A refresh hands down a new
   // list.items, which replaces the local copy (React's "adjust state when a
   // prop changes" pattern, rather than an effect that renders twice).
@@ -247,42 +255,85 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
     );
   }
 
-  function renderClaim(gift: SharedGift) {
+  // Beside Claim, as quiet as it: both are secondary buttons (mock-up 1a).
+  function renderBuy(gift: SharedGift) {
+    if (!buy?.ids.includes(gift.id)) return null;
+    const busy = buy.pendingId === gift.id;
+    return (
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="flex-1"
+        onClick={() => {
+          setActionError("");
+          buy.onBuy(gift.id, () => setClaiming(gift));
+        }}
+        disabled={buy.pendingId !== null}
+        aria-busy={busy}
+        aria-label={`Buy ${gift.name}`}
+      >
+        {busy ? "Checking…" : "Buy"}
+      </Button>
+    );
+  }
+
+  function renderClaim(shown: SharedGift) {
+    // A gift just bought is the buyer's claim before the page's refresh brings it.
+    const gift = !shown.claim && ordered.includes(shown.id) ? { ...shown, claim: { name: "you", mine: true } } : shown;
     if (gift.claim) {
+      // An order's claim stays until the gift is sorted out on its own page.
+      const isOrdered = gift.claim.mine && ordered.includes(gift.id);
+      const buyToo = buy?.ids.includes(gift.id);
+      const unclaim = gift.claim.mine && !isOrdered && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className={buyToo ? "flex-1" : undefined}
+          onClick={() => handleUnclaim(gift)}
+          disabled={unclaimingId === gift.id}
+          aria-busy={unclaimingId === gift.id}
+          aria-label={`Unclaim ${gift.name}`}
+        >
+          {unclaimingId === gift.id ? "Unclaiming…" : "Unclaim"}
+        </Button>
+      );
       return (
         <>
-          <span className="text-[13px] text-muted-foreground">Claimed by {gift.claim.mine ? "you" : gift.claim.name}</span>
-          {gift.claim.mine && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => handleUnclaim(gift)}
-              disabled={unclaimingId === gift.id}
-              aria-busy={unclaimingId === gift.id}
-              aria-label={`Unclaim ${gift.name}`}
-            >
-              {unclaimingId === gift.id ? "Unclaiming…" : "Unclaim"}
-            </Button>
+          <span className="text-[13px] text-muted-foreground">
+            Claimed by {gift.claim.mine ? "you" : gift.claim.name}
+            {isOrdered && " · Ordered"}
+          </span>
+          {buyToo ? (
+            <div className="flex w-full gap-2">
+              {unclaim}
+              {renderBuy(gift)}
+            </div>
+          ) : (
+            unclaim
           )}
         </>
       );
     }
 
     return (
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        className="w-full"
-        onClick={() => {
-          setActionError("");
-          setClaiming(gift);
-        }}
-        aria-label={`Claim ${gift.name}`}
-      >
-        Claim
-      </Button>
+      <div className="flex w-full gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="flex-1"
+          onClick={() => {
+            setActionError("");
+            setClaiming(gift);
+          }}
+          aria-label={`Claim ${gift.name}`}
+        >
+          Claim
+        </Button>
+        {renderBuy(gift)}
+      </div>
     );
   }
 
@@ -296,75 +347,76 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
         onCancel={() => setExplaining(null)}
       />
       <TopBar>{nav}</TopBar>
-      <PageFrame wide className="gap-4">
-        {list.viewer.signedIn && top}
-        {list.isOwner && (
-          <Banner tone="accent">This is your list. Claims are hidden from you, so your gifts stay a surprise.</Banner>
-        )}
-        <div className="flex flex-col gap-1">
-          <h1 id="list-heading" className="text-[22px] font-bold leading-tight [overflow-wrap:anywhere]">
-            {heading}
-          </h1>
-          {showTitle && <p className="text-[15px] text-muted-foreground [overflow-wrap:anywhere]">{list.title}</p>}
-          <GiftSummary gifts={items} />
-          {!list.isOwner && (
-            <p className="text-[13px] text-muted-foreground">
-              Planning to buy something? Claim it so nobody else buys the same gift.
-            </p>
+      {/* Kept mounted under the Buy view, so the list comes back as it was. */}
+      {overlay && <PageFrame>{overlay}</PageFrame>}
+      <div hidden={!!overlay} className={overlay ? undefined : "contents"}>
+        <PageFrame wide className="gap-4">
+          {buy?.notice}
+          {list.viewer.signedIn && top}
+          {list.isOwner && <Banner tone="accent">This is your list. Claims are hidden from you, so your gifts stay a surprise.</Banner>}
+          <div className="flex flex-col gap-1">
+            <h1 id="list-heading" className="text-[22px] font-bold leading-tight [overflow-wrap:anywhere]">
+              {heading}
+            </h1>
+            {showTitle && <p className="text-[15px] text-muted-foreground [overflow-wrap:anywhere]">{list.title}</p>}
+            <GiftSummary gifts={items} />
+            {!list.isOwner && (
+              <p className="text-[13px] text-muted-foreground">Planning to buy something? Claim it so nobody else buys the same gift.</p>
+            )}
+          </div>
+          {!list.viewer.signedIn && top}
+          {addedNotice && (
+            <Banner tone="accent">
+              Added to your list.{" "}
+              <Link href="/lists" className="underline underline-offset-[3px]">
+                See your list
+              </Link>
+            </Banner>
           )}
-        </div>
-        {!list.viewer.signedIn && top}
-        {addedNotice && (
-          <Banner tone="accent">
-            Added to your list.{" "}
-            <Link href="/lists" className="underline underline-offset-[3px]">
-              See your list
-            </Link>
-          </Banner>
-        )}
-        {actionError && (
-          <Banner tone="error" role="alert">
-            {actionError}
-          </Banner>
-        )}
-        {/* No onRemove: shared lists are read-only. Only unclaimed gifts ask
+          {actionError && (
+            <Banner tone="error" role="alert">
+              {actionError}
+            </Banner>
+          )}
+          {/* No onRemove: shared lists are read-only. Only unclaimed gifts ask
             "are you going to buy?"; the owner can't claim, so isn't asked. */}
-        <section aria-labelledby="list-heading">
-          <GiftList
-            gifts={items}
-            emptyMessage="This list is empty."
-            renderActions={renderActions}
-            onView={
-              list.isOwner
-                ? undefined
-                : (gift) => {
-                    const current = items.find((item) => item.id === gift.id);
-                    if (current?.claim) {
-                      window.open(gift.productUrl ?? undefined, "_blank", "noopener,noreferrer");
-                    } else {
-                      setViewing(gift);
+          <section aria-labelledby="list-heading">
+            <GiftList
+              gifts={items}
+              emptyMessage="This list is empty."
+              renderActions={renderActions}
+              onView={
+                list.isOwner
+                  ? undefined
+                  : (gift) => {
+                      const current = items.find((item) => item.id === gift.id);
+                      if (current?.claim) {
+                        window.open(gift.productUrl ?? undefined, "_blank", "noopener,noreferrer");
+                      } else {
+                        setViewing(gift);
+                      }
                     }
-                  }
-            }
-          />
-        </section>
-        {/* Guests arrive here on a task; a quiet way to find out more (ALL-46). */}
-        <div className="flex flex-wrap justify-center gap-x-5">
-          {[
-            ["/", "What is GiftsAF?"],
-            ["/privacy", "Privacy"],
-            ["/feedback", "Feedback"],
-          ].map(([href, label]) => (
-            <Link
-              key={href}
-              href={href}
-              className="inline-flex min-h-11 items-center text-[13px] text-muted-foreground underline underline-offset-[3px] hover:text-foreground"
-            >
-              {label}
-            </Link>
-          ))}
-        </div>
-      </PageFrame>
+              }
+            />
+          </section>
+          {/* Guests arrive here on a task; a quiet way to find out more (ALL-46). */}
+          <div className="flex flex-wrap justify-center gap-x-5">
+            {[
+              ["/", "What is GiftsAF?"],
+              ["/privacy", "Privacy"],
+              ["/feedback", "Feedback"],
+            ].map(([href, label]) => (
+              <Link
+                key={href}
+                href={href}
+                className="inline-flex min-h-11 items-center text-[13px] text-muted-foreground underline underline-offset-[3px] hover:text-foreground"
+              >
+                {label}
+              </Link>
+            ))}
+          </div>
+        </PageFrame>
+      </div>
 
       {viewing && <ViewDialog gift={viewing} sizes={sizes} ownerName={name} onClose={() => setViewing(null)} />}
       {claiming && (

@@ -4,7 +4,7 @@ import { AppNav } from "@/components/app-shell/app-nav";
 import { BackLink, PageFrame, PageTitle } from "@/components/app-shell/page-frame";
 import { TopBar } from "@/components/app-shell/top-bar";
 import { getMyAddress, type MyAddress } from "@/lib/account-address";
-import { roundReturnPath } from "@/lib/safe-next";
+import { addressReturnPath } from "@/lib/safe-next";
 import { createClient } from "@/lib/supabase/server";
 import { getMyList } from "@/modules/lists";
 import { removeMyAddressAction, saveMyAddressAction } from "../address-actions";
@@ -12,7 +12,7 @@ import { MyAddressSection } from "../my-address";
 
 async function LoadedAddress({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   // From a gift's "Ship it to me" (ALL-29): the buyer is using a feature that needs it now.
-  const next = roundReturnPath((await searchParams).next);
+  const next = addressReturnPath((await searchParams).next);
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
   const userId = auth?.claims?.sub;

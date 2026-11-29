@@ -32,8 +32,9 @@ import { hasPaidFeatures } from "../paid-features";
 import { occasionWord } from "../rounds/emails";
 import { cardBuyer, type FeeSheet } from "../stripe/card";
 import { ZincError } from "../zinc/client";
+import type { DbDeps } from "../zinc/types";
 import { listGiftQuote, listGiftRoute, type ZincStep } from "../zinc/products";
-import { destinationFor, moneyFields, orderOutcome, saveDestination, tellCustomer, type GiftOutcome, type ShipTo } from "./approve";
+import { destinationFor, moneyFields, notPaidError, orderOutcome, saveDestination, tellCustomer, type GiftOutcome, type ShipTo } from "./approve";
 import { listBuyCapsForPayer, type Payer } from "./payer";
 import { asCommitted, placeRound } from "./place";
 import type { QuoteDeps } from "./replace";
@@ -98,12 +99,16 @@ export type ListBuyView = {
   overBudgetCents: number | null;
   /** Where it can ship: city and state only (T61). */
   shipTo: { recipient: { city: string; state: string } | null; buyer: { city: string; state: string } | null };
+  /** No phone saved yet: the Buy page asks for one, and Buy now saves it first (stores need one). */
+  needsPhone: boolean;
 };
 
 export type ListBuyError =
   | "off"
   | "not_allowed"
   | "no_card"
+  | "no_phone"
+  | "bad_phone"
   | "not_yours"
   | "check"
   | "limit_user"
@@ -199,6 +204,8 @@ export async function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promi
   };
   const g = await gate(deps, input.userId);
   if ("ok" in g) return refuse(g);
+  // Every order needs a phone (check_card_order); the page saves it before Buy now.
+  if (g.phone === null) return refuse({ ok: false, error: "no_phone" });
   const giftMessage = input.giftMessage?.trim() || null;
   if (giftMessage && giftMessage.length > (await setting(deps, "zinc_gift_message_max_chars"))) return refuse({ ok: false, error: "gift_message_too_long" });
   const ctx = await readContext(deps, input);
@@ -361,7 +368,11 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
     case "not_allowed":
       return "Buying from a list isn't open to your account.";
     case "no_card":
-      return "Add a card and a phone number to buy this.";
+      return "Add a card to buy this.";
+    case "no_phone":
+      return "Add your phone number to buy this. Stores need one for delivery.";
+    case "bad_phone":
+      return "Enter a 10-digit phone number.";
     case "check":
       return "This price check has run out. Tap Buy again.";
     case "limit_user":
@@ -415,21 +426,23 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
 
 // ─── the gate and what's read ───────────────────────────────────────────────
 
-type Gate = { payer: Extract<Payer, { mode: "connect" }>; fee: FeeSheet };
+type Gate = { payer: Extract<Payer, { mode: "connect" }>; fee: FeeSheet; phone: string | null };
 
 /** Every switch on, paid features, a card buyer with a card and a phone; read as code reads settings elsewhere (T23). */
-async function gate(deps: ListBuyDeps, userId: string): Promise<Gate | ListBuyRefusal> {
+async function gate(deps: DbDeps, userId: string): Promise<Gate | ListBuyRefusal> {
   const [on, ordering, connect] = await Promise.all([
     setting(deps, "list_buy_enabled"),
     setting(deps, "zinc_ordering_enabled"),
     setting(deps, "connect_enabled"),
   ]);
   if (on !== 1 || ordering !== 1 || connect !== 1) return { ok: false, error: "off" };
-  if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: "not_allowed" };
+  // As approve and replace answer it: asked to add a card while the concierge is open to them.
+  if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps, userId) };
   const buyer = await cardBuyer(deps, userId);
   if (buyer.mode !== "connect") return { ok: false, error: "not_allowed" };
-  if (!buyer.hasCard || !buyer.phone) return { ok: false, error: "no_card" };
-  return { payer: buyer.payer, fee: buyer.fee };
+  if (!buyer.hasCard) return { ok: false, error: "no_card" };
+  // No phone yet is fine here: saving a card doesn't ask for one, so the Buy page does (ALL-193).
+  return { payer: buyer.payer, fee: buyer.fee, phone: buyer.phone };
 }
 
 const ListItem = z.object({
@@ -554,14 +567,30 @@ function toRule(kind: string, month: number | null, day: number | null): Occasio
 }
 
 /** The gift is on one of the buyer's live orders already, in any round (order_is_given's rule). */
-async function alreadyBought(deps: ListBuyDeps, userId: string, itemId: string): Promise<boolean> {
+async function alreadyBought(deps: DbDeps, userId: string, itemId: string): Promise<boolean> {
+  return (await orderedListItems(deps, userId, [itemId])).length > 0;
+}
+
+/**
+ * Whether the shared list shows Buy to this buyer (AC-1, AC-2): every switch on, paid features,
+ * a card buyer with a card and a phone. Reads settings and the account only; never looks a price up.
+ */
+export async function listBuyOpen(deps: DbDeps, userId: string): Promise<boolean> {
+  return !("ok" in (await gate(deps, userId)));
+}
+
+/** Which of these list gifts are on one of the buyer's live orders, in any round (order_is_given's rule; AC-14a). */
+export async function orderedListItems(deps: DbDeps, userId: string, itemIds: string[]): Promise<string[]> {
+  if (itemIds.length === 0) return [];
   const { data, error } = await concierge(deps)
     .from("orders")
     .select("status, resolved, gift_ideas!inner(list_item_id)")
     .eq("user_id", userId)
-    .eq("gift_ideas.list_item_id", itemId);
-  if (error) fail("Loading the gift's orders failed", error);
-  return (data ?? []).some((o) => !["failed", "cancelled", "refunded"].includes(o.status) || (o.status === "failed" && !o.resolved));
+    .in("gift_ideas.list_item_id", itemIds);
+  if (error) fail("Loading the gifts' orders failed", error);
+  const live = (data ?? []).filter((o) => !["failed", "cancelled", "refunded"].includes(o.status) || (o.status === "failed" && !o.resolved));
+  const ids = new Set(live.map((o) => o.gift_ideas.list_item_id).filter((id): id is string => id !== null));
+  return itemIds.filter((id) => ids.has(id));
 }
 
 const today = (deps: { now: Date }) => deps.now.toISOString().slice(0, 10);
@@ -837,6 +866,7 @@ async function showView(deps: ListBuyDeps, ctx: Context, g: Gate, q: Quote, chec
     budget: chosen.budget,
     overBudgetCents: chosen.overBudgetCents,
     shipTo: ctx.shipTo,
+    needsPhone: g.phone === null,
   };
 }
 

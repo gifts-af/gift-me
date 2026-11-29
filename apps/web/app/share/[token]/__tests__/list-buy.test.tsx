@@ -1,0 +1,399 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ListBuyView } from "@/modules/concierge";
+import type { SharedGift, SharedListData } from "@/modules/lists";
+import type { BuyDone, BuyOpened, BuyRefused } from "../buy-actions";
+
+// The share page's Buy and Buy view (mock-ups ALL-196 parts 1 to 5). The two server actions are
+// faked: buy-actions.test.ts checks them, list-buy-db.test.ts runs the module on the real
+// database, and list-buy.spec.ts runs the whole path in a browser (T67).
+const router = { refresh: vi.fn(), replace: vi.fn(), push: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/modules/lists/actions/claims", () => ({ claimGift: vi.fn(), unclaimGift: vi.fn() }));
+vi.mock("server-only", () => ({}));
+const startCardAction = vi.fn(async (from: unknown) => (void from, { ok: false as const, error: "unavailable" as const }));
+vi.mock("@/app/rounds/actions", () => ({ startCardAction: (from: unknown) => startCardAction(from) }));
+const { ListBuy } = await import("../list-buy");
+const { SharedList } = await import("@/modules/lists");
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function () {
+    this.open = true;
+  };
+});
+
+const TOKEN = "11111111-2222-4333-8444-555555555555";
+const gift = (id: string, name: string, claim: SharedGift["claim"] = null): SharedGift => ({
+  id,
+  name,
+  priceCents: 1148,
+  imageUrl: null,
+  productUrl: `https://www.amazon.com/dp/${id}`,
+  asin: null,
+  source: "manual",
+  addedAt: 0,
+  note: null,
+  claim,
+});
+const LIST: SharedListData = {
+  title: "My list",
+  cardEnabled: true,
+  ownerName: "Jennifer",
+  linkedPerson: { id: "person-1", name: "Jennifer" },
+  isOwner: false,
+  viewer: { signedIn: true, name: "Aaron" },
+  items: [gift("item-1", "Lotus Biscoff Cookie Butter, 2 pack"), gift("item-2", "Cake tester")],
+};
+
+const FEE = { label: "GiftsAF fee", pricingNote: "At cost", zincFeeCents: 100, aiCents: 50, runningCents: 25, cardFeeBps: 290, cardFeeFixedCents: 30 };
+const occasion = (o: Partial<ListBuyView["occasions"][number]>): ListBuyView["occasions"][number] => ({
+  occasionId: "occ-xmas",
+  kind: "christmas",
+  occasionDate: "2026-12-25",
+  roundId: null,
+  firstGift: true,
+  blocked: null,
+  budget: null,
+  overBudgetCents: null,
+  ...o,
+});
+function view(o: Partial<ListBuyView> = {}): ListBuyView {
+  const occasions = o.occasions ?? [
+    occasion({}),
+    occasion({
+      occasionId: "occ-bday",
+      kind: "birthday",
+      occasionDate: "2026-12-31",
+      roundId: "round-bday",
+      firstGift: false,
+      budget: { budgetCents: 3000, orderedCents: 2240 },
+      overBudgetCents: 754,
+    }),
+  ];
+  return {
+    checkId: "check-1",
+    gift: {
+      listItemId: "item-1",
+      title: "Lotus Biscoff Cookie Butter, 2 pack",
+      store: "Amazon",
+      imageUrl: null,
+      productUrl: "https://www.amazon.com/dp/item-1",
+      priced: "live",
+      arriveBy: "2026-12-03",
+    },
+    quote: { priceCents: 1148, shippingCents: 0, taxCents: 92, goodsCents: 1240, feeCents: 274, totalCents: 1514 },
+    fee: FEE,
+    neverMoreThanCents: 1642,
+    occasions,
+    occasionId: occasions[0].occasionId,
+    budget: occasions[0].budget,
+    overBudgetCents: occasions[0].overBudgetCents,
+    shipTo: { recipient: { city: "Columbus", state: "OH" }, buyer: { city: "Dayton", state: "OH" } },
+    needsPhone: false,
+    ...o,
+  };
+}
+const opened = (v: ListBuyView = view(), blockedText: Record<string, string> = {}): BuyOpened => ({ ok: true, view: v, personName: "Jennifer", blockedText, giftMessageMax: 200 });
+const refused = (r: Partial<BuyRefused> & { error: BuyRefused["error"] }): BuyRefused => ({ ok: false, text: `words for ${r.error}`, ...r });
+
+function setup(o: { check?: BuyOpened | BuyRefused; buy?: BuyDone | BuyRefused | Error; list?: SharedListData; buyable?: string[] } = {}) {
+  const check = vi.fn(async (token: string, itemId: string, occasionId?: string) => (void token, void itemId, void occasionId, o.check ?? opened()));
+  const buy = vi.fn(async (form: FormData): Promise<BuyDone | BuyRefused> => {
+    void form;
+    const r = o.buy ?? { ok: true, roundId: "round-xmas", occasion: "christmas", outcome: { orderId: "o1", title: "Cookie butter", status: "ordered", reason: null } };
+    if (r instanceof Error) throw r;
+    return r;
+  });
+  const list = o.list ?? LIST;
+  render(
+    <ListBuy
+      token={TOKEN}
+      personId="person-1"
+      personName="Jennifer"
+      gifts={list.items}
+      buyable={o.buyable ?? ["item-1", "item-2"]}
+      ordered={[]}
+      checkAction={check}
+      buyAction={buy}
+    >
+      <SharedList list={list} token={TOKEN} />
+    </ListBuy>,
+  );
+  return { check, buy };
+}
+
+const openBuy = () => userEvent.click(screen.getByRole("button", { name: "Buy Lotus Biscoff Cookie Butter, 2 pack" }));
+const sent = (buy: ReturnType<typeof setup>["buy"], call = 0) => Object.fromEntries(buy.mock.calls[call][0] as unknown as Iterable<[string, string]>);
+
+beforeEach(() => vi.clearAllMocks());
+// The page's own words; the list keeps an empty live region for its announcements.
+const status = () => screen.getAllByRole("status").find((s) => s.textContent)!;
+
+describe("Buy on the list (AC-1, AC-3)", () => {
+  it("Buy checks the price for that gift and opens the Buy page in place, nothing else", async () => {
+    const { check, buy } = setup();
+    await openBuy();
+    expect(check).toHaveBeenCalledWith(TOKEN, "item-1");
+    expect(screen.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Claim Cake tester" })).toBeNull();
+    const cost = screen.getByRole("list", { name: "What it costs" });
+    expect(cost).toHaveTextContent("Price, shipping and tax$12.40");
+    expect(cost).toHaveTextContent("GiftsAF fee");
+    expect(cost).toHaveTextContent("$2.74");
+    expect(cost).toHaveTextContent("Estimated totalAbout $15.14");
+    expect(cost).toHaveTextContent("Most you'll pay$16.42");
+    expect(screen.getByText("Amazon · From their list")).toBeVisible();
+    expect(screen.getByText(/Arrives by Thu, Dec 3/)).toBeVisible();
+    expect(screen.getByText("This counts as Jennifer's Christmas gift. We'll stop Christmas reminders.")).toBeVisible();
+    expect(screen.getByLabelText("Ships to")).toHaveDisplayValue("Jennifer · Columbus, OH");
+    expect(screen.getByText("Saved card")).toBeVisible();
+    expect(screen.getByRole("note")).toHaveTextContent("This is a real purchase and can't be undone once placed.");
+    expect(screen.getByRole("button", { name: "Buy now · about $15.14" })).toBeVisible();
+    expect(buy).not.toHaveBeenCalled();
+  });
+
+  it("Back to the list closes it, with nothing bought", async () => {
+    const { buy } = setup();
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "‹ Jennifer's list" }));
+    expect(screen.queryByRole("heading", { name: "Buy this for Jennifer?" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Claim Cake tester" })).toBeVisible();
+    expect(buy).not.toHaveBeenCalled();
+  });
+
+  it("AC-15: a store Zinc can only check is labelled as priced from their list", async () => {
+    const v = view();
+    setup({ check: opened({ ...v, gift: { ...v.gift, priced: "list", store: "rei.com" } }) });
+    await openBuy();
+    expect(screen.getByText("rei.com · Price from their list")).toBeVisible();
+  });
+});
+
+describe("For: which occasion (AC-4, AC-13)", () => {
+  it("lists only the offered occasions, each with its date, and switches the budget line without asking the server", async () => {
+    const { check } = setup();
+    await openBuy();
+    const picker = screen.getByLabelText("For");
+    expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toEqual(["Christmas · Fri, Dec 25", "Birthday · Thu, Dec 31"]);
+    expect(screen.queryByText(/budget/)).toBeNull();
+    await userEvent.selectOptions(picker, "occ-bday");
+    expect(screen.getByText("Your $30 birthday budget for Jennifer · $22.40 already ordered · $7.54 over with this one")).toBeVisible();
+    expect(screen.getByText("Joins Jennifer's other birthday gift.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Buy anyway · about $15.14" })).toBeVisible();
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
+  it("Buy now sends the check, the occasion, Ships to and the note; Buy anyway sends over", async () => {
+    const { buy } = setup();
+    await openBuy();
+    await userEvent.selectOptions(screen.getByLabelText("Ships to"), "buyer");
+    await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
+    await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy holidays");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(sent(buy)).toEqual({ token: TOKEN, itemId: "item-1", occasionId: "occ-xmas", checkId: "check-1", shipTo: "buyer", note: "Happy holidays" });
+  });
+
+  it("over the budget, only Buy anyway buys, and it says so to the server", async () => {
+    const { buy } = setup({ buy: refused({ error: "claimed" }) });
+    await openBuy();
+    await userEvent.selectOptions(screen.getByLabelText("For"), "occ-bday");
+    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · about $15.14" }));
+    expect(sent(buy)).toMatchObject({ occasionId: "occ-bday", over: "1" });
+  });
+
+  it("AC-6: an occasion Buy now can't use says why, and offers no Buy now; needs you first links to the round", async () => {
+    const v = view({ occasions: [occasion({ blocked: "needs_you", roundId: "round-xmas" })] });
+    setup({ check: opened(v, { "occ-xmas": "Jennifer's other Christmas gift needs you first." }) });
+    await openBuy();
+    expect(status()).toHaveTextContent("Jennifer's other Christmas gift needs you first.");
+    expect(screen.getByRole("link", { name: "Review the gift" })).toHaveAttribute("href", "/rounds/round-xmas");
+    expect(screen.queryByRole("button", { name: /Buy now|Buy anyway/ })).toBeNull();
+  });
+});
+
+describe("refusals: each says why, with the one thing to do next", () => {
+  it.each([
+    ["limit_user", "You've checked a lot of prices today. Try again tomorrow."],
+    ["already_bought", "You've already bought this."],
+    ["bad_dates", "Something changed. Reload the page."],
+  ] as const)("Buy refused %s shows its words and no Buy now", async (error, text) => {
+    setup({ check: refused({ error, text }) });
+    await openBuy();
+    expect(status()).toHaveTextContent(text);
+    expect(screen.queryByRole("button", { name: /Buy now/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to Jennifer's list" })).toBeVisible();
+  });
+
+  it.each(["bad_form", "not_yours", "bad_dates", "address_changed"] as const)("%s offers Reload, whatever the words", async (error) => {
+    setup({ check: refused({ error, text: "words" }) });
+    await openBuy();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+  });
+
+  it("closing a Buy now refusal refreshes the list, which may have changed", async () => {
+    setup({ buy: refused({ error: "claimed", text: "Someone else just claimed this." }) });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    router.refresh.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Back to Jennifer's list" }));
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("AC-5: no occasions yet links to add one", async () => {
+    setup({ check: refused({ error: "no_occasion", noOccasion: "none", text: "Jennifer has no occasions yet. Add one to buy from this list." }) });
+    await openBuy();
+    expect(status()).toHaveTextContent("Jennifer has no occasions yet.");
+    expect(screen.getByRole("link", { name: "Add an occasion" })).toHaveAttribute("href", "/people/person-1");
+  });
+
+  it("AC-17: no address links to hers, coming back to this list", async () => {
+    setup({ check: refused({ error: "no_address", text: "Add Jennifer's address to buy this." }) });
+    await openBuy();
+    expect(status()).toHaveTextContent("Add Jennifer's address to buy this.");
+    expect(screen.getByRole("link", { name: "Add Jennifer's address" })).toHaveAttribute(
+      "href",
+      `/people/person-1/address?open=1&next=${encodeURIComponent(`/share/${TOKEN}`)}`,
+    );
+  });
+
+  it("AC-15: a store we can't buy from offers the store's page and Claim", async () => {
+    setup({ check: refused({ error: "unsupported", text: "We can't buy from this store. Buy it on their site." }) });
+    await openBuy();
+    expect(screen.getByRole("link", { name: "Open the store's page" })).toHaveAttribute("href", "https://www.amazon.com/dp/item-1");
+    await userEvent.click(screen.getByRole("button", { name: "Claim it" }));
+    expect(screen.queryByRole("heading", { name: "Buy this for Jennifer?" })).toBeNull();
+    expect(screen.getByRole("dialog")).toBeVisible();
+  });
+
+  it("AC-7: the price rose past Most you'll pay: the new figures, Buy at about $new on the fresh check", async () => {
+    const fresh = view({ checkId: "check-2", quote: { priceCents: 1699, shippingCents: 0, taxCents: 136, goodsCents: 1835, feeCents: 292, totalCents: 2127 }, neverMoreThanCents: 2316 });
+    const { buy } = setup({ buy: refused({ error: "price_changed", text: "The price changed. Here's today's.", opened: opened(fresh) }) });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(screen.getByRole("heading", { name: "The price went up" })).toBeVisible();
+    const cost = screen.getByRole("list", { name: "What it costs" });
+    expect(cost).toHaveTextContent("Was about$15.14");
+    expect(cost).toHaveTextContent("Now about$21.27");
+    expect(cost).toHaveTextContent("Most you'll pay$23.16");
+    expect(screen.getByText("Nothing was bought and your card wasn't charged.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Buy at about $21.27" }));
+    expect(sent(buy, 1)).toMatchObject({ checkId: "check-2" });
+  });
+
+  it("the new figures keep what the buyer chose: For, Ships to and the gift note", async () => {
+    const fresh = view({ checkId: "check-2", occasionId: "occ-bday", quote: { priceCents: 1699, shippingCents: 0, taxCents: 136, goodsCents: 1835, feeCents: 292, totalCents: 2127 } });
+    const { buy } = setup({ buy: refused({ error: "price_changed", text: "The price changed. Here's today's.", opened: opened(fresh) }) });
+    await openBuy();
+    await userEvent.selectOptions(screen.getByLabelText("For"), "occ-bday");
+    await userEvent.selectOptions(screen.getByLabelText("Ships to"), "buyer");
+    await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
+    await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy birthday");
+    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · about $15.14" }));
+    expect(screen.getByLabelText("Ships to")).toHaveDisplayValue("You · Dayton, OH");
+    expect(screen.getByLabelText("Gift note (optional)")).toHaveValue("Happy birthday");
+    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · about $21.27" }));
+    expect(sent(buy, 1)).toMatchObject({ checkId: "check-2", occasionId: "occ-bday", shipTo: "buyer", note: "Happy birthday" });
+  });
+
+  it("the price went up: says which occasion it's for", async () => {
+    setup({ buy: refused({ error: "price_changed", text: "The price changed. Here's today's.", opened: opened(view({ checkId: "check-2" })) }) });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(screen.getByText("Amazon · For Christmas")).toBeVisible();
+  });
+
+  it("the gift changed on their list: the new one, with its words", async () => {
+    setup({ buy: refused({ error: "changed", text: "This gift changed on Jennifer's list. Here's the new one.", opened: opened(view({ checkId: "check-3" })) }) });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("This gift changed on Jennifer's list. Here's the new one.");
+    expect(screen.getByRole("button", { name: "Buy now · about $15.14" })).toBeVisible();
+  });
+
+  it.each([
+    ["needs_you", "Jennifer's other Christmas gift needs you first.", { roundId: "round-xmas" }],
+    ["replaced", "Pick another occasion.", {}],
+    ["already_bought", "You've already bought this.", {}],
+  ] as const)("Buy now refused %s: its words, and no second Buy now on a spent check", async (error, text, extra) => {
+    setup({ buy: refused({ error, text, ...extra }) });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(status()).toHaveTextContent(text);
+    expect(screen.queryByRole("button", { name: /Buy now/ })).toBeNull();
+    if (error === "needs_you") expect(screen.getByRole("link", { name: "Review the gift" })).toHaveAttribute("href", "/rounds/round-xmas");
+  });
+
+  it("a thrown Buy now never says try again: something may have been bought", async () => {
+    setup({ buy: new Error("network") });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong. Check Gifts in progress before trying again.");
+  });
+});
+
+// Saving a card doesn't ask for a phone (ALL-193): the Buy page asks, as the round's Buy page does.
+describe("the phone and the card", () => {
+  it("no phone saved: the Buy page asks for it, and Buy now sends it", async () => {
+    const { buy } = setup({ check: opened(view({ needsPhone: true })) });
+    await openBuy();
+    await userEvent.type(screen.getByLabelText("Your phone"), "(555) 123-4567");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(sent(buy)).toMatchObject({ phone: "(555) 123-4567" });
+  });
+
+  it("with a phone saved, it isn't asked for or sent", async () => {
+    const { buy } = setup();
+    await openBuy();
+    expect(screen.queryByLabelText("Your phone")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(sent(buy)).not.toHaveProperty("phone");
+  });
+
+  it.each(["bad_phone", "no_phone", "gift_message_too_long"] as const)("%s keeps the Buy page, with its words, to fix and try again", async (error) => {
+    const { buy } = setup({ check: opened(view({ needsPhone: true })), buy: refused({ error, text: `words for ${error}` }) });
+    await openBuy();
+    await userEvent.type(screen.getByLabelText("Your phone"), "12");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(`words for ${error}`);
+    expect(screen.getByLabelText("Your phone")).toHaveValue("12");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(buy).toHaveBeenCalledTimes(2);
+  });
+
+  it("no card any more: Add a card, which comes back to the person's page", async () => {
+    setup({ check: refused({ error: "no_card", text: "Add a card to buy this." }) });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Add a card" }));
+    expect(startCardAction).toHaveBeenCalledWith({ kind: "person", personId: "person-1" });
+  });
+
+  it("Change on the saved card comes back to the person's page too", async () => {
+    setup();
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Change card" }));
+    expect(startCardAction).toHaveBeenCalledWith({ kind: "person", personId: "person-1" });
+  });
+});
+
+describe("after Buy now (AC-14a)", () => {
+  it("back on the list: one line linking to Gifts in progress, and the gift claimed by you, ordered", async () => {
+    setup();
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(screen.queryByRole("heading", { name: "Buy this for Jennifer?" })).toBeNull();
+    expect(screen.getByText(/Ordered for Jennifer's Christmas\./)).toBeVisible();
+    expect(screen.getByRole("link", { name: "See it in Gifts in progress" })).toHaveAttribute("href", "/gifts");
+    expect(screen.getByText("Claimed by you · Ordered")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Buy Lotus Biscoff Cookie Butter, 2 pack" })).toBeNull();
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("a gift that's held or failed says so and links to its page", async () => {
+    setup({ buy: { ok: true, roundId: "round-xmas", occasion: "christmas", outcome: { orderId: "o1", title: "Cookie butter", status: "failed", reason: "out_of_stock" } } });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(screen.getByText(/It's out of stock/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "See the gift" })).toHaveAttribute("href", "/rounds/round-xmas");
+  });
+});
