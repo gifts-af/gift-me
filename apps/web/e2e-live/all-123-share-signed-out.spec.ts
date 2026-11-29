@@ -1,3 +1,4 @@
+import { possessive } from "@gifts-af/core";
 import { expect, test, type Page } from "@playwright/test";
 
 // On giftsaf.com: what a signed-out visitor and a link preview see for
@@ -42,7 +43,7 @@ test("signed out: whose list it is, and sign-up or sign-in", async ({ page, brow
   const p = await visitor.newPage();
   try {
     await p.goto(new URL(url).pathname);
-    await expect(p.getByRole("heading", { level: 1, name: `${OWNER}'s list`, exact: true })).toBeVisible();
+    await expect(p.getByRole("heading", { level: 1, name: `${possessive(OWNER)} list`, exact: true })).toBeVisible();
     const card = p.getByRole("region", { name: "This list and your people" });
     await expect(card.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", /^\/auth\/login\?next=/);
     await expect(card.getByRole("link", { name: `Add ${OWNER} to your people` })).toHaveAttribute("href", /^\/auth\/sign-up\?next=/);

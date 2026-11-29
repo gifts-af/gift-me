@@ -67,6 +67,7 @@ const TABLE: [string, SizeKind[]][] = [
   ["Rainbow Sandals Men's Single Layer Soft Top 1\" EVA Rubber Filled Nylon Strap", ["shoe"]],
   ["Leather Top Boat Shoe", ["shoe"]],
   ["Cotton Crop Top", ["top"]],
+  ["Tank Top and Socks Set", ["top", "shoe"]],
   ["Bambu Lab A1 mini 3D Printer", EVERYTHING],
   ["Rage Against the ML", EVERYTHING],
   ["Dyson Airwrap", EVERYTHING],
