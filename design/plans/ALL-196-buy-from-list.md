@@ -340,3 +340,15 @@ A fresh reviewer checked the fixed plan against the code. Fixes go into the task
 | "Claimed by you · Ordered" has no data path into the lists module | Should-fix | An `ordered` ids prop from the page (Task 4) |
 | AC-10, AC-11 `not_shared`, AC-14c, AC-14d and AC-15's money path untested | Should-fix | Local-db tests: two concurrent `buyFromList`, `not_shared` rollback, the round's row and `late:<id>`, a check-only store's cap (Task 3) |
 | `approved_at` clause unread; unique race needn't be busy; `late` on a reverted round; EXECUTE granted to `public`; lists joins; lock order | Nits | Dropped; `on conflict do nothing` then lock; `late` set; revoked from `public` and `anon`; through `lists` functions; checked (Task 1) |
+
+### As built: Task 1's final SQL (PR #224) and the cap units
+
+Task 1's interface text above is superseded by what merged:
+
+- `show_list_buy_check(p_user_id, p_check_id, p_shown_max_cents, p_retailer, p_retailer_product_id)`: sets M and the product once.
+- `use_list_buy_check(p_user_id, p_list_item_id, p_check_id)` returns M and counts Buy now's lookup (`user_limit`, `total_limit`).
+- `reissue_list_buy_check(p_user_id, p_old_check_id)`: after `price_changed` or `changed`, a fresh check that counts no lookup, once per check.
+- `buy_list_gift(p_user_id, p_person_id, p_occasion_id, p_list_item_id, p_check_id, p_round, p_idea, p_order, p_now)`: takes the used check, not M; reads M and the product from it; a check buys once. Extra refusals: `changed`, `replaced`, `already_bought` (the gift is on one of the buyer's live orders), `address_changed`.
+- `occasion_budget_cents(p_occasion_id)` holds the budget rule for `round_candidates` and `buy_list_gift`.
+- `approved_at` is set on every approval as before; nothing reads it.
+- **Cap units:** `listBuyCapCents`' shown cap is in the units of its total. For a card order that is the charge (M, or the order's `max_charge_cents`), and the result goes through `goodsCapCents`. Placing's re-check never passes the saved goods `max_price` as the shown cap.
