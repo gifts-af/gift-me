@@ -46,6 +46,8 @@ describe("isPublicPath", () => {
     "/tour/list",
     // The privacy policy the Chrome Web Store listing links to (ALL-65).
     "/privacy",
+    // The terms: linked from the footer and sign-up, and set as the terms URL in Stripe's dashboard (an owner step).
+    "/terms",
     // The logo image at the top of every email (ALL-71).
     "/email-logo.png",
     "/request-access",

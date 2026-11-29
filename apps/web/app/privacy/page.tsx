@@ -240,6 +240,10 @@ export default function PrivacyPage() {
             <Link href="/feedback" className={LINK}>
               Feedback
             </Link>
+            . The rules for using {APP_NAME} are in the{" "}
+            <Link href="/terms" className={LINK}>
+              Terms
+            </Link>
             .
           </p>
         </Section>

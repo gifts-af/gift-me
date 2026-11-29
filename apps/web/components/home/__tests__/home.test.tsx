@@ -69,6 +69,7 @@ describe("home page", () => {
   it("the footer links to Privacy", () => {
     render(<WelcomePage />);
     expect(within(screen.getByRole("contentinfo")).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+    expect(within(screen.getByRole("contentinfo")).getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
   });
 
   it("the bar has Sign in and How it works, and nothing says invite only (AC-1, AC-2)", () => {

@@ -14,6 +14,9 @@ export function HomeFooter() {
           <Link href="/privacy" className={link}>
             Privacy
           </Link>
+          <Link href="/terms" className={link}>
+            Terms
+          </Link>
         </div>
       </div>
     </footer>

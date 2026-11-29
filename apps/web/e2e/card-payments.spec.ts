@@ -362,7 +362,7 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
   await expect(page.getByText("Saved card")).toBeVisible();
   await fitsAndShoot(page, "1b-buy-card-saved");
   await page.getByRole("button", { name: "What's in the GiftsAF fee" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Launch pricing: at cost");
+  await expect(page.getByRole("dialog")).toContainText("At cost, shared by everyone");
   await fitsAndShoot(page, "2-fee-breakdown");
   await page.getByRole("button", { name: "Done" }).click();
 
