@@ -1,17 +1,18 @@
 -- Launch step 1 (planning 66): only the owner's account moves to paying by card, and only
--- when nothing of theirs is still on the wallet path. Everyone else, and the column default,
--- stays on the wallet. The switch is concierge.switch_account_to_card, which the launch
--- migration calls once; here it is called against made-up accounts.
+-- when nothing of theirs is still on the wallet path. Everyone else stays on the wallet
+-- (step 2 later moves them and the column default: card_launch_everyone.test.sql). The
+-- switch is concierge.switch_account_to_card, which the launch migration calls once; here it
+-- is called against made-up accounts.
 begin;
 \ir _helpers.psql
-select plan(16);
+select plan(15);
 
 create function tests.lo_account(p_email text, p_connected boolean default false)
 returns uuid language plpgsql as $$
 declare v uuid := tests.create_user(p_email);
 begin
-  insert into concierge.accounts (user_id, paid_features, buyer_phone, zinc_connected_at)
-  values (v, true, '5555550100', case when p_connected then now() end);
+  insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, zinc_connected_at)
+  values (v, 'zinc_wallet', true, '5555550100', case when p_connected then now() end);
   return v;
 end $$;
 
@@ -48,9 +49,6 @@ select tests.lo_account('someone-else@example.com') as other \gset
 select is(concierge.switch_account_to_card('owner-ready@example.com'), 'switched', 'a ready owner account is switched');
 select is(tests.lo_mode(:'ready'), 'connect', 'and pays by card');
 select is(tests.lo_mode(:'other'), 'zinc_wallet', 'nobody else is switched');
-select is((select column_default from information_schema.columns
-            where table_schema = 'concierge' and table_name = 'accounts' and column_name = 'funding_mode'),
-          '''zinc_wallet''::text', 'new accounts still start on the wallet');
 select is(concierge.switch_account_to_card('owner-ready@example.com'), 'already', 'running it again changes nothing');
 
 -- Each thing that keeps the owner on the wallet.

@@ -39,7 +39,7 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     const { data, error } = await admin!.auth.admin.createUser({ email, password, email_confirm: true });
     if (error) throw error;
     users.push(data.user.id);
-    await pg.query("insert into concierge.accounts (user_id, paid_features) values ($1, true)", [data.user.id]);
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', true)", [data.user.id]);
     return { id: data.user.id, email };
   }
 

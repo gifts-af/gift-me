@@ -2349,6 +2349,11 @@ export type Database = {
         }[];
       };
       switch_account_to_card: { Args: { p_email: string }; Returns: string };
+      switch_everyone_to_card: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      switch_user_to_card: { Args: { p_user: string }; Returns: string };
       tracking_candidates: {
         Args: { p_today: string };
         Returns: {

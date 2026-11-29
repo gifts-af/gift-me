@@ -58,7 +58,7 @@ describe.skipIf(!dbUp)("Zinc connect (real local database, fake Zinc)", () => {
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [id, `connect-${id}@example.com`],
     );
-    await pg.query("insert into concierge.accounts (user_id, paid_features) values ($1, $2)", [id, paid]);
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', $2)", [id, paid]);
     return id;
   }
 

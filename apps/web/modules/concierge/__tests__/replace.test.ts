@@ -82,7 +82,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [userId, `replace-${userId}@example.com`],
     );
-    await pg.query("insert into concierge.accounts (user_id, paid_features, buyer_phone) values ($1, $2, '5555550100')", [userId, o.paid ?? true]);
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone) values ($1, 'zinc_wallet', $2, '5555550100')", [userId, o.paid ?? true]);
     await pg.query("select concierge.zinc_store_secrets($1, $2, $3, $4, 'test')", [userId, `zn_test_${userId}`, `zn_whsec_${randomUUID()}`, randomUUID()]);
     return userId;
   }

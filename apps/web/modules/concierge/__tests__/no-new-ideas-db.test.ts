@@ -94,7 +94,7 @@ describe.skipIf(!stack)("a search that finds nothing (real local database)", () 
     const userId = made.data.user.id;
     users.push(userId);
     const one = async (sql: string, args: unknown[]) => (await pg.query(sql, args)).rows[0].id as string;
-    await pg.query("insert into concierge.accounts (user_id, paid_features, over_budget_pct) values ($1, true, 20)", [userId]);
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, over_budget_pct) values ($1, 'zinc_wallet', true, 20)", [userId]);
     const personId = await one(
       `insert into public.people (user_id, name, relationship, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
        values ($1, 'Mom', 'mother', 'Mary', 'Allen', '12 Oak St', 'Dayton', 'OH', '45402', 'US') returning id`,

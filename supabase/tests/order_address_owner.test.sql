@@ -107,8 +107,8 @@ grant execute on all functions in schema tests to anon, authenticated, service_r
 select tests.create_user('buyer@example.com') as buyer \gset
 select tests.create_user('owner-a@example.com') as owner_a \gset
 select tests.create_user('owner-b@example.com') as owner_b \gset
-insert into concierge.accounts (user_id, paid_features, buyer_phone, zinc_connected_at, zinc_api_key_secret_id, zinc_env)
-values (:'buyer', true, '5555550100', now(), gen_random_uuid(), 'test');
+insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, zinc_connected_at, zinc_api_key_secret_id, zinc_env)
+values (:'buyer', 'zinc_wallet', true, '5555550100', now(), gen_random_uuid(), 'test');
 update concierge.app_settings set value = '1' where key = 'zinc_ordering_enabled';
 
 -- Two list owners, each sharing an address through a list.

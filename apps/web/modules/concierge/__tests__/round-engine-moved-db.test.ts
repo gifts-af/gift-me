@@ -146,7 +146,7 @@ describe.skipIf(!stack)("a moved date on the money path (real local database, fa
       const made = await admin.auth.admin.createUser({ email, password, email_confirm: true });
       if (made.error) throw made.error;
       held.users.push(made.data.user.id);
-      await held.pg.query("insert into concierge.accounts (user_id, paid_features) values ($1, $2)", [made.data.user.id, paid]);
+      await held.pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', $2)", [made.data.user.id, paid]);
       const db = createClient<Database>(s.url, s.publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
       const signed = await db.auth.signInWithPassword({ email, password });
       if (signed.error) throw signed.error;

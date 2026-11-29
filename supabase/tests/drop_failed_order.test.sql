@@ -7,7 +7,7 @@ select plan(36);
 
 select tests.create_user('drop-buyer@example.com', 'Buyer') as a \gset
 select tests.create_user('drop-mom@example.com', 'Mom') as mom \gset
-insert into concierge.accounts (user_id, paid_features) values (:'a', true);
+insert into concierge.accounts (user_id, paid_features, funding_mode) values (:'a', true, 'zinc_wallet');
 
 insert into lists.lists (owner_id, title) values (:'mom', 'Birthday') returning id as list_id, share_token as token \gset
 insert into lists.list_items (list_id, position, name, price_cents) values (:'list_id', 0, 'Vase', 4000) returning id as i_vase \gset

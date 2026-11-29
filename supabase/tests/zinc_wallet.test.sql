@@ -14,8 +14,8 @@ create function tests.zw_user(p_email text, p_paid boolean default true, p_conne
 returns uuid language plpgsql as $$
 declare v_user uuid := tests.create_user(p_email);
 begin
-  insert into concierge.accounts (user_id, paid_features, buyer_phone, zinc_connected_at, zinc_api_key_secret_id, zinc_env)
-  values (v_user, p_paid,
+  insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, zinc_connected_at, zinc_api_key_secret_id, zinc_env)
+  values (v_user, 'zinc_wallet', p_paid,
           case when p_connected then '5555550100' end,
           case when p_connected then now() end,
           case when p_connected then gen_random_uuid() end,
