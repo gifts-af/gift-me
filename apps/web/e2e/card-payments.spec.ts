@@ -233,7 +233,8 @@ test("AC-6, AC-13: a declined card fails the gift as card needed; a new card buy
   // Only Buy again buys, at today's price.
   await page.getByRole("button", { name: "Check today's price" }).click();
   await page.getByRole("button", { name: /^Buy again · about/ }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Ordered" })).toBeVisible();
+  // Until the store confirms, the fix page says it's being ordered (ALL-197).
+  await expect(page.getByRole("status")).toHaveText(`We're ordering it: ${FAKE_PRODUCTS.cardDecline.title}. We'll email you when the store confirms.`);
   orders = await ordersOf(r.roundId);
   expect(orders).toHaveLength(2);
   expect(orders[1].status).not.toBe("failed");
