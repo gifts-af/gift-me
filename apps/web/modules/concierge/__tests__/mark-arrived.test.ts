@@ -33,7 +33,7 @@ describe.skipIf(!stack)("Mark as arrived (real local database)", () => {
     const { data, error } = await held.client().auth.admin.createUser({ email, password, email_confirm: true });
     if (error) throw error;
     held.users.push(data.user.id);
-    await held.pg.query("insert into concierge.accounts (user_id, paid_features, buyer_phone, auto_topup_on) values ($1, true, '5555550100', null)", [
+    await held.pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, auto_topup_on) values ($1, 'zinc_wallet', true, '5555550100', null)", [
       data.user.id,
     ]);
     await held.connect(data.user.id);

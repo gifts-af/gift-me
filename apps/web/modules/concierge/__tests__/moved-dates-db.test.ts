@@ -50,7 +50,7 @@ describe.skipIf(!dbUp)("a date moved at the same moment (real local database)", 
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [user, `moved-${user}@example.com`],
     );
-    await watch.query("insert into concierge.accounts (user_id, paid_features) values ($1, true)", [user]);
+    await watch.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', true)", [user]);
     person = await one("insert into public.people (user_id, name, relationship) values ($1, 'P', 'friend') returning id", [user]);
     occasion = await one("insert into concierge.occasions (user_id, person_id, kind, month, day) values ($1, $2, 'birthday', 12, 28) returning id", [user, person]);
     round = await one(

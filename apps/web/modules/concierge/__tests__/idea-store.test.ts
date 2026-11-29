@@ -64,7 +64,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     });
     if (error) throw error;
     users.push(data.user.id);
-    await pg.query("insert into concierge.accounts (user_id, paid_features, over_budget_pct) values ($1, true, 20)", [
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, over_budget_pct) values ($1, 'zinc_wallet', true, 20)", [
       data.user.id,
     ]);
     return { id: data.user.id, email };

@@ -54,7 +54,7 @@ export async function readyBuyer(creds: Credentials): Promise<Buyer> {
   await rest("accounts?on_conflict=user_id", {
     method: "POST",
     upsert: true,
-    body: { user_id: id, paid_features: true, buyer_phone: "5555550100", over_budget_pct: 20 },
+    body: { user_id: id, funding_mode: "zinc_wallet", paid_features: true, buyer_phone: "5555550100", over_budget_pct: 20 },
   });
   const zincKey = `zn_live_e2e_${id}`;
   // playwright.config.ts runs the app with ZINC_ENV=live, so the key is a live one.

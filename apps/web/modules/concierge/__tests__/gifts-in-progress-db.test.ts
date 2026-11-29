@@ -39,7 +39,7 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
     const { data, error } = await admin!.auth.admin.createUser({ email, password, email_confirm: true });
     if (error) throw error;
     users.push(data.user.id);
-    await pg.query("insert into concierge.accounts (user_id, paid_features) values ($1, $2)", [data.user.id, paid]);
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', $2)", [data.user.id, paid]);
     const db = createClient<Database>(s!.url, s!.publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const r = await db.auth.signInWithPassword({ email, password });
     if (r.error) throw r.error;

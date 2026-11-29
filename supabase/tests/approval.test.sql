@@ -19,7 +19,7 @@ select tests.create_user('buyer@example.com', 'Buyer') as a \gset
 select tests.create_user('mom@example.com', 'Mom') as mom \gset
 select tests.create_user('friend@example.com', 'Friend') as friend \gset
 select tests.create_user('stranger@example.com', 'Stranger') as stranger \gset
-insert into concierge.accounts (user_id, paid_features) values (:'a', true);
+insert into concierge.accounts (user_id, paid_features, funding_mode) values (:'a', true, 'zinc_wallet');
 
 -- Mom's list, which the buyer links "Mom" to. A stranger's list nobody links.
 insert into lists.lists (owner_id, title) values (:'mom', 'Birthday') returning id as list_id, share_token as token \gset
@@ -731,7 +731,7 @@ select is(
 update concierge.app_settings set value = '1' where key = 'round_engine_enabled';
 
 select tests.create_user('unpaid@example.com', 'Unpaid') as unpaid \gset
-insert into concierge.accounts (user_id, paid_features) values (:'unpaid', false);
+insert into concierge.accounts (user_id, paid_features, funding_mode) values (:'unpaid', false, 'zinc_wallet');
 select tests.act_as(:'unpaid');
 insert into public.people (name, relationship) values ('Unp', 'friend') returning id as p_unp \gset
 select tests.reset_role();

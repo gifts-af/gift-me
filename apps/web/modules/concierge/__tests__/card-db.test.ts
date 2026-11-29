@@ -49,7 +49,7 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     const { data, error } = await admin!.auth.admin.createUser({ email, password: "local-only-password", email_confirm: true });
     if (error) throw error;
     users.push(data.user.id);
-    await pg.query("insert into concierge.accounts (user_id, paid_features, buyer_phone) values ($1, true, $2)", [
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone) values ($1, 'zinc_wallet', true, $2)", [
       data.user.id,
       o.phone === undefined ? "5555550100" : o.phone,
     ]);

@@ -25,7 +25,7 @@ insert into concierge.profile_facts (person_id, category, value, source) values 
 insert into concierge.questions (person_id, prompt, status) values (:'mom', 'Favorite color?', 'open');
 
 select is((select over_budget_pct from concierge.accounts), 20, 'a new account takes the over-budget default from app settings');
-select is((select funding_mode from concierge.accounts), 'zinc_wallet', 'an account starts in Zinc wallet mode');
+select is((select funding_mode from concierge.accounts), 'connect', 'an account starts paying by card');
 select is((select count(*)::int from concierge.occasions), 3, 'A sees their own occasions');
 
 -- A changes their own preferences, but only the server sets money fields.
@@ -36,7 +36,7 @@ select throws_ok(
   '42501', null, 'A cannot point their account at a Zinc key'
 );
 select throws_ok(
-  $q$update concierge.accounts set funding_mode = 'connect'$q$,
+  $q$update concierge.accounts set funding_mode = 'zinc_wallet'$q$,
   '42501', null, 'A cannot change how gifts are paid for'
 );
 

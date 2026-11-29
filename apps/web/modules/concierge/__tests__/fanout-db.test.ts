@@ -107,7 +107,7 @@ describe.skipIf(!stack)("fan-out jobs (real local database, fake Zinc; ALL-125)"
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [userId, `fanout-${userId}@example.com`],
     );
-    await pg.query("insert into concierge.accounts (user_id, paid_features, buyer_phone, auto_topup_on) values ($1, true, '5555550100', false)", [userId]);
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, auto_topup_on) values ($1, 'zinc_wallet', true, '5555550100', false)", [userId]);
     await pg.query("select concierge.zinc_store_secrets($1, $2, $3, $4, 'test')", [userId, `zn_test_${userId}`, `zn_whsec_${randomUUID()}`, randomUUID()]);
     return userId;
   }

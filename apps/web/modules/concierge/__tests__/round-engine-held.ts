@@ -122,7 +122,7 @@ export function heldRounds(local: LocalSupabase | null) {
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [userId, email],
     );
-    await pg.query("insert into concierge.accounts (user_id, paid_features, buyer_phone, auto_topup_on) values ($1, true, '5555550100', $2)", [
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, auto_topup_on) values ($1, 'zinc_wallet', true, '5555550100', $2)", [
       userId,
       o.autoTopUp === undefined ? false : o.autoTopUp,
     ]);

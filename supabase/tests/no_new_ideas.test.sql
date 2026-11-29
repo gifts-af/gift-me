@@ -13,7 +13,7 @@ update concierge.app_settings set value = '2' where key = 'safety_buffer_days';
 
 select tests.create_user('nn-buyer@example.com', 'Buyer') as a \gset
 select tests.create_user('nn-mom@example.com', 'Mom') as mom \gset
-insert into concierge.accounts (user_id, paid_features) values (:'a', true);
+insert into concierge.accounts (user_id, paid_features, funding_mode) values (:'a', true, 'zinc_wallet');
 insert into lists.lists (owner_id, title) values (:'mom', 'Birthday') returning id as list_id, share_token as token \gset
 
 -- A generating round under a lease, for a person of its own, 30 days before its ship-by day and

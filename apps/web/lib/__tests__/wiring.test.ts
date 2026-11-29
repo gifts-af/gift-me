@@ -231,7 +231,7 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [userId, `wiring-${userId}@example.com`],
     );
-    await pg.query("insert into concierge.accounts (user_id, paid_features) values ($1, true)", [userId]);
+    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', true)", [userId]);
     const person = await pg.query("insert into public.people (user_id, name, relationship) values ($1, 'Mary', 'friend') returning id", [userId]);
     const occasion = await pg.query("insert into concierge.occasions (user_id, person_id, kind) values ($1, $2, 'christmas') returning id", [
       userId,
