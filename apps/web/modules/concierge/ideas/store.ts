@@ -43,8 +43,10 @@ export type IdeaSettings = {
   amazonShippingCents: number;
   /** The most Zinc lookups of list gifts in one run (ALL-29). */
   listLookupsMax: number;
-  /** With fewer list gifts than this qualifying, the brainstorm adds ideas. */
+  /** With fewer list gifts than this qualifying, the brainstorm adds ideas. Only counts with the cap below off (T105). */
   listMin: number;
+  /** The most list gifts one run keeps; AI ideas fill the rest of keepMax (T105). At keepMax the cap is off. */
+  listKeepMax: number;
   schedule: ScheduleSettings;
 };
 
@@ -161,6 +163,7 @@ const SETTING_KEYS = {
   amazonShippingCents: "amazon_shipping_estimate_cents",
   listLookupsMax: "idea_list_lookups_max",
   listMin: "idea_list_min",
+  listKeepMax: "idea_list_keep_max",
 } as const;
 
 const SCHEDULE_KEYS: Record<keyof ScheduleSettings, string> = {

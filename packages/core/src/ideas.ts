@@ -157,10 +157,21 @@ export function onDemandOccasion(
 const SECOND_MS = 1000;
 
 /**
+ * How long after it begins the list pass may still start a gift: its lookups at Zinc's full rate,
+ * plus two Zinc timeouts, so the capped pass, which waits for one batch of gifts before the next
+ * (T105), still reaches well down a list when Zinc is slow. The full rate, not a run's share of it,
+ * so the window doesn't grow with the number of runs; a shared rate can start the last batch's
+ * gifts a second or two late, which the tick deadline's slack covers.
+ */
+export function listPassStartWindowMs(zincTimeoutMs: number, listLookupsMax: number, zincRequestsPerSecond: number): number {
+  return Math.ceil((listLookupsMax * SECOND_MS) / zincRequestsPerSecond) + 2 * zincTimeoutMs;
+}
+
+/**
  * Longest a run can take. The brainstorm: AI and Zinc each get one retry, and its lookups run in
- * parallel. The list pass (ALL-29): its lookups start at the rate limit, plus two Zinc timeouts
- * for the last gift, whose details lookup Zinc may reject before its store check runs. The photo
- * calls run in parallel after that: one more Zinc timeout.
+ * parallel. The list pass (ALL-29): its start window, plus two Zinc timeouts for the last gift
+ * started, whose details lookup Zinc may reject before its store check runs. The photo calls run
+ * in parallel after that: one more Zinc timeout.
  */
 export function ideaRunWorstMs(
   aiTimeoutMs: number,
@@ -168,7 +179,7 @@ export function ideaRunWorstMs(
   listLookupsMax: number,
   zincRequestsPerSecond: number,
 ): number {
-  const listPassMs = Math.ceil((listLookupsMax * SECOND_MS) / zincRequestsPerSecond) + 2 * zincTimeoutMs;
+  const listPassMs = listPassStartWindowMs(zincTimeoutMs, listLookupsMax, zincRequestsPerSecond) + 2 * zincTimeoutMs;
   return 2 * aiTimeoutMs + 2 * zincTimeoutMs + listPassMs + zincTimeoutMs;
 }
 
