@@ -362,7 +362,7 @@ function BuyView({ back, name, token, opened, wasCents, alert, buyAction, onDone
               )}
             </div>
           </div>
-          <SavedCard start={() => startCardAction("settings", null)} sub="Charged only when you tap Buy now." />
+          <SavedCard start={() => startCardAction("settings")} sub="Charged only when you tap Buy now." />
           <CardMoneyNotice feeLabel={v.fee.label} />
           {thrown && (
             <p role="alert" className="text-[13px] text-destructive">
