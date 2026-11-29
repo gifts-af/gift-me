@@ -6,6 +6,7 @@ import { HomeFooter } from "@/components/home/home-footer";
 import { HomeTopBar } from "@/components/home/home-top-bar";
 import { Hook } from "@/components/home/hook";
 import { ListHook } from "@/components/home/list-hook";
+import { Reviews } from "@/components/home/reviews";
 import { Steps } from "@/components/home/steps";
 import { APP_NAME } from "@/lib/brand";
 
@@ -16,7 +17,7 @@ import { APP_NAME } from "@/lib/brand";
 export const metadata: Metadata = {
   title: APP_NAME,
   description:
-    "Gifting, handled AF. We remember the dates, find the gift, and ship it. You just tap yes. Early alpha.",
+    "Gifting, handled AF. We remember the dates, find the gift, and ship it. You just tap yes.",
 };
 
 export default function WelcomePage() {
@@ -28,6 +29,7 @@ export default function WelcomePage() {
         <Hook />
         <Concierge />
         <Features />
+        <Reviews />
         <Steps />
         <Feedback />
       </main>

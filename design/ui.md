@@ -34,7 +34,7 @@ This doc is the source every screen ticket builds from (ALL-20 onward). The PRD 
 
 ### Colours
 
-Light is the default for the mock-ups; the app follows the phone's light or dark setting (light when there's no preference), with a manual switch in the account menu (ALL-20). Pages without an account menu (home, tour, sign-in, request access, shared lists, the list when signed out) show a sun/moon button in the top bar instead (`ThemeToggle`, ALL-74): some phones report dark without the person choosing it, such as battery saver or a dark schedule. A choice from either place is the same setting, remembered on that device. Values are given as hex and as the HSL triples shadcn's CSS variables use.
+Light is the default for the mock-ups; the app follows the phone's light or dark setting (light when there's no preference), with a manual switch in the account menu (ALL-20). Pages without an account menu (home, tour, sign-in, request access, shared lists, the list when signed out) show a sun/moon button in the top bar instead (`ThemeToggle`, ALL-74): some phones report dark without the person choosing it, such as battery saver or a dark schedule. A choice from either place is the same setting, remembered on that device. Values are given as hex and as the HSL triples shadcn's CSS variables use. A shared list opens light for a signed-out visitor who has no saved choice, because in-app browsers report their host app's dark setting (Instagram on Android opened one dark on a light phone, 2026-11-27; `lib/share-theme.ts`).
 
 | Token | Use | Light | Dark |
 |---|---|---|---|
@@ -128,6 +128,7 @@ One responsive website, designed phone-first and installable to the home screen 
 The gift list and the concierge each **work on their own**, and are linked lightly so together they're better than either alone (owner, 2026-10-26; T19).
 
 - **Get and Give** are the two sections, in the top bar on every signed-in page (T58). **Get** (`/lists`) is your list. **Give** (`/give`) has a **"You"** card first, then your **people**. You land on your list after sign-in, or on Give if this browser last used it (T98). Without access, Give also has a Request access card.
+- **Add Extension** sits in the top bar of every signed-in page, beside the account menu, on desktop Chrome, Edge and Brave only, and only while the extension isn't installed (the page pings it; any answer means it's there). Hovering or focusing it says what the extension does; it opens the Chrome Web Store in a new tab.
 - **Each product stands alone.** Someone who only uses lists never has to set up the concierge: "People" shows a quiet one-line "Add someone you buy for" empty state, not a setup wizard. Someone who only uses the concierge sees one small "You" card inviting them to start a wish list.
 - **Links between them are low-key** and appear only where they help, never as prompts or pop-ups. For example, a person's profile can later show their own shared list when they've linked their account (T19's `people.linked_user_id`). These come with the screens that need them, not in the MVP mock-ups.
 - **People cards** show an avatar (their photo, or their initials on a tinted circle), their name, the next occasion, and where ideas come from: "Their own list" when you've linked their shared list, otherwise "No list linked". Without a birthday the card offers "Add birthday" (ALL-21, T41).
@@ -189,7 +190,7 @@ My list saves as you go too, with no Save button and no "Unsaved changes" bar. W
 
 ### Sizes and favorites (T99)
 
-This is a row under You for someone with a list: "Not added", "3 saved, 1 shared", "3 shared" or "Couldn't load". Its screen has seven boxes in a fixed order (Shirt or top, Pants, Dress, Shoe, Ring, Hat, Favorite color), each with a Share switch that stays off until the box has something in it, then Save and Remove all. Under the title it says: "Optional. Shared ones are shown to anyone with your list link when they go to claim a gift."
+This is a row under You for someone with a list: "Not added", "3 saved, 1 shared", "3 shared" or "Couldn't load". Its screen has eight boxes in a fixed order (Shirt or top, Pants, Dress, Bra, Shoe, Ring, Hat, Favorite color; Bra added in ALL-189), each with a Share switch that stays off until the box has something in it, then Save and Remove all. Under the title it says: "Optional. Shared ones are shown to anyone with your list link when they go to claim a gift."
 
 **The sizes panel** is a muted rounded box under the gift name in "Going to buy it?" and in the claim box on someone else's list: "Sam's sizes" (or "Their sizes") and the items that fit the gift, such as "Shoe: 10.5 · Favorite color: Green". It shows only what its box had when it opened, so sizes that arrive late never push the buttons down under a thumb; with none, the box looks as it always did. A name that matches a kind shows only that kind and favorite color; with no match it shows everything shared (T99).
 
@@ -228,7 +229,7 @@ A line is never false. With several gifts, the one that most needs the buyer win
 
 ## A person's page (ALL-127)
 
-**Birthday (ALL-182)** is a row under You for someone with a list. Its screen has month, day, Save and Remove. After Share on My list, someone with none saved sees a small "No birthday saved. Add it (optional)" on the save-status row. It never moves the list; phones drop "(optional)" and hide "Saved" while it shows.
+**Birthday (ALL-182)** is a row under You for someone with a list. Its screen has month, day, Save and Remove. After Share on My list, someone with none saved sees a small "No birthday saved. Add it (optional)" on the save-status row. It never moves the list; phones drop "(optional)" and hide "Saved" while it shows. The "Share your list" box shows the same link under its options, from the moment it opens; tapping it closes the box (ALL-189).
 
 
 **A person's page is a short list of rows.** Each row shows its value and opens its own screen, like Settings (T71). What we know became a row too (ALL-186), so the facts no longer spill down the page. There's no Edit form on the page any more. On a computer it's the same centred column. Plan: [`plans/ALL-127-save-as-you-go.md`](plans/ALL-127-save-as-you-go.md).

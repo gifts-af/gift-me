@@ -1,34 +1,43 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { claimGift, unclaimGift, type UnclaimResult } from "@/modules/lists/actions/claims";
 import { PageFrame } from "@/components/app-shell/page-frame";
 import { TopBar } from "@/components/app-shell/top-bar";
 import type { SharedSize } from "@/lib/size-kinds";
 import { DEFAULT_LIST_TITLE } from "@/modules/lists/lib/list-title";
 import type { GiftClaim, SharedGift, SharedList as SharedListData } from "@/modules/lists/lib/lists";
+import AddToMineDialog, { addToMineExplained, rememberAddToMineExplained } from "./add-to-mine-dialog";
 import ClaimDialog from "./claim-dialog";
 import GiftList from "./gift-list";
 import GiftSummary from "./gift-summary";
 import { Banner } from "./ui";
 import ViewDialog from "./view-dialog";
 
+const ADD_LINK = "h-auto min-h-11 justify-start gap-1 px-0 text-[13px] font-normal text-muted-foreground underline underline-offset-2 hover:bg-transparent hover:text-foreground";
+
 /**
  * `nav` fills the top bar (the page builds it; this is a client component), and
  * `top` is the card: above the heading when signed in, below the heading and
  * above the gifts when signed out, so a visitor sees the list first.
  */
+
 export type SharedListProps = {
   list: SharedListData;
   token: string;
   nav?: ReactNode;
   top?: ReactNode;
+  /** "+ My list": the share page's server action. Without it the button isn't shown. */
+  addToMine?: (token: string, itemId: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** The season a guest's after-claim offer names (app_settings share_season_*), or null outside it. */
+  season?: string | null;
 };
 
-export default function SharedList({ list, token, nav, top }: SharedListProps) {
+export default function SharedList({ list, token, nav, top, addToMine, season = null }: SharedListProps) {
   const router = useRouter();
   // Claims change here without a reload. A refresh hands down a new
   // list.items, which replaces the local copy (React's "adjust state when a
@@ -63,6 +72,73 @@ export default function SharedList({ list, token, nav, top }: SharedListProps) {
       .catch(() => {});
     return () => controller.abort();
   }, [list.isOwner, token]);
+
+  // "+ My list": gifts copied to the viewer's own list this visit, and the one being copied.
+  const [added, setAdded] = useState<ReadonlySet<string>>(() => new Set());
+  const [addingId, setAddingId] = useState<string | null>(null);
+  const [addedNotice, setAddedNotice] = useState(false);
+  const canAdd = !!addToMine && !list.isOwner;
+
+  // The first "Add to my list" explains itself (vs Claim); after that it just adds.
+  const [explaining, setExplaining] = useState<SharedGift | null>(null);
+
+  function signUpToAdd(gift: SharedGift) {
+    return `/auth/sign-up?next=${encodeURIComponent(`/share/${token}?add=${gift.id}`)}`;
+  }
+
+  function startAddToMine(gift: SharedGift) {
+    if (!addToMineExplained()) {
+      setExplaining(gift);
+      return;
+    }
+    if (list.viewer.signedIn) void handleAddToMine(gift);
+    else router.push(signUpToAdd(gift));
+  }
+
+  function confirmAddToMine() {
+    const gift = explaining;
+    setExplaining(null);
+    rememberAddToMineExplained();
+    if (!gift) return;
+    if (list.viewer.signedIn) void handleAddToMine(gift);
+    else router.push(signUpToAdd(gift));
+  }
+
+  async function handleAddToMine(gift: SharedGift) {
+    if (!addToMine) return;
+    setAddingId(gift.id);
+    setActionError("");
+    let result: Awaited<ReturnType<typeof addToMine>>;
+    try {
+      result = await addToMine(token, gift.id);
+    } catch {
+      result = { ok: false, error: "Couldn't add that gift. Check your connection and try again." };
+    }
+    setAddingId(null);
+    if (!result.ok) {
+      setActionError(result.error);
+      return;
+    }
+    setAdded((prev) => new Set(prev).add(gift.id));
+    setAddedNotice(true);
+    setAnnouncement(`Added ${gift.name} to your list.`);
+  }
+
+  // Back from signing in with ?add=<gift id>: add that gift once, then drop the
+  // param so a reload doesn't add it again (a duplicate would be harmless anyway).
+  const addedOnArrival = useRef(false);
+  useEffect(() => {
+    if (!canAdd || !list.viewer.signedIn || addedOnArrival.current) return;
+    const id = new URLSearchParams(window.location.search).get("add");
+    if (!id) return;
+    addedOnArrival.current = true;
+    rememberAddToMineExplained();
+    router.replace(`/share/${token}${window.location.hash}`, { scroll: false });
+    const gift = list.items.find((item) => item.id === id);
+    if (gift) void handleAddToMine(gift);
+    // Runs once on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // A link to one gift. The list streams in after the page does, too late for the browser's own
   // jump to it.
@@ -116,11 +192,61 @@ export default function SharedList({ list, token, nav, top }: SharedListProps) {
     setAnnouncement(`You unclaimed ${gift.name}.`);
   }
 
+  // Quieter than Claim on purpose: Claim is what this page is for, adding to your own list is a side door.
+  function renderAddToMine(gift: SharedGift) {
+    if (!canAdd) return null;
+    if (added.has(gift.id)) {
+      return (
+        <span className="inline-flex min-h-11 items-center text-[13px] text-muted-foreground">On your list ✓</span>
+      );
+    }
+    if (!list.viewer.signedIn) {
+      // Sign up (which links to sign in) and come back here to add it.
+      return (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={ADD_LINK}
+          onClick={() => startAddToMine(gift)}
+          aria-label={`Add ${gift.name} to my list`}
+        >
+          <Plus aria-hidden="true" />
+          Add to my list
+        </Button>
+      );
+    }
+    const busy = addingId === gift.id;
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className={ADD_LINK}
+        onClick={() => startAddToMine(gift)}
+        disabled={busy}
+        aria-busy={busy}
+        aria-label={`Add ${gift.name} to my list`}
+      >
+        <Plus aria-hidden="true" />
+        {busy ? "Adding…" : "Add to my list"}
+      </Button>
+    );
+  }
+
   function renderActions(gift: SharedGift) {
     // The owner never sees claims (product decision 39); the database sends
-    // none, and there's nothing for them to claim.
+    // none, and there's nothing for them to claim. Nor the "+ My list" button.
     if (list.isOwner) return null;
+    return (
+      <>
+        {renderClaim(gift)}
+        {renderAddToMine(gift)}
+      </>
+    );
+  }
 
+  function renderClaim(gift: SharedGift) {
     if (gift.claim) {
       return (
         <>
@@ -161,6 +287,13 @@ export default function SharedList({ list, token, nav, top }: SharedListProps) {
 
   return (
     <>
+      <AddToMineDialog
+        giftName={explaining?.name ?? null}
+        ownerName={list.cardEnabled ? list.ownerName : null}
+        signedOut={!list.viewer.signedIn}
+        onConfirm={confirmAddToMine}
+        onCancel={() => setExplaining(null)}
+      />
       <TopBar>{nav}</TopBar>
       <PageFrame wide className="gap-4">
         {list.viewer.signedIn && top}
@@ -180,6 +313,14 @@ export default function SharedList({ list, token, nav, top }: SharedListProps) {
           )}
         </div>
         {!list.viewer.signedIn && top}
+        {addedNotice && (
+          <Banner tone="accent">
+            Added to your list.{" "}
+            <Link href="/lists" className="underline underline-offset-[3px]">
+              See your list
+            </Link>
+          </Banner>
+        )}
         {actionError && (
           <Banner tone="error" role="alert">
             {actionError}
@@ -234,7 +375,7 @@ export default function SharedList({ list, token, nav, top }: SharedListProps) {
           next={`/share/${token}`}
           onConfirm={(name) => handleClaim(claiming, name)}
           onClose={() => setClaiming(null)}
-          offer={offerOwnList ? { ownerName: name, onNotNow: () => setOfferWavedOff(true) } : undefined}
+          offer={offerOwnList ? { ownerName: name, season, onNotNow: () => setOfferWavedOff(true) } : undefined}
         />
       )}
 

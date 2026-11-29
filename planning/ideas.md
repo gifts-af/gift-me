@@ -109,6 +109,16 @@ See something you like in a shop or at a friend's? Take a photo, then tap Share 
 - **To work out:** iPhone (a native app, or a camera button only), what happens when the product can't be identified, and the cost per photo.
 - **Source:** owner, 2026-11-21.
 
+### 14. Photo of a whole list
+Take a picture of a list, such as a kid's letter to Santa, a handwritten note, or a screenshot of someone's Notes app. GiftsAF reads every line and turns it into gifts. Choose **My list** to make them your wishes, or one of **your people** to make it their list.
+- **Why:** many wish lists already exist on paper or in a text. Typing them in is the step people skip. One photo turns the list Grandma got in the mail into something the family can claim from.
+- **How it could work:** an AI reads the photo into lines ("LEGO fire station", "pink scooter", "slime kit"). You see the lines, tick the ones to keep and fix any misread words before anything is saved. Each line becomes a general wish (idea 12), or is matched to a product with a Zinc search when you ask (1¢ a lookup). For one of your people, the lines become a list you keep for them, which you can share with the rest of the family. That's useful for a child who has no account.
+- **Related:** idea 13 (one item from a photo) shares the photo reading and the iPhone camera question. The person's list builds on lists for people who don't keep one themselves. Ideas from it go first in rounds (T82), like gifts on a linked list.
+- **Privacy:** the photo is read and then thrown away; only the lines are kept (T42). A kid's letter can hold a name, an address or a school, so that text is never kept and never goes into a fact.
+- **Cost:** one AI read per photo. Free for list owners, with a daily cap kept in settings (T23). Zinc lookups only on request.
+- **To work out:** what a list for a person without an account looks like, and whether family members can claim from it. Also whether to keep lines in their order and with the child's own words, which is part of the charm.
+- **Source:** owner, 2026-11-27, on list launch day.
+
 ## Parked during the scope freeze
 
 One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
@@ -138,6 +148,12 @@ One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 - Privacy and Feedback links inside the app (ALL-179).
 - "No ideas" emails go one per round: one account got four at once on 2026-11-26; group them into one, like failures (ALL-116).
 - **Size ask false hits (ALL-184 review):** "Ring Light" asks for a ring size; the card asks for personal data on a guess (principle 10). A narrower word list for asking than for showing, or a "this isn't clothing" link on the card.
+- **Outlook files our emails as junk (2026-11-27):** an outlook.com sign-up's confirm email was delivered by Resend but never seen. Move DMARC past `p=none` once reports look clean, and consider Microsoft SNDS.
+- **Terms of service page (owner, 2026-11-27; after launch):** Google's sign-in shows "Learn why you're not seeing links to GiftsAF's Privacy Policy or Terms of Service" because its branding has a privacy link but no terms link. Add a basic, boilerplate terms page at `giftsaf.com/terms`, the standard kind most sites have and nothing custom, then add the link in Google Auth Platform > Branding. That's a consent-screen change and may need Google's review again, so do it after launch.
+- **More shared-list sign-ups (owner, 2026-11-27; ALL-191 took the after-claim ask and the Christmas wording):** a "Continue with Google" button on the shared list (reuse our Google sign-in, not One Tap); say what keeping a list gets you ("we'll remind you before Jim's birthday"); record a "signed up from a shared list" event to measure it (44 shared-list visitors, about 8 sign-ups, Nov 25 to 27).
+- **Gifts for pets (owner, 2026-11-28):** a Pet type in "Who are they to you?", so people can keep a list and get gift ideas for a dog or cat. The idea engine would need to know it's a pet (toys, treats, beds, not clothes or sizes), and a pet has no account, address or shared list of its own; gifts ship to the buyer.
+- **Manage your people: merge and remove duplicates (owner, 2026-11-28):** a buyer ended up with two Vickis, one added by hand and one from her shared list (#207 now leads the shared-list card with "Link to Vicki" to prevent that). A tool to merge two people into one: keep one name, move the facts, occasions, budgets, saved gifts and the list link, then delete the other. It could also point out likely duplicates.
+- **Track it link in emails (owner, 2026-11-28):** only the round screen shows "Track it" today (`trackingLink` in `packages/core/src/tracking.ts`); the shipped and delivery emails could carry it too. Wait for Zinc's answer on Amazon orders first: the loaf pan's link used a different number (17track ZPYAA…) from its tracking number (TBA…), so we don't yet know which link is right to send customers.
 
 ## A common thread
 

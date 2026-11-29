@@ -3,7 +3,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GiftClaim, SharedGift, SharedList as SharedListData } from "@/modules/lists/lib/lists";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const router = { refresh: vi.fn(), replace: vi.fn(), push: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/modules/lists/actions/claims", () => ({ claimGift: vi.fn(), unclaimGift: vi.fn() }));
 const { claimGift } = await import("@/modules/lists/actions/claims");
 const { default: SharedList } = await import("../shared-list");
@@ -24,6 +25,7 @@ const item = (id: string, name: string, claim: GiftClaim | null = null): SharedG
   asin: null,
   source: "manual",
   addedAt: 0,
+  note: null,
   claim,
 });
 
@@ -50,6 +52,16 @@ describe("SharedList", () => {
       expect(scrolled).toEqual(["gift-b"]);
     } finally {
       window.location.hash = "";
+    }
+  });
+
+  it("AC-5: shows the owner's note under the gift, signed in or out, and offers no editing", () => {
+    const items = [{ ...item("a", "Wool socks"), note: "Size M, the grey ones" }];
+    for (const viewer of [guest, { signedIn: true, name: "Pat" }]) {
+      const view = render(<SharedList token="t" list={{ title: "t", ...unnamed, isOwner: false, viewer, items }} />);
+      expect(screen.getByText("“Size M, the grey ones”")).toBeVisible();
+      expect(screen.queryByRole("button", { name: /^Edit/ })).not.toBeInTheDocument();
+      view.unmount();
     }
   });
 
@@ -314,6 +326,90 @@ describe("the sizes fetch (AC-5, AC-7)", () => {
       } finally {
         vi.unstubAllGlobals();
       }
+    }
+  });
+});
+
+describe("+ My list", () => {
+  const member: SharedListData["viewer"] = { signedIn: true, name: "Sam" };
+  const listFor = (viewer: SharedListData["viewer"], isOwner = false): SharedListData => ({
+    title: "t",
+    ...unnamed,
+    isOwner,
+    viewer,
+    items: [item("a", "Kettle")],
+  });
+
+  it("is hidden from the list's owner", () => {
+    render(<SharedList token="t" list={listFor(member, true)} addToMine={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /to my list/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /to my list/ })).toBeNull();
+  });
+
+  it("the first time, explains it isn't claiming, and Cancel adds nothing", async () => {
+    localStorage.clear();
+    const addToMine = vi.fn().mockResolvedValue({ ok: true });
+    render(<SharedList token="t" list={listFor(member)} addToMine={addToMine} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add Kettle to my list" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/doesn.t claim or buy it/)).toBeTruthy();
+    expect(dialog.getByText(/tap/).textContent).toContain("Claim");
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(addToMine).not.toHaveBeenCalled();
+  });
+
+  it("after the explanation is confirmed once, adds straight away", async () => {
+    localStorage.clear();
+    const addToMine = vi.fn().mockResolvedValue({ ok: true });
+    const { unmount } = render(<SharedList token="t" list={listFor(member)} addToMine={addToMine} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add Kettle to my list" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Add to my list" }));
+    expect(addToMine).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<SharedList token="t" list={listFor(member)} addToMine={addToMine} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add Kettle to my list" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(addToMine).toHaveBeenCalledTimes(2);
+  });
+
+  it("signed out, explains, then leads to sign-up and back here with the gift to add", async () => {
+    localStorage.clear();
+    render(<SharedList token="t" list={listFor(guest)} addToMine={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add Kettle to my list" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Sign up and add it" }));
+    expect(router.push).toHaveBeenCalledWith(`/auth/sign-up?next=${encodeURIComponent("/share/t?add=a")}`);
+  });
+
+  it("signed in, adds the gift and then says it's on your list", async () => {
+    localStorage.setItem("giftsaf:add-to-mine-explained", "1");
+    const addToMine = vi.fn().mockResolvedValue({ ok: true });
+    render(<SharedList token="t" list={listFor(member)} addToMine={addToMine} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add Kettle to my list" }));
+    expect(addToMine).toHaveBeenCalledWith("t", "a");
+    expect(screen.getByText("On your list ✓")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Add Kettle to my list" })).toBeNull();
+    expect(screen.getByText(/Added to your list/)).toBeTruthy();
+  });
+
+  it("shows the error when the add fails, and keeps the button", async () => {
+    localStorage.setItem("giftsaf:add-to-mine-explained", "1");
+    const addToMine = vi.fn().mockResolvedValue({ ok: false, error: "Your list is full. Remove a gift to add this one." });
+    render(<SharedList token="t" list={listFor(member)} addToMine={addToMine} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add Kettle to my list" }));
+    expect(screen.getByRole("alert").textContent).toContain("Your list is full");
+    expect(screen.getByRole("button", { name: "Add Kettle to my list" })).toBeTruthy();
+  });
+
+  it("back from signing in with ?add=, adds that gift once and drops the param", async () => {
+    window.history.replaceState(null, "", "/share/t?add=a");
+    try {
+      const addToMine = vi.fn().mockResolvedValue({ ok: true });
+      render(<SharedList token="t" list={listFor(member)} addToMine={addToMine} />);
+      expect(await screen.findByText("On your list ✓")).toBeTruthy();
+      expect(addToMine).toHaveBeenCalledTimes(1);
+      expect(router.replace).toHaveBeenCalledWith("/share/t", { scroll: false });
+    } finally {
+      window.history.replaceState(null, "", "/");
     }
   });
 });

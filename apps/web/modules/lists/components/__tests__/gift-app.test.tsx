@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Link from "next/link";
@@ -27,6 +27,7 @@ const gift = (id: string, name: string): Gift => ({
   asin: null,
   source: "manual",
   addedAt: 0,
+  note: null,
 });
 
 const member: MyList = {
@@ -133,10 +134,15 @@ describe("GiftApp", () => {
       await user.click(screen.getByRole("button", { name: "Share" }));
       return screen.findByRole("dialog", { name: "Share your list" });
     }
+    async function openInstagram() {
+      const menu = within(await openMenu());
+      await user.click(menu.getByRole("button", { name: "Instagram Story" }));
+      await user.click(menu.getByRole("button", { name: "Open Instagram" }));
+    }
     const optionNames = (menu: HTMLElement) =>
       within(menu)
         .getAllByRole("listitem")
-        .map((li) => li.textContent);
+        .map((li) => li.querySelector("[aria-label]")?.getAttribute("aria-label") ?? li.textContent);
 
     async function imageLoaded() {
       await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("/share/tok/story"));
@@ -155,6 +161,12 @@ describe("GiftApp", () => {
       render(<GiftApp initial={member} />);
       const menu = await openMenu();
       expect(optionNames(menu)).toEqual(["Instagram Story", "Messages", "WhatsApp", "Facebook", "X", "Copy link", "More…"]);
+      // Instagram first says how to add the link, before Instagram covers the page.
+      await user.click(within(menu).getByRole("button", { name: "Instagram Story" }));
+      expect(within(menu).getByText(/Link/, { selector: "strong" })).toBeTruthy();
+      expect(within(menu).getByRole("button", { name: "Open Instagram" })).toBeTruthy();
+      await user.click(within(menu).getByRole("button", { name: "Back" }));
+      expect(within(menu).getByRole("button", { name: "Instagram Story" })).toBeTruthy();
     });
 
     it("hides Instagram Story where files can't be shared", async () => {
@@ -233,7 +245,7 @@ describe("GiftApp", () => {
       const writeText = vi.spyOn(navigator.clipboard, "writeText");
       render(<GiftApp initial={member} />);
       await imageLoaded();
-      await user.click(within(await openMenu()).getByRole("button", { name: "Instagram Story" }));
+      await openInstagram();
       expect(writeText).toHaveBeenCalledWith(LINK);
       const [[data]] = shareSpy.mock.calls as [[ShareData]];
       expect(data.url).toBeUndefined();
@@ -246,7 +258,7 @@ describe("GiftApp", () => {
       asDevice({ outcome: () => Promise.reject(new DOMException("closed", "AbortError")) });
       render(<GiftApp initial={member} />);
       await imageLoaded();
-      await user.click(within(await openMenu()).getByRole("button", { name: "Instagram Story" }));
+      await openInstagram();
       expect(shareSpy).toHaveBeenCalledTimes(1);
       expect(screen.queryByLabelText("Share link")).toBeNull();
     });
@@ -255,7 +267,7 @@ describe("GiftApp", () => {
       asDevice({ outcome: () => Promise.reject(new DOMException("blocked", "NotAllowedError")) });
       render(<GiftApp initial={member} />);
       await imageLoaded();
-      await user.click(within(await openMenu()).getByRole("button", { name: "Instagram Story" }));
+      await openInstagram();
       await vi.waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(2));
       expect(shareSpy).toHaveBeenLastCalledWith(expect.objectContaining({ url: LINK }));
       expect(screen.queryByText(NOTE)).toBeNull();
@@ -266,7 +278,7 @@ describe("GiftApp", () => {
       fetchSpy.mockResolvedValue(new Response("nope", { status: 404 }));
       render(<GiftApp initial={member} />);
       await imageLoaded();
-      await user.click(within(await openMenu()).getByRole("button", { name: "Instagram Story" }));
+      await openInstagram();
       expect(shareSpy).toHaveBeenCalledTimes(1);
       expect(shareSpy).toHaveBeenCalledWith(expect.objectContaining({ url: LINK }));
     });
@@ -275,6 +287,10 @@ describe("GiftApp", () => {
   describe("the note under Share (ALL-182 AC-13)", () => {
     const HINT = <p>No birthday saved</p>;
     const share = shareAndCopy;
+    const openBox = async () => {
+      await user.click(screen.getByRole("button", { name: "Share" }));
+      return screen.findByRole("dialog", { name: "Share your list" });
+    };
 
     it("shows once the link is copied, and not before", async () => {
       render(<GiftApp initial={member} shareHint={HINT} />);
@@ -350,6 +366,34 @@ describe("GiftApp", () => {
       render(<GiftApp initial={null} shareHint={HINT} />);
       for (const b of screen.queryAllByRole("button", { name: /Share/ })) await user.click(b);
       expect(screen.queryByText("No birthday saved")).toBeNull();
+    });
+
+    it("shows in the share box too, before anything is shared", async () => {
+      render(<GiftApp initial={member} shareHint={HINT} />);
+      const menu = await openBox();
+      expect(within(menu).getByText("No birthday saved")).toBeVisible();
+    });
+
+    it("closes the share box when it's tapped", async () => {
+      const link = <a href="#birthday">No birthday saved</a>;
+      render(<GiftApp initial={member} shareHint={link} />);
+      const menu = await openBox();
+      await user.click(within(menu).getByRole("link", { name: "No birthday saved" }));
+      await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Share your list" })).toBeNull());
+    });
+
+    it("leaves the share box open when the space beside the link is tapped", async () => {
+      const link = <a href="#birthday">No birthday saved</a>;
+      render(<GiftApp initial={member} shareHint={link} />);
+      const menu = await openBox();
+      await user.click(within(menu).getByRole("link", { name: "No birthday saved" }).parentElement!);
+      expect(screen.getByRole("dialog", { name: "Share your list" })).toBeVisible();
+    });
+
+    it("isn't in the share box once there's a birthday", async () => {
+      render(<GiftApp initial={member} shareHint={null} />);
+      const menu = await openBox();
+      expect(within(menu).queryByText("No birthday saved")).toBeNull();
     });
 
     it("goes once there's a birthday", async () => {
@@ -935,6 +979,75 @@ describe("GiftApp", () => {
       await shareAndCopy();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(writeText).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("editing a gift (ALL-192)", () => {
+    beforeAll(() => {
+      // jsdom has <dialog> but not its modal methods.
+      HTMLDialogElement.prototype.showModal ??= function () {
+        this.open = true;
+      };
+    });
+
+    async function editNote(name: string, note: string) {
+      await user.click(screen.getByRole("button", { name: `Edit ${name}` }));
+      await user.type(screen.getByLabelText(/Note/), note);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+    }
+
+    it("AC-1, AC-2: tapping a gift opens it; Save saves the note at once and shows it", async () => {
+      render(<GiftApp initial={member} />);
+      await editNote("Novel", "The 2nd edition");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(saveList).toHaveBeenCalledTimes(1);
+      const sent = vi.mocked(saveList).mock.calls[0][0].items;
+      expect(sent.map((g) => [g.name, g.note])).toEqual([
+        ["Kettle", null],
+        ["Novel", "The 2nd edition"],
+      ]);
+      expect(await screen.findByText("“The 2nd edition”")).toBeVisible();
+    });
+
+    it("AC-4: Cancel saves nothing and changes nothing", async () => {
+      render(<GiftApp initial={member} />);
+      await user.click(screen.getByRole("button", { name: "Edit Novel" }));
+      await user.clear(screen.getByLabelText("Name"));
+      await user.type(screen.getByLabelText("Name"), "Atlas");
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(saveList).not.toHaveBeenCalled();
+      expect(visibleNames()).toEqual(["Kettle", "Novel"]);
+    });
+
+    it("puts an edit back on top of the latest list when the save was stale", async () => {
+      const latest = [gift("a", "Kettle"), gift("b", "Novel"), gift("x", "Scarf")];
+      vi.mocked(saveList).mockResolvedValueOnce({
+        ok: false,
+        stale: true,
+        listId: "list-1",
+        shareToken: "tok",
+        version: "v9",
+        items: latest,
+      });
+      render(<GiftApp initial={member} />);
+      await editNote("Novel", "Paperback");
+      expect(saveList).toHaveBeenCalledTimes(2);
+      const retried = vi.mocked(saveList).mock.calls[1][0];
+      expect(retried.version).toBe("v9");
+      expect(retried.items.map((g) => [g.name, g.note])).toEqual([
+        ["Kettle", null],
+        ["Novel", "Paperback"],
+        ["Scarf", null],
+      ]);
+    });
+
+    it("a guest's edit stays on the device", async () => {
+      render(<GiftApp initial={null} />);
+      await addByHand("Lamp");
+      await editNote("Lamp", "Brass");
+      expect(saveList).not.toHaveBeenCalled();
+      expect(screen.getByText("“Brass”")).toBeVisible();
     });
   });
 

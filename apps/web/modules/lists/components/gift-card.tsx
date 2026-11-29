@@ -1,8 +1,9 @@
-import { X } from "lucide-react";
+import { Pencil, X } from "lucide-react";
 import { useState, type ReactNode, type SyntheticEvent } from "react";
 import type { Gift } from "@/modules/lists/lib/lists";
 import { storeName } from "@/modules/lists/lib/product-link";
 import { formatCents } from "@/modules/lists/lib/format";
+import { GiftTag } from "@/components/gift-tag";
 
 /**
  * `onView`, when given, intercepts the product link (the shared list asks
@@ -13,10 +14,12 @@ export type GiftCardProps<G extends Gift = Gift> = {
   gift: G;
   onRemove?: (id: string) => void;
   onView?: (gift: G) => void;
+  // My list only: tapping anywhere on the card opens the gift for editing.
+  onEdit?: (gift: G) => void;
   actions?: ReactNode;
 };
 
-export default function GiftCard<G extends Gift>({ gift, onRemove, onView, actions }: GiftCardProps<G>) {
+export default function GiftCard<G extends Gift>({ gift, onRemove, onView, onEdit, actions }: GiftCardProps<G>) {
   // Never reassign img.src inside onError: if the fallback also fails the
   // handler re-fires on the new src and loops. Track a flag instead.
   const [imageFailed, setImageFailed] = useState(false);
@@ -44,16 +47,22 @@ export default function GiftCard<G extends Gift>({ gift, onRemove, onView, actio
             onError={() => setImageFailed(true)}
           />
         ) : (
-          // --foreground, not the grey: grey on the grey fill is under 4.5:1.
-          <span className="text-[13px]">No image</span>
+          // No photo: the GiftsAF tag stands in, so the card never looks broken (owner,
+          // 2026-11-28). Decorative: the gift's name is the visible text below.
+          <GiftTag className="w-2/5 max-w-24" />
         )}
       </div>
 
       <h3 className="text-[15px] font-semibold [overflow-wrap:anywhere]">{gift.name}</h3>
       <p className="num text-[15px] font-semibold">{formatCents(gift.priceCents)}</p>
+      {gift.note && (
+        <p className="whitespace-pre-line text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+          “{gift.note}”
+        </p>
+      )}
       {gift.productUrl && (
         <a
-          className="self-start text-[13px] text-muted-foreground underline underline-offset-[3px] hover:text-foreground"
+          className="relative z-10 self-start text-[13px] text-muted-foreground underline underline-offset-[3px] hover:text-foreground"
           href={gift.productUrl}
           target="_blank"
           rel="noopener noreferrer"
@@ -71,11 +80,25 @@ export default function GiftCard<G extends Gift>({ gift, onRemove, onView, actio
       )}
       {actions && <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">{actions}</div>}
 
+      {/* Its ::after covers the whole card, so a tap anywhere edits; the link
+          and Remove sit above it and keep their own jobs. */}
+      {onEdit && (
+        <button
+          type="button"
+          className="mt-auto inline-flex min-h-11 items-center gap-1.5 self-start pt-1 text-[13px] font-semibold text-primary after:absolute after:inset-0 after:rounded-lg after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          onClick={() => onEdit(gift)}
+          aria-label={`Edit ${gift.name}`}
+        >
+          <Pencil className="size-3.5" aria-hidden="true" />
+          Edit
+        </button>
+      )}
+
       {/* Absent on a shared list, which is read-only. */}
       {onRemove && (
         <button
           type="button"
-          className="absolute right-1 top-1 grid size-11 place-items-center rounded-full bg-background/90 hover:bg-muted"
+          className="absolute right-1 top-1 z-10 grid size-11 place-items-center rounded-full bg-background/90 hover:bg-muted"
           onClick={() => onRemove(gift.id)}
           aria-label={`Remove ${gift.name} from your list`}
         >

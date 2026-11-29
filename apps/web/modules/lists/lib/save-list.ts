@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logEvent } from "@/lib/log";
 import { MAX_PRICE_CENTS } from "./format";
+import { MAX_NAME_LENGTH, MAX_NOTE_LENGTH } from "./limits";
 import { readList, rowToGift, UUID_PATTERN, type Gift, type ListItemRow } from "./lists";
 
 // Saving My list, shared by the saveList action and the close route
@@ -8,7 +9,7 @@ import { readList, rowToGift, UUID_PATTERN, type Gift, type ListItemRow } from "
 // lists.save_list_checked, which refuses one made from an out-of-date version
 // (ALL-127, T74).
 
-export const MAX_NAME_LENGTH = 300;
+export { MAX_NAME_LENGTH };
 const MAX_URL_LENGTH = 2048;
 // Postgres prints a timestamptz in well under this.
 export const MAX_VERSION_LENGTH = 64;
@@ -45,6 +46,14 @@ export function cleanImageUrl(value: unknown): string | null {
   const url = cleanUrl(value);
   if (!url || url.startsWith("https://") || LOCAL_HTTP.test(url)) return url;
   return `https://${url.slice("http://".length)}`;
+}
+
+// A note is trimmed, empty is none, and one over the limit is cut to fit: it's
+// free text, and losing the end of it beats refusing the whole save.
+export function cleanNote(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().slice(0, MAX_NOTE_LENGTH).trim();
+  return trimmed || null;
 }
 
 function cleanShortText(value: unknown, max: number): string | null {
@@ -95,6 +104,8 @@ export function toRow(input: Partial<Gift>) {
     asin: cleanShortText(input.asin, 20),
     source: typeof input.source === "string" && LIST_ITEM_SOURCES.has(input.source) ? input.source : "manual",
     added_at: addedAt,
+    // Always sent, null to clear: a save without the key keeps the note as it was.
+    note: cleanNote(input.note),
   };
 }
 

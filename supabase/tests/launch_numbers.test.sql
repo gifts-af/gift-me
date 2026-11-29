@@ -1,5 +1,5 @@
 -- concierge.launch_numbers: counts for the owner's health email. Server only;
--- team and test accounts (metrics_excluded) left out; a list counts once it has
+-- team and test accounts (metrics_excluded) left out, but a guest's claim counts; a list counts once it has
 -- a gift; deleted people don't count; each day is after p_now - 1 day, up to p_now.
 begin;
 \ir _helpers.psql
@@ -40,6 +40,9 @@ insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at)
 -- team claims too, which doesn't count.
 insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at)
   select i.id, :'team', 'Team', :'now_'::timestamptz - interval '30 minutes' from lists.list_items i where i.list_id = :'fan_list' and i.name = 'Scarf';
+-- A guest with no account claims team's lamp: a real person, so it counts even on an excluded list.
+insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at)
+  select i.id, null, 'Guest', :'now_'::timestamptz - interval '20 minutes' from lists.list_items i where i.list_id = :'team_list' and i.name = 'Lamp';
 
 select concierge.launch_numbers(:'now_') as after \gset
 create function tests.ln_change(p_key text, p_part text, p_before jsonb, p_after jsonb) returns integer language sql
@@ -53,8 +56,8 @@ select is((:'after'::jsonb -> 'gifts_added' ->> 'day')::integer, 1, 'gifts added
 select is(tests.ln_change('gifts_added', 'total', :'before', :'after'), 2, 'gifts added: mug and scarf, not the book or team''s lamp');
 select is((:'after'::jsonb -> 'lists_followed' ->> 'day')::integer, 1, 'friends'' lists saved: old saved fan''s');
 select is(tests.ln_change('lists_followed', 'total', :'before', :'after'), 1, 'friends'' lists saved: one in all time');
-select is((:'after'::jsonb -> 'gifts_claimed' ->> 'day')::integer, 1, 'gifts claimed: old''s claim, not team''s');
-select is(tests.ln_change('gifts_claimed', 'total', :'before', :'after'), 1, 'gifts claimed: one in all time');
+select is((:'after'::jsonb -> 'gifts_claimed' ->> 'day')::integer, 2, 'gifts claimed: old''s and the guest''s, not team''s');
+select is(tests.ln_change('gifts_claimed', 'total', :'before', :'after'), 2, 'gifts claimed: two in all time');
 select is((:'after'::jsonb -> 'people_added' ->> 'day')::integer, 1, 'people added: the deleted one doesn''t count');
 select is(tests.ln_change('people_added', 'total', :'before', :'after'), 1, 'people added: one in all time');
 
