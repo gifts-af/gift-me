@@ -14,12 +14,13 @@ const s: ScheduleSettings = {
   holdFinalDays: 2,
 };
 
+const d = (deliveryDaysMax: number, handlingDaysMax = 0) => ({ handlingDaysMax, deliveryDaysMax });
 const birthday = { id: "bday", kind: "birthday", month: 12, day: 31 } as const;
 const christmas = { id: "xmas", kind: "christmas" } as const;
 
 describe("listBuyOccasions (AC-4)", () => {
   it("offers Jennifer's Dec 31 birthday for a 3-day gift on Nov 29, with the round's ship-by Dec 22", () => {
-    expect(listBuyOccasions({ occasions: [birthday], existing: [], slowestDays: 3, today: "2026-11-29", s })).toEqual([
+    expect(listBuyOccasions({ occasions: [birthday], existing: [], delivery: d(3), today: "2026-11-29", s })).toEqual([
       {
         occasionId: "bday",
         occasionDate: "2026-12-31",
@@ -33,8 +34,8 @@ describe("listBuyOccasions (AC-4)", () => {
   it("uses an existing round's ship-by for that occasion and year", () => {
     const [o] = listBuyOccasions({
       occasions: [birthday],
-      existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-26" }],
-      slowestDays: 3,
+      existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-26", status: "ordered", closedAt: null }],
+      delivery: d(3),
       today: "2026-11-29",
       s,
     });
@@ -45,8 +46,8 @@ describe("listBuyOccasions (AC-4)", () => {
     expect(
       listBuyOccasions({
         occasions: [birthday],
-        existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-11-29" }],
-        slowestDays: 3,
+        existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-11-29", status: "awaiting_approval", closedAt: null }],
+        delivery: d(3),
         today: "2026-11-29",
         s,
       }),
@@ -56,8 +57,8 @@ describe("listBuyOccasions (AC-4)", () => {
   it("ignores an existing round from another year", () => {
     const [o] = listBuyOccasions({
       occasions: [birthday],
-      existing: [{ occasionId: "bday", occasionYear: 2025, shipByDeadline: "2025-12-22" }],
-      slowestDays: 3,
+      existing: [{ occasionId: "bday", occasionYear: 2025, shipByDeadline: "2025-12-22", status: "delivered", closedAt: "2025-12-30T00:00:00Z" }],
+      delivery: d(3),
       today: "2026-11-29",
       s,
     });
@@ -66,11 +67,11 @@ describe("listBuyOccasions (AC-4)", () => {
 
   it("doesn't offer a 10-day gift for an occasion 11 days out", () => {
     const soon = { id: "soon", kind: "birthday", month: 12, day: 10 } as const;
-    expect(listBuyOccasions({ occasions: [soon], existing: [], slowestDays: 10, today: "2026-11-29", s })).toEqual([]);
+    expect(listBuyOccasions({ occasions: [soon], existing: [], delivery: d(10), today: "2026-11-29", s })).toEqual([]);
   });
 
   it("still offers Christmas for a 2-day gift on Dec 17, on the fast deadline Dec 22", () => {
-    expect(listBuyOccasions({ occasions: [christmas], existing: [], slowestDays: 2, today: "2026-12-17", s })).toEqual([
+    expect(listBuyOccasions({ occasions: [christmas], existing: [], delivery: d(2), today: "2026-12-17", s })).toEqual([
       {
         occasionId: "xmas",
         occasionDate: "2026-12-25",
@@ -81,20 +82,89 @@ describe("listBuyOccasions (AC-4)", () => {
     ]);
   });
 
-  it("drops Christmas for that gift on Dec 21", () => {
-    expect(listBuyOccasions({ occasions: [christmas], existing: [], slowestDays: 2, today: "2026-12-21", s })).toEqual([]);
+  it("still offers that gift on Dec 21, as placing would place it: it arrives Dec 23, the buffer exactly", () => {
+    const [o] = listBuyOccasions({ occasions: [christmas], existing: [], delivery: d(2), today: "2026-12-21", s });
+    expect(o.roundShipBy).toBe("2026-12-22");
+  });
+
+  it("drops Christmas for that gift on Dec 22", () => {
+    expect(listBuyOccasions({ occasions: [christmas], existing: [], delivery: d(2), today: "2026-12-22", s })).toEqual([]);
+  });
+
+  it("counts handling days as well as delivery days", () => {
+    // Ordered Dec 17: 2 handling + 4 delivery arrives Dec 23, in time; 3 + 4 arrives Dec 24, too late.
+    expect(listBuyOccasions({ occasions: [christmas], existing: [], delivery: d(4, 2), today: "2026-12-17", s })).toHaveLength(1);
+    expect(listBuyOccasions({ occasions: [christmas], existing: [], delivery: d(4, 3), today: "2026-12-17", s })).toEqual([]);
+  });
+
+  it("assumes planning_delivery_days and no handling when the quote has no delivery range, as placing does", () => {
+    const none = { handlingDaysMax: 5, deliveryDaysMax: null };
+    // 7 planning days: ordered Dec 14 arrives Dec 21, in time for Dec 25 with the 2-day buffer.
+    expect(listBuyOccasions({ occasions: [christmas], existing: [], delivery: none, today: "2026-12-14", s })).toHaveLength(1);
+    // Ordered Dec 17 it would arrive Dec 24.
+    expect(listBuyOccasions({ occasions: [christmas], existing: [], delivery: none, today: "2026-12-17", s })).toEqual([]);
+  });
+
+  it("drops a skipped birthday round, so Christmas becomes the default", () => {
+    const offered = listBuyOccasions({
+      occasions: [birthday, christmas],
+      existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-22", status: "skipped", closedAt: null }],
+      delivery: d(3),
+      today: "2026-12-01",
+      s,
+    });
+    expect(offered.map((o) => o.occasionId)).toEqual(["xmas"]);
+  });
+
+  it("drops a delivered birthday round, so the next occasion becomes the default", () => {
+    const march = { id: "march", kind: "birthday", month: 3, day: 31 } as const;
+    const offered = listBuyOccasions({
+      occasions: [march, birthday],
+      existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-22", status: "delivered", closedAt: null }],
+      delivery: d(3),
+      today: "2026-11-29",
+      s,
+    });
+    expect(offered[0].occasionId).toBe("march");
+    expect(offered.map((o) => o.occasionId)).toEqual(["march"]);
+  });
+
+  it("drops a complete round, and a closed one whatever its status", () => {
+    const offered = (status: string, closedAt: string | null) =>
+      listBuyOccasions({
+        occasions: [birthday],
+        existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-22", status, closedAt }],
+        delivery: d(3),
+        today: "2026-11-29",
+        s,
+      });
+    expect(offered("complete", null)).toEqual([]);
+    expect(offered("ordered", "2026-11-28T12:00:00Z")).toEqual([]);
+  });
+
+  it("keeps a round that's only busy for now (generating, or ordered with a gift on its way)", () => {
+    for (const status of ["generating", "ordered", "needs_attention", "scheduled"]) {
+      const offered = listBuyOccasions({
+        occasions: [birthday],
+        existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-22", status, closedAt: null }],
+        delivery: d(3),
+        today: "2026-11-29",
+        s,
+      });
+      expect(offered.map((o) => o.occasionId)).toEqual(["bday"]);
+    }
   });
 
   it("drops an occasion a new round can't reach even with the fastest shipping", () => {
-    // The gift itself would make it (Dec 25 − 0 − 2 = Dec 23), but planRoundStart has no deadline left.
+    // The gift itself would make it (Dec 22 + 0 = Dec 22, before Dec 23), but planRoundStart has no deadline left.
     expect(
-      listBuyOccasions({ occasions: [christmas], existing: [], slowestDays: 0, today: "2026-12-22", s }),
+      listBuyOccasions({ occasions: [christmas], existing: [], delivery: d(0), today: "2026-12-22", s }),
     ).toEqual([]);
   });
 
   it("offers a March birthday with its February start date", () => {
     const march = { id: "march", kind: "birthday", month: 3, day: 31 } as const;
-    expect(listBuyOccasions({ occasions: [march], existing: [], slowestDays: 3, today: "2026-11-29", s })).toEqual([
+    expect(listBuyOccasions({ occasions: [march], existing: [], delivery: d(3), today: "2026-11-29", s })).toEqual([
       {
         occasionId: "march",
         occasionDate: "2027-03-31",
@@ -110,7 +180,7 @@ describe("listBuyOccasions (AC-4)", () => {
     const ids = listBuyOccasions({
       occasions: [march, birthday, christmas],
       existing: [],
-      slowestDays: 3,
+      delivery: d(3),
       today: "2026-11-29",
       s,
     }).map((o) => o.occasionId);
@@ -118,11 +188,11 @@ describe("listBuyOccasions (AC-4)", () => {
   });
 
   it("offers nothing with no occasions", () => {
-    expect(listBuyOccasions({ occasions: [], existing: [], slowestDays: 3, today: "2026-11-29", s })).toEqual([]);
+    expect(listBuyOccasions({ occasions: [], existing: [], delivery: d(3), today: "2026-11-29", s })).toEqual([]);
   });
 
-  it("refuses a slowest delivery that isn't whole days", () => {
-    expect(() => listBuyOccasions({ occasions: [birthday], existing: [], slowestDays: 1.5, today: "2026-11-29", s })).toThrow(
+  it("refuses delivery days that aren't whole days", () => {
+    expect(() => listBuyOccasions({ occasions: [birthday], existing: [], delivery: d(1.5), today: "2026-11-29", s })).toThrow(
       RangeError,
     );
   });

@@ -3,7 +3,8 @@
 
 import { compareDates, maxDate, parseDate, type CalendarDate } from "./dates";
 import { nextOccurrence, type OccasionRule } from "./occasions";
-import { planRoundStart, roundStartDate, shipByDeadline, type ScheduleSettings } from "./schedule";
+import { ideaArrivesInTime } from "./ideas";
+import { planRoundStart, roundStartDate, type ScheduleSettings } from "./schedule";
 
 export type ListBuyOccasion = {
   occasionId: string;
@@ -15,16 +16,27 @@ export type ListBuyOccasion = {
   startDate: CalendarDate;
 };
 
+/** Rounds that can never take another gift; a round that's only busy for now stays offered. */
+const FINISHED: ReadonlySet<string> = new Set(["delivered", "complete", "skipped"]);
+
 /**
  * The occasions a list gift can be bought for, nearest first. Each passes both tests the approval
- * makes: the gift's own ship-by (occasion − its slowest delivery − the buffer) is after today, and
- * so is the round's ship-by. An occasion's next date is always within a year, so this never looks
+ * makes: ordered today, the gift arrives in time as placing checks it (ideaArrivesInTime), and the
+ * round's ship-by is after today. An occasion whose round this year is delivered, complete, skipped
+ * or closed is left out. An occasion's next date is always within a year, so this never looks
  * further than 12 months.
  */
 export function listBuyOccasions(p: {
   occasions: (OccasionRule & { id: string })[];
-  existing: { occasionId: string; occasionYear: number; shipByDeadline: CalendarDate }[];
-  slowestDays: number;
+  existing: {
+    occasionId: string;
+    occasionYear: number;
+    shipByDeadline: CalendarDate;
+    status: string;
+    closedAt: string | null;
+  }[];
+  /** The quote's delivery range; null when it has none. */
+  delivery: { handlingDaysMax: number | null; deliveryDaysMax: number | null };
   today: CalendarDate;
   s: ScheduleSettings;
 }): ListBuyOccasion[] {
@@ -32,8 +44,9 @@ export function listBuyOccasions(p: {
   for (const occasion of p.occasions) {
     const occasionDate = nextOccurrence(occasion, p.today);
     const occasionYear = parseDate(occasionDate).year;
-    if (compareDates(shipByDeadline(occasionDate, p.s, p.slowestDays), p.today) <= 0) continue;
+    if (!ideaArrivesInTime({ occasionDate, orderDate: p.today, ...p.delivery }, p.s)) continue;
     const round = p.existing.find((r) => r.occasionId === occasion.id && r.occasionYear === occasionYear);
+    if (round && (round.closedAt !== null || FINISHED.has(round.status))) continue;
     const roundShipBy = round ? round.shipByDeadline : planRoundStart(occasionDate, p.today, p.s)?.deadline;
     if (!roundShipBy || compareDates(roundShipBy, p.today) <= 0) continue;
     offered.push({
