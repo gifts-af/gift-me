@@ -56,7 +56,7 @@ const word = (kind: OccasionKind) => (kind === "birthday" || kind === "anniversa
 /** Buy now's refusals that come before its check is used: the page stays, to fix and try again. */
 const STAY = new Set(["bad_phone", "no_phone", "gift_message_too_long"]);
 
-const THROWN ="Something went wrong. Check Gifts in progress before trying again.";
+const THROWN = "Something went wrong. Check Gifts in progress before trying again.";
 const CHECK_FAILED = "We couldn't check the price just now. Try again in a few minutes.";
 
 /** Buy on the shared list it wraps, its Buy page, and the line after a buy. */
@@ -138,7 +138,9 @@ export function ListBuy(p: ListBuyProps) {
         onRefused={(r) => {
           // Refused before the check was used: the same page, to fix and tap Buy now again.
           if (STAY.has(r.error)) {
-            setScreen({ ...screen, alert: r.text });
+            // No phone saved any more (cleared in another tab): ask for it here, or every retry refuses again.
+            const opened = r.error === "no_phone" ? { ...screen.opened, view: { ...screen.opened.view, needsPhone: true } } : screen.opened;
+            setScreen({ ...screen, opened, alert: r.text });
           } else if (r.opened) {
             const priced = r.error === "price_changed";
             setScreen({ ...screen, opened: r.opened, wasCents: priced ? screen.opened.view.quote.totalCents : null, alert: priced ? null : r.text });

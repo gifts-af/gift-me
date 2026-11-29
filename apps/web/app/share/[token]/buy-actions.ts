@@ -183,7 +183,14 @@ export async function buyFromListAction(form: FormData): Promise<BuyDone | BuyRe
   // Saved first, as the round's Buy page saves it: an order needs it, and it stays saved even if
   // this buy is refused.
   if (f.phone !== undefined) {
-    const saved = await saveCardPhone({ db: createAdminClient(), now: new Date() }, t.userId, f.phone);
+    let saved: Awaited<ReturnType<typeof saveCardPhone>>;
+    try {
+      saved = await saveCardPhone({ db: createAdminClient(), now: new Date() }, t.userId, f.phone);
+    } catch (error) {
+      // Still before buyFromList: nothing is bought, so this one can say "try again" too.
+      logEvent("list_buy.buy_failed", { user_id: t.userId, list_item_id: f.itemId, ...errorFields(error) });
+      return words({ ok: false, error: "unavailable" }, t.name, occasion);
+    }
     if (saved === "bad_phone") return words({ ok: false, error: "bad_phone" }, t.name, occasion);
   }
   const r = await buyFromList(

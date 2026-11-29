@@ -190,6 +190,12 @@ describe("buyFromListAction (Buy now)", () => {
     expect(saveCardPhone).not.toHaveBeenCalled();
   });
 
+  it("a failure saving the phone says try again, since nothing was bought", async () => {
+    saveCardPhone.mockRejectedValueOnce(new Error("db down"));
+    expect(await buyFromListAction(form({ phone: "(555) 123-4567" }))).toEqual({ ok: false, error: "unavailable", text: "unavailable:Jennifer:christmas" });
+    expect(buyFromList).not.toHaveBeenCalled();
+  });
+
   it("refuses a huge phone field before any work", async () => {
     expect(await buyFromListAction(form({ phone: "5".repeat(41) }))).toMatchObject({ ok: false, error: "bad_form" });
     expect(saveCardPhone).not.toHaveBeenCalled();
