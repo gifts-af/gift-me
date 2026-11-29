@@ -14,6 +14,7 @@ import { settingInt } from "@/lib/wiring";
 import { checkPriceAction, pickAgainAction, replaceAction, skipRoundAction, startCardAction } from "../../../actions";
 import { OtherAccount } from "../../../access";
 import { loadRound, shipToChoices } from "../../../load";
+import { removeOffer } from "../../../remove-offer";
 import { FixScreen, type FixCard } from "./fix-screen";
 
 // For replaceAction on this page: replacing places the new gift at Zinc, which can run for a
@@ -97,7 +98,10 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
 
   const idea = view.ideas.find((i) => i.id === order.ideaId) ?? null;
   // Address failures re-offer the same gift with a different address, never another one (AC-15a).
-  const nextBest = ADDRESS_FAILURES.has(order.failureType ?? "") ? null : (view.ideas.find((i) => i.id === view.nextBestIdeaId) ?? null);
+  // A failed list buy is fixed only as the same gift: a round idea bought in its place would escape
+  // the round budget (T104).
+  const nextBest =
+    order.listBuy || ADDRESS_FAILURES.has(order.failureType ?? "") ? null : (view.ideas.find((i) => i.id === view.nextBestIdeaId) ?? null);
   // What the round's other live orders hold, as replaceFailedOrder counts it: a list-bought gift
   // has its own budget, so it counts none and is never counted (capOrders, T104).
   const committed = committedSpendCents(
@@ -107,9 +111,18 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
     ).map((o) => ({ id: o.id, status: "placing", maxPriceCents: o.maxPriceCents, finalTotalCents: o.totalCents, feeCents: o.feeCents })),
   );
   // The ways out besides buying (drop_failed_order, cancel_held): skipping only while nothing in
-  // the round is held, being ordered or on its way; picking again only when this is the one gift.
-  const canSkip = view.liveOrders.length === 0;
-  const canPick = canSkip && view.round.status === "needs_attention" && view.failedOrders.length === 1;
+  // the round is held, being ordered or on its way; picking again only when this is the one gift;
+  // removing it next to another gift, or from a round a list buy made (T104). A failed list buy
+  // has only its same-gift fixes, Remove and its list: no other idea, and no skip.
+  const remove = removeOffer({
+    order,
+    ideas: view.ideas,
+    liveOrders: view.liveOrders,
+    failedOrders: view.failedOrders,
+    roundStatus: view.round.status,
+  });
+  const canSkip = !order.listBuy && view.liveOrders.length === 0;
+  const canPick = canSkip && remove === null && view.round.status === "needs_attention" && view.failedOrders.length === 1;
   const db = createAdminClient();
   const deps = { db, now: new Date() };
   const [lookupCents, feeCents, choices, buyer] = await Promise.all([
@@ -166,6 +179,8 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
         pickAgainAction={pickAgainAction}
         skipRoundAction={skipRoundAction}
         card={card}
+        remove={remove}
+        listHref={order.listBuy ? `/people/${view.round.personId}/list` : null}
       />
     </>
   );

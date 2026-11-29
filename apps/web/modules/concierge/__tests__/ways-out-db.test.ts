@@ -95,7 +95,7 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     const r = await failedRound(u, ["price_up"]);
     expect((await roundRow(r.roundId)).status).toBe("needs_attention");
 
-    expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.orderIds[0] }, deps())).toEqual({ ok: true });
+    expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.orderIds[0] }, deps())).toEqual({ ok: true, branch: "choosing" });
 
     const row = await roundRow(r.roundId);
     expect(row).toMatchObject({ status: "awaiting_approval", attention_reason: null, closed_at: null, locked_until: null });
@@ -110,10 +110,86 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
   it("with another gift still to fix, removes only this one and the round waits on the other (T104)", async () => {
     const u = await newUser();
     const r = await failedRound(u, ["price_up", "out_of_stock"]);
-    expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.orderIds[0] }, deps())).toEqual({ ok: true });
+    expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.orderIds[0] }, deps())).toEqual({ ok: true, branch: "company" });
     expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "out_of_stock", locked_until: null });
     const orders = await pg.query("select id, resolved from concierge.orders where id = any($1)", [r.orderIds]);
     expect(Object.fromEntries(orders.rows.map((o) => [o.id, o.resolved]))).toEqual({ [r.orderIds[0]]: true, [r.orderIds[1]]: false });
+  });
+
+  /**
+   * A list gift bought from Nora's list (claimed for the order) that failed, on a round of its own
+   * or next to a gift already placed: `company` adds the placed one.
+   */
+  async function failedListBuy(u: User, o: { company: boolean }) {
+    const owner = await newUser();
+    const list = await pg.query("insert into lists.lists (owner_id, title) values ($1, 'Nora''s list') returning id", [owner.id]);
+    const item = await pg.query(
+      "insert into lists.list_items (list_id, position, name, price_cents, product_url) values ($1, 0, 'Cookie butter', 1148, 'https://www.amazon.com/dp/B000000001') returning id",
+      [list.rows[0].id],
+    );
+    const itemId = item.rows[0].id as string;
+    await pg.query("insert into lists.gift_claims (item_id, claimer_id, claimer_name, for_order) values ($1, $2, 'Aaron', true)", [itemId, u.id]);
+    const person = await pg.query("insert into public.people (user_id, name, relationship) values ($1, 'Nora', 'friend') returning id", [u.id]);
+    const personId = person.rows[0].id as string;
+    const occasion = await pg.query("insert into concierge.occasions (user_id, person_id, kind) values ($1, $2, 'christmas') returning id", [u.id, personId]);
+    const round = await pg.query(
+      `insert into concierge.gift_rounds (user_id, person_id, occasion_id, occasion_year, occasion_date, ship_by_deadline, budget_cents, status, next_action_at, heads_up_on)
+       values ($1, $2, $3, 2030, current_date + 60, current_date + 50, 5000, 'ordered', now() + interval '1 day', current_date) returning id`,
+      [u.id, personId, occasion.rows[0].id],
+    );
+    const roundId = round.rows[0].id as string;
+    const idea = async (title: string, source: string, listItem: string | null) =>
+      (
+        await pg.query(
+          `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, rank, source, list_item_id, status)
+           values ($1, $2, $3, $4, 2000, 2259, 1, $5, $6, 'selected') returning id`,
+          [u.id, roundId, personId, title, source, listItem],
+        )
+      ).rows[0].id as string;
+    const order = async (ideaId: string, status: string, listBuy: boolean) =>
+      (
+        await pg.query(
+          `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, failure_type, failed_at, list_buy, ship_to, ship_city, ship_state)
+           values ($1, $2, $3, 'zinc_wallet', 2300, 100, $4, $5, $6, $7, 'recipient', 'Dayton', 'OH') returning id`,
+          [u.id, roundId, ideaId, status, status === "failed" ? "out_of_stock" : null, status === "failed" ? new Date() : null, listBuy],
+        )
+      ).rows[0].id as string;
+    const placedId = o.company ? await order(await idea("Cake tester", "generated", null), "placed", false) : null;
+    const listIdea = await idea("Cookie butter", "list", itemId);
+    const failedId = await order(listIdea, "failed", true);
+    await pg.query("select concierge.reconcile_round($1)", [roundId]);
+    return { roundId, itemId, listIdea, failedId, placedId };
+  }
+
+  const claimed = async (itemId: string) => (await pg.query("select 1 from lists.gift_claims where item_id = $1", [itemId])).rowCount! > 0;
+
+  it("Remove this gift next to a placed one: only it goes, the claim is given back, the round reads ordered and no failure email follows (AC-22)", async () => {
+    const u = await newUser();
+    const r = await failedListBuy(u, { company: true });
+    expect((await roundRow(r.roundId)).status).toBe("needs_attention");
+
+    expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.failedId }, deps())).toEqual({ ok: true, branch: "company" });
+
+    expect(await roundRow(r.roundId)).toMatchObject({ status: "ordered", attention_reason: null, closed_at: null, locked_until: null });
+    expect(await claimed(r.itemId)).toBe(false);
+    expect(await stillToTell(r.roundId, r.failedId)).toBe(false);
+    const placed = (await pg.query("select status, resolved from concierge.orders where id = $1", [r.placedId])).rows[0];
+    expect(placed).toEqual({ status: "placed", resolved: false });
+  });
+
+  it("Remove the only gift of a round a list buy made: the round goes back to scheduled with no live order (AC-20)", async () => {
+    const u = await newUser();
+    const r = await failedListBuy(u, { company: false });
+    expect((await roundRow(r.roundId)).status).toBe("needs_attention");
+
+    expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.failedId }, deps())).toEqual({ ok: true, branch: "handed_back" });
+
+    expect(await roundRow(r.roundId)).toMatchObject({ status: "scheduled", attention_reason: null, closed_at: null, locked_until: null });
+    const live = await pg.query("select 1 from concierge.orders where round_id = $1 and status <> 'cancelled' and not (status = 'failed' and resolved)", [r.roundId]);
+    expect(live.rowCount).toBe(0);
+    expect((await pg.query("select status from concierge.gift_ideas where id = $1", [r.listIdea])).rows[0].status).toBe("rejected");
+    expect(await claimed(r.itemId)).toBe(false);
+    expect(await stillToTell(r.roundId, r.failedId)).toBe(false);
   });
 
   it("refuses someone else's round", async () => {
@@ -137,7 +213,7 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
   it("a store cancel's refund is still told after Pick a different gift or Skip", async () => {
     const u = await newUser();
     const dropped = await failedRound(u, ["store_cancelled"]);
-    expect(await dropFailedOrder({ userId: u.id, roundId: dropped.roundId, orderId: dropped.orderIds[0] }, deps())).toEqual({ ok: true });
+    expect(await dropFailedOrder({ userId: u.id, roundId: dropped.roundId, orderId: dropped.orderIds[0] }, deps())).toEqual({ ok: true, branch: "choosing" });
     expect(await refundToTell(dropped.orderIds[0])).toBe(true);
 
     const skipped = await failedRound(u, ["store_cancelled"]);
@@ -184,7 +260,7 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     expect((await roundRow(r.roundId)).closed_at).toBeNull();
 
     const choosing = await failedRound(u, ["price_up"]);
-    expect(await dropFailedOrder({ userId: u.id, roundId: choosing.roundId, orderId: choosing.orderIds[0] }, deps())).toEqual({ ok: true });
+    expect(await dropFailedOrder({ userId: u.id, roundId: choosing.roundId, orderId: choosing.orderIds[0] }, deps())).toEqual({ ok: true, branch: "choosing" });
     expect(await skipRound({ userId: u.id, roundId: choosing.roundId, shownOrderIds: choosing.orderIds }, deps())).toEqual({ ok: false, error: "not_open" });
     expect(await skipRound({ userId: (await newUser()).id, roundId: r.roundId, shownOrderIds: r.orderIds }, deps())).toEqual({ ok: false, error: "not_found" });
   });

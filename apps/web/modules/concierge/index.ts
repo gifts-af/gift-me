@@ -183,6 +183,7 @@ export type { StripeHttp } from "./stripe/client";
 // A wallet's balance at Zinc; the health check reads the app's own (T17).
 export { getWallet } from "./zinc/account";
 // The round screen (ALL-29): "None of these", a budget typed on an open round, and the page reads.
+export type { DropBranch } from "./rounds/approval";
 export { dropFailedOrder, rejectionOutlook, rejectRoundIdeas, roundAccess, roundView, setRoundBudget, skipRound } from "./rounds/approval";
 export type { BuyYourself, DropResult, RejectInput, RejectionOutlook, RejectResult, SkipRoundResult, RoundPageIdea, RoundPageOrder, RoundPageView } from "./rounds/approval";
 // Recording what costed calls cost.

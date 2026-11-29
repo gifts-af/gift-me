@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import type { FeeSheet, RoundPageIdea, RoundPageOrder } from "@/modules/concierge";
 import { money } from "@/app/people/[id]/money";
 import { OverBudgetSheet } from "../../../over-budget-sheet";
+import type { RemoveOffer } from "../../../remove-offer";
 import { WaysOut, type PickAgainResult, type SkipResult } from "../../../ways-out";
 import {
   MoneyNotice,
@@ -114,6 +115,10 @@ export type FixScreenProps = {
   skipRoundAction: (roundId: string, shownOrderIds: string[]) => Promise<SkipResult>;
   /** Set for a card buyer; a wallet buyer sees the page as it was before cards. */
   card?: FixCard;
+  /** "Remove this gift" (removeOffer); null when it isn't offered. */
+  remove?: RemoveOffer | null;
+  /** "See Jennifer's list", for a failed list buy; null otherwise. */
+  listHref?: string | null;
 };
 
 const ADDRESS_FAILURES = new Set(["address_withdrawn", "address_rejected"]);
@@ -383,9 +388,12 @@ export function FixScreen(p: FixScreenProps) {
   const linkCls =
     "inline-flex min-h-11 items-center text-[15px] text-primary underline underline-offset-[3px]";
 
+  // A list gift priced from the list (a store Zinc can only check) can't be priced again (T81),
+  // so a failed one is only removed or looked at on the list (T104).
+  const fromListOnly = order.listBuy && !idea?.livePrice;
   // A card buyer buys here only with paying by card on and a card saved; otherwise the page
   // offers Add a card, or says buying is paused (AC-12).
-  const canBuyHere = !card || (card.on && card.hasCard);
+  const canBuyHere = (!card || (card.on && card.hasCard)) && !fromListOnly;
   const cardNeeded = failure === "card_needed";
   // A card gift the store couldn't take, while store_failure_retries_per_gift allows another try.
   const storeRetry = failure === "failed" && order.canRetry === true && card !== undefined;
@@ -439,12 +447,12 @@ export function FixScreen(p: FixScreenProps) {
       {card ? (
         canBuyHere && !sameAgain && <CardMoneyNotice feeLabel={card.fee.label} />
       ) : (
-        <MoneyNotice feeCents={p.feeCents} />
+        !fromListOnly && <MoneyNotice feeCents={p.feeCents} />
       )}
 
       {card && <CardReturnNotice status={card.cardReturn} />}
-      {card && !card.on && <BuyingPaused />}
-      {card?.on && !card.hasCard && (
+      {card && !card.on && !fromListOnly && <BuyingPaused />}
+      {card?.on && !card.hasCard && !fromListOnly && (
         <AddCard start={card.startCard}>
           <p className="text-center text-[13px] text-muted-foreground">
             Then you&apos;ll come back here and tap Buy again. <b>Adding a card doesn&apos;t buy anything.</b>
@@ -583,7 +591,7 @@ export function FixScreen(p: FixScreenProps) {
         </section>
       )}
 
-      {canBuyHere && !addressFailure && !cardNeeded && p.nextBest && (
+      {canBuyHere && !addressFailure && !cardNeeded && !order.listBuy && p.nextBest && (
         <section className="flex flex-col gap-2" aria-labelledby="fix-next">
           <h2 id="fix-next" className="text-[17px] font-bold">
             Or the next-best idea
@@ -640,8 +648,9 @@ export function FixScreen(p: FixScreenProps) {
         </div>
       )}
 
-      {/* "Pick a different gift" opens every idea, so "See all ideas" only when it can't. */}
-      {!p.canPick && seeAll}
+      {/* "Pick a different gift" opens every idea, so "See all ideas" only when it can't. A
+          failed list buy is fixed as the same gift or removed, never swapped for an idea (T104). */}
+      {!p.canPick && !order.listBuy && seeAll}
       <WaysOut
         roundId={roundId}
         orderId={order.id}
@@ -654,6 +663,8 @@ export function FixScreen(p: FixScreenProps) {
         pickAction={p.pickAgainAction}
         skipAction={p.skipRoundAction}
         shownOrderIds={[order.id]}
+        remove={p.remove ?? null}
+        listHref={p.listHref ?? null}
       />
 
       <OverBudgetSheet
