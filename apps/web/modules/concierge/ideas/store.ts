@@ -224,6 +224,7 @@ const personListItem = z.object({
   image_url: z.string().nullable(),
   claimed: z.boolean(),
 });
+
 /** excluded_offers for a run in roundId (null on demand). */
 async function excludedOffers(db: AdminDb, personId: string, roundId: string | null): Promise<ExcludedOffer[]> {
   const { data, error } = await db
