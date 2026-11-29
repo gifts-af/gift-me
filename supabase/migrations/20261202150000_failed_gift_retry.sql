@@ -72,7 +72,7 @@ begin
   v_same := v_found and v_idea.id = v_old.idea_id;
   if not v_found
      or (v_same and v_old.failure_type not in ('price_up', 'address_withdrawn', 'address_rejected', 'card_needed')
-         and not (v_old.failure_type = 'failed' and v_mode = 'connect')) -- New: a card order the store couldn't take.
+         and not (v_old.failure_type = 'failed' and v_old.funding_mode = 'connect' and v_mode = 'connect')) -- New: a card order the store couldn't take.
      or (not v_same and v_idea.status <> 'proposed') then
     raise exception 'replace_failed_order: replaced' using errcode = 'P0001';
   end if;

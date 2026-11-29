@@ -111,8 +111,8 @@ const REQUOTED: readonly string[] = ["price_up", "card_needed", "failed"];
 /**
  * Can this gift, whose card order the store couldn't take (failure_type 'failed'), be tried again?
  * Its other plain failures, whatever became of them, are below store_failure_retries_per_gift.
- * replace_failed_order checks the same under the round's lock; this is for the page and for
- * refusing before a paid lookup.
+ * replace_failed_order checks the same under the round's lock, and the round screen counts the
+ * same from its own read; this refuses before a paid lookup.
  */
 export async function storeRetryLeft(deps: DbDeps, input: { ideaId: string; failedOrderId: string }): Promise<boolean> {
   const [limit, { count, error }] = await Promise.all([
@@ -287,7 +287,7 @@ export async function quoteFailedOrder(input: { userId: string; roundId: string;
   const [payer, feeCents] = await Promise.all([readPayer(deps, userId), setting(deps, "zinc_order_fee_cents")]);
   // A gift the store couldn't take is tried again only by card, and only so often.
   if (failed.failure_type === "failed") {
-    if (payer.mode !== "connect") return "not_allowed";
+    if (payer.mode !== "connect" || failed.funding_mode !== "connect") return "not_allowed";
     if (!(await storeRetryLeft(deps, { ideaId: failed.idea_id, failedOrderId: failed.id }))) return "retried";
   }
   const idea = (await readIdeas(deps, [failed.idea_id])).get(failed.idea_id);
@@ -369,7 +369,7 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
     // What the gift costs this buyer: a card buyer's whole charge at today's fees (AC-5).
     const payer = await readPayer(deps, userId);
     // The store couldn't take a card order: the same gift may be tried again, so often.
-    const storeRetry = same && failed.failure_type === "failed" && payer.mode === "connect";
+    const storeRetry = same && failed.failure_type === "failed" && failed.funding_mode === "connect" && payer.mode === "connect";
     if (same ? !(priceUp || addressFailure || cardNeeded || storeRetry) : idea.status !== "proposed") return { ok: false, error: "replaced" };
     if (storeRetry && !(await storeRetryLeft(deps, { ideaId: idea.id, failedOrderId: failed.id }))) return { ok: false, error: "retried" };
 

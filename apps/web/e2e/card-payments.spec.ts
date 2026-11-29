@@ -384,10 +384,13 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
   await expect(page.getByRole("button", { name: /^Buy again/ })).toBeVisible();
   await fitsAndShoot(page, "3c-fix-checked");
 
-  // ALL-197: a card gift the store couldn't take says nothing was charged and can be tried again.
+  // A card gift the store couldn't take says nothing was charged and can be tried again.
   const plain = await roundWith(buyer.id, FAKE_PRODUCTS.cardBuy, "Nora");
   const storeFailed = await seedFailedOrder(buyer.id, plain.roundId, plain.ideaId, "failed");
-  await rest(`orders?id=eq.${storeFailed}`, { method: "PATCH", body: { funding_mode: "connect" } });
+  await rest(`orders?id=eq.${storeFailed}`, {
+    method: "PATCH",
+    body: { funding_mode: "connect", margin_cents: 100, zinc_fee_cents: 100, card_fee_bps: 290, card_fee_fixed_cents: 30, max_charge_cents: 2900, payment_method_id: "pm_e2e_store_failed" },
+  });
   await page.goto(`/rounds/${plain.roundId}`);
   await expect(page.getByText("The store couldn't take the order · nothing was charged")).toBeVisible();
   await fitsAndShoot(page, "5a-round-store-failed");

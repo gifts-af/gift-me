@@ -1007,5 +1007,10 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     expect((await orders(r.roundId))[0]).toMatchObject({ status: "failed", failure_type: "failed" });
     expect(await replaceFailedOrder({ userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0] }, deps())).toEqual({ ok: false, error: "replaced" });
     expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toBe("not_allowed");
+    // Nor once the account pays by card: the order itself was a wallet order.
+    await pg.query("update concierge.accounts set funding_mode = 'connect' where user_id = $1", [userId]);
+    expect(await replaceFailedOrder({ userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0] }, deps())).toEqual({ ok: false, error: "replaced" });
+    expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toBe("not_allowed");
+    expect(await orders(r.roundId)).toHaveLength(1);
   });
 });
