@@ -293,6 +293,10 @@ A clickable, phone-first prototype, published as a private shareable artifact pa
 
 **Card payments (ALL-98):** [`mockups/ALL-98-card-payments.html`](mockups/ALL-98-card-payments.html) ([page](https://claude.ai/artifact/LTXDoMnn2g9XWWJNzupNNJ)): Buy page with the GiftsAF fee, the fee breakdown, paused, the card-needed fix page, Settings, Stripe's consent text and the card-buyer emails. Waiting for the owner's OK.
 
+**Open concierge (ALL-193):** [`mockups/ALL-193-open-concierge.html`](mockups/ALL-193-open-concierge.html): home and tour with **Get started free**, Give and the person page with **Add a card to start getting gift ideas**, Gift ideas and Settings without a card, the remove-card confirm, and the off switch's closed card. Waiting for the owner's OK.
+
+**Buy from a list (ALL-196):** [`mockups/ALL-196-buy-from-list.html`](mockups/ALL-196-buy-from-list.html): **Buy** beside Claim on a linked list, the Buy page with its **For** occasion row, the refusals (over budget, price rose, store, no occasion, needs a fix, busy, already on its way, no address), an unlinked list, after buying, and the unchanged "ordered" email. Waiting for the owner's OK.
+
 **Zinc connection (ALL-32):** [`mockups/ALL-32-settings.html`](mockups/ALL-32-settings.html) (Settings, four states), [`mockups/ALL-32-emails.html`](mockups/ALL-32-emails.html) and [`mockups/ALL-32-emails-2.html`](mockups/ALL-32-emails-2.html) (hold, ordered and skipped emails).
 
 **Reviewing:** the owner and Jim share one claude.ai login, so the built-in comments can't tell them apart. The page therefore has its own feedback: on each screen, a comment box with a name picker (Aaron or Jim), and a per-person **"I approve this screen"** button. Comments and approvals are stored in the artifact's shared database, so both people see each other's, and Claude can read them to make changes. Sign-off is complete when both have approved every screen.

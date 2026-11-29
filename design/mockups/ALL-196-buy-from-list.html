@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALL-196 buy from a list</title>
+<style>
+:root{
+  --background:#ffffff;--foreground:#18181b;--card:#ffffff;--muted:#f4f4f5;--muted-foreground:#71717a;
+  --border:#e4e4e7;--input:#e4e4e7;--primary:#0f766e;--primary-foreground:#ffffff;--accent:#f0fdfa;--accent-foreground:#0f766e;
+  --secondary:#f4f4f5;--destructive:#b91c1c;--success:#15803d;--warning:#b45309;--warning-soft:#fffbeb;
+  --outline:#a1a1aa;--page:#f4f4f5;--frame:#d4d4d8;--doc:#52525b;
+}
+:root[data-theme="dark"],.dk{
+  --background:#09090b;--foreground:#fafafa;--card:#18181b;--muted:#27272a;--muted-foreground:#a1a1aa;
+  --border:#27272a;--input:#3f3f46;--primary:#2dd4bf;--primary-foreground:#042f2e;--accent:#042f2e;--accent-foreground:#5eead4;
+  --secondary:#27272a;--destructive:#f87171;--success:#4ade80;--warning:#fbbf24;--warning-soft:#2a1f05;
+  --outline:#71717a;--frame:#3f3f46;
+}
+.dk{color:var(--foreground)}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--page);color:var(--foreground);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:24px 16px 64px}
+.wrap{max-width:1240px;margin:0 auto}
+h1.doc{font-size:24px;margin:0 0 4px}
+.lede{color:var(--doc);margin:0 0 16px;max-width:820px}
+h2.part{font-size:19px;margin:40px 0 4px}
+.part-note{color:var(--doc);margin:0 0 16px;max-width:820px;font-size:15px}
+.ask{background:var(--card);border:2px solid var(--primary);border-radius:16px;padding:16px 20px;max-width:820px;margin:0 0 20px}
+.ask h2{margin:0 0 8px;font-size:18px}
+.ask ol{margin:0;padding-left:22px}
+.ask li{margin:8px 0}
+.ask .pick{color:var(--accent-foreground);background:var(--accent);border-radius:6px;padding:1px 6px;font-weight:600;font-size:14px}
+.toggle{position:sticky;top:8px;z-index:5;float:right;font:600 14px system-ui;border:1px solid var(--outline);background:var(--card);color:var(--foreground);border-radius:999px;padding:8px 14px;cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.state{width:375px;max-width:100%}
+.label{font:600 12px system-ui;color:var(--primary);text-transform:uppercase;letter-spacing:.05em;margin:0 0 2px}
+.when{font-size:14px;color:var(--doc);margin:0 0 10px;min-height:42px}
+.ac{display:inline-block;font:600 11px system-ui;border:1px solid var(--outline);border-radius:999px;padding:0 7px;margin-left:4px;color:var(--doc);vertical-align:1px}
+.phone{background:var(--background);border:1px solid var(--frame);border-radius:28px;overflow:hidden;color:var(--foreground)}
+.desk{background:var(--background);border:1px solid var(--frame);border-radius:12px;overflow:hidden;width:100%;max-width:1000px;color:var(--foreground)}
+.chrome{height:30px;background:var(--muted);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:6px;padding:0 12px}
+.chrome i{width:10px;height:10px;border-radius:50%;background:var(--outline);display:block}
+.chrome span{margin-left:12px;font-size:12px;color:var(--muted-foreground);background:var(--background);border-radius:6px;padding:2px 10px}
+.bar{display:flex;align-items:center;justify-content:space-between;height:52px;padding:0 14px;border-bottom:1px solid var(--border)}
+.logo{display:inline-flex;align-items:center;gap:2px;font-weight:900;letter-spacing:-.02em;font-size:19px}
+.logo svg{height:1.2em;width:1.94em;overflow:visible}
+.tabs{display:flex;gap:16px;font-size:14px;color:var(--muted-foreground);align-items:center}
+.tabs b{color:var(--foreground)}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--muted);display:inline-block}
+.body{padding:16px;display:flex;flex-direction:column;gap:12px}
+.desk .body{max-width:640px;margin:0 auto;padding:28px 16px 36px}
+.desk .body.wide{max-width:1000px}
+.back{font-size:15px;color:var(--primary);text-decoration:underline;text-underline-offset:3px}
+.title{font-size:22px;font-weight:700;margin:0;text-wrap:balance}
+.box{border:1px solid var(--border);border-radius:12px;padding:12px}
+.idea{display:flex;gap:12px;align-items:flex-start}
+.photo{width:56px;height:56px;border-radius:8px;background:var(--muted);flex:none;display:flex;align-items:center;justify-content:center;color:var(--foreground)}
+.photo svg{width:34px;height:22px}
+.idea .t{font-size:15px;font-weight:600}
+.idea .s{font-size:13px;color:var(--muted-foreground)}
+.idea .p{margin-left:auto;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.lines{list-style:none;margin:0;padding:12px;display:flex;flex-direction:column;gap:6px;font-size:15px}
+.lines li{display:flex;justify-content:space-between;gap:8px}
+.lines .k{color:var(--muted-foreground)}
+.lines .v{font-variant-numeric:tabular-nums}
+.lines .strong .v,.lines .strong .k{font-weight:600;color:var(--foreground)}
+.lines .was .v{text-decoration:line-through;color:var(--muted-foreground)}
+.info{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;margin-left:4px;border-radius:50%;border:1.5px solid var(--primary);color:var(--primary);font:700 12px/1 Georgia,serif;font-style:italic;vertical-align:-3px}
+.rowbtn{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:48px;padding:0 12px;font-size:15px}
+.rowbtn + .rowbtn,.rowbtn + .sub{border-top:1px solid var(--border)}
+.rowbtn .k{color:var(--muted-foreground)}
+.rowbtn .add{color:var(--primary);text-decoration:underline;text-underline-offset:3px}
+.rowbtn .pickv{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--outline);border-radius:10px;padding:6px 10px;font-weight:600}
+.rowbtn .pickv:after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px)}
+.sub{padding:8px 12px 12px;font-size:13px;color:var(--muted-foreground);display:flex;flex-direction:column;gap:2px}
+.sub .ok{color:var(--success);font-weight:600}
+.note{background:var(--warning-soft);color:var(--warning);font-size:13px;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:12px;font-weight:600;font-size:16px;padding:0 16px;text-align:center}
+.btn.primary{background:var(--primary);color:var(--primary-foreground);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.btn.outline{border:1.5px solid var(--outline);color:var(--foreground);background:var(--background)}
+.btn.sm{min-height:44px;font-size:15px;border-radius:10px;padding:0 14px}
+.btn.secondary{background:var(--secondary);color:var(--foreground);border:1.5px solid var(--outline)}
+.btn svg{width:18px;height:18px}
+.link{align-self:center;color:var(--primary);font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:3px;padding:10px 0}
+.saved{display:flex;align-items:center;gap:10px;font-size:15px}
+.saved .tick{width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--accent-foreground);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.saved .chg{margin-left:auto;color:var(--primary);text-decoration:underline;text-underline-offset:3px;font-size:14px;font-weight:600}
+.small{font-size:13px;color:var(--muted-foreground);margin:0;text-wrap:pretty}
+.status{border:1px solid var(--border);border-radius:12px;padding:12px;font-size:15px}
+.status b{display:block;margin-bottom:2px}
+.what{border-radius:12px;padding:12px;background:var(--warning-soft);font-size:15px}
+.what b{display:block;color:var(--warning);margin-bottom:2px}
+.banner{border-radius:12px;padding:12px;background:var(--accent);color:var(--accent-foreground);font-size:15px}
+.banner a{color:inherit;text-decoration:underline;text-underline-offset:3px;font-weight:600}
+.peoplecard{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+.peoplecard p{margin:0;font-size:15px;font-weight:600}
+.peoplecard a{color:var(--foreground);text-decoration:underline;text-underline-offset:3px}
+.h{font-size:22px;font-weight:700;margin:0}
+.meta2{font-size:13px;color:var(--muted-foreground);margin:0}
+.grid{display:grid;grid-template-columns:1fr;gap:12px}
+.desk .grid{grid-template-columns:1fr 1fr 1fr}
+.gift{border:1px solid var(--border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.gift .img{height:120px;background:var(--muted);display:flex;align-items:center;justify-content:center}
+.gift .img svg{width:60px;height:40px}
+.gift .in{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px}
+.gift .n{font-size:15px;font-weight:600;margin:0}
+.gift .pr{font-size:13px;color:var(--muted-foreground);margin:0;font-variant-numeric:tabular-nums}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.claimed{font-size:13px;color:var(--muted-foreground)}
+.ghost{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:14px;font-weight:600;color:var(--primary);text-decoration:underline;text-underline-offset:3px}
+.dim{background:rgba(9,9,11,.45);padding:110px 0 0}
+.sheet{background:var(--card);border-radius:18px 18px 0 0;padding:18px 16px 22px;display:flex;flex-direction:column;gap:10px}
+.sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--outline);align-self:center}
+.sheet h3{margin:0;font-size:19px}
+.opt{display:flex;align-items:center;gap:12px;min-height:52px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px}
+.opt.on{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.opt .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--outline);flex:none}
+.opt.on .dot{border:6px solid var(--primary)}
+.opt .d{margin-left:auto;font-size:13px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.opt.off{opacity:.55}
+.prog{display:flex;justify-content:space-between;align-items:center;min-height:48px;border:1px solid var(--border);border-radius:12px;padding:0 12px;font-size:15px}
+.prog .st{font-size:13px;color:var(--muted-foreground)}
+.prog:after{content:"›";color:var(--muted-foreground);font-size:20px;margin-left:8px}
+.mail{width:420px;max-width:100%}
+.meta{background:var(--card);border:1px solid var(--frame);border-bottom:0;border-radius:12px 12px 0 0;padding:10px 14px;font-size:13px;color:var(--doc)}
+.meta b{color:var(--foreground)}
+.mail iframe{display:block;width:100%;height:460px;border:1px solid var(--frame);border-radius:0 0 12px 12px;background:#fff}
+@media (max-width:420px){.desk .body{padding:16px}.desk .grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- The GiftsAF gift tag: TAG_WITH_HEART, AF and AF_ON_TAG from apps/web/lib/logo-art.ts -->
+  <symbol id="tag" viewBox="-4 -6 84 52" overflow="visible">
+    <g transform="rotate(-8 38 20)">
+      <path fill="#facc15" fill-rule="evenodd" d="M18 0 H72 Q76 0 76 4 V36 Q76 40 72 40 H18 L0 20 Z M13 24.1 C9.4 21.4 8.5 19.6 8.5 18.52 C8.5 17.08 9.58 16 10.84 16 C11.74 16 12.55 16.54 13 17.26 C13.45 16.54 14.26 16 15.16 16 C16.42 16 17.5 17.08 17.5 18.52 C17.5 19.6 16.6 21.4 13 24.1 Z"/>
+      <path fill="#18181b" fill-rule="evenodd" transform="translate(24.6 7.6) scale(0.95)" d="M0 26 L9 0 H16 L25 26 H18 L16.5 21 H8.5 L7 26 Z M10.2 15.5 H14.8 L12.5 8 Z M28 0 H45 V5.5 H35 V10.5 H43 V16 H35 V26 H28 Z"/>
+    </g>
+  </symbol>
+  <symbol id="gift" viewBox="0 0 34 22"><rect x="3" y="7" width="28" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/><path d="M17 7v14M3 12h28" stroke="currentColor" stroke-width="1.6" opacity=".55"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></symbol>
+</svg>
+
+<div class="wrap">
+<button class="toggle" type="button" id="theme">Switch to dark</button>
+<h1 class="doc">ALL-196: buy a gift straight from someone's list</h1>
+<p class="lede">Mock-ups for the spec in <code>design/plans/ALL-196-buy-from-list.md</code>. Phone frames at 375 px, with dark copies of the main screens beside them and the same screens on a computer. The button at the top right switches every frame. Example: the owner buys the Lotus Biscoff cookie butter from Jennifer's list on Sun, Nov 29, for her Christmas (Fri, Dec 25). Fee figures use today's settings ($2.00 fixed part, 2.9% + 30¢ card fee, 10% price cap). The email is rendered through the real email shell (<code>renderEmail</code>); emails are always light.</p>
+
+<section class="ask" aria-labelledby="ask-h">
+  <h2 id="ask-h">Questions for you</h2>
+  <ol>
+    <li><b>Do these screens look right to build?</b> The list with Buy, the Buy page with <b>For</b>, and the refusals (parts 1 to 5). <span class="pick">My pick: yes</span></li>
+    <li><b>Can a list gift be bought over the budget's allowance, after "Buy anyway"?</b> (3a) Today the round screen blocks it; here the buyer picked this exact gift. <span class="pick">My pick: yes</span></li>
+    <li><b>Does buying from the list count as that occasion's gift, so its reminders and idea search stop?</b> (2a) <span class="pick">My pick: yes</span></li>
+    <li><b>Can a second gift be bought for an occasion that already has one on its way?</b> (3g) <span class="pick">My pick: not now; a later ticket if wanted</span></li>
+    <li><b>Can it be bought for a far-off occasion, like a March birthday in November, shipping now?</b> (2c) <span class="pick">My pick: yes, nearest occasion by default</span></li>
+    <li><b>Price checks capped at 20 per person and 200 in all a day?</b> <span class="pick">My pick: yes</span></li>
+  </ol>
+</section>
+
+<!-- ============ 1. THE LIST ============ -->
+<h2 class="part">1 · Jennifer's list, with Buy</h2>
+<p class="part-note">The shared list as today, signed in, linked to Jennifer. A card buyer sees <b>Buy</b> next to <b>Claim</b> on every gift nobody else has claimed. Both are outlined secondary buttons, so the page still has no competing teal. Without a saved card, nothing changes: Claim and Add to my list only. <span class="ac">AC-1</span><span class="ac">AC-2</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">1a · Phone, light</p>
+  <p class="when">Second gift: claimed by Sam, so no Buy. Third: the buyer's own claim; they can still buy it, and the order takes over the claim (AC-12).</p>
+  <div class="phone" id="list">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <div class="peoplecard"><p><a>Jennifer</a> is in your people</p><span class="btn outline sm">Remove</span></div>
+      <div><p class="h">Jennifer's list</p><p class="meta2">9 gifts · 2 claimed</p><p class="meta2">Planning to buy something? Claim it so nobody else buys the same gift.</p></div>
+      <div class="grid">
+        <div class="gift"><div class="img"><svg><use href="#gift"/></svg></div><div class="in"><p class="n">Lotus Biscoff Cookie Butter, 2 pack</p><p class="pr">$11.48 · Amazon</p><div class="acts"><span class="btn secondary sm">Claim</span><span class="btn secondary sm">Buy</span></div><span class="ghost"><svg width="16" height="16"><use href="#plus"/></svg>Add to my list</span></div></div>
+        <div class="gift"><div class="img"><svg><use href="#gift"/></svg></div><div class="in"><p class="n">Fuzzy socks, set of 3</p><p class="pr">$18.00 · Target</p><span class="claimed">Claimed by Sam</span><span class="ghost"><svg width="16" height="16"><use href="#plus"/></svg>Add to my list</span></div></div>
+        <div class="gift"><div class="img"><svg><use href="#gift"/></svg></div><div class="in"><p class="n">Ceramic pour-over set</p><p class="pr">$34.99 · Amazon</p><span class="claimed">Claimed by you</span><div class="acts"><span class="btn secondary sm">Unclaim</span><span class="btn secondary sm">Buy</span></div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">1b · Phone, dark</p>
+  <p class="when">Same screen in the dark theme.</p>
+  <div class="phone dk" data-copy="list"></div>
+</div>
+</div>
+
+<div class="row" style="margin-top:28px">
+<div style="flex:1 1 100%">
+  <p class="label">1c · Computer</p>
+  <p class="when" style="min-height:0">The list widens to three cards a row (ui.md > Phone and computer); the buttons stay side by side in each card.</p>
+  <div class="desk">
+    <div class="chrome"><i></i><i></i><i></i><span>giftsaf.com/share/…</span></div>
+    <div class="bar" style="padding:0 24px"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body wide">
+      <div class="peoplecard"><p><a>Jennifer</a> is in your people</p><span class="btn outline sm">Remove</span></div>
+      <div><p class="h">Jennifer's list</p><p class="meta2">9 gifts · 2 claimed · Planning to buy something? Claim it so nobody else buys the same gift.</p></div>
+      <div class="grid">
+        <div class="gift"><div class="img"><svg><use href="#gift"/></svg></div><div class="in"><p class="n">Lotus Biscoff Cookie Butter, 2 pack</p><p class="pr">$11.48 · Amazon</p><div class="acts"><span class="btn secondary sm">Claim</span><span class="btn secondary sm">Buy</span></div><span class="ghost"><svg width="16" height="16"><use href="#plus"/></svg>Add to my list</span></div></div>
+        <div class="gift"><div class="img"><svg><use href="#gift"/></svg></div><div class="in"><p class="n">Fuzzy socks, set of 3</p><p class="pr">$18.00 · Target</p><span class="claimed">Claimed by Sam</span><span class="ghost"><svg width="16" height="16"><use href="#plus"/></svg>Add to my list</span></div></div>
+        <div class="gift"><div class="img"><svg><use href="#gift"/></svg></div><div class="in"><p class="n">Ceramic pour-over set</p><p class="pr">$34.99 · Amazon</p><span class="claimed">Claimed by you</span><div class="acts"><span class="btn secondary sm">Unclaim</span><span class="btn secondary sm">Buy</span></div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ============ 2. BUY PAGE ============ -->
+<h2 class="part">2 · The Buy page</h2>
+<p class="part-note">Tapping Buy checks today's price and opens ALL-98's Buy page over the list. One new row, <b>For</b>: the occasion, defaulting to Jennifer's next one this gift can reach in time, with a picker. Under it, when it arrives and what buying means for that occasion's round. Nothing is saved until Buy now. <span class="ac">AC-3</span><span class="ac">AC-4</span><span class="ac">AC-7</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">2a · Phone, light</p>
+  <p class="when">Christmas is the default. Back (‹ Jennifer's list) closes it; nothing was bought or saved.</p>
+  <div class="phone" id="buy">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <a class="back">‹ Jennifer's list</a>
+      <p class="title">Buy this for Jennifer?</p>
+      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Lotus Biscoff Cookie Butter, 2 pack</span><br><span class="s">Amazon · From her list</span></span><span class="p">$11.48</span></div>
+      <div class="box" style="padding:0">
+        <div class="rowbtn"><span class="k">For</span><span class="pickv">Christmas · Fri, Dec 25</span></div>
+        <div class="sub"><span><span class="ok">Arrives by Thu, Dec 3</span> · in time for Christmas</span><span>This counts as Jennifer's Christmas gift. We'll stop Christmas reminders.</span></div>
+      </div>
+      <ul class="box lines" aria-label="What it costs">
+        <li><span class="k">Price, shipping and tax</span><span class="v">$12.40</span></li>
+        <li><span class="k">GiftsAF fee<span class="info">i</span></span><span class="v">$2.74</span></li>
+        <li class="strong"><span class="k">Estimated total</span><span class="v">About $15.14</span></li>
+        <li class="strong"><span class="k">Most you'll pay</span><span class="v">$16.42</span></li>
+      </ul>
+      <div class="box" style="padding:0"><div class="rowbtn"><span class="k">Ships to</span><span>Jennifer · Columbus, OH</span></div><div class="rowbtn"><span class="k">Gift note</span><span class="add">Add</span></div></div>
+      <div class="box saved"><span class="tick">✓</span><span><b>Visa ending 4242</b><br><span class="small">Charged only when you tap Buy now.</span></span><a class="chg">Change</a></div>
+      <div class="note" role="note"><span>Each gift costs its price plus the GiftsAF fee, charged to your card.</span><span>This is a real purchase and can't be undone once placed.</span></div>
+      <a class="btn primary">Buy now · about $15.14</a>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">2b · Phone, dark</p>
+  <p class="when">Same screen in the dark theme.</p>
+  <div class="phone dk" data-copy="buy"></div>
+</div>
+<div class="state">
+  <p class="label">2c · Changing the occasion</p>
+  <p class="when">The phone's own picker (<code>NativeSelect</code>). Only occasions in the next 12 months that the gift and the round's deadline can both still make are offered. A far-off one ships now (question 5). <span class="ac">AC-4</span></p>
+  <div class="phone">
+    <div class="dim">
+      <div class="sheet">
+        <span class="grab"></span>
+        <h3>Which occasion is it for?</h3>
+        <div class="opt on"><span class="dot"></span>Christmas<span class="d">Fri, Dec 25</span></div>
+        <div class="opt"><span class="dot"></span>Birthday<span class="d">Wed, Mar 3</span></div>
+        <div class="opt"><span class="dot"></span>Mother's Day<span class="d">Sun, May 9</span></div>
+        <p class="small">The budget and emails follow the occasion. It ships now either way.</p>
+        <a class="btn primary">Done</a>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="row" style="margin-top:28px">
+<div style="flex:1 1 100%">
+  <p class="label">2d · Computer</p>
+  <p class="when" style="min-height:0">The same page in the centred 640 px column, button under the content.</p>
+  <div class="desk">
+    <div class="chrome"><i></i><i></i><i></i><span>giftsaf.com/share/…</span></div>
+    <div class="bar" style="padding:0 24px"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body" data-copy-body="buy"></div>
+  </div>
+</div>
+</div>
+
+<!-- ============ 3. WHEN IT CAN'T GO STRAIGHT THROUGH ============ -->
+<h2 class="part">3 · When it can't go straight through</h2>
+<p class="part-note">Each says why in plain words and offers the one thing to do next. Nothing in this part buys or spends beyond the price check. <span class="ac">AC-5</span><span class="ac">AC-6</span><span class="ac">AC-15</span><span class="ac">AC-17</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">3a · Over the budget</p>
+  <p class="when">A $35 gift for Christmas with a $30 budget, past the 25% allowance. The buyer chose it, so it can still be bought (question 2). <span class="ac">AC-13</span></p>
+  <div class="phone">
+    <div class="body">
+      <p class="title">Buy this for Jennifer?</p>
+      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Ceramic pour-over set</span><br><span class="s">Amazon · From her list</span></span><span class="p">$34.99</span></div>
+      <div class="box" style="padding:0"><div class="rowbtn"><span class="k">For</span><span class="pickv">Christmas · Fri, Dec 25</span></div><div class="sub"><span><span class="ok">Arrives by Thu, Dec 3</span> · in time for Christmas</span></div></div>
+      <ul class="box lines"><li><span class="k">Price, shipping and tax</span><span class="v">$37.79</span></li><li><span class="k">GiftsAF fee<span class="info">i</span></span><span class="v">$3.50</span></li><li class="strong"><span class="k">Estimated total</span><span class="v">About $41.29</span></li><li class="strong"><span class="k">Most you'll pay</span><span class="v">$45.17</span></li></ul>
+      <div class="what"><b>$11 over your $30 Christmas budget</b>The budget is what we aim for when we pick ideas; you chose this one yourself.</div>
+      <div class="note" role="note"><span>Each gift costs its price plus the GiftsAF fee, charged to your card.</span><span>This is a real purchase and can't be undone once placed.</span></div>
+      <a class="btn primary">Buy anyway · about $41.29</a>
+    </div>
+  </div>
+</div>
+
+<div class="state">
+  <p class="label">3b · The price rose before Buy now</p>
+  <p class="when">Buy now checks again. Above the "Most you'll pay" shown, nothing is bought and the new figures are shown, as on the fix page. <span class="ac">AC-7</span></p>
+  <div class="phone">
+    <div class="body">
+      <p class="title">The price went up</p>
+      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Lotus Biscoff Cookie Butter, 2 pack</span><br><span class="s">Amazon · For Christmas</span></span><span class="p">$16.99</span></div>
+      <ul class="box lines"><li class="was"><span class="k">Was about</span><span class="v">$15.14</span></li><li class="strong"><span class="k">Now about</span><span class="v">$21.27</span></li><li class="strong"><span class="k">Most you'll pay</span><span class="v">$23.16</span></li></ul>
+      <p class="small">Nothing was bought and your card wasn't charged.</p>
+      <div class="note" role="note"><span>This is a real purchase and can't be undone once placed.</span></div>
+      <a class="btn primary">Buy at about $21.27</a>
+      <a class="link">Back to Jennifer's list</a>
+    </div>
+  </div>
+</div>
+
+<div class="state">
+  <p class="label">3c · A store we can't buy from</p>
+  <p class="when">Zinc can't buy there, or a check-only store with no saved price. Same rule as rounds' "Buy it yourself" (T82). <span class="ac">AC-15</span></p>
+  <div class="phone">
+    <div class="body">
+      <p class="title">Buy this for Jennifer?</p>
+      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Hand-thrown mug</span><br><span class="s">etsy.com · From her list</span></span></div>
+      <div class="status" role="status"><b>We can't buy from this store</b>Buy it on their site, then claim it here so nobody else does.</div>
+      <a class="btn outline">Open the store's page</a>
+      <a class="btn secondary">Claim it</a>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="row" style="margin-top:28px">
+<div class="state">
+  <p class="label">3d · No occasion it can reach</p>
+  <p class="when">Jennifer has no occasions, or every one is too close for this gift's slowest delivery. <span class="ac">AC-5</span></p>
+  <div class="phone">
+    <div class="body">
+      <p class="title">Buy this for Jennifer?</p>
+      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Lotus Biscoff Cookie Butter, 2 pack</span><br><span class="s">Amazon · $12.40 today</span></span></div>
+      <div class="status" role="status"><b>Jennifer has no occasions yet</b>Add one to buy from her list. Gifts go with an occasion, so we know the budget and when it needs to arrive.</div>
+      <a class="btn outline">Add an occasion</a>
+    </div>
+  </div>
+</div>
+
+<div class="state">
+  <p class="label">3e · Her other gift needs a fix</p>
+  <p class="when">The Christmas round needs attention (a failed or held gift). Fixing that first keeps one problem at a time. <span class="ac">AC-6</span></p>
+  <div class="phone">
+    <div class="body">
+      <p class="title">Buy this for Jennifer?</p>
+      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Lotus Biscoff Cookie Butter, 2 pack</span><br><span class="s">Amazon · For Christmas</span></span></div>
+      <div class="what"><b>Fix Jennifer's other Christmas gift first</b>The scented candle couldn't be bought. Sort that out, then come back to this one.</div>
+      <a class="btn outline">Review the gift</a>
+      <a class="link">Pick another occasion</a>
+    </div>
+  </div>
+</div>
+
+<div class="state">
+  <p class="label">3f · Busy right now</p>
+  <p class="when">Someone holds the round's lease: an idea run, the daily tick or another tab. <span class="ac">AC-6</span></p>
+  <div class="phone">
+    <div class="body">
+      <p class="title">Buy this for Jennifer?</p>
+      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Lotus Biscoff Cookie Butter, 2 pack</span><br><span class="s">Amazon · For Christmas</span></span></div>
+      <div class="status" role="status"><b>We're busy with Jennifer's Christmas gift right now</b>Try again in a few minutes. Nothing was bought.</div>
+      <a class="btn outline">Try again</a>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="row" style="margin-top:28px">
+<div class="state">
+  <p class="label">3g · Already on its way</p>
+  <p class="when">Christmas already has a gift ordered, so another occasion is offered instead (question 3). <span class="ac">AC-6</span></p>
+  <div class="phone">
+    <div class="body">
+      <p class="title">Buy this for Jennifer?</p>
+      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Lotus Biscoff Cookie Butter, 2 pack</span><br><span class="s">Amazon · $12.40 today</span></span></div>
+      <div class="status" role="status"><b>Jennifer's Christmas gift is already on its way</b>Pick another occasion to buy this one now, or claim it to buy it yourself.</div>
+      <a class="btn outline">Pick another occasion</a>
+      <a class="link">Claim it instead</a>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">3h · No address</p>
+  <p class="when">No saved or shared address for Jennifer, and none for you. The link comes back to her list. <span class="ac">AC-17</span></p>
+  <div class="phone">
+    <div class="body">
+      <p class="title">Buy this for Jennifer?</p>
+      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Lotus Biscoff Cookie Butter, 2 pack</span><br><span class="s">Amazon · $12.40 today</span></span></div>
+      <div class="status" role="status"><b>Add Jennifer's address to buy this</b>We'll bring you back here after.</div>
+      <a class="btn outline">Add her address</a>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ============ 4. NOT LINKED YET ============ -->
+<h2 class="part">4 · A list that isn't linked to anyone yet</h2>
+<p class="part-note">No Buy until the list is linked to one of your people. The card above the list (today's, T78) is the way in; once linked, Buy appears as in part 1. A link decides where gifts ship, so it isn't squeezed into the middle of a purchase. <span class="ac">AC-2</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">4a · Unlinked, phone</p>
+  <p class="when">Claim and Add to my list only, exactly as today.</p>
+  <div class="phone" id="who">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <div class="box" style="display:flex;flex-direction:column;gap:8px"><b style="font-size:15px">Is this your Jenn?</b><a class="btn primary" style="align-self:flex-start">Link to Jenn</a><span class="small">Not them? <a class="add" style="color:var(--primary);text-decoration:underline">Add Jennifer to your people</a></span></div>
+      <div><p class="h">Jennifer's list</p><p class="meta2">9 gifts · 2 claimed</p></div>
+      <div class="gift"><div class="img"><svg><use href="#gift"/></svg></div><div class="in"><p class="n">Lotus Biscoff Cookie Butter, 2 pack</p><p class="pr">$11.48 · Amazon</p><span class="btn secondary sm">Claim</span><span class="ghost"><svg width="16" height="16"><use href="#plus"/></svg>Add to my list</span></div></div>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">4b · Dark</p>
+  <p class="when">Same screen in the dark theme.</p>
+  <div class="phone dk" data-copy="who"></div>
+</div>
+</div>
+
+<!-- ============ 5. AFTER BUYING ============ -->
+<h2 class="part">5 · After Buy now</h2>
+<p class="part-note">Back on the list, the gift is claimed by you, and from here it's an ordinary gift: the round's row in Gifts in progress, tracking, the fix page if it fails. <span class="ac">AC-8</span><span class="ac">AC-14</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">5a · The list</p>
+  <p class="when">One line at the top, then the card shows the claim. Others see "Claimed by Aaron"; Jennifer sees nothing.</p>
+  <div class="phone" id="after">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <div class="banner" role="status">Ordered for Jennifer's Christmas. <a>See it in Gifts in progress</a></div>
+      <div><p class="h">Jennifer's list</p><p class="meta2">9 gifts · 3 claimed</p></div>
+      <div class="gift"><div class="img"><svg><use href="#gift"/></svg></div><div class="in"><p class="n">Lotus Biscoff Cookie Butter, 2 pack</p><p class="pr">$11.48 · Amazon</p><span class="claimed">Claimed by you · Ordered</span></div></div>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">5b · Jennifer's page</p>
+  <p class="when">The round's row, as any round's (ui.md > Gifts in progress). Its page has tracking and "Mark as arrived".</p>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="tabs"><span>Get</span><b>Give</b><span class="avatar"></span></span></div>
+    <div class="body">
+      <a class="back">‹ Give</a>
+      <p class="title">Jennifer</p>
+      <p class="small">Sister · Christmas, Fri, Dec 25</p>
+      <div class="prog"><span>Christmas gift<br><span class="st">Ordered</span></span></div>
+      <div class="prog"><span>What we know<br><span class="st">8 facts</span></span></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ============ 6. EMAIL ============ -->
+<h2 class="part">6 · The "ordered" email</h2>
+<p class="part-note">Unchanged: it's the round's card-buyer "ordered" email (ALL-98), rendered here through <code>renderEmail</code> with the same parts the template uses. No new emails. <span class="ac">AC-14</span></p>
+<div class="row">
+<div class="mail"><p class="label">6a · Ordered</p><div class="meta">To <b>the buyer</b><br>Subject: <b>Jennifer's gift is ordered</b></div><iframe title="Ordered" srcdoc="<!doctype html><html><head><meta charset=&quot;utf-8&quot;><meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;></head><body style=&quot;margin:0;padding:0;background:#ffffff&quot;><div style=&quot;max-width:600px;margin:0 auto;padding:24px 20px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif&quot;><p style=&quot;margin:0 0 20px&quot;><img src=&quot;https://giftsaf.com/email-logo.png&quot; width=&quot;120&quot; height=&quot;40&quot; alt=&quot;GiftsAF&quot; style=&quot;display:block;border:0;height:40px;width:120px&quot;></p><h1 style=&quot;margin:0 0 16px;font-size:22px;line-height:1.3;color:#18181b;text-wrap:balance&quot;>Jennifer&amp;#39;s gift is ordered</h1><p style=&quot;margin:0 0 16px;font-size:16px;line-height:1.5;color:#18181b;text-wrap:pretty&quot;>We ordered the Lotus Biscoff Cookie Butter, 2 pack for Jennifer&amp;#39;s Christmas on Fri, Dec 25. It&amp;#39;s on its way to Columbus, OH.</p><div style=&quot;margin:0 0 24px;border-bottom:1px solid #e4e4e7&quot;><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>Lotus Biscoff Cookie Butter, 2 pack</div><div style=&quot;font-size:14px;color:#52525b&quot;>$12.40 · price, shipping and tax</div></div><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>GiftsAF fee</div><div style=&quot;font-size:14px;color:#52525b&quot;>$2.74</div></div><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>Charged to your card: $15.14</div></div></div><p style=&quot;margin:0 0 24px&quot;><a href=&quot;https://giftsaf.com/rounds/example&quot; style=&quot;display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;line-height:20px;padding:14px 20px;border-radius:8px&quot;>See Jennifer&amp;#39;s gift</a></p></div></body></html>"></iframe></div>
+</div>
+
+</div>
+<script>
+(function(){
+  document.querySelectorAll('[data-copy]').forEach(function(el){el.innerHTML=document.getElementById(el.getAttribute('data-copy')).innerHTML});
+  document.querySelectorAll('[data-copy-body]').forEach(function(el){
+    var src=document.getElementById(el.getAttribute('data-copy-body')).querySelector('.body');
+    el.innerHTML=src.innerHTML;
+  });
+  var root=document.documentElement,btn=document.getElementById('theme');
+  var dark=false;
+  function set(d){dark=d;root.setAttribute('data-theme',d?'dark':'light');btn.textContent=d?'Switch to light':'Switch to dark'}
+  set(false);
+  btn.addEventListener('click',function(){set(!dark)});
+})();
+</script>
+</body>
+</html>
