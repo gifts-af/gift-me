@@ -996,6 +996,7 @@ export type Database = {
           est_delivery_date: string | null;
           failed_after_close: boolean;
           failed_at: string | null;
+          failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
           final_charge_cents: number | null;
@@ -1044,6 +1045,7 @@ export type Database = {
           est_delivery_date?: string | null;
           failed_after_close?: boolean;
           failed_at?: string | null;
+          failure_code?: string | null;
           failure_type?: string | null;
           fee_cents: number;
           final_charge_cents?: number | null;
@@ -1091,6 +1093,7 @@ export type Database = {
           est_delivery_date?: string | null;
           failed_after_close?: boolean;
           failed_at?: string | null;
+          failure_code?: string | null;
           failure_type?: string | null;
           fee_cents?: number;
           final_charge_cents?: number | null;
@@ -1523,6 +1526,7 @@ export type Database = {
           est_delivery_date: string | null;
           failed_after_close: boolean;
           failed_at: string | null;
+          failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
           final_charge_cents: number | null;
@@ -1585,6 +1589,7 @@ export type Database = {
           est_delivery_date: string | null;
           failed_after_close: boolean;
           failed_at: string | null;
+          failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
           final_charge_cents: number | null;
@@ -1646,6 +1651,7 @@ export type Database = {
           est_delivery_date: string | null;
           failed_after_close: boolean;
           failed_at: string | null;
+          failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
           final_charge_cents: number | null;
@@ -2063,6 +2069,7 @@ export type Database = {
           est_delivery_date: string | null;
           failed_after_close: boolean;
           failed_at: string | null;
+          failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
           final_charge_cents: number | null;
@@ -2146,6 +2153,7 @@ export type Database = {
           est_delivery_date: string | null;
           failed_after_close: boolean;
           failed_at: string | null;
+          failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
           final_charge_cents: number | null;
@@ -2279,6 +2287,7 @@ export type Database = {
           est_delivery_date: string | null;
           failed_after_close: boolean;
           failed_at: string | null;
+          failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
           final_charge_cents: number | null;
@@ -2470,6 +2479,7 @@ export type Database = {
           est_delivery_date: string | null;
           failed_after_close: boolean;
           failed_at: string | null;
+          failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
           final_charge_cents: number | null;

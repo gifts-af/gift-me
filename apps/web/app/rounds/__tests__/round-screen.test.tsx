@@ -747,6 +747,22 @@ describe("RoundScreen: your gifts", () => {
     expect(document.body).not.toHaveTextContent(/Zinc/);
   });
 
+  it("ALL-197 AC-7: a card gift failed with a known Zinc code says why; an unknown code keeps the plain line", () => {
+    const { i, o } = ordered({ status: "failed", failureType: "failed", failureCode: "retailer_unavailable", fundingMode: "connect", canRetry: true });
+    setup(view({ ideas: [i], failedOrders: [o] }, { status: "needs_attention" }));
+    const fix = within(screen.getByRole("region", { name: "Needs a fix" }));
+    expect(fix.getByText("The store isn't taking orders through us right now · nothing was charged")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Zinc|retailer_unavailable/);
+  });
+
+  it("ALL-197 AC-7: an unknown Zinc code reads as the plain card failure", () => {
+    const { i, o } = ordered({ status: "failed", failureType: "failed", failureCode: "something_new", fundingMode: "connect", canRetry: true });
+    setup(view({ ideas: [i], failedOrders: [o] }, { status: "needs_attention" }));
+    const fix = within(screen.getByRole("region", { name: "Needs a fix" }));
+    expect(fix.getByText("The store couldn't take the order · nothing was charged")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/something_new/);
+  });
+
   it("the Ideas list drops the gifts under Your gifts and keeps the rest (owner, 2026-11-23)", () => {
     // A store cancel before ship-by keeps the round open, so the ideas are still shown.
     const { i, o } = ordered({ status: "failed", failureType: "store_cancelled" });

@@ -8,6 +8,7 @@ import { chooseBy, shortDate } from "@/lib/occasion-format";
 import { Button } from "@/components/ui/button";
 import type { FeeSheet, RoundPageIdea, RoundPageOrder } from "@/modules/concierge";
 import { money } from "@/app/people/[id]/money";
+import { CARD_CODE_TITLE } from "../../../gift-status";
 import { OverBudgetSheet } from "../../../over-budget-sheet";
 import type { RemoveOffer } from "../../../failed-gift-choices";
 import { firstName, WaysOut, type PickAgainResult, type SkipResult } from "../../../ways-out";
@@ -163,12 +164,13 @@ const FAILED_OTHER = {
 /**
  * What happened to a card order, never in Zinc wallet words: a store cancel was charged and is
  * refunded in full; any other failure charged nothing, though the bank may show a hold for a
- * while, as the failure emails say.
+ * while, as the failure emails say. A plain store failure whose Zinc code we know says why.
  */
-function cardWords(failure: string): { title: string; body: string } {
+function cardWords(failure: string, code: string | null): { title: string; body: string } {
   if (failure === "card_needed") return WHAT_HAPPENED.card_needed;
   if (failure === "store_cancelled") return { title: "The store cancelled it", body: "The whole charge is refunded to your card, fee included. Choose another gift." };
-  const words = WHAT_HAPPENED[failure] ?? FAILED_OTHER;
+  const byCode = failure === "failed" ? CARD_CODE_TITLE[code ?? ""] : undefined;
+  const words = byCode ? { title: byCode, body: "We didn't buy it." } : (WHAT_HAPPENED[failure] ?? FAILED_OTHER);
   return { title: words.title, body: `${words.body} Nothing was charged. If you see a pending hold on your card, it will drop off.` };
 }
 
@@ -211,7 +213,7 @@ type Target = {
 export function FixScreen(p: FixScreenProps) {
   const { roundId, order, idea, budgetCents, personName } = p;
   const failure = order.failureType ?? "failed";
-  const words = order.fundingMode === "connect" ? cardWords(failure) : (WHAT_HAPPENED[failure] ?? FAILED_OTHER);
+  const words = order.fundingMode === "connect" ? cardWords(failure, order.failureCode ?? null) : (WHAT_HAPPENED[failure] ?? FAILED_OTHER);
   const addressFailure = ADDRESS_FAILURES.has(failure);
 
   const [check, setCheck] = useState<CheckResult | null>(null);

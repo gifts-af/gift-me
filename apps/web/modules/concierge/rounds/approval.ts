@@ -430,6 +430,8 @@ export type RoundPageOrder = {
   title: string;
   status: string;
   failureType: string | null;
+  /** Zinc's code for why it failed (orders.failure_code); left out or null when Zinc gave none. */
+  failureCode?: string | null;
   totalCents: number | null;
   /** What Zinc refunded when the store cancelled; null otherwise or when Zinc didn't say. */
   refundCents: number | null;
@@ -705,7 +707,7 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
     db
       .from("orders")
       .select(
-        "id, idea_id, status, failure_type, resolved, funding_mode, ship_to, total_cents, refund_cents, max_price_cents, fee_cents, list_buy, est_delivery_date, placed_at, delivered_at, packages, created_at",
+        "id, idea_id, status, failure_type, failure_code, resolved, funding_mode, ship_to, total_cents, refund_cents, max_price_cents, fee_cents, list_buy, est_delivery_date, placed_at, delivered_at, packages, created_at",
       )
       .eq("round_id", roundId)
       .order("created_at")
@@ -759,6 +761,7 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
       title: idea?.title ?? "",
       status: o.status,
       failureType: o.failure_type,
+      failureCode: o.failure_code,
       resolved: o.resolved,
       totalCents: o.total_cents,
       refundCents: o.refund_cents,

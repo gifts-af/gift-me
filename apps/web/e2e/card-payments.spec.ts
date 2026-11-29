@@ -408,6 +408,16 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
   await expect(page.getByText("Most you'll pay")).toBeVisible();
   await fitsAndShoot(page, "5c-fix-store-failed-checked");
 
+  // The same failure with Zinc's code saved: a known code says why (ALL-197 AC-7).
+  await rest(`orders?id=eq.${storeFailed}`, { method: "PATCH", body: { failure_code: "retailer_unavailable" } });
+  await page.goto(`/rounds/${plain.roundId}`);
+  await expect(page.getByText("The store isn't taking orders through us right now · nothing was charged")).toBeVisible();
+  await fitsAndShoot(page, "5d-round-retailer-unavailable");
+  await page.goto(`/rounds/${plain.roundId}/fix/${storeFailed}`);
+  await expect(page.getByRole("heading", { name: "The store isn't taking orders through us right now" })).toBeVisible();
+  await expect(page.getByText(/Zinc|retailer_unavailable/)).toHaveCount(0);
+  await fitsAndShoot(page, "5e-fix-retailer-unavailable");
+
   // 3a: no card.
   await page.goto("/settings/paying");
   await page.getByRole("button", { name: "Remove card" }).click();
