@@ -85,6 +85,10 @@ describe("share link image", () => {
     expect(textOf(await draw("Sam Lee"))).toContain("Sam Lee’swish list5 wishes");
   });
 
+  it("gives a name ending in s only an apostrophe", async () => {
+    expect(textOf(await draw("Kyle Hayes"))).toContain("Kyle Hayes’wish list");
+  });
+
   it.each([
     [false, false],
     [true, true],
