@@ -72,6 +72,7 @@ const ERRORS: Record<BuyError, Words> = {
   not_current: { title: "Already sorted out", body: "This gift was replaced or fixed already. Nothing more was bought." },
   price_changed: { title: "The price changed again", body: "Nothing was bought. Check today's price again." },
   once: { title: "The price went up again", body: "Nothing was bought. Pick another idea." },
+  retried: { title: "Already tried again", body: "Nothing was bought. Pick another idea." },
   unavailable: { title: "We can't get today's price", body: "Nothing was bought. Pick another idea." },
   zinc_off: { title: "Buying isn't switched on here", body: "Nothing was bought." },
   no_card: { title: "Add a card first", body: "Nothing was bought. Add a card, then tap Buy again. Adding a card doesn't buy anything." },

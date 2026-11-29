@@ -882,4 +882,135 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
       expect((await pg.query("select goods_cents from concierge.gift_ideas where id = $1", [r.ideaIds[0]])).rows[0].goods_cents).toBe(2259);
     });
   });
+
+  // ─── a card gift the store couldn't take ──────────────────────────────────
+
+  /** Approved by card, then the store couldn't take it: failure_type 'failed'. */
+  async function storeFailed(userId: string, r: Round, goods: number): Promise<string> {
+    await pg.query("update concierge.gift_ideas set goods_cents = $2 where id = $1", [r.ideaIds[0], goods]);
+    const F = await todaysFees();
+    expect(await approveAndBuy({ userId, roundId: r.roundId, ideaIds: [r.ideaIds[0]], shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
+    return failHeld(r);
+  }
+  async function failHeld(r: Round): Promise<string> {
+    const held = (await pg.query("select id from concierge.orders where round_id = $1 and status = 'held'", [r.roundId])).rows[0].id as string;
+    await pg.query("select concierge.fail_order($1, 'failed')", [held]);
+    expect((await pg.query("select failure_type from concierge.orders where id = $1", [held])).rows[0].failure_type).toBe("failed");
+    return held;
+  }
+  async function withRetries(n: string | null, run: () => Promise<void>) {
+    const was = (await pg.query("select value from concierge.app_settings where key = 'store_failure_retries_per_gift'")).rows[0]?.value;
+    if (n === null) await pg.query("delete from concierge.app_settings where key = 'store_failure_retries_per_gift'");
+    else await pg.query("update concierge.app_settings set value = $1 where key = 'store_failure_retries_per_gift'", [n]);
+    try {
+      await run();
+    } finally {
+      await pg.query(
+        `insert into concierge.app_settings (key, value) values ('store_failure_retries_per_gift', $1)
+         on conflict (key) do update set value = excluded.value`,
+        [was ?? "1"],
+      );
+    }
+  }
+
+  it("AC-2, AC-4: a card gift the store couldn't take is tried again at today's price, as a new order with a new idempotency key", async () => {
+    await withCards(async () => {
+      const userId = await cardBuyer();
+      const r = await newRound(userId, { totals: [2359] });
+      const F = await todaysFees();
+      const failed = await storeFailed(userId, r, 2259);
+
+      zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
+      const goods = totalAt(5000) - 100;
+      expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toEqual({ oldCents: chargeCents(2259, F), newCents: chargeCents(goods, F), byCard: true });
+      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0] };
+      // "Most you'll pay" is sent and checked, as on any card buy.
+      expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) - 1 }, deps())).toEqual({ ok: false, error: "price_changed", neverMoreThanCents: most(goods, F) });
+      expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
+
+      const rows = (await pg.query("select id, idempotency_key, status, resolved, max_charge_cents from concierge.orders where round_id = $1 order by created_at", [r.roundId])).rows;
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({ id: failed, status: "failed", resolved: true });
+      expect(rows[1]).toMatchObject({ status: "held", resolved: false, max_charge_cents: most(goods, F) });
+      expect(rows[1].idempotency_key).not.toBe(rows[0].idempotency_key);
+      // The idea's saved price follows today's.
+      expect((await pg.query("select goods_cents from concierge.gift_ideas where id = $1", [r.ideaIds[0]])).rows[0].goods_cents).toBe(goods);
+      // A second tap while the retry is live buys nothing more.
+      expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) }, deps())).toEqual({ ok: false, error: "not_current" });
+    });
+  });
+
+  it("AC-3: once the retry fails too, the gift can't be tried a third time, and nothing is looked up", async () => {
+    await withCards(async () => {
+      const userId = await cardBuyer();
+      const r = await newRound(userId, { totals: [2359] });
+      const F = await todaysFees();
+      const failed = await storeFailed(userId, r, 2259);
+      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0] };
+      zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
+      const goods = totalAt(5000) - 100;
+      expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
+      const again = await failHeld(r);
+
+      zinc.calls = [];
+      expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: again }, deps())).toBe("retried");
+      expect(await replaceFailedOrder({ ...input, failedOrderId: again, shownMaxCents: most(goods, F) }, deps())).toEqual({ ok: false, error: "retried" });
+      expect(offerCalls()).toEqual([]);
+      expect(await orders(r.roundId)).toHaveLength(2);
+
+      // The limit is the setting's: at 2, a second retry goes through.
+      await withRetries("2", async () => {
+        expect(await replaceFailedOrder({ ...input, failedOrderId: again, shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
+      });
+    });
+  });
+
+  it("AC-3: the database refuses a retry past the limit even when asked directly", async () => {
+    await withCards(async () => {
+      const userId = await cardBuyer();
+      const r = await newRound(userId, { totals: [2359] });
+      const F = await todaysFees();
+      const failed = await storeFailed(userId, r, 2259);
+      await withRetries("0", async () => {
+        const lock = (await pg.query("select locked_until::text as locked_until from concierge.claim_round_now($1, now())", [r.roundId])).rows[0].locked_until;
+        const order = { idea_id: r.ideaIds[0], max_price_cents: 2500, margin_cents: F.marginCents, zinc_fee_cents: F.zincFeeCents, card_fee_bps: F.cardFeeBps, card_fee_fixed_cents: F.cardFeeFixedCents, ship_to: "recipient", address_source: "own", address: {} };
+        await expect(pg.query("select * from concierge.replace_failed_order($1, $2, $3, $4, $5)", [r.roundId, userId, lock, failed, order])).rejects.toThrow(
+          "replace_failed_order: retried",
+        );
+      });
+      expect(await orders(r.roundId)).toHaveLength(1);
+    });
+  });
+
+  it("AC-3: with the setting at 0 or missing, nothing is tried again", async () => {
+    await withCards(async () => {
+      const userId = await cardBuyer();
+      const r = await newRound(userId, { totals: [2359] });
+      const F = await todaysFees();
+      const failed = await storeFailed(userId, r, 2259);
+      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownMaxCents: most(2259, F) };
+      await withRetries("0", async () => {
+        expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toBe("retried");
+        expect(await replaceFailedOrder(input, deps())).toEqual({ ok: false, error: "retried" });
+      });
+      await withRetries(null, async () => {
+        await expect(replaceFailedOrder(input, deps())).rejects.toThrow(/store_failure_retries_per_gift/);
+      });
+      expect(await orders(r.roundId)).toHaveLength(1);
+    });
+  });
+
+  it("a wallet gift the store couldn't take isn't tried again: only another gift", async () => {
+    const userId = await newUser();
+    const r = await newRound(userId, { totals: [3000, 2000] });
+    const [failed] = await boughtAndFailed(userId, r, { 0: "zinc_error" });
+    expect((await orders(r.roundId))[0]).toMatchObject({ status: "failed", failure_type: "failed" });
+    expect(await replaceFailedOrder({ userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0] }, deps())).toEqual({ ok: false, error: "replaced" });
+    expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toBe("not_allowed");
+    // Nor once the account pays by card: the order itself was a wallet order.
+    await pg.query("update concierge.accounts set funding_mode = 'connect' where user_id = $1", [userId]);
+    expect(await replaceFailedOrder({ userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0] }, deps())).toEqual({ ok: false, error: "replaced" });
+    expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toBe("not_allowed");
+    expect(await orders(r.roundId)).toHaveLength(1);
+  });
 });

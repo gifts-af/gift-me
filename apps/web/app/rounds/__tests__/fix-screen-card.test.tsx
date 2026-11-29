@@ -178,3 +178,40 @@ describe("FixScreen for a card that couldn't be charged", () => {
     expect(screen.getByText("No card was saved. Nothing was bought.")).toBeInTheDocument();
   });
 });
+
+describe("FixScreen for a card gift the store couldn't take", () => {
+  const failed = (o: Partial<RoundPageOrder> = {}) => ({ order: order({ failureType: "failed", fundingMode: "connect", canRetry: true, ...o }) });
+
+  it("AC-1: says nothing was charged, and never mentions Zinc", () => {
+    setup({}, failed());
+    expect(screen.getByRole("heading", { name: "The store couldn't take the order" })).toBeInTheDocument();
+    expect(screen.getByText(/Nothing was charged\. If you see a pending hold on your card, it will drop off\./)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Zinc/);
+  });
+
+  it("AC-2: Try this gift again checks today's price on a tap, then sends Most you'll pay for the same gift", async () => {
+    const { checkPriceAction, replaceAction } = setup({}, failed(), { check: { ok: true, oldCents: 2564, newCents: 2600, maxCents: 2840 } });
+    expect(checkPriceAction).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
+    expect(checkPriceAction).toHaveBeenCalledWith("r1", "o1");
+    expect(screen.getByText("Most you'll pay").parentElement).toHaveTextContent("$28.40");
+    // The next-best gift is still there as the other way.
+    expect(screen.getByRole("button", { name: "Buy this instead" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try this gift again · about $26" }));
+    const form = replaceAction.mock.calls[0][2];
+    expect(form.get("ideaId")).toBe("i1");
+    expect(form.get("shownMaxCents")).toBe("2840");
+  });
+
+  it("AC-3: once it was tried again, only the other ways out remain", () => {
+    setup({}, failed({ canRetry: false }));
+    expect(screen.queryByRole("button", { name: /Try this gift again|Check today's price/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Buy this instead" })).toBeInTheDocument();
+  });
+
+  it("AC-1: a store cancel by card says the charge is refunded to the card", () => {
+    setup({}, failed({ failureType: "store_cancelled", canRetry: false }));
+    expect(screen.getByText(/The whole charge is refunded to your card, fee included\./)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Zinc/);
+  });
+});

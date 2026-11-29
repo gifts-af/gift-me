@@ -644,6 +644,8 @@ update concierge.app_settings set value = '0' where key = 'zinc_ordering_enabled
 
 3. The customer is emailed automatically on the next tick ("ordered", or "we couldn't buy it" when the round has already closed).
 
+A card order settled as `failed` gets **Try this gift again** on its fix page (below), which buys the same gift once more with one tap. So settle it as failed only when Zinc has no order at all.
+
 ### Alerts (events with `alert: true`)
 
 | Event | What it means | What to do |
@@ -937,6 +939,8 @@ Spec and plan: [design/plans/ALL-29-approval.md](plans/ALL-29-approval.md). Deci
 None of these is an alert. Rejected-then-regenerated rounds show up as `ideas.run_started` on the next tick.
 
 **Turning it off:** `zinc_ordering_enabled` = 0 stops all buying (the pages still open and say so); `round_engine_enabled` = 0 stops new rounds and emails; `idea_engine_enabled` = 0 stops idea runs, list lookups included; `restore_rejected_ideas_enabled` = 0 stops rejected ideas coming back (the no-ideas email goes instead; ideas already back stay on offer); or roll back in Vercel. The fix page's **Check today's price** (a paid lookup on the app's key) is off wherever buying is off: `zinc_ordering_enabled` = 0 stops it, and so does Zinc not being set up in that environment (`ZINC_ENV`, `ZINC_API_BASE` or `ZINC_WALLET_URL` missing). Either way it looks nothing up and says "Buying is switched off right now, so we didn't check the price." (`zinc_off`). It also refuses, with no lookup, once the round no longer needs attention, is closed, or reaches its ship-by day (`not_open`). The migration only adds things and tightens guards, so the old code runs on it (E7).
+
+**Trying a failed card gift again (ALL-197).** When the store couldn't take a card order (`failure_type` `failed`, which is also what an unknown Zinc code becomes), its fix page offers **Try this gift again**: the same gift through `replace_failed_order`, with today's price checked on a tap and "Most you'll pay" sent back, as for a card that couldn't be charged. It works as a new order with its own idempotency key and shows up as `order.replaced` with the same `idea_id`. Each gift may be tried again `store_failure_retries_per_gift` times (1); after that only another gift or Skip remain, and a forced attempt is refused as `retried`. Set it to 0 to turn trying again off; `connect_enabled` = 0 stops it with every other card buy. A Zinc problem on our own account (a card or payment-method code on the app's Zinc account) also ends as `failed`, so the buyer may spend their one retry on it while the owner is alerted. The round screen and fix page tell a card buyer that nothing was charged, and never mention a Zinc wallet.
 
 **Unused until a later contract migration:** the database function `reapprove_order` (replaced by `replace_failed_order`, T81) and the `excluded_products` helper (replaced by `concierge.order_is_given` and `excluded_offers`). Both stay so a Vercel rollback still works.
 

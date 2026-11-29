@@ -137,6 +137,8 @@ export type FailedOrderRow = {
   status: string;
   failure_type: string | null;
   resolved: boolean;
+  /** "connect" when paid by card. */
+  funding_mode: string;
   ship_to: string;
   address_source: AddressSource | null;
   address_owner_id: string | null;
@@ -147,7 +149,7 @@ export type FailedOrderRow = {
 export async function readOrder(deps: DbDeps, orderId: string): Promise<FailedOrderRow | null> {
   const { data, error } = await concierge(deps)
     .from("orders")
-    .select("id, round_id, user_id, idea_id, status, failure_type, resolved, ship_to, address_source, address_owner_id, gift_message")
+    .select("id, round_id, user_id, idea_id, status, failure_type, resolved, funding_mode, ship_to, address_source, address_owner_id, gift_message")
     .eq("id", orderId)
     .maybeSingle();
   if (error) fail("Loading the order failed", error);
