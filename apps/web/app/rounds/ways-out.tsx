@@ -1,5 +1,6 @@
 "use client";
 
+import { possessive } from "@gifts-af/core";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -66,7 +67,7 @@ function occasionWord(occasionKind: string | null): string | null {
 
 /** "Nora's birthday", "Nora's Christmas", or "their gift" when it can't say. */
 export function occasionPhrase(personName: string | null, occasionKind: string | null): string {
-  return `${personName ? `${personName}'s` : "their"} ${occasionWord(occasionKind) ?? "gift"}`;
+  return `${personName ? `${possessive(personName)}` : "their"} ${occasionWord(occasionKind) ?? "gift"}`;
 }
 
 /**
@@ -86,7 +87,7 @@ const STAYS_BUYABLE = new Set(["address_withdrawn", "address_rejected", "card_ne
 /** "Pick a different gift"'s helper line. */
 export function pickHelper(giftTitle: string, personName: string | null, failureType: string | null): string {
   const gone = STAYS_BUYABLE.has(failureType ?? "") ? "" : " (it can't be bought again this time)";
-  return `Drops the ${giftTitle}${gone} and lets you choose from ${personName ? `${personName}'s` : "their"} other ideas, or ask for new ones.`;
+  return `Drops the ${giftTitle}${gone} and lets you choose from ${personName ? `${possessive(personName)}` : "their"} other ideas, or ask for new ones.`;
 }
 
 export function WaysOut({

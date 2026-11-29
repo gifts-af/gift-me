@@ -1,4 +1,4 @@
-import { CAPTURE_READ_OFF, captureReadNotice, factLine } from "@gifts-af/core";
+import { CAPTURE_READ_OFF, captureReadNotice, factLine, possessive } from "@gifts-af/core";
 import { config } from "../lib/config";
 import type { Extraction } from "../lib/upload";
 import { SuccessBanner } from "./SuccessBanner";
@@ -34,10 +34,10 @@ export function Learned({
       {busy || extraction === null ? null : extraction.status === "pending" && !paidFeatures ? (
         <p role="note" className="note">
           <b>Not read yet</b>
-          {CAPTURE_READ_OFF} The page is kept on {name}'s profile.
+          {CAPTURE_READ_OFF} The page is kept on {possessive(name)} profile.
         </p>
       ) : extraction.status === "pending" ? (
-        <p className="m-0 text-sm">We'll read it shortly. What we learn shows on {name}'s profile.</p>
+        <p className="m-0 text-sm">We'll read it shortly. What we learn shows on {possessive(name)} profile.</p>
       ) : extraction.status === "failed" ? (
         <>
           <div className="flex items-center justify-between gap-2 text-sm">
@@ -51,7 +51,7 @@ export function Learned({
           </p>
         </>
       ) : facts.length === 0 ? (
-        <p className="m-0 text-sm">Nothing new to learn from this page. It's kept on {name}'s profile.</p>
+        <p className="m-0 text-sm">Nothing new to learn from this page. It's kept on {possessive(name)} profile.</p>
       ) : (
         <section className="flex flex-col gap-1.5" aria-labelledby="learned-heading">
           <h2 id="learned-heading" className="m-0 text-[15px] font-semibold">
@@ -71,7 +71,7 @@ export function Learned({
       )}
       <div className="flex gap-2.5">
         <a className="btn-primary flex-1" href={`${config.appOrigin}/people/${personId}/know`} target="_blank" rel="noreferrer">
-          See {name}'s profile
+          See {possessive(name)} profile
         </a>
         <button className="btn-outline flex-1" type="button" onClick={onAnother} disabled={busy}>
           Capture another

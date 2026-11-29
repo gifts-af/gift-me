@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { classifyTotal, goodsCapCents, overBudgetLimitCents, type FeeInputs } from "@gifts-af/core";
+import { classifyTotal, goodsCapCents, overBudgetLimitCents, type FeeInputs, possessive } from "@gifts-af/core";
 import { IdeaPhoto } from "@/components/idea-photo";
 import { chooseBy, shortDate } from "@/lib/occasion-format";
 import { Button } from "@/components/ui/button";
@@ -553,7 +553,7 @@ export function FixScreen(p: FixScreenProps) {
               href={personAddressHref(p.personId, p.returnPath)}
               className={linkCls}
             >
-              {`Add ${personName}'s address`}
+              {`Add ${possessive(personName)} address`}
             </Link>
           )}
           {p.recipient.kind === "own" &&
@@ -565,7 +565,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "recipient" },
               },
-              `Ship to ${personName}'s address in ${place(p.recipient)} · buy for about ${money(idea.totalCents)}`,
+              `Ship to ${possessive(personName)} address in ${place(p.recipient)} · buy for about ${money(idea.totalCents)}`,
               "outline",
             )}
           {other ? (

@@ -1,5 +1,6 @@
 "use client";
 
+import { possessive } from "@gifts-af/core";
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -89,7 +90,7 @@ function SignedOut({
   season: string | null;
 }) {
   const next = `next=${encodeURIComponent(`/share/${token}`)}`;
-  const whose = displayName ? `${displayName}'s` : "this";
+  const whose = displayName ? `${possessive(displayName)}` : "this";
   return (
     <>
       {season ? (

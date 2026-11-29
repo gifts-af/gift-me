@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { possessive } from "@gifts-af/core";
 import { expect, test, type Page } from "@playwright/test";
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
@@ -51,7 +52,7 @@ test("add a list's owner from their link, open their list from their page, and r
 
   // 1. The share link: whose list it is, and the add card (AC-1, AC-6).
   await page.goto(sharePath);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${name}'s list`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${possessive(name)} list`);
   await card(page).getByRole("link", { name: `Add ${name} to your people` }).click();
 
   // 2. The form starts with their name; the relationship is asked as usual (AC-7).
@@ -71,7 +72,7 @@ test("add a list's owner from their link, open their list from their page, and r
   // 4. Their list is the same screen as the share link, with Remove (AC-5).
   await theirList.click();
   await expect(page).toHaveURL(new RegExp(`${sharePath}$`));
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${name}'s list`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${possessive(name)} list`);
   await expect(page.getByRole("button", { name: "Claim Wool socks" })).toBeVisible();
   await expect(card(page)).toContainText(`${name} is in your people`);
   await expect(card(page).getByRole("link", { name })).toHaveAttribute("href", new URL(personUrl).pathname);
@@ -104,7 +105,7 @@ test("the owner opening their own link sees their list title and no card", async
 test("a signed-out visitor sees sign-up and sign-in, which both return to the list (AC-2)", async ({ page }) => {
   const { name, sharePath } = await ownerWithList();
   await page.goto(sharePath);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${name}'s list`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${possessive(name)} list`);
   const next = `next=${encodeURIComponent(sharePath)}`;
   await expect(card(page).getByRole("link", { name: `Add ${name} to your people` })).toHaveAttribute("href", `/auth/sign-up?${next}`);
   await expect(card(page).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", `/auth/login?${next}`);

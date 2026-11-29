@@ -225,7 +225,7 @@ describe("SharedList", () => {
     });
 
     it.each([
-      ["James", "James's list"],
+      ["James", "James' list"],
       ["O'Neil", "O'Neil's list"],
     ])("handles apostrophes for %s", (name, expected) => {
       render(<SharedList token="t" list={{ ...base, title: "My list", ownerName: name, linkedPerson: null }} />);

@@ -22,6 +22,7 @@ import {
   type CalendarDate,
   type OccasionKind,
   type OccasionRule,
+  possessive,
 } from "@gifts-af/core";
 import { storeName } from "@gifts-af/core/store-page/link";
 import { z } from "zod";
@@ -352,8 +353,8 @@ export function refusalOfBuy(message: string): ListBuyError | null {
 
 /** What the Buy page says for a refusal. `name`: the person's name; `occasion`: the one picked. */
 export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasion: OccasionKind | null }): string {
-  const gift = `${o.name}'s ${o.occasion ? `${occasionWord(o.occasion)} ` : ""}gift`;
-  const other = `${o.name}'s other ${o.occasion ? `${occasionWord(o.occasion)} ` : ""}gift`;
+  const gift = `${possessive(o.name)} ${o.occasion ? `${occasionWord(o.occasion)} ` : ""}gift`;
+  const other = `${possessive(o.name)} other ${o.occasion ? `${occasionWord(o.occasion)} ` : ""}gift`;
   switch (r.error) {
     case "off":
       return "Buying from lists is switched off right now.";
@@ -374,11 +375,11 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
     case "no_occasion":
       return r.noOccasion === "none"
         ? `${o.name} has no occasions yet. Add one to buy from this list.`
-        : `This can't arrive in time for any of ${o.name}'s occasions.`;
+        : `This can't arrive in time for any of ${possessive(o.name)} occasions.`;
     case "no_address":
-      return `Add ${o.name}'s address to buy this.`;
+      return `Add ${possessive(o.name)} address to buy this.`;
     case "needs_confirmation":
-      return `This is over ${o.name}'s budget. Tap Buy anyway to buy it.`;
+      return `This is over ${possessive(o.name)} budget. Tap Buy anyway to buy it.`;
     case "gift_message_too_long":
       return "That gift note is too long.";
     case "busy":
@@ -402,7 +403,7 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
     case "already_bought":
       return "You've already bought this.";
     case "changed":
-      return `This gift changed on ${o.name}'s list. Here's the new one.`;
+      return `This gift changed on ${possessive(o.name)} list. Here's the new one.`;
     case "price_changed":
       return "The price changed. Here's today's.";
     case "not_yours":

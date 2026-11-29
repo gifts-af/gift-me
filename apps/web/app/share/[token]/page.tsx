@@ -1,3 +1,4 @@
+import { possessive } from "@gifts-af/core";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -25,7 +26,7 @@ export async function generateMetadata({ params }: PageProps<"/share/[token]">):
   const { token } = await params;
   const preview = await getSharePreview(token);
   if (!preview?.ownerName) return { title: APP_NAME, robots: ROBOTS };
-  const title = `${preview.ownerName}'s wish list on ${APP_NAME}`;
+  const title = `${possessive(preview.ownerName)} wish list on ${APP_NAME}`;
   return { title, openGraph: { title, siteName: APP_NAME, type: "website" }, twitter: { title }, robots: ROBOTS };
 }
 

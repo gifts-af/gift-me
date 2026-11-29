@@ -1,6 +1,7 @@
 // The things a one-time email link can do (ALL-23). Each action brings its own
 // words for the confirm page and the result page, and the work it does once the
 // owner presses confirm. Real actions (ALL-28 and later) add entries here.
+import { possessive } from "@gifts-af/core";
 import type { Extract } from "@/lib/ai/extract";
 import { errorFields, logEvent } from "@/lib/log";
 import { processCapture } from "../capture/extract";
@@ -267,7 +268,7 @@ export const ACTIONS: Record<ActionName, Action> = {
       if (!name) return ACTIONS.file_note.confirm;
       return {
         title: `File this note to ${name}?`,
-        body: `We'll add it to ${name}'s page and read it for gift ideas.`,
+        body: `We'll add it to ${possessive(name)} page and read it for gift ideas.`,
         button: "File it",
       };
     },

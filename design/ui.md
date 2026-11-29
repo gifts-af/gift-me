@@ -107,6 +107,10 @@ Every action that spends real money says so, right next to the action and always
 
 Bad news is told with care. The email says sorry plainly ("We're sorry", "Sorry for the hold-up"), says what it means for the buyer, says what was or wasn't charged, and ends with "What happens next". Any good news, like another gift on its way, gets its own line. When it isn't our doing (nobody chose a gift), there's no apology, but it still says what happens next. When several things go wrong in one round at once, they go in one summary email with a row and a link for each, not one email each.
 
+## Names ending in "s" (Jim, 2026-11-29)
+
+A name that ends in "s" takes only an apostrophe: "Kyle Hayes' list", not "Kyle Hayes's list". Every screen and email builds a name's possessive with `possessive()` from `packages/core`, so never write `${name}'s` by hand.
+
 ## Phone and computer
 
 One responsive website, designed phone-first and installable to the home screen (ALL-20). No separate app.

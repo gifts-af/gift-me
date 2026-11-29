@@ -1,4 +1,4 @@
-import { RATING_LABELS, RATINGS, type Rating } from "@gifts-af/core";
+import { RATING_LABELS, RATINGS, type Rating, possessive } from "@gifts-af/core";
 import { APP_NAME } from "@/lib/brand";
 import { renderEmail } from "@/lib/email-layout";
 import { FEE_AT_COST, FEE_PAYS_FOR } from "@/lib/fee-wording";
@@ -281,31 +281,31 @@ const PRICES_NOTE = "Prices include shipping and tax.";
 
 // Bad news is told with an apology, what it means for the buyer, what was charged, and what
 // happens next (owner, 2026-11-08, ALL-116).
-const NEXT_TIME = (name: string) => `You can still pick something up yourself. We'll be in touch before ${name}'s next occasion.`;
+const NEXT_TIME = (name: string) => `You can still pick something up yourself. We'll be in touch before ${possessive(name)} next occasion.`;
 
 function skippedEmail(d: TemplateData["skipped"], links: TemplateLinks["skipped"]): RenderedEmail {
   if (d.held) {
     return {
-      subject: `Sorry, we couldn't buy ${d.personName}'s gift in time`,
+      subject: `Sorry, we couldn't buy ${possessive(d.personName)} gift in time`,
       ...renderEmail({
-        heading: `We're sorry, ${d.personName}'s gift couldn't be bought in time`,
+        heading: `We're sorry, ${possessive(d.personName)} gift couldn't be bought in time`,
         paragraphs: [
-          `We're sorry. The gift you chose for ${d.personName}'s ${d.occasion} on ${d.dateText} couldn't be bought in time, so we didn't buy it and you haven't been charged.`,
+          `We're sorry. The gift you chose for ${possessive(d.personName)} ${d.occasion} on ${d.dateText} couldn't be bought in time, so we didn't buy it and you haven't been charged.`,
         ],
-        button: { label: `Open ${d.personName}'s page`, url: links.open },
+        button: { label: `Open ${possessive(d.personName)} page`, url: links.open },
         footer: `What happens next: ${NEXT_TIME(d.personName)}`,
       }),
     };
   }
   // Not bad news on our side: nobody chose a gift. Plain, never blaming.
   return {
-    subject: `No gift for ${d.personName}'s ${d.occasion} this time`,
+    subject: `No gift for ${possessive(d.personName)} ${d.occasion} this time`,
     ...renderEmail({
-      heading: `No gift for ${d.personName}'s ${d.occasion} this time`,
+      heading: `No gift for ${possessive(d.personName)} ${d.occasion} this time`,
       paragraphs: [
-        `No gift was chosen for ${d.personName}'s ${d.occasion} on ${d.dateText}, so we didn't buy anything and you haven't been charged.`,
+        `No gift was chosen for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, so we didn't buy anything and you haven't been charged.`,
       ],
-      button: { label: `Open ${d.personName}'s page`, url: links.open },
+      button: { label: `Open ${possessive(d.personName)} page`, url: links.open },
       footer: `What happens next: ${NEXT_TIME(d.personName)}`,
     }),
   };
@@ -342,7 +342,7 @@ const theirDay = (occasion: string) => (/^[a-z]/.test(occasion) ? `their ${occas
 const daysLateText = (n: number) => `${countWord(n)} ${n === 1 ? "day" : "days"} late`;
 
 function newsRow(i: NewsItem): { title: string; detail: string; link?: { label: string; url: string } } {
-  const forDay = `For ${i.personName}'s ${i.occasion} on ${i.dateText}.`;
+  const forDay = `For ${possessive(i.personName)} ${i.occasion} on ${i.dateText}.`;
   switch (i.kind) {
     case "late":
       return {
@@ -441,7 +441,7 @@ const IDEAS_PAUSED = "Gift ideas and reminders are paused until you add a card."
 /** A card order that ended card_needed (owner, 2026-11-25): saving a card never buys anything, only Buy again. */
 function cardNeededEmail(d: TemplateData["needs_attention"], c: { saved: boolean; paused: boolean }, links: TemplateLinks["needs_attention"]): RenderedEmail {
   const { saved } = c;
-  const title = `Sorry, we couldn't buy ${d.personName}'s gift yet`;
+  const title = `Sorry, we couldn't buy ${possessive(d.personName)} gift yet`;
   return {
     subject: title,
     ...renderEmail({
@@ -500,15 +500,15 @@ export const TEMPLATES: {
     const plainLinks = (questions: ReturnType<typeof questionsLink>) =>
       [funding.topUp, questions].filter((l): l is { label: string; url: string } => l !== undefined);
     const late = d.late
-      ? [`${d.personName}'s ${d.occasion} is close, so we've kept only gifts that can still arrive in time.`]
+      ? [`${possessive(d.personName)} ${d.occasion} is close, so we've kept only gifts that can still arrive in time.`]
       : [];
     if (d.mode === "auto_buy") {
       return {
-        subject: `We'll buy ${d.personName}'s gift on ${d.autoBuyDate}`,
+        subject: `We'll buy ${possessive(d.personName)} gift on ${d.autoBuyDate}`,
         ...renderEmail({
           heading: `Auto-buy is on for ${d.personName}`,
           paragraphs: [
-            `${d.personName}'s ${d.occasion} is ${d.dateText}. On ${d.autoBuyDate} we'll buy ${d.autoBuyIdea} and ship it to ${d.personName}, unless you choose something else first.`,
+            `${possessive(d.personName)} ${d.occasion} is ${d.dateText}. On ${d.autoBuyDate} we'll buy ${d.autoBuyIdea} and ship it to ${d.personName}, unless you choose something else first.`,
             ...late,
           ],
           rows: rowsOf(d.ideas),
@@ -525,13 +525,13 @@ export const TEMPLATES: {
     const what = d.allFromList ? `${n === 1 ? "gift" : "gifts"} from their list` : n === 1 ? "gift idea" : "gift ideas";
     return {
       subject: d.restored
-        ? `${d.personName}'s ${d.occasion}: your earlier ideas are still here`
-        : `${d.personName}'s ${d.occasion}: ${n} ${what}`,
+        ? `${possessive(d.personName)} ${d.occasion}: your earlier ideas are still here`
+        : `${possessive(d.personName)} ${d.occasion}: ${n} ${what}`,
       ...renderEmail({
-        heading: `${d.personName}'s ${d.occasion} is coming up`,
+        heading: `${possessive(d.personName)} ${d.occasion} is coming up`,
         paragraphs: [
           ...(d.restored ? [RESTORED_LINE[d.restored]] : []),
-          `${d.personName}'s ${d.occasion} is ${d.dateText}. These gifts can still arrive in time.`,
+          `${possessive(d.personName)} ${d.occasion} is ${d.dateText}. These gifts can still arrive in time.`,
           ...late,
         ],
         rows: rowsOf(d.ideas, links),
@@ -544,11 +544,11 @@ export const TEMPLATES: {
   },
 
   reminder: (d, links) => ({
-    subject: `Reminder: ${d.personName}'s ${d.occasion} is ${d.dateText}`,
+    subject: `Reminder: ${possessive(d.personName)} ${d.occasion} is ${d.dateText}`,
     ...renderEmail({
       heading: `Still time to pick a gift for ${d.personName}`,
       paragraphs: [
-        `${d.personName}'s ${d.occasion} is ${d.dateText} and you haven't chosen a gift yet.`,
+        `${possessive(d.personName)} ${d.occasion} is ${d.dateText} and you haven't chosen a gift yet.`,
         "Pick one and we'll take care of the rest.",
       ],
       rows: rowsOf(d.ideas, links),
@@ -559,11 +559,11 @@ export const TEMPLATES: {
   }),
 
   final_notice: (d, links) => ({
-    subject: `Last chance: ${d.personName}'s ${d.occasion} gift`,
+    subject: `Last chance: ${possessive(d.personName)} ${d.occasion} gift`,
     ...renderEmail({
       heading: `Last chance to choose a gift for ${d.personName}`,
       paragraphs: [
-        `${d.personName}'s ${d.occasion} is ${d.dateText}. Choose a gift by ${d.orderByText} so it arrives in time.`,
+        `${possessive(d.personName)} ${d.occasion} is ${d.dateText}. Choose a gift by ${d.orderByText} so it arrives in time.`,
         "Choose one now so it gets there.",
       ],
       rows: rowsOf(d.ideas, links),
@@ -573,11 +573,11 @@ export const TEMPLATES: {
   }),
 
   needs_attention: (d, links) => d.cardNeeded ? cardNeededEmail(d, d.cardNeeded, links) : ({
-    subject: `Sorry, there's a problem with ${d.personName}'s gift`,
+    subject: `Sorry, there's a problem with ${possessive(d.personName)} gift`,
     ...renderEmail({
-      heading: `Sorry, there's a problem with ${d.personName}'s gift`,
+      heading: `Sorry, there's a problem with ${possessive(d.personName)} gift`,
       paragraphs: [
-        `We're sorry. We couldn't finish the gift for ${d.personName}'s ${d.occasion} on ${d.dateText}: ${d.reason}`,
+        `We're sorry. We couldn't finish the gift for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}: ${d.reason}`,
         ...holdDrops(d),
         ...alsoOrderedLines(d),
       ],
@@ -590,11 +590,11 @@ export const TEMPLATES: {
 
   // One occasion's gifts, or one email for several (the caller orders them).
   reaction_prompt: (d, links) => {
-    const gifts = d.rounds.flatMap((r) => r.gifts.map((g) => ({ title: g.title, whose: `${r.personName}'s ${r.occasion}, ${r.dateText}` })));
+    const gifts = d.rounds.flatMap((r) => r.gifts.map((g) => ({ title: g.title, whose: `${possessive(r.personName)} ${r.occasion}, ${r.dateText}` })));
     const one = d.rounds.length === 1 ? d.rounds[0] : null;
     const noun = gifts.length === 1 ? "gift" : "gifts";
     const subject = one ? `How did ${one.personName} like the ${noun}?` : "How did your gifts go over?";
-    const which = one ? `the ${noun} for ${one.personName}'s ${one.occasion} on ${one.dateText}` : "these gifts";
+    const which = one ? `the ${noun} for ${possessive(one.personName)} ${one.occasion} on ${one.dateText}` : "these gifts";
     return {
       subject,
       ...renderEmail({
@@ -611,14 +611,14 @@ export const TEMPLATES: {
   },
 
   needs_address: (d, links) => ({
-    subject: `We need ${d.personName}'s address`,
+    subject: `We need ${possessive(d.personName)} address`,
     ...renderEmail({
-      heading: `Where should we send ${d.personName}'s gift?`,
+      heading: `Where should we send ${possessive(d.personName)} gift?`,
       paragraphs: [
-        `${d.personName}'s ${d.occasion} is ${d.dateText}, and we don't have an address for them yet.`,
+        `${possessive(d.personName)} ${d.occasion} is ${d.dateText}, and we don't have an address for them yet.`,
         "Add one so the gift can arrive in time.",
         ...(d.reminder
-          ? [`A reminder: we still need ${d.personName}'s address to find gifts that arrive by ${d.dateText}.`]
+          ? [`A reminder: we still need ${possessive(d.personName)} address to find gifts that arrive by ${d.dateText}.`]
           : []),
       ],
       button: { label: "Add an address", url: links.addAddress },
@@ -628,14 +628,14 @@ export const TEMPLATES: {
   skipped: (d, links) =>
     d.partial
       ? {
-          subject: `Sorry, we couldn't buy all of ${d.personName}'s gifts in time`,
+          subject: `Sorry, we couldn't buy all of ${possessive(d.personName)} gifts in time`,
           ...renderEmail({
-            heading: `Sorry, we had to cancel ${d.partial.cancelled.length > 1 ? "some" : "one"} of ${d.personName}'s gifts`,
+            heading: `Sorry, we had to cancel ${d.partial.cancelled.length > 1 ? "some" : "one"} of ${possessive(d.personName)} gifts`,
             paragraphs: [
-              `We're sorry. We couldn't buy ${giftList(d.partial.cancelled)} for ${d.personName}'s ${d.occasion} in time, so we cancelled ${itOrThem(d.partial.cancelled)}. You haven't been charged for ${itOrThem(d.partial.cancelled)}.`,
+              `We're sorry. We couldn't buy ${giftList(d.partial.cancelled)} for ${possessive(d.personName)} ${d.occasion} in time, so we cancelled ${itOrThem(d.partial.cancelled)}. You haven't been charged for ${itOrThem(d.partial.cancelled)}.`,
               ...onItsWayLine(d.partial.onItsWay, "The good news: "),
             ],
-            button: { label: d.partial.coming ? `See ${d.personName}'s gift` : `Open ${d.personName}'s page`, url: links.open },
+            button: { label: d.partial.coming ? `See ${possessive(d.personName)} gift` : `Open ${possessive(d.personName)} page`, url: links.open },
             footer: `What happens next: you can still pick something up yourself in ${d.partial.cancelled.length > 1 ? "their" : "its"} place.`,
           }),
         }
@@ -647,12 +647,12 @@ export const TEMPLATES: {
     const end = holdEnd(links.cancel, `Topping up means we'll buy the gift: its price plus Zinc's ${d.feeText} fee.`);
     return {
       subject: d.still && d.shortText
-        ? `You're still ${d.shortText} short for ${d.personName}'s gift`
-        : `Sorry, ${d.personName}'s gift is waiting on your Zinc balance`,
+        ? `You're still ${d.shortText} short for ${possessive(d.personName)} gift`
+        : `Sorry, ${possessive(d.personName)} gift is waiting on your Zinc balance`,
       ...renderEmail({
-        heading: `Sorry, we couldn't buy ${d.personName}'s gift yet`,
+        heading: `Sorry, we couldn't buy ${possessive(d.personName)} gift yet`,
         paragraphs: [
-          `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${d.personName}'s ${d.occasion} on ${d.dateText}, and there isn't enough in your Zinc balance to buy ${itOrThem(d.giftTitles)} yet. You haven't been charged.` +
+          `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, and there isn't enough in your Zinc balance to buy ${itOrThem(d.giftTitles)} yet. You haven't been charged.` +
             (d.placedTitle ? ` The ${d.placedTitle} is on its way.` : ""),
           `Zinc needs ${d.neededText} (the gift with room for a small price change, plus Zinc's ${d.feeText} fee).` +
             (d.haveText && d.shortText ? ` You have ${d.haveText}, so you're ${d.still ? "still " : ""}${d.shortText} short.` : ""),
@@ -671,11 +671,11 @@ export const TEMPLATES: {
     // A card buyer's setup hold only ever means the phone is missing (begin_placing): the card is saved.
     if (d.card) {
       return {
-        subject: `Add your phone number to buy ${d.personName}'s gift`,
+        subject: `Add your phone number to buy ${possessive(d.personName)} gift`,
         ...renderEmail({
-          heading: `Sorry, we couldn't buy ${d.personName}'s gift yet`,
+          heading: `Sorry, we couldn't buy ${possessive(d.personName)} gift yet`,
           paragraphs: [
-            `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${d.personName}'s ${d.occasion} on ${d.dateText}, but we don't have your phone number, so we couldn't buy ${itOrThem(d.giftTitles)}. You haven't been charged.`,
+            `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, but we don't have your phone number, so we couldn't buy ${itOrThem(d.giftTitles)}. You haven't been charged.`,
             "Stores need a phone number for delivery. Add yours and we'll buy it.",
           ],
           button: { label: "Add your phone number", url: links.setup },
@@ -685,11 +685,11 @@ export const TEMPLATES: {
       };
     }
     return {
-      subject: `Finish setting up payment to send ${d.personName}'s gift`,
+      subject: `Finish setting up payment to send ${possessive(d.personName)} gift`,
       ...renderEmail({
-        heading: `Sorry, we couldn't buy ${d.personName}'s gift yet`,
+        heading: `Sorry, we couldn't buy ${possessive(d.personName)} gift yet`,
         paragraphs: [
-          `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${d.personName}'s ${d.occasion} on ${d.dateText}, but payment isn't set up yet, so we couldn't buy ${itOrThem(d.giftTitles)}. You haven't been charged.`,
+          `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, but payment isn't set up yet, so we couldn't buy ${itOrThem(d.giftTitles)}. You haven't been charged.`,
           `What happens next: gifts are paid from your own Zinc balance. Connect Zinc and add your phone in Settings. It takes about a minute, and once it's connected and funded, we'll buy ${itOrThem(d.giftTitles)}.`,
         ],
         button: { label: "Finish setup", url: links.setup },
@@ -702,11 +702,11 @@ export const TEMPLATES: {
   hold_address: (d, links) => {
     const end = holdEnd(links.cancel, costOnceSorted(d.feeText, d.card));
     return {
-      subject: `Sorry, ${d.personName}'s gift needs an address`,
+      subject: `Sorry, ${possessive(d.personName)} gift needs an address`,
       ...renderEmail({
-        heading: `Sorry, ${d.personName}'s gift needs an address`,
+        heading: `Sorry, ${possessive(d.personName)} gift needs an address`,
         paragraphs: [
-          `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${d.personName}'s ${d.occasion} on ${d.dateText}, but we don't have an address we can ship to, so we haven't bought ${itOrThem(d.giftTitles)} yet. You haven't been charged.`,
+          `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, but we don't have an address we can ship to, so we haven't bought ${itOrThem(d.giftTitles)} yet. You haven't been charged.`,
           "What happens next: add or fix the address and we'll send the gift straight away. There's nothing else to do.",
         ],
         button: { label: "Fix the address", url: links.addAddress },
@@ -719,14 +719,14 @@ export const TEMPLATES: {
   hold_trouble: (d, links) => {
     const end = holdEnd(links.cancel, costOnceSorted(d.feeText, d.card));
     return {
-      subject: `Sorry, we're having trouble ordering ${d.personName}'s gift`,
+      subject: `Sorry, we're having trouble ordering ${possessive(d.personName)} gift`,
       ...renderEmail({
-        heading: `Sorry, we're still trying to order ${d.personName}'s gift`,
+        heading: `Sorry, we're still trying to order ${possessive(d.personName)} gift`,
         paragraphs: [
-          `We're sorry for the wait. Our ordering service has been having trouble since you chose ${giftList(d.giftTitles)} for ${d.personName}'s ${d.occasion} on ${d.dateText}. You haven't been charged.`,
+          `We're sorry for the wait. Our ordering service has been having trouble since you chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}. You haven't been charged.`,
           "What happens next: we'll keep trying and email you as soon as it's placed. If you'd rather not wait, you can cancel it or choose another gift.",
         ],
-        button: { label: `Open ${d.personName}'s page`, url: links.open },
+        button: { label: `Open ${possessive(d.personName)} page`, url: links.open },
         tip: end.tip,
         link: end.cancel,
       }),
@@ -734,23 +734,23 @@ export const TEMPLATES: {
   },
 
   hold_unconfirmed: (d, links) => ({
-    subject: `We're confirming ${d.personName}'s gift with the store`,
+    subject: `We're confirming ${possessive(d.personName)} gift with the store`,
     ...renderEmail({
-      heading: `Confirming ${d.personName}'s gift`,
+      heading: `Confirming ${possessive(d.personName)} gift`,
       paragraphs: [
-        `Sorry for the wait. We sent the order for ${giftList(d.giftTitles)} for ${d.personName}'s ${d.occasion} on ${d.dateText}, but haven't had confirmation from the store yet.`,
+        `Sorry for the wait. We sent the order for ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, but haven't had confirmation from the store yet.`,
         "What happens next: we're checking on it now, and we'll email you as soon as we know. You won't be charged twice.",
       ],
-      button: { label: `Open ${d.personName}'s page`, url: links.open },
+      button: { label: `Open ${possessive(d.personName)} page`, url: links.open },
     }),
   }),
 
   price_up: (d, links) => ({
-    subject: `Sorry, the price of ${d.personName}'s gift went up`,
+    subject: `Sorry, the price of ${possessive(d.personName)} gift went up`,
     ...renderEmail({
-      heading: `Sorry, ${d.personName}'s gift went up in price`,
+      heading: `Sorry, ${possessive(d.personName)} gift went up in price`,
       paragraphs: [
-        `We're sorry. The price of the ${d.giftTitle} for ${d.personName}'s ${d.occasion} on ${d.dateText} went up more than you allowed for, so we didn't buy it and you haven't been charged for it.`,
+        `We're sorry. The price of the ${d.giftTitle} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText} went up more than you allowed for, so we didn't buy it and you haven't been charged for it.`,
         ...holdDrops(d),
         ...alsoOrderedLines(d),
       ],
@@ -760,11 +760,11 @@ export const TEMPLATES: {
   }),
 
   out_of_stock: (d, links) => ({
-    subject: `Sorry, ${d.personName}'s gift is out of stock`,
+    subject: `Sorry, ${possessive(d.personName)} gift is out of stock`,
     ...renderEmail({
-      heading: `Sorry, ${d.personName}'s gift is out of stock`,
+      heading: `Sorry, ${possessive(d.personName)} gift is out of stock`,
       paragraphs: [
-        `We're sorry. The store ran out of the ${d.giftTitle} for ${d.personName}'s ${d.occasion} on ${d.dateText}, so we didn't buy it and you haven't been charged for it.`,
+        `We're sorry. The store ran out of the ${d.giftTitle} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, so we didn't buy it and you haven't been charged for it.`,
         ...holdDrops(d),
         ...alsoOrderedLines(d),
       ],
@@ -774,11 +774,11 @@ export const TEMPLATES: {
   }),
 
   too_late: (d, links) => ({
-    subject: `Sorry, ${d.personName}'s gift can't arrive in time`,
+    subject: `Sorry, ${possessive(d.personName)} gift can't arrive in time`,
     ...renderEmail({
-      heading: `Sorry, ${d.personName}'s gift can't arrive in time`,
+      heading: `Sorry, ${possessive(d.personName)} gift can't arrive in time`,
       paragraphs: [
-        `We're sorry. The ${d.giftTitle} wouldn't arrive in time for ${d.personName}'s ${d.occasion} on ${d.dateText} anymore, so we didn't buy it and you haven't been charged for it.`,
+        `We're sorry. The ${d.giftTitle} wouldn't arrive in time for ${possessive(d.personName)} ${d.occasion} on ${d.dateText} anymore, so we didn't buy it and you haven't been charged for it.`,
         ...holdDrops(d),
         ...alsoOrderedLines(d),
       ],
@@ -788,24 +788,24 @@ export const TEMPLATES: {
   }),
 
   missed_on_us: (d, links) => ({
-    subject: `We're sorry, we couldn't send ${d.personName}'s gift in time`,
+    subject: `We're sorry, we couldn't send ${possessive(d.personName)} gift in time`,
     ...renderEmail({
-      heading: `We're sorry, we couldn't send ${d.personName}'s gift in time`,
+      heading: `We're sorry, we couldn't send ${possessive(d.personName)} gift in time`,
       paragraphs: [
-        `You chose ${giftList(d.giftTitles)} for ${d.personName}'s ${d.occasion} on ${d.dateText}. A problem on our side stopped us placing the order before it was too late to arrive.`,
+        `You chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}. A problem on our side stopped us placing the order before it was too late to arrive.`,
         "That's on us, and we're sorry. Nothing was bought and you haven't been charged.",
       ],
-      button: { label: `Open ${d.personName}'s page`, url: links.open },
+      button: { label: `Open ${possessive(d.personName)} page`, url: links.open },
       footer: `What happens next: we're looking into what went wrong. ${NEXT_TIME(d.personName)}`,
     }),
   }),
 
   ordered: (d, links) => ({
-    subject: `${d.personName}'s gift is ordered`,
+    subject: `${possessive(d.personName)} gift is ordered`,
     ...renderEmail({
-      heading: `${d.personName}'s gift is ordered`,
+      heading: `${possessive(d.personName)} gift is ordered`,
       paragraphs: [
-        `We ordered the ${d.giftTitle} for ${d.personName}'s ${d.occasion} on ${d.dateText}.` +
+        `We ordered the ${d.giftTitle} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}.` +
           (d.cityText ? ` It's on its way to ${d.cityText}.` : " It's on its way."),
       ],
       ...(d.charge
@@ -817,7 +817,7 @@ export const TEMPLATES: {
             ],
           }
         : {}),
-      button: { label: `See ${d.personName}'s gift`, url: links.open },
+      button: { label: `See ${possessive(d.personName)} gift`, url: links.open },
       // Only a card buyer pays our fee, so only they are told what it is.
       ...(d.charge ? { tip: `${FEE_AT_COST} ${FEE_PAYS_FOR}` } : {}),
     }),
@@ -827,20 +827,20 @@ export const TEMPLATES: {
   failed_late: (d, links) => {
     const several = d.failed.length > 1;
     const one = d.failed[0];
-    const what = several ? `${d.failed.length} of ${d.personName}'s ${d.occasion} gifts` : `${d.personName}'s gift`;
+    const what = several ? `${d.failed.length} of ${possessive(d.personName)} ${d.occasion} gifts` : `${possessive(d.personName)} gift`;
     return {
       subject: `We're sorry, we couldn't buy ${what}`,
       ...renderEmail({
         heading: `We're sorry, we couldn't buy ${what}`,
         paragraphs: [
           several
-            ? `We know you were counting on these for ${d.personName}'s ${d.occasion} on ${d.dateText}, and we're sorry they didn't work out. You haven't been charged for them.`
-            : `We know you were counting on the ${one.title} for ${d.personName}'s ${d.occasion} on ${d.dateText}, and we're sorry it didn't work out. ${one.detail ?? "The store couldn't place the order."} You haven't been charged for it.`,
+            ? `We know you were counting on these for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, and we're sorry they didn't work out. You haven't been charged for them.`
+            : `We know you were counting on the ${one.title} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, and we're sorry it didn't work out. ${one.detail ?? "The store couldn't place the order."} You haven't been charged for it.`,
           ...holdDrops(d),
           ...onItsWayLine(d.onItsWay),
         ],
         rows: several ? d.failed.map((f) => ({ title: f.title, ...(f.detail ? { detail: f.detail } : {}) })) : undefined,
-        button: { label: d.personRemoved ? `Open ${APP_NAME}` : `Open ${d.personName}'s page`, url: links.open },
+        button: { label: d.personRemoved ? `Open ${APP_NAME}` : `Open ${possessive(d.personName)} page`, url: links.open },
         footer: d.dateChanged
           ? DATE_CHANGED
           : d.closedEarly
@@ -855,11 +855,11 @@ export const TEMPLATES: {
     if (d.gifts.length === 1) {
       const [g] = d.gifts;
       return {
-        subject: `Sorry, the store cancelled ${d.personName}'s gift`,
+        subject: `Sorry, the store cancelled ${possessive(d.personName)} gift`,
         ...renderEmail({
-          heading: `Sorry, the store cancelled ${d.personName}'s gift`,
+          heading: `Sorry, the store cancelled ${possessive(d.personName)} gift`,
           paragraphs: [
-            `We're sorry. ${g.store ?? "The store"} cancelled the ${g.title} for ${d.personName}'s ${d.occasion} on ${d.dateText}.`,
+            `We're sorry. ${g.store ?? "The store"} cancelled the ${g.title} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}.`,
             refund(g),
             ...(d.dateChanged ? [] : ["It's too late for us to ship another gift in time."]),
           ],
@@ -869,35 +869,35 @@ export const TEMPLATES: {
                 { title: "Get something locally for the day", detail: "A card, flowers or something from a shop nearby." },
                 { title: "Or send something a little late", detail: "Order it yourself from any store." },
               ],
-          footer: d.dateChanged ? DATE_CHANGED : `What happens next: nothing more is bought for this ${d.occasion}, and we'll start on ${d.personName}'s next occasion as usual.`,
+          footer: d.dateChanged ? DATE_CHANGED : `What happens next: nothing more is bought for this ${d.occasion}, and we'll start on ${possessive(d.personName)} next occasion as usual.`,
         }),
       };
     }
-    const what = `${d.gifts.length} of ${d.personName}'s gifts`;
+    const what = `${d.gifts.length} of ${possessive(d.personName)} gifts`;
     return {
       subject: `Sorry, the store cancelled ${what}`,
       ...renderEmail({
         heading: `Sorry, the store cancelled ${what}`,
         paragraphs: [
-          `We're sorry. The store cancelled these gifts for ${d.personName}'s ${d.occasion} on ${d.dateText}.`,
+          `We're sorry. The store cancelled these gifts for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}.`,
           ...(d.dateChanged
             ? []
             : ["It's too late for us to ship other gifts in time. You can get something locally for the day, or order something yourself from any store and send it a little late."]),
         ],
         rows: d.gifts.map((g) => ({ title: g.title, detail: `${g.store ?? "The store"} cancelled it. ${refund(g)}` })),
-        footer: d.dateChanged ? DATE_CHANGED : `What happens next: nothing more is bought for this ${d.occasion}, and we'll start on ${d.personName}'s next occasion as usual.`,
+        footer: d.dateChanged ? DATE_CHANGED : `What happens next: nothing more is bought for this ${d.occasion}, and we'll start on ${possessive(d.personName)} next occasion as usual.`,
       }),
     };
   },
 
   gift_late: (d, links) => {
-    const title = `${d.personName}'s gift may ${d.again ? "be late again" : `arrive after ${theirDay(d.occasion)}`}`;
+    const title = `${possessive(d.personName)} gift may ${d.again ? "be late again" : `arrive after ${theirDay(d.occasion)}`}`;
     return {
       subject: title,
       ...renderEmail({
         heading: title,
         paragraphs: [
-          `${d.again ? "We're sorry, this changed again." : "We're sorry."} The ${d.giftTitle} for ${d.personName}'s ${d.occasion} on ${d.dateText} is now expected ${d.expectedText}, ${daysLateText(d.daysLate)}.`,
+          `${d.again ? "We're sorry, this changed again." : "We're sorry."} The ${d.giftTitle} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText} is now expected ${d.expectedText}, ${daysLateText(d.daysLate)}.`,
           "It's already on its way, so it can't be cancelled.",
         ],
         rows: [
@@ -911,29 +911,29 @@ export const TEMPLATES: {
   },
 
   gift_on_time: (d, links) => {
-    const title = `Good news: ${d.personName}'s gift is back on time`;
+    const title = `Good news: ${possessive(d.personName)} gift is back on time`;
     return {
       subject: title,
       ...renderEmail({
         heading: title,
         paragraphs: [
-          `The ${d.giftTitle} is now expected ${d.expectedText}, in time for ${d.personName}'s ${d.occasion} on ${d.dateText}.`,
+          `The ${d.giftTitle} is now expected ${d.expectedText}, in time for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}.`,
           "There's nothing you need to do.",
         ],
-        link: { label: `See ${d.personName}'s gift`, url: links.open },
+        link: { label: `See ${possessive(d.personName)} gift`, url: links.open },
       }),
     };
   },
 
   delivered: (d, links) => {
-    const title = `${d.personName}'s gift was delivered`;
+    const title = `${possessive(d.personName)} gift was delivered`;
     return {
       subject: title,
       ...renderEmail({
         heading: title,
-        paragraphs: [`Everything you chose for ${d.personName}'s ${d.occasion} on ${d.dateText} has arrived.`],
+        paragraphs: [`Everything you chose for ${possessive(d.personName)} ${d.occasion} on ${d.dateText} has arrived.`],
         rows: d.gifts.map((g) => ({ title: g.title, detail: g.deliveredText ? `Delivered ${g.deliveredText}` : "Delivered" })),
-        link: { label: `See ${d.personName}'s gift`, url: links.open },
+        link: { label: `See ${possessive(d.personName)} gift`, url: links.open },
         footer: "What happens next: after the occasion we'll ask how they liked it.",
       }),
     };
@@ -967,19 +967,19 @@ export const TEMPLATES: {
     const others = n - refunded;
     const title =
       refunded === 0
-        ? `Sorry, ${n} of ${d.personName}'s ${d.occasion} gifts couldn't be bought`
+        ? `Sorry, ${n} of ${possessive(d.personName)} ${d.occasion} gifts couldn't be bought`
         : refunded === n
-          ? `Sorry, the store cancelled ${n} of ${d.personName}'s ${d.occasion} gifts`
-          : `Sorry, ${n} of ${d.personName}'s ${d.occasion} gifts need another choice`;
+          ? `Sorry, the store cancelled ${n} of ${possessive(d.personName)} ${d.occasion} gifts`
+          : `Sorry, ${n} of ${possessive(d.personName)} ${d.occasion} gifts need another choice`;
     const lead =
       refunded === 0
-        ? `We're sorry. We tried to order ${d.tried} gifts for ${d.personName}'s ${d.occasion} on ${d.dateText}, and ` +
+        ? `We're sorry. We tried to order ${d.tried} gifts for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, and ` +
           (n >= d.tried ? `${d.tried === 2 ? "neither" : "none"} of them went through.` : `${n} of them didn't go through.`) +
           ` You haven't been charged for ${n === 2 ? "either" : "them"}.`
         : refunded === n
-          ? `We're sorry. The store cancelled ${n} of the gifts we ordered for ${d.personName}'s ${d.occasion} on ${d.dateText}. ` +
+          ? `We're sorry. The store cancelled ${n} of the gifts we ordered for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}. ` +
             (d.card ? "The whole charge for them is refunded to your card, fee included." : "The money for them is back in your Zinc wallet.")
-          : `We're sorry. Of the gifts we tried for ${d.personName}'s ${d.occasion} on ${d.dateText}, the store cancelled ${refunded} and ${others} didn't go through. ` +
+          : `We're sorry. Of the gifts we tried for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, the store cancelled ${refunded} and ${others} didn't go through. ` +
             (d.card
               ? `The whole charge for the cancelled ${refunded === 1 ? "gift" : "gifts"} is refunded to your card, fee included, and you haven't been charged for the ${others === 1 ? "other" : "others"}.`
               : `The money for the cancelled ${refunded === 1 ? "gift" : "gifts"} is back in your Zinc wallet, and you haven't been charged for the ${others === 1 ? "other" : "others"}.`);
@@ -991,7 +991,7 @@ export const TEMPLATES: {
         // and refunded), nor a refused card (no hold was made).
         paragraphs: [lead, ...(d.pendingHold ? [HOLD_DROPS] : []), ...(d.ideasPaused ? [IDEAS_PAUSED] : []), ...alsoOrderedLines(d)],
         rows: d.failed.map((f) => ({ title: f.title, detail: f.detail })),
-        button: { label: `See ${d.personName}'s gift`, url: links.open },
+        button: { label: `See ${possessive(d.personName)} gift`, url: links.open },
         link: d.failed.filter((f) => f.action).map((f) => ({ label: f.action as string, url: f.url })),
         footer: `What happens next: there's still time to put this right. ${d.working?.length ? elseBought(d) : "Nothing else is bought until you choose."} Choose by ${d.orderByText} so it arrives in time. If you don't, we'll close this round then and let you know.`,
       }),

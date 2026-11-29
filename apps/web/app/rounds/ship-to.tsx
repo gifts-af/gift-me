@@ -1,6 +1,6 @@
 "use client";
 
-import { checkAddress, type AddressField } from "@gifts-af/core";
+import { checkAddress, type AddressField, possessive } from "@gifts-af/core";
 import { AddressForm, type AddressValues } from "@/components/address/address-form";
 
 // Where a gift ships, on the confirm and fix pages (ALL-29 AC-10, AC-15a; ALL-41 "Where it goes";
@@ -69,7 +69,7 @@ export function OtherAddressForm({
             onChange={(e) => onSaveToPerson(e.target.checked)}
             className="size-5 flex-none accent-primary"
           />
-          {`Save as ${personName}'s address`}
+          {`Save as ${possessive(personName)} address`}
         </label>
       )}
       <AddressForm
