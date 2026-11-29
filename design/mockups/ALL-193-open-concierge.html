@@ -110,6 +110,26 @@ h2.part{font-size:19px;margin:40px 0 4px}
 .flow table{border-collapse:collapse;width:100%;font-size:14px}
 .flow td,.flow th{border-top:1px solid var(--border);padding:8px 6px;text-align:left;vertical-align:top}
 .flow th{color:var(--doc);font-weight:600}
+.sheet{background:var(--card);border-radius:18px 18px 0 0;padding:18px 16px 22px;display:flex;flex-direction:column;gap:10px}
+.sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--outline);align-self:center}
+.sheet h3{margin:0;font-size:19px;display:flex;justify-content:space-between}
+.pill{display:inline-block;font:600 12px system-ui;border-radius:999px;padding:2px 10px;background:var(--accent);color:var(--accent-foreground);align-self:flex-start}
+.parts{width:100%;border-collapse:collapse;font-size:15px}
+.parts td{padding:8px 0;border-top:1px solid var(--border);vertical-align:top}
+.parts td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:8px}
+.parts .why{display:block;font-size:13px;color:var(--muted-foreground)}
+.parts tr.tot td{font-weight:700}
+.price h3{margin:0;font-size:22px;font-weight:800;letter-spacing:-.01em;text-wrap:balance}
+.price p{margin:0;font-size:15px;color:var(--muted-foreground);text-wrap:pretty}
+.price ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:15px}
+.price li{display:flex;gap:8px}
+.price li:before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--primary);margin-top:7px}
+.mail{width:420px;max-width:100%}
+.meta{background:var(--card);border:1px solid var(--frame);border-bottom:0;border-radius:12px 12px 0 0;padding:10px 14px;font-size:13px;color:var(--doc)}
+.meta b{color:var(--foreground)}
+.mail iframe{display:block;width:100%;height:520px;border:1px solid var(--frame);border-radius:0 0 12px 12px;background:#fff}
+.terms h4{margin:8px 0 0;font-size:16px}
+.terms p{margin:0;font-size:14px;color:var(--muted-foreground);text-wrap:pretty}
 @media (max-width:700px){.desk .cols{grid-template-columns:1fr;padding:20px 16px}}
 </style>
 </head>
@@ -412,6 +432,99 @@ h2.part{font-size:19px;margin:40px 0 4px}
       <p class="sec">People</p>
       <div class="pp"><span class="init">J</span><span><span class="t">Jennifer</span><br><span class="s">Christmas, Fri, Dec 25 · Her own list</span></span></div>
       <a class="btn outline">Add someone you buy for</a>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ============ 6. PRICING ============ -->
+<h2 class="part">6 · How the fee is explained: at cost, shared by everyone</h2>
+<p class="part-note">The owner's wording (2026-11-29), with no "yet" and no promise about the future. A short version where the fee is shown (the Buy page's (i) breakdown, the "ordered" email) and a longer one on the home page, the tour and the terms page. The running share is an estimate, so it's labelled as one. <span class="ac">AC-21</span><span class="ac">AC-22</span><span class="ac">AC-23</span><span class="ac">AC-24</span></p>
+
+<div class="row">
+<div class="state">
+  <p class="label">6a · The (i) breakdown</p>
+  <p class="when">ALL-98's sheet with the new pill and closing line. "We don't make money on the fee yet" is gone.</p>
+  <div class="phone" id="fee">
+    <div class="dim" style="padding:60px 0 0">
+      <div class="sheet">
+        <span class="grab"></span>
+        <h3><span>GiftsAF fee</span><span>$3.05</span></h3>
+        <span class="pill">At cost, shared by everyone</span>
+        <table class="parts">
+          <tr><td>Ordering<span class="why">placing it with the store</span></td><td>$1.00</td></tr>
+          <tr><td>AI suggestions<span class="why">finding ideas, including ones nobody picked</span></td><td>$0.65</td></tr>
+          <tr><td>Running GiftsAF<span class="why">website and email, our estimate shared across gifts</span></td><td>$0.35</td></tr>
+          <tr><td>Card fee<span class="why">what the card company charges: 2.9% + 30¢ of $25.64</span></td><td>$1.05</td></tr>
+          <tr class="tot"><td>GiftsAF fee</td><td>$3.05</td></tr>
+        </table>
+        <p class="small">Every penny of this fee pays for what your gift costs to run: placing the order, the AI ideas, the site and email, and the card company. We add nothing on top.</p>
+        <a class="btn outline">Close</a>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">6b · Dark</p>
+  <p class="when">Same sheet in the dark theme.</p>
+  <div class="phone dk" data-copy="fee"></div>
+</div>
+<div class="state">
+  <p class="label">6c · Home page pricing, phone</p>
+  <p class="when">A section under the concierge's buttons; the tour's last screen and the terms page use the same words.</p>
+  <div class="phone" id="pricing">
+    <div class="body price">
+      <h3>You pay the gift, plus what it costs us. That's it.</h3>
+      <p>GiftsAF has no markup or subscription, and we don't earn a commission on your gifts.</p>
+      <p>Each gift carries a small fee that passes our real costs straight through:</p>
+      <ul><li>the store order</li><li>the AI that finds ideas, including the ones nobody picks</li><li>keeping the site and emails running</li><li>the card company's cut</li></ul>
+      <p>Every gift's fee breakdown shows those lines. We all share the cost of keeping GiftsAF going, so it stays cheap for everyone.</p>
+      <a class="btn secondary">Get started free</a>
+    </div>
+  </div>
+</div>
+</div>
+
+<div class="row" style="margin-top:28px">
+<div style="flex:1 1 560px;max-width:1000px">
+  <p class="label">6d · Home page pricing, computer</p>
+  <p class="when" style="min-height:0">Words on the left, a sample breakdown on the right (a picture, not a button).</p>
+  <div class="desk">
+    <div class="chrome"><i></i><i></i><i></i><span>giftsaf.com</span></div>
+    <div class="cols">
+      <div class="price" style="display:flex;flex-direction:column;gap:12px">
+        <h3 style="font-size:30px">You pay the gift, plus what it costs us. That's it.</h3>
+        <p>GiftsAF has no markup or subscription, and we don't earn a commission on your gifts. Each gift carries a small fee that passes our real costs straight through: the store order, the AI that finds ideas (including the ones nobody picks), keeping the site and emails running, and the card company's cut.</p>
+        <p>Every gift's fee breakdown shows those lines. We all share the cost of keeping GiftsAF going, so it stays cheap for everyone.</p>
+      </div>
+      <div class="preview" aria-label="Picture of a fee breakdown">
+        <b>A $22.59 gift</b>
+        <div class="r"><span>Ordering</span><b>$1.00</b></div>
+        <div class="r"><span>AI suggestions</span><b>$0.65</b></div>
+        <div class="r"><span>Running GiftsAF (estimate)</span><b>$0.35</b></div>
+        <div class="r"><span>Card fee</span><b>$1.05</b></div>
+        <span class="small">GiftsAF fee $3.05 · you pay about $25.64</span>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="mail"><p class="label">6e · "Ordered" email, card buyer</p><p class="when" style="min-height:0">ALL-98's email with the short version as the shell's small grey line. Rendered through <code>renderEmail</code>. <span class="ac">AC-22</span></p><div class="meta">To <b>the buyer</b><br>Subject: <b>Jimmy's gift is ordered</b></div><iframe title="Ordered" srcdoc="<!doctype html><html><head><meta charset=&quot;utf-8&quot;><meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;></head><body style=&quot;margin:0;padding:0;background:#ffffff&quot;><div style=&quot;max-width:600px;margin:0 auto;padding:24px 20px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif&quot;><p style=&quot;margin:0 0 20px&quot;><img src=&quot;https://giftsaf.com/email-logo.png&quot; width=&quot;120&quot; height=&quot;40&quot; alt=&quot;GiftsAF&quot; style=&quot;display:block;border:0;height:40px;width:120px&quot;></p><h1 style=&quot;margin:0 0 16px;font-size:22px;line-height:1.3;color:#18181b;text-wrap:balance&quot;>Jimmy&amp;#39;s gift is ordered</h1><p style=&quot;margin:0 0 16px;font-size:16px;line-height:1.5;color:#18181b;text-wrap:pretty&quot;>We ordered the Mouse pad for Jimmy&amp;#39;s birthday on Mar 14. It&amp;#39;s on its way to Austin, TX.</p><div style=&quot;margin:0 0 24px;border-bottom:1px solid #e4e4e7&quot;><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>Mouse pad</div><div style=&quot;font-size:14px;color:#52525b&quot;>$22.59 · price, shipping and tax</div></div><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>GiftsAF fee</div><div style=&quot;font-size:14px;color:#52525b&quot;>$3.05</div></div><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>Charged to your card: $25.64</div></div></div><p style=&quot;margin:0 0 24px&quot;><a href=&quot;https://giftsaf.com/rounds/example&quot; style=&quot;display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;line-height:20px;padding:14px 20px;border-radius:8px&quot;>See Jimmy&amp;#39;s gift</a></p><p style=&quot;margin:0 0 16px;font-size:14px;line-height:1.5;color:#52525b;text-wrap:pretty&quot;>At cost, shared by everyone. Every penny of this fee pays for what your gift costs to run: placing the order, the AI ideas, the site and email, and the card company. We add nothing on top.</p></div></body></html>"></iframe></div>
+</div>
+
+<div class="row" style="margin-top:28px">
+<div class="state">
+  <p class="label">6f · The terms page</p>
+  <p class="when">Plain and standard, in the privacy page's style; the owner reads it before it goes live. Outline only. <span class="ac">AC-24</span></p>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<svg><use href="#tag"/></svg></span><span class="sun" aria-label="Theme">☀</span></div>
+    <div class="body terms">
+      <p class="title">Terms</p>
+      <p>The short version: you approve every gift, we never charge more than "Most you'll pay", and the fee is at cost.</p>
+      <h4>What GiftsAF does</h4><p>Lists you share, and a concierge that suggests gifts and buys the ones you approve.</p>
+      <h4>Buying and charges</h4><p>We charge your saved card only when you tap Buy now. Each charge is one gift plus the GiftsAF fee.</p>
+      <h4>The fee</h4><p>You pay the gift, plus what it costs us. That's it. …</p>
+      <h4>Cancels and returns</h4><p>A store cancel refunds everything. Returns: ask us, and the gift's price comes back when the store refunds it.</p>
+      <h4>Also</h4><p>Deliveries, fair use, your content, <span class="add" style="color:var(--primary);text-decoration:underline">privacy</span>, liability, changes, contact.</p>
     </div>
   </div>
 </div>

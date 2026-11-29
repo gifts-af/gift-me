@@ -148,12 +148,13 @@ h2.part{font-size:19px;margin:40px 0 4px}
 <p class="lede">Mock-ups for the spec in <code>design/plans/ALL-196-buy-from-list.md</code>. Phone frames at 375 px, with dark copies of the main screens beside them and the same screens on a computer. The button at the top right switches every frame. Example: the owner buys the Lotus Biscoff cookie butter from Jennifer's list on Sun, Nov 29, for her Christmas (Fri, Dec 25). Fee figures use today's settings ($2.00 fixed part, 2.9% + 30¢ card fee, 10% price cap). The email is rendered through the real email shell (<code>renderEmail</code>); emails are always light.</p>
 
 <section class="ask" aria-labelledby="ask-h">
-  <h2 id="ask-h">Questions for you</h2>
+  <h2 id="ask-h">Answered, 2026-11-29</h2>
+  <p class="small" style="font-size:14px;margin:0 0 6px">The owner approved these screens and answered every question; the second-gift one changed (3g, 3i). New picks for the redesign: <b>A</b>, a gift for an occasion whose first gift already arrived, <span class="pick">not in this ticket</span>; <b>B</b>, "Remove this gift" on any failed gift with company, <span class="pick">yes</span>.</p>
   <ol>
     <li><b>Do these screens look right to build?</b> The list with Buy, the Buy page with <b>For</b>, and the refusals (parts 1 to 5). <span class="pick">My pick: yes</span></li>
     <li><b>Can a list gift be bought over the budget's allowance, after "Buy anyway"?</b> (3a) Today the round screen blocks it; here the buyer picked this exact gift. <span class="pick">My pick: yes</span></li>
     <li><b>Does buying from the list count as that occasion's gift, so its reminders and idea search stop?</b> (2a) <span class="pick">My pick: yes</span></li>
-    <li><b>Can a second gift be bought for an occasion that already has one on its way?</b> (3g) <span class="pick">My pick: not now; a later ticket if wanted</span></li>
+    <li><b>Can a second gift be bought for an occasion that already has one on its way?</b> (3g) <span class="pick">Owner: yes, now (changed)</span></li>
     <li><b>Can it be bought for a far-off occasion, like a March birthday in November, shipping now?</b> (2c) <span class="pick">My pick: yes, nearest occasion by default</span></li>
     <li><b>Price checks capped at 20 per person and 200 in all a day?</b> <span class="pick">My pick: yes</span></li>
   </ol>
@@ -370,15 +371,35 @@ h2.part{font-size:19px;margin:40px 0 4px}
 
 <div class="row" style="margin-top:28px">
 <div class="state">
-  <p class="label">3g · Already on its way</p>
-  <p class="when">Christmas already has a gift ordered, so another occasion is offered instead (question 3). <span class="ac">AC-6</span></p>
-  <div class="phone">
+  <p class="label">3g · A second gift (owner, 2026-11-29)</p>
+  <p class="when">Jennifer's birthday already has the cake tester on its way. The cookie butter joins it as a second gift with its own cap; the budget line is shown, never enforced. <span class="ac">AC-13</span><span class="ac">AC-21</span></p>
+  <div class="phone" id="second">
     <div class="body">
       <p class="title">Buy this for Jennifer?</p>
-      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Lotus Biscoff Cookie Butter, 2 pack</span><br><span class="s">Amazon · $12.40 today</span></span></div>
-      <div class="status" role="status"><b>Jennifer's Christmas gift is already on its way</b>Pick another occasion to buy this one now, or claim it to buy it yourself.</div>
-      <a class="btn outline">Pick another occasion</a>
-      <a class="link">Claim it instead</a>
+      <div class="box idea"><span class="photo"><svg><use href="#gift"/></svg></span><span><span class="t">Lotus Biscoff Cookie Butter, 2 pack</span><br><span class="s">Amazon · From her list</span></span><span class="p">$11.48</span></div>
+      <div class="box" style="padding:0">
+        <div class="rowbtn"><span class="k">For</span><span class="pickv">Birthday · Thu, Dec 31</span></div>
+        <div class="sub"><span><span class="ok">Arrives by Thu, Dec 3</span> · in time for her birthday</span><span>Joins the cake tester already on its way.</span></div>
+      </div>
+      <ul class="box lines"><li><span class="k">Price, shipping and tax</span><span class="v">$12.40</span></li><li><span class="k">GiftsAF fee<span class="info">i</span></span><span class="v">$2.74</span></li><li class="strong"><span class="k">Estimated total</span><span class="v">About $15.14</span></li><li class="strong"><span class="k">Most you'll pay</span><span class="v">$16.42</span></li></ul>
+      <p class="small">Your $30 birthday budget for Jennifer · $22.40 already ordered · $7.54 over with this one</p>
+      <div class="box saved"><span class="tick">✓</span><span><b>Visa ending 4242</b><br><span class="small">Charged only when you tap Buy now.</span></span><a class="chg">Change</a></div>
+      <div class="note" role="note"><span>Each gift costs its price plus the GiftsAF fee, charged to your card.</span><span>This is a real purchase and can't be undone once placed.</span></div>
+      <a class="btn primary">Buy anyway · about $15.14</a>
+    </div>
+  </div>
+</div>
+<div class="state">
+  <p class="label">3i · One of two failed: Remove this gift</p>
+  <p class="when">The fix page when the cookie butter fails and the cake tester is on its way. Remove resolves it and gives the claim back; the cake tester is untouched. <span class="ac">AC-22</span></p>
+  <div class="phone">
+    <div class="body">
+      <a class="back">‹ Jennifer's birthday</a>
+      <p class="title">We couldn't buy the cookie butter</p>
+      <div class="what"><b>It's out of stock</b>Nothing was charged. Jennifer's cake tester is still on its way.</div>
+      <a class="btn outline">See Jennifer's list</a>
+      <a class="btn outline">Remove this gift</a>
+      <p class="small">Nothing will be bought in its place. Jennifer's other birthday gift isn't affected.</p>
     </div>
   </div>
 </div>
@@ -457,7 +478,7 @@ h2.part{font-size:19px;margin:40px 0 4px}
 <h2 class="part">6 · The "ordered" email</h2>
 <p class="part-note">Unchanged: it's the round's card-buyer "ordered" email (ALL-98), rendered here through <code>renderEmail</code> with the same parts the template uses. No new emails. <span class="ac">AC-14</span></p>
 <div class="row">
-<div class="mail"><p class="label">6a · Ordered</p><div class="meta">To <b>the buyer</b><br>Subject: <b>Jennifer's gift is ordered</b></div><iframe title="Ordered" srcdoc="<!doctype html><html><head><meta charset=&quot;utf-8&quot;><meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;></head><body style=&quot;margin:0;padding:0;background:#ffffff&quot;><div style=&quot;max-width:600px;margin:0 auto;padding:24px 20px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif&quot;><p style=&quot;margin:0 0 20px&quot;><img src=&quot;https://giftsaf.com/email-logo.png&quot; width=&quot;120&quot; height=&quot;40&quot; alt=&quot;GiftsAF&quot; style=&quot;display:block;border:0;height:40px;width:120px&quot;></p><h1 style=&quot;margin:0 0 16px;font-size:22px;line-height:1.3;color:#18181b;text-wrap:balance&quot;>Jennifer&amp;#39;s gift is ordered</h1><p style=&quot;margin:0 0 16px;font-size:16px;line-height:1.5;color:#18181b;text-wrap:pretty&quot;>We ordered the Lotus Biscoff Cookie Butter, 2 pack for Jennifer&amp;#39;s Christmas on Fri, Dec 25. It&amp;#39;s on its way to Columbus, OH.</p><div style=&quot;margin:0 0 24px;border-bottom:1px solid #e4e4e7&quot;><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>Lotus Biscoff Cookie Butter, 2 pack</div><div style=&quot;font-size:14px;color:#52525b&quot;>$12.40 · price, shipping and tax</div></div><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>GiftsAF fee</div><div style=&quot;font-size:14px;color:#52525b&quot;>$2.74</div></div><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>Charged to your card: $15.14</div></div></div><p style=&quot;margin:0 0 24px&quot;><a href=&quot;https://giftsaf.com/rounds/example&quot; style=&quot;display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;line-height:20px;padding:14px 20px;border-radius:8px&quot;>See Jennifer&amp;#39;s gift</a></p></div></body></html>"></iframe></div>
+<div class="mail"><p class="label">6a · Ordered</p><div class="meta">To <b>the buyer</b><br>Subject: <b>Jennifer's gift is ordered</b> · the cookie butter's own email, beside the cake tester's; with ALL-193's at-cost line</div><iframe title="Ordered" srcdoc="<!doctype html><html><head><meta charset=&quot;utf-8&quot;><meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;></head><body style=&quot;margin:0;padding:0;background:#ffffff&quot;><div style=&quot;max-width:600px;margin:0 auto;padding:24px 20px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif&quot;><p style=&quot;margin:0 0 20px&quot;><img src=&quot;https://giftsaf.com/email-logo.png&quot; width=&quot;120&quot; height=&quot;40&quot; alt=&quot;GiftsAF&quot; style=&quot;display:block;border:0;height:40px;width:120px&quot;></p><h1 style=&quot;margin:0 0 16px;font-size:22px;line-height:1.3;color:#18181b;text-wrap:balance&quot;>Jennifer&amp;#39;s gift is ordered</h1><p style=&quot;margin:0 0 16px;font-size:16px;line-height:1.5;color:#18181b;text-wrap:pretty&quot;>We ordered the Lotus Biscoff Cookie Butter, 2 pack for Jennifer&amp;#39;s birthday on Dec 31. It&amp;#39;s on its way to Columbus, OH.</p><div style=&quot;margin:0 0 24px;border-bottom:1px solid #e4e4e7&quot;><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>Lotus Biscoff Cookie Butter, 2 pack</div><div style=&quot;font-size:14px;color:#52525b&quot;>$12.40 · price, shipping and tax</div></div><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>GiftsAF fee</div><div style=&quot;font-size:14px;color:#52525b&quot;>$2.74</div></div><div style=&quot;padding:12px 0;border-top:1px solid #e4e4e7&quot;><div style=&quot;font-size:16px;font-weight:600;color:#18181b&quot;>Charged to your card: $15.14</div></div></div><p style=&quot;margin:0 0 24px&quot;><a href=&quot;https://giftsaf.com/rounds/example&quot; style=&quot;display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;line-height:20px;padding:14px 20px;border-radius:8px&quot;>See Jennifer&amp;#39;s gift</a></p><p style=&quot;margin:0 0 16px;font-size:14px;line-height:1.5;color:#52525b;text-wrap:pretty&quot;>At cost, shared by everyone. Every penny of this fee pays for what your gift costs to run: placing the order, the AI ideas, the site and email, and the card company. We add nothing on top.</p></div></body></html>"></iframe></div>
 </div>
 
 </div>
