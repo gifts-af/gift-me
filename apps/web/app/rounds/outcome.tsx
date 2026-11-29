@@ -9,7 +9,7 @@ import { money } from "@/app/people/[id]/money";
 // approveAndBuy and replaceFailedOrder, in plain words, with what happens next (customers are
 // always told). The actions return only these codes; the words live here.
 
-export type BuyError = ApproveError | ReplaceError | "zinc_off" | "session" | "bad_form" | "bad_phone";
+export type BuyError = ApproveError | ReplaceError | "zinc_off" | "session" | "bad_form" | "bad_phone" | "try_again";
 export type BuyResult = Extract<ApproveResult, { ok: true }> | { ok: false; error: BuyError; neverMoreThanCents?: number };
 
 /**
@@ -80,6 +80,7 @@ const ERRORS: Record<BuyError, Words> = {
   session: { title: "Your session ended", body: "Sign in again. Nothing was bought." },
   bad_form: { title: "That didn't go through", body: "Nothing was bought. Reload and try again." },
   bad_phone: { title: "Check your phone number", body: "Enter a 10-digit phone number. Nothing was bought." },
+  try_again: { title: "That didn't go through", body: "Nothing was bought. Try again in a minute." },
 };
 
 export function outcomeWords(result: BuyResult): Words {

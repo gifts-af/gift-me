@@ -130,6 +130,15 @@ describe("ConfirmScreen for a card buyer", () => {
     expect(screen.getByRole("button", { name: "Buy now · about $25.64" })).toBeInTheDocument();
   });
 
+  it("a phone that couldn't be saved says nothing was bought and stays on the page, with the phone", async () => {
+    setup({ hasCard: true, needsPhone: true }, { ok: false, error: "try_again" });
+    await userEvent.type(screen.getByLabelText("Your phone"), "(555) 123-4567");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $25.64" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was bought. Try again in a minute.");
+    expect(screen.getByLabelText("Your phone")).toHaveValue("(555) 123-4567");
+    expect(screen.getByRole("button", { name: "Buy now · about $25.64" })).toBeInTheDocument();
+  });
+
   it("a phone already saved isn't asked again, and Buy now sends none", async () => {
     const { buyAction } = setup({ hasCard: true, needsPhone: false });
     expect(screen.queryByLabelText("Your phone")).toBeNull();

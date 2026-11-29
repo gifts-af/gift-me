@@ -156,6 +156,14 @@ describe("a card buyer's Most you'll pay (AC-4)", () => {
     expect(saveCardPhone).toHaveBeenCalledTimes(1);
   });
 
+  it("a failure saving the phone buys nothing and says try again, not check the gift's page", async () => {
+    signedIn();
+    buyingWiring.mockResolvedValue({ engine: {}, purchase: {} });
+    saveCardPhone.mockRejectedValue(new Error("db down"));
+    expect(await buyAction(ROUND, form({ ideas: id(2), phone: "(555) 123-4567" }))).toEqual({ ok: false, error: "try_again" });
+    expect(approveAndBuy).not.toHaveBeenCalled();
+  });
+
   it("checkPriceAction returns the Most you'll pay at today's price", async () => {
     signedIn();
     buyingWiring.mockResolvedValue({ engine: {}, purchase: {} });

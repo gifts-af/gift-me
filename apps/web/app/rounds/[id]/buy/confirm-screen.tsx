@@ -86,7 +86,7 @@ export type ConfirmScreenProps = {
 };
 
 /** Errors that leave the page as it was, with the button, so the buyer can act and try again. */
-const STAY = new Set(["busy", "needs_confirmation", "gift_message_too_long", "no_address", "session", "price_changed", "no_card", "bad_phone"]);
+const STAY = new Set(["busy", "needs_confirmation", "gift_message_too_long", "no_address", "session", "price_changed", "no_card", "bad_phone", "try_again"]);
 
 function storeOf(i: RoundPageIdea): string | null {
   if (i.productUrl) {

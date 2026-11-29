@@ -147,8 +147,10 @@ async function kindOf(userId: string, occasionId: string): Promise<OccasionKind 
 }
 
 /**
- * Buy now (AC-7 to AC-13): buys under the "Most you'll pay" saved with the check. A throw is
- * left to the page, which says to check Gifts in progress first: a purchase may have gone through.
+ * Buy now (AC-7 to AC-13): buys under the "Most you'll pay" saved with the check. Every failure
+ * before buyFromList answers "try again", since nothing was bought. A throw from inside
+ * buyFromList is left to the page on purpose, which says to check Gifts in progress first: this
+ * action can't tell where it failed, and a purchase may have gone through.
  */
 export async function buyFromListAction(form: FormData): Promise<BuyDone | BuyRefused> {
   const get = (k: string) => {
@@ -167,7 +169,14 @@ export async function buyFromListAction(form: FormData): Promise<BuyDone | BuyRe
   });
   if (!input.success) return refused("bad_form");
   const f = input.data;
-  const t = await target(f.token, f.itemId);
+  let t: Target | BuyRefused;
+  try {
+    t = await target(f.token, f.itemId);
+  } catch (error) {
+    // Nothing is tried yet. The person isn't known, and "unavailable"'s words don't name them.
+    logEvent("list_buy.buy_failed", { list_item_id: f.itemId, ...errorFields(error) });
+    return words({ ok: false, error: "unavailable" }, "", null);
+  }
   if ("ok" in t) return t;
   let occasion: OccasionKind | null;
   let d: ListBuyDeps | ListBuyError;
@@ -187,11 +196,12 @@ export async function buyFromListAction(form: FormData): Promise<BuyDone | BuyRe
     try {
       saved = await saveCardPhone({ db: createAdminClient(), now: new Date() }, t.userId, f.phone);
     } catch (error) {
-      // Still before buyFromList: nothing is bought, so this one can say "try again" too.
-      logEvent("list_buy.buy_failed", { user_id: t.userId, list_item_id: f.itemId, ...errorFields(error) });
+      // Still before buyFromList: nothing is bought, so this one can say "try again" too. Ids only (E6).
+      logEvent("list_buy.phone_failed", { user_id: t.userId, list_item_id: f.itemId, ...errorFields(error) });
       return words({ ok: false, error: "unavailable" }, t.name, occasion);
     }
     if (saved === "bad_phone") return words({ ok: false, error: "bad_phone" }, t.name, occasion);
+    // "not_card" (not a card buyer any more) falls through: buyFromList's gate refuses it in its own words.
   }
   const r = await buyFromList(
     {
