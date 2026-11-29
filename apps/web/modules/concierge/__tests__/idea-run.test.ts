@@ -861,6 +861,7 @@ const gift = (i: number, o: Partial<ListGift> = {}): ListGift => ({
   url: `https://www.amazon.com/dp/${asinOf(i)}`,
   asin: asinOf(i),
   listPriceCents: 2000,
+  imageUrl: null,
   ...o,
 });
 
@@ -1310,6 +1311,57 @@ describe("runIdeas: the list gift cap leaves room for AI ideas (T105)", () => {
     expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
     expect(gateway.messages).toBeGreaterThan(0);
     expect(store.saved.map((i) => i.listItemId)).toEqual(["item-1", "item-2", "item-3"]);
+  });
+});
+
+describe("runIdeas: a list gift's own photo saves the lookup (T106)", () => {
+  const LIST_PHOTO = "https://list-photos.test/item-1.jpg";
+
+  it("AC-1: a kept list gift with an https photo makes one Zinc call, the price check, and shows the list's photo", async () => {
+    const [g] = listWorld(1, zinc);
+    store.in = inputs({ facts: [], round: ROUND, listGifts: [{ ...g, imageUrl: LIST_PHOTO }] });
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 1 });
+
+    expect(zinc.calls.map((c) => c.kind)).toEqual(["offers"]);
+    expect(store.saved[0]).toMatchObject({ listItemId: "item-1", imageUrl: LIST_PHOTO });
+    expect(store.finished).toEqual([{ outcome: "saved", cost: 1 }]);
+  });
+
+  it("AC-2: a kept list gift with no photo, or one that isn't https, still gets Zinc's", async () => {
+    const [g] = listWorld(1, zinc);
+    for (const imageUrl of [null, "http://localhost:54321/storage/v1/object/public/list-photos/item-1.jpg"]) {
+      zinc.calls = [];
+      store.in = inputs({ facts: [], round: ROUND, listGifts: [{ ...g, imageUrl }] });
+      expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 1 });
+      expect(zinc.calls.map((c) => c.kind)).toEqual(["offers", "details"]);
+      expect(store.saved[0].imageUrl).toBe(`https://img.test/${asinOf(1)}.jpg`);
+    }
+  });
+
+  it("AC-3: the lookup cost counts only the calls made", async () => {
+    const [a, b, c] = listWorld(3, zinc);
+    store.in = inputs({ facts: [], round: ROUND, listGifts: [{ ...a, imageUrl: LIST_PHOTO }, b, c] });
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
+
+    expect(zinc.count("offers")).toBe(3);
+    expect(zinc.count("details")).toBe(2);
+    expect(store.finished).toEqual([{ outcome: "saved", cost: 5 }]);
+    expect(costs).toEqual([expect.objectContaining({ kind: "lookup_ideas", cents: 5 })]);
+  });
+
+  it("the list's photo wins over the one a details reply carries, and a check-only gift gets it too", async () => {
+    zinc.details.set("123", { status: "completed", product_id: "123", price: 2000, main_image: "https://img.test/e.jpg" });
+    const etsy = gift(1, { url: "https://www.etsy.com/listing/123/mug", asin: null, imageUrl: LIST_PHOTO });
+    const checked = gift(2, { url: "https://shop.example/blue-vase", asin: null, listPriceCents: 1500, imageUrl: "https://shop.example/vase.jpg" });
+    zinc.orderable.add(checked.url);
+    store.in = inputs({ facts: [], round: ROUND, listGifts: [etsy, checked] });
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 2 });
+
+    expect(store.saved.map((i) => i.imageUrl)).toEqual([LIST_PHOTO, "https://shop.example/vase.jpg"]);
+    expect(zinc.calls.map((c) => c.kind).sort()).toEqual(["check", "details"]);
   });
 });
 

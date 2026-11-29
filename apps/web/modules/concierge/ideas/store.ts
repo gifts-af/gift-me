@@ -58,6 +58,8 @@ export type ListGift = {
   asin: string | null;
   /** The list's own price; null when it has none. */
   listPriceCents: number | null;
+  /** The list item's photo when the lists product stored it in our bucket (ownStoredPhoto, T106); null otherwise. */
+  imageUrl: string | null;
 };
 
 /** What a run knows about the person, before any choice of occasion or budget. */
@@ -193,15 +195,35 @@ function nameWords(names: (string | null | undefined)[]): string[] {
 const excludedOffer = z.object({ retailer: z.string().nullable(), product_id: z.string().nullable(), list_item_id: z.string().nullable() });
 type ExcludedOffer = z.infer<typeof excludedOffer>;
 const personList = z.object({ items: z.array(z.unknown()) }).nullable();
+
+// A photo the lists product stored itself (list-photos/<gift id>.jpg, as lists' share-photo.ts reads it).
+const STORED_PHOTO_PATH = /^\/storage\/v1\/object\/public\/list-photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/i;
+
+/**
+ * The list item's photo when it's one the lists product stored in our own bucket (T106), else null.
+ * Any other link (a retailer's, a guessed Amazon one that is often a blank pixel, or a server the
+ * list owner picked, which could see the buyer open the round) isn't reused; Zinc's photo is fetched instead.
+ */
+export function ownStoredPhoto(imageUrl: string | null, ourOrigin: string): string | null {
+  if (imageUrl === null) return null;
+  try {
+    const u = new URL(imageUrl);
+    const exact = u.search === "" && u.hash === "";
+    return u.origin === ourOrigin && exact && STORED_PHOTO_PATH.test(u.pathname) ? imageUrl : null;
+  } catch {
+    return null;
+  }
+}
+
 const personListItem = z.object({
   id: z.string(),
   name: z.string(),
   price_cents: z.number().int().nullable(),
   product_url: z.string().nullable(),
   asin: z.string().nullable(),
+  image_url: z.string().nullable(),
   claimed: z.boolean(),
 });
-
 /** excluded_offers for a run in roundId (null on demand). */
 async function excludedOffers(db: AdminDb, personId: string, roundId: string | null): Promise<ExcludedOffer[]> {
   const { data, error } = await db
@@ -228,6 +250,8 @@ async function offerableListGifts(db: AdminDb, personId: string, excluded: Exclu
   const list = personList.parse(data);
   if (list === null) return [];
   const gone = new Set(excluded.map((r) => r.list_item_id).filter((id) => id !== null));
+  // Our own storage's address, from the client the caller built (E3).
+  const ourOrigin = new URL(db.storage.from("list-photos").getPublicUrl("x.jpg").data.publicUrl).origin;
   const out: ListGift[] = [];
   for (const raw of list.items) {
     const p = personListItem.safeParse(raw);
@@ -242,6 +266,7 @@ async function offerableListGifts(db: AdminDb, personId: string, excluded: Exclu
       asin: i.asin,
       // The lists product saves 0 when it knows no price.
       listPriceCents: i.price_cents !== null && i.price_cents > 0 ? i.price_cents : null,
+      imageUrl: ownStoredPhoto(i.image_url, ourOrigin),
     });
   }
   return out;

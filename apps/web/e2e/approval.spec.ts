@@ -51,6 +51,8 @@ async function calls(base: string, match: string): Promise<number> {
  * not 1x1: the app treats a 1x1 picture as a blank tracking pixel and shows the GiftsAF tag instead.
  */
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADklEQVR4nGM4cYLhxAkACWYDIUK1MmAAAAAASUVORK5CYII=", "base64");
+/** A list item's photo on someone else's server (the stubbed host). */
+const MUG_PHOTO = "https://images.e2e.test/list/camp-mug.png";
 async function photos(page: Page) {
   await page.context().route("https://images.e2e.test/**", (route) => route.fulfill({ contentType: "image/png", body: PIXEL }));
 }
@@ -304,7 +306,8 @@ test("a linked list's gifts come first, priced by the fake Zinc, three at most, 
     { name: listAmazon.title, url: listAmazon.url, priceCents: 2000, asin: listAmazon.productId },
     { name: "Silk scarf", url: "https://www.amazon.com/dp/B0E2ELIST9", priceCents: 2500, asin: "B0E2ELIST9" },
     { name: listEtsy.title, url: listEtsy.url, priceCents: 3400 },
-    { name: "Enamel camp mug", url: FAKE_CHECKABLE_URL, priceCents: 1800 },
+    // A photo on a server the list owner picked, not our bucket: never reused for an idea (T106).
+    { name: "Enamel camp mug", url: FAKE_CHECKABLE_URL, priceCents: 1800, imageUrl: MUG_PHOTO },
     { name: "Beeswax candle", url: "https://www.e2e-corner-shop.test/item/42", priceCents: 1600 },
   ]);
   // Someone else claims the scarf on the shared list, signed out, as the list page lets them.
@@ -334,7 +337,7 @@ test("a linked list's gifts come first, priced by the fake Zinc, three at most, 
   ]);
   expect(ideas.length).toBeGreaterThan(3);
   expect(ideas.slice(3).every((i) => i.source === "generated")).toBe(true);
-  // Photos from Zinc's product details, never the list's own.
+  // Zinc's product photos; the mug's own photo isn't in our bucket, so it isn't reused.
   expect(ideas.slice(0, 3).map((i) => i.image_url)).toEqual([listAmazon.image, listEtsy.image, null]);
   expect(await calls(FAKE_GATEWAY_URL, marker)).toBeGreaterThan(0);
 

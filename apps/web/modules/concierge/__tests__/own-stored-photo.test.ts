@@ -1,0 +1,28 @@
+// Which list photos an idea may reuse (T106): only a file the lists product stored in our own bucket.
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+const { ownStoredPhoto } = await import("../ideas/store");
+
+const OURS = "https://abc.supabase.co";
+const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const stored = `${OURS}/storage/v1/object/public/list-photos/${ID}.jpg`;
+
+describe("ownStoredPhoto", () => {
+  it("keeps a photo stored in our list-photos bucket", () => {
+    expect(ownStoredPhoto(stored, OURS)).toBe(stored);
+  });
+
+  it.each([
+    ["no photo", null],
+    ["the same path on someone else's server", `https://photos.example/storage/v1/object/public/list-photos/${ID}.jpg`],
+    ["a guessed Amazon photo", "https://images-na.ssl-images-amazon.com/images/P/B0ABC12345.01.LZZZZZZZ.jpg"],
+    ["a retailer's photo", "https://m.media-amazon.com/images/I/71abc.jpg"],
+    ["another bucket of ours", `${OURS}/storage/v1/object/public/person-photos/${ID}.jpg`],
+    ["a path that isn't a gift id", `${OURS}/storage/v1/object/public/list-photos/../secret.jpg`],
+    ["a query added to it", `${stored}?track=1`],
+    ["not a URL", "list-photos/x.jpg"],
+  ])("drops %s", (_why, url) => {
+    expect(ownStoredPhoto(url, OURS)).toBeNull();
+  });
+});

@@ -408,10 +408,10 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     const r3 = await newRound(buyer.id, person, 2032);
     await order(buyer.id, r3, await listIdea(buyer.id, person, r3, refunded, { title: "Mug", status: "selected" }), "refunded");
 
-    const vase = { itemId: open, name: "Open vase", url: "https://shop.example/vase", asin: null, listPriceCents: 2500 };
+    const vase = { itemId: open, name: "Open vase", url: "https://shop.example/vase", asin: null, listPriceCents: 2500, imageUrl: null };
     // A refunded order doesn't count as given; a price of 0 means the list has none.
-    const mug = { itemId: refunded, name: "Mug", url: "https://www.amazon.com/dp/B0MUG", asin: "B0MUG", listPriceCents: null };
-    const scarf = { itemId: rejected, name: "Scarf", url: "https://shop.example/scarf", asin: null, listPriceCents: 3000 };
+    const mug = { itemId: refunded, name: "Mug", url: "https://www.amazon.com/dp/B0MUG", asin: "B0MUG", listPriceCents: null, imageUrl: null };
+    const scarf = { itemId: rejected, name: "Scarf", url: "https://shop.example/scarf", asin: null, listPriceCents: 3000, imageUrl: null };
     // The round that rejected the scarf doesn't offer it again.
     expect(await listGiftCandidates(admin!, person, r1)).toEqual([vase, mug]);
     // Owner, 2026-11-22: a list gift rejected in one round is offered again in another.
@@ -422,6 +422,31 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     const r4 = await newRound(buyer.id, person, 2033);
     expect((await store().inputs({ userId: buyer.id, personId: person, roundId: r4 }))?.listGifts).toEqual(want);
     expect((await store().inputs({ userId: buyer.id, personId: person, roundId: null }))?.listGifts).toEqual([]);
+  });
+
+  it("a list gift carries its photo only when the lists product stored it in our bucket (T106)", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    const { item } = await linkedList(buyer.id, person);
+    const stored = await item("Stored", 2000, "https://www.amazon.com/dp/B0STORED1", "B0STORED1");
+    const lookalike = await item("Look-alike", 2000, "https://shop.example/a");
+    const guessed = await item("Guessed", 2000, "https://www.amazon.com/dp/B0GUESSED", "B0GUESSED");
+    const ours = admin!.storage.from("list-photos").getPublicUrl(`${stored}.jpg`).data.publicUrl;
+    const photos: [string, string][] = [
+      [stored, ours],
+      // The same path on a server the list owner picked.
+      [lookalike, `https://photos.example/storage/v1/object/public/list-photos/${lookalike}.jpg`],
+      [guessed, "https://images-na.ssl-images-amazon.com/images/P/B0GUESSED.01.LZZZZZZZ.jpg"],
+    ];
+    for (const [id, url] of photos) await pg.query("update lists.list_items set image_url = $2 where id = $1", [id, url]);
+
+    const round = await newRound(buyer.id, person, 2034);
+    const gifts = (await store().inputs({ userId: buyer.id, personId: person, roundId: round }))?.listGifts ?? [];
+    expect(gifts.map((g) => [g.itemId, g.imageUrl])).toEqual([
+      [stored, ours],
+      [lookalike, null],
+      [guessed, null],
+    ]);
   });
 
   it("the run after Too pricey uses the cheapest rejected AI idea's total as its ceiling, ignoring a cheaper list gift", async () => {
