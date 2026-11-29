@@ -107,11 +107,13 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.orderIds[0] }, deps())).toEqual({ ok: false, error: "not_open" });
   });
 
-  it("refuses with another gift still to fix, and leaves the round as it was", async () => {
+  it("with another gift still to fix, removes only this one and the round waits on the other (T104)", async () => {
     const u = await newUser();
     const r = await failedRound(u, ["price_up", "out_of_stock"]);
-    expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.orderIds[0] }, deps())).toEqual({ ok: false, error: "other_gifts" });
-    expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention", locked_until: null });
+    expect(await dropFailedOrder({ userId: u.id, roundId: r.roundId, orderId: r.orderIds[0] }, deps())).toEqual({ ok: true });
+    expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "out_of_stock", locked_until: null });
+    const orders = await pg.query("select id, resolved from concierge.orders where id = any($1)", [r.orderIds]);
+    expect(Object.fromEntries(orders.rows.map((o) => [o.id, o.resolved]))).toEqual({ [r.orderIds[0]]: true, [r.orderIds[1]]: false });
   });
 
   it("refuses someone else's round", async () => {

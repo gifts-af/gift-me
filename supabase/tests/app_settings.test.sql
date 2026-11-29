@@ -75,7 +75,8 @@ select set_eq(
     'share_season_name', 'share_season_start', 'share_season_end',
     'concierge_open', 'storage_files_per_paid_account',
     'idea_ondemand_runs_per_day', 'idea_ondemand_runs_per_day_total', 'capture_reads_per_day', 'capture_reads_per_day_total',
-    'card_sessions_per_day', 'card_sessions_per_day_total'
+    'card_sessions_per_day', 'card_sessions_per_day_total',
+    'list_buy_enabled', 'list_buy_checks_per_day', 'list_buy_checks_per_day_total', 'list_buy_check_minutes'
   ],
   'every fee, limit, default and schedule setting is seeded'
 );
