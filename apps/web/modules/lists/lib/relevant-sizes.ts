@@ -61,9 +61,14 @@ export function sizeKindsFor(giftName: string): SizeKind[] {
     .filter(Boolean);
   const kinds = words.map(kindOfWord);
 
+  // On a shoe, a bare "top" is part of the shoe ("Soft Top" sandals, "Leather
+  // Top" boat shoes), so it doesn't ask for a shirt size.
+  const isShoe = kinds.includes("shoe");
+
   const matched = new Set<SizeKind>();
   kinds.forEach((kind, i) => {
     if (!kind) return;
+    if (isShoe && kind === "top" && isAny(words[i], ["top"])) return;
     if (kind === "dress") {
       // "Dress Shirt" / "Dress Shoes" / "Dress Pants" are not dresses; the next
       // word counts on its own. "Dress Socks" counts only as socks.

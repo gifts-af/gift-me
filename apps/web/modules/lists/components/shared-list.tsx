@@ -1,5 +1,6 @@
 "use client";
 
+import { possessive } from "@gifts-af/core";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
 import Link from "next/link";
@@ -152,7 +153,7 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
   // a custom title as a smaller line (ALL-123). With the switch off it names
   // nobody, not even your own linked person (AC-25).
   const name = list.cardEnabled ? (list.linkedPerson?.name ?? list.ownerName) : null;
-  const heading = list.isOwner ? list.title : name ? `${name}'s list` : "Their list";
+  const heading = list.isOwner ? list.title : name ? `${possessive(name)} list` : "Their list";
   const showTitle = !list.isOwner && list.title !== DEFAULT_LIST_TITLE;
 
   function setClaim(itemId: string, claim: GiftClaim | null) {

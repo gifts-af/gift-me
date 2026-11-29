@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { classifyTotal, overBudgetLimitCents } from "@gifts-af/core";
+import { classifyTotal, overBudgetLimitCents, possessive } from "@gifts-af/core";
 import { storeName } from "@gifts-af/core/store-page/link";
 import { PageTitle } from "@/components/app-shell/page-frame";
 import { IdeaPhoto } from "@/components/idea-photo";
@@ -243,7 +243,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
 
       {fit === "over" && budgetCents !== null && (
         <p className="rounded-xl bg-warning-soft p-3 text-[15px] font-semibold text-warning">
-          {`${money(total - budgetCents)} over ${personName}'s ${money(budgetCents)} budget.`}
+          {`${money(total - budgetCents)} over ${possessive(personName)} ${money(budgetCents)} budget.`}
         </p>
       )}
       {fit === "dropped" && budgetCents !== null && (
@@ -361,7 +361,7 @@ function AddressFix({ choice, personId, personName, next }: { choice: ShipChoice
   if (choice.kind === "recipient")
     return (
       <Link href={personAddressHref(personId, next)} className={cls}>
-        {`Add ${personName}'s address`}
+        {`Add ${possessive(personName)} address`}
       </Link>
     );
   if (choice.kind === "buyer")
@@ -441,14 +441,14 @@ function ShipToDialog({
         <div role="radiogroup" aria-label="Ship to" className="flex flex-col gap-2">
           {option(
             "recipient",
-            `${personName}'s address`,
+            `${possessive(personName)} address`,
             recipient.kind === "shared" ? (
               `Shared through their list · ${place(recipient)}`
             ) : recipient.kind === "own" ? (
               place(recipient)
             ) : (
               <Link href={personAddressHref(personId, returnPath)} className={link}>
-                {`Not saved yet. Add ${personName}'s address`}
+                {`Not saved yet. Add ${possessive(personName)} address`}
               </Link>
             ),
             recipient.kind === "none",

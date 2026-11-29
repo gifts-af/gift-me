@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { capOrders, committedSpendCents, priceCheckNotice } from "@gifts-af/core";
+import { capOrders, committedSpendCents, priceCheckNotice, possessive } from "@gifts-af/core";
 import { AppNav } from "@/components/app-shell/app-nav";
 import { BackLink, PageFrame, PageTitle } from "@/components/app-shell/page-frame";
 import { TopBar } from "@/components/app-shell/top-bar";
@@ -73,7 +73,7 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
           {confirmed ? `Ordered: ${titles}.` : `We're ordering it: ${titles}. We'll email you when the store confirms.`}
         </p>
         <Button asChild>
-          <Link href={`/rounds/${id}`}>{view.round.personName ? `Back to ${view.round.personName}'s gift` : "Back to the gift"}</Link>
+          <Link href={`/rounds/${id}`}>{view.round.personName ? `Back to ${possessive(view.round.personName)} gift` : "Back to the gift"}</Link>
         </Button>
       </>
     );
