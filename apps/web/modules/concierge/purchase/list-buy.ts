@@ -620,14 +620,15 @@ async function priceGift(
   }
 
   let calls = 0;
-  let limit: "limit_user" | "limit_total" | null = null;
+  // Set inside `step`, so held in an object: TypeScript would narrow a plain `let` to null below.
+  const stop: { limit: "limit_user" | "limit_total" | null } = { limit: null };
   const step: ZincStep = async (call) => {
     if (calls > 0) {
       const { data, error } = await concierge(deps).rpc("count_list_buy_lookup", { p_user_id: userId, p_check_id: checkId });
       if (error) fail("Counting a price lookup failed", error);
       const refused = z.enum(["user_limit", "total_limit"]).nullable().parse(data);
       if (refused !== null) {
-        limit = refused === "user_limit" ? "limit_user" : "limit_total";
+        stop.limit = refused === "user_limit" ? "limit_user" : "limit_total";
         return "stop";
       }
     }
@@ -645,9 +646,9 @@ async function priceGift(
       new AbortController().signal,
     );
     if (q.kind === "listed") return listed(q.priceCents);
-    if (q.kind === "stopped" && limit !== null) {
-      outcome = limit;
-      return limit;
+    if (q.kind === "stopped" && stop.limit !== null) {
+      outcome = stop.limit;
+      return stop.limit;
     }
     if (q.kind !== "offer" || !pickOffer([q.offer])) {
       outcome = q.kind;
