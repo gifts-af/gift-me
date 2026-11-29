@@ -155,6 +155,7 @@ One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 - **Manage your people: merge and remove duplicates (owner, 2026-11-28):** a buyer ended up with two Vickis, one added by hand and one from her shared list (#207 now leads the shared-list card with "Link to Vicki" to prevent that). A tool to merge two people into one: keep one name, move the facts, occasions, budgets, saved gifts and the list link, then delete the other. It could also point out likely duplicates.
 - **Track it link in emails (owner, 2026-11-28):** only the round screen shows "Track it" today (`trackingLink` in `packages/core/src/tracking.ts`); the shipped and delivery emails could carry it too. Wait for Zinc's answer on Amazon orders first: the loaf pan's link used a different number (17track ZPYAA…) from its tracking number (TBA…), so we don't yet know which link is right to send customers.
 - Amazon affiliate link on "buy it yourself" for list gifts only, so people keep Prime and rewards; the concierge stays buy-through-us only, since its idea runs cost us (owner, 2026-11-29).
+- A Vercel log drain to keep app events longer than runtime-log retention; wait until real card orders are flowing (owner, 2026-11-29).
 
 ## A common thread
 
