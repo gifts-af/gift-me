@@ -25,7 +25,7 @@ describe("checkoutSessionBody", () => {
   it("brands Stripe's page as GiftsAF, with the gift-tag art the site already serves", () => {
     expect(body.get("branding_settings[display_name]")).toBe("GiftsAF");
     expect(body.get("branding_settings[icon][type]")).toBe("url");
-    expect(body.get("branding_settings[icon][url]")).toBe("https://giftsaf.com/apple-icon");
+    expect(body.get("branding_settings[icon][url]")).toBe("https://giftsaf.com/brand-icon.png");
     expect(body.get("branding_settings[logo][type]")).toBe("url");
     expect(body.get("branding_settings[logo][url]")).toBe("https://giftsaf.com/email-logo.png");
     expect(body.get("branding_settings[button_color]")).toBe("#0f766e");
