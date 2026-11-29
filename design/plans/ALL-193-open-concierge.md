@@ -49,7 +49,7 @@
 | AC-14 | Settings, an account with access, on card payments, without a card | It opens | Reminders, Gift ideas and Paying for gifts rows all show. Paying for gifts reads "No card · Add a card" (its card screens show whenever the account is on `connect` with access, not only once paid), and a line under the group says "Gift ideas and reminders start once you add a card." |
 | AC-15 | One account with a saved card | It calls Suggest ideas more than `idea_ondemand_runs_per_day` (3) times in a UTC day, for any of its people, or everyone together passes `idea_ondemand_runs_per_day_total` (50) | The extra run is refused before it spends, counted under a lock on the account (and one for the total) ("You've asked for ideas 3 times today. Try again tomorrow.") and `ideas.ondemand_limit_reached` is logged. Admin-set accounts have the same cap |
 | AC-16 | Six accounts with cards, each with a round due, `idea_round_runs_per_day` 5 | One tick | Five runs start; the sixth is refused `daily_limit` and logged, as today (T93's daily limit) |
-| AC-17 | An account opens Stripe's card page | Over `card_sessions_per_day` (5) for the account, or `card_sessions_per_day_total` (50) for everyone, in a UTC day | Refused before any Stripe call (no customer, no Checkout session is made): "Try again tomorrow." Each visit reserves its place under a lock before Stripe is called, so parallel taps can't all pass at 0. `card.session_refused` is logged with which limit |
+| AC-17 | An account opens Stripe's card page | Over `card_sessions_per_day` (5) for the account, or `card_sessions_per_day_total` (200) for everyone, in a UTC day | Refused before any Stripe call (no customer, no Checkout session is made): "Try again tomorrow." Each visit reserves its place under a lock before Stripe is called, so parallel taps can't all pass at 0. `card.session_refused` is logged with which limit |
 | AC-18 | Uploads of photos and captures | An account stores files | Accounts without paid features keep `storage_files_per_account` (100) files in each bucket; card holders keep `storage_files_per_paid_account` (500); admin-flag accounts have no cap. The cap no longer keys on access, since everyone has it (T95 (6)) |
 | AC-19 | `concierge_open` set to 0 | Any check runs | Access is the per-account flag, or a saved card; paid features are unchanged (card holders carry on, including held gifts). Give and every page behind `ConciergeGate` show people without access a closed card: "The concierge isn't taking new people right now. Your people and lists are free as always." No request form comes back. Nothing already ordered changes |
 | AC-20 | Card saving and removal | They happen | `card.saved` and `card.removed` (both exist) carry the user id only, so committed buyers are counted from them (E6). No new events |
@@ -86,7 +86,7 @@ Each has my recommended answer. The owner answered them on 2026-11-29 (see **Wha
 12. **People who already asked?** **[Claude's call]** They're in as soon as `concierge_open` is 1, like everyone. The owner emails each by hand (a query in `operations.md` lists them; today, Dylan Sosbe): "You're in. Add a card when you want gift ideas." Public-form requesters with no account get a reply with the sign-up link. A handful of people doesn't need a new automatic email.
 13. **The off switch?** **[Claude's call]** `concierge_open` = 0 stops letting new people in: access falls back to the per-account flag or a saved card, so anyone with a card carries on untouched and their held gifts still go. Give shows a closed card to people without access, with no form (AC-19). It's a setting, so no deploy (E7). Rolling the deploy back also works, but older code reads only the flag, so the runbook says to run a one-line backfill first (access on for every account made while open) so nobody loses Give, and notes that this backfill can't be undone: after it, the switch no longer closes those accounts.
 14. **On-demand Suggest ideas.** **[Claude's call]** `idea_ondemand_runs_per_day` = 3 per account and `idea_ondemand_runs_per_day_total` = 50 for everyone (AC-15). On-demand runs aren't counted in `idea_round_runs_per_day`, and saving a card costs nothing, so without this a throwaway card could run them all day at about 40¢ each and empty the Zinc wallet that every idea run needs (owner: yes).
-15. **Card testing.** **[Claude's call]** Free sign-up plus a card page is what card testers look for. Cap Stripe card sessions at 5 per account and 50 in all a day, checked before any Stripe call (AC-17). Radar stays off as the owner chose; this costs nothing.
+15. **Card testing.** **[Claude's call]** Free sign-up plus a card page is what card testers look for. Cap Stripe card sessions at 5 per account and 200 in all a day (the owner raised the total from 50, 2026-11-29), checked before any Stripe call (AC-17). Radar stays off as the owner chose; this costs nothing.
 16. **Storage.** **[Claude's call]** T95 (6) left accounts with access uncapped, because captures are never pruned. With everyone having access, and a card being free to save, the cap stays for everyone: 100 without a card, 500 with one, none for admin-flag accounts (AC-18; owner: yes).
 17. **The Zinc wallet.** Done by the owner: it pays every 1¢ lookup in idea runs and price checks, and it's funded with auto top-up on (2026-11-29). Only a note in the runbook remains.
 18. **How the fee is explained** (owner, 2026-11-29: at cost, with no "yet" and no promise about the future). Two versions, the same words everywhere they appear:
@@ -106,10 +106,24 @@ Owner's answers, 2026-11-29 (the owner also approved the mock-ups). Recorded as 
 | 3. A terms page before switching on? | **Yes, a simple, standard one** (Q19, AC-24) |
 | 4. The Zinc wallet's balance? | **Already done** by the owner: funded, auto top-up on. Dropped from the build |
 | 5. File caps of 100 without a card and 500 with one? | **Yes** |
-| 6. Card page visits capped at 5 per account and 50 in all a day? | **Yes** |
+| 6. Card page visits capped at 5 per account and 50 in all a day? | **Yes**; the total later raised to **200**, with its alert kept (owner, 2026-11-29, below) |
 | 7. Email past requesters by hand? | **Yes** |
 | How the fee is explained | **At cost, shared by everyone**, the short and long wording in Q18 (owner) |
 | Everything marked **[Claude's call]** in the open questions above | Accepted with the mock-ups |
+
+### During the build (owner, 2026-11-29)
+
+The build's adversarial reviews raised five more questions; the owner answered each:
+
+| Question | Answer |
+|---|---|
+| The terms page's seller line: "GiftsAF charges your card and places the order with the store, which ships the gift. Your card statement shows GiftsAF." | **Yes, as written** |
+| "You never pay more than Most you'll pay: if a charge ever comes out higher, we refund the difference" (the refund is by hand, T101 (7)) | **Yes** |
+| `connect_enabled` 0 stops buying but card holders' idea runs carry on: the runbook pairs it with `idea_engine_enabled` 0 | **Yes** |
+| App-wide card-page cap | **Raised from 50 to 200 a day**, the alert when it's hit kept; 5 per account unchanged |
+| "Tomorrow" in the limit messages means after midnight UTC (7 p.m. Eastern) | **Accepted** |
+
+Also from the build: a card visit starts only when `concierge_open` is 1 or the account already has paid features, so nothing turns on before switch-on and the off switch stops newcomers adding a card (Task 1 review); Settings' card screens and the Add a card prompts follow the same rule.
 
 ## Owner decisions
 
@@ -123,7 +137,7 @@ Owner's answers, 2026-11-29 (the owner also approved the mock-ups). Recorded as 
 ## Principles check
 
 - **Simplest version?** Two SQL functions change; settings are added; the request UI is deleted. No sign-up trigger, no backfill, no sync with Stripe, no new events. Cut: an automatic "you're in" email, a per-account round cap, Radar, a request form behind the off switch.
-- **Hard-coded values?** New settings: `concierge_open` (0 until launch, then 1), `idea_ondemand_runs_per_day` (3), `card_sessions_per_day` (5), `card_sessions_per_day_total` (50), `storage_files_per_paid_account` (500). Changed: `fee_pricing_note` to "At cost, shared by everyone". Reused: `idea_round_runs_per_day`, `storage_files_per_account`, `connect_enabled`.
+- **Hard-coded values?** New settings: `concierge_open` (0 until launch, then 1), `idea_ondemand_runs_per_day` (3), `card_sessions_per_day` (5), `card_sessions_per_day_total` (200), `storage_files_per_paid_account` (500). Changed: `fee_pricing_note` to "At cost, shared by everyone". Reused: `idea_round_runs_per_day`, `storage_files_per_account`, `connect_enabled`.
 - **Product boundaries (T19)?** None crossed: access and paid checks live in the concierge; the home page and tour are shared components that link to sign-up.
 - **New personal data (T42)?** None. A card visit's return target is one of a fixed set of our own pages and ids. The saved card's id already exists (T101). Events carry ids only (E6).
 - **Money (E7)?** Every spend still goes through `has_paid_features`; the app-wide daily idea-run limit is unchanged; on-demand runs and card visits get caps; `concierge_open`, `connect_enabled`, `idea_engine_enabled` and `zinc_ordering_enabled` are the off switches.
@@ -141,7 +155,7 @@ Owner's answers, 2026-11-29 (the owner also approved the mock-ups). Recorded as 
 
 ### Global constraints
 
-- Settings, with these exact defaults: `concierge_open` 0 (Task 7 sets 1), `idea_ondemand_runs_per_day` 3, `idea_ondemand_runs_per_day_total` 50, `capture_reads_per_day` 30, `capture_reads_per_day_total` 500, `card_sessions_per_day` 5, `card_sessions_per_day_total` 50, `storage_files_per_paid_account` 500; `fee_pricing_note` becomes "At cost, shared by everyone" (Task 6). No fallback constants in code (T23).
+- Settings, with these exact defaults: `concierge_open` 0 (Task 7 sets 1), `idea_ondemand_runs_per_day` 3, `idea_ondemand_runs_per_day_total` 50, `capture_reads_per_day` 30, `capture_reads_per_day_total` 500, `card_sessions_per_day` 5, `card_sessions_per_day_total` 200 (50 at first; owner raised it, 2026-11-29), `storage_files_per_paid_account` 500; `fee_pricing_note` becomes "At cost, shared by everyone" (Task 6). No fallback constants in code (T23).
 - Migrations are expand-only (E7): `create or replace` only with the same signature; a function whose arguments change gets a new name and the old one stays for a rollback.
 - Every counted limit takes its advisory lock (the account's, then the total's) before it counts, and reserves its row in the same transaction, before any outside call.
 - Events carry ids only (E6); new event names: `ideas.ondemand_limit_reached`, `card.session_refused`, `capture.read_limit`.
