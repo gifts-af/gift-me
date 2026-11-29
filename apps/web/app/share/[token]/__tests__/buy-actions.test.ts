@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const revalidatePath = vi.fn();
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/log", () => ({ logEvent: vi.fn(), errorFields: () => ({}) }));
+const logEvent = vi.fn();
+vi.mock("@/lib/log", () => ({ logEvent, errorFields: () => ({}) }));
 let sessionUser: string | null = "u1";
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getClaims: async () => ({ data: sessionUser ? { claims: { sub: sessionUser } } : null }) } }),
@@ -188,6 +189,21 @@ describe("buyFromListAction (Buy now)", () => {
   it("saves no phone when the page sent none", async () => {
     await buyFromListAction(form());
     expect(saveCardPhone).not.toHaveBeenCalled();
+  });
+
+  it("a failure saving the phone says try again, since nothing was bought", async () => {
+    saveCardPhone.mockRejectedValueOnce(new Error("db down"));
+    expect(await buyFromListAction(form({ phone: "(555) 123-4567" }))).toEqual({ ok: false, error: "unavailable", text: "unavailable:Jennifer:christmas" });
+    expect(buyFromList).not.toHaveBeenCalled();
+    // Ids only (E6): never the phone.
+    expect(logEvent).toHaveBeenCalledWith("list_buy.phone_failed", { user_id: "u1", list_item_id: ITEM });
+    expect(JSON.stringify(logEvent.mock.calls)).not.toContain("555");
+  });
+
+  it("a failure finding the list says try again, since nothing was tried", async () => {
+    getSharedList.mockRejectedValueOnce(new Error("db down"));
+    expect(await buyFromListAction(form())).toMatchObject({ ok: false, error: "unavailable" });
+    expect(buyFromList).not.toHaveBeenCalled();
   });
 
   it("refuses a huge phone field before any work", async () => {

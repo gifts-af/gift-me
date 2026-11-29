@@ -361,6 +361,22 @@ describe("the phone and the card", () => {
     expect(buy).toHaveBeenCalledTimes(2);
   });
 
+  it("no phone any more (cleared in another tab): the page asks for it, keeping Ships to and the note", async () => {
+    const { buy } = setup({ buy: refused({ error: "no_phone", text: "Add your phone." }) });
+    await openBuy();
+    expect(screen.queryByLabelText("Your phone")).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Ships to"), "buyer");
+    await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
+    await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy holidays");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Add your phone.");
+    await userEvent.type(screen.getByLabelText("Your phone"), "(555) 123-4567");
+    expect(screen.getByLabelText("Ships to")).toHaveDisplayValue("You · Dayton, OH");
+    expect(screen.getByLabelText("Gift note (optional)")).toHaveValue("Happy holidays");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(sent(buy, 1)).toMatchObject({ phone: "(555) 123-4567", shipTo: "buyer", note: "Happy holidays" });
+  });
+
   it("no card any more: Add a card, which comes back to the person's page", async () => {
     setup({ check: refused({ error: "no_card", text: "Add a card to buy this." }) });
     await openBuy();

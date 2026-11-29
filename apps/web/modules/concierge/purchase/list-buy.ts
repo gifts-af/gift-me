@@ -428,7 +428,7 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
 
 type Gate = { payer: Extract<Payer, { mode: "connect" }>; fee: FeeSheet; phone: string | null };
 
-/** Every switch on, paid features, a card buyer with a card and a phone; read as code reads settings elsewhere (T23). */
+/** Every switch on, paid features, a card buyer with a card (the phone is asked for on the Buy page); read as code reads settings elsewhere (T23). */
 async function gate(deps: DbDeps, userId: string): Promise<Gate | ListBuyRefusal> {
   const [on, ordering, connect] = await Promise.all([
     setting(deps, "list_buy_enabled"),
@@ -441,7 +441,7 @@ async function gate(deps: DbDeps, userId: string): Promise<Gate | ListBuyRefusal
   const buyer = await cardBuyer(deps, userId);
   if (buyer.mode !== "connect") return { ok: false, error: "not_allowed" };
   if (!buyer.hasCard) return { ok: false, error: "no_card" };
-  // No phone yet is fine here: saving a card doesn't ask for one, so the Buy page does (ALL-193).
+  // No phone yet is fine here: saving a card doesn't ask for one, so the Buy page does.
   return { payer: buyer.payer, fee: buyer.fee, phone: buyer.phone };
 }
 
@@ -573,7 +573,7 @@ async function alreadyBought(deps: DbDeps, userId: string, itemId: string): Prom
 
 /**
  * Whether the shared list shows Buy to this buyer (AC-1, AC-2): every switch on, paid features,
- * a card buyer with a card and a phone. Reads settings and the account only; never looks a price up.
+ * a card buyer with a card. Reads settings and the account only; never looks a price up.
  */
 export async function listBuyOpen(deps: DbDeps, userId: string): Promise<boolean> {
   return !("ok" in (await gate(deps, userId)));

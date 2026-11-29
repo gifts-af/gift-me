@@ -201,7 +201,14 @@ export async function buyAction(roundId: string, form: FormData): Promise<BuyRes
   // Saved first, as Settings saves it: an order needs it (check_card_order), and it stays saved
   // even if this buy is refused. Only a card buyer's is saved here.
   if (phone.data !== undefined) {
-    const saved = await saveCardPhone({ db: createAdminClient(), now: new Date() }, user.userId, phone.data);
+    let saved: Awaited<ReturnType<typeof saveCardPhone>>;
+    try {
+      saved = await saveCardPhone({ db: createAdminClient(), now: new Date() }, user.userId, phone.data);
+    } catch (error) {
+      // Before approveAndBuy, so nothing is bought: "try again", not the page's "check the gift's page". Ids only (E6).
+      logEvent("round_buy.phone_failed", { user_id: user.userId, round_id: id.data, ...errorFields(error) });
+      return { ok: false, error: "try_again" };
+    }
     if (saved === "bad_phone") return { ok: false, error: "bad_phone" };
   }
   const result = await approveAndBuy(
