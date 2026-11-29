@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CardPaying, type CardPayingActions, type CardPayingInitial, type RemoveCardResult } from "../card-paying";
 
@@ -7,13 +7,19 @@ import { CardPaying, type CardPayingActions, type CardPayingInitial, type Remove
 // removeCard and saveCardPhone run against the real database in card-db.test.ts, and the page in
 // e2e/card-payments.spec.ts.
 
+/** Remove asks first (paying-card.test.tsx covers what the confirm says). */
+async function removeAndConfirm() {
+  await userEvent.click(screen.getByRole("button", { name: "Remove card" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove card" }));
+}
+
 function setup(o: Partial<CardPayingInitial> = {}, remove: RemoveCardResult = { ok: true }) {
   const actions: CardPayingActions = {
     startCard: vi.fn(async () => ({ ok: true as const, url: "https://checkout.stripe.test/c/cs_1" })),
     remove: vi.fn(async () => remove),
     savePhone: vi.fn(async () => ({ ok: true as const })),
   };
-  render(<CardPaying initial={{ on: true, card: { brand: "visa", last4: "4242" }, phone: "5551234567", cardReturn: null, ...o }} actions={actions} />);
+  render(<CardPaying initial={{ on: true, card: { brand: "visa", last4: "4242" }, phone: "5551234567", cardReturn: null, waitingGifts: 0, ...o }} actions={actions} />);
   return actions;
 }
 
@@ -31,7 +37,7 @@ describe("CardPaying", () => {
 
   it("AC-13 (4b): Remove while a gift is being bought says so and keeps the card", async () => {
     const actions = setup({}, { ok: false, error: "placing" });
-    await userEvent.click(screen.getByRole("button", { name: "Remove card" }));
+    await removeAndConfirm();
     expect(await screen.findByRole("alert")).toHaveTextContent("A gift is being bought with this card. You can remove it once that's confirmed.");
     expect(screen.getByText("Visa ending in 4242")).toBeInTheDocument();
     expect(actions.remove).toHaveBeenCalledOnce();
@@ -39,7 +45,7 @@ describe("CardPaying", () => {
 
   it("AC-13 (4c): after Remove there's no card, and Add a card says saving buys nothing", async () => {
     setup();
-    await userEvent.click(screen.getByRole("button", { name: "Remove card" }));
+    await removeAndConfirm();
     expect(await screen.findByText("No card saved. Add one to buy gifts. Saving a card doesn't buy anything.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a card" })).toBeInTheDocument();
   });

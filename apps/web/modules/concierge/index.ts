@@ -162,7 +162,17 @@ export { amazonPasteDetails } from "./zinc/products";
 export type { AmazonPasteDetails, ZincProductDetails } from "./zinc/products";
 export type { ZincHttp } from "./zinc/client";
 // Paying by card: saving, reading and removing the buyer's card on Stripe's own page.
-export { cardBuyer, cardGoods, finishCardSession, removeCard, saveCardPhone, savedCard, startCardSession } from "./stripe/card";
+export {
+  cardBuyer,
+  cardGoods,
+  cardVisitAllowed,
+  finishCardSession,
+  removeCard,
+  saveCardPhone,
+  savedCard,
+  startCardSession,
+  waitingCardGifts,
+} from "./stripe/card";
 export type { CardBuyer, CardDeps, CardFrom, FeeSheet } from "./stripe/card";
 export { capsForPayer, readPayer, type Payer } from "./purchase/payer";
 export type { StripeHttp } from "./stripe/client";

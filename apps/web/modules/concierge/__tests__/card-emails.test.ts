@@ -52,11 +52,12 @@ describe("failed on a card order (6b)", () => {
 });
 
 describe("card needed (6d, 6e)", () => {
-  it("AC-6: with no card saved, add a card and tap Buy again", () => {
+  it("AC-6, AC-9: with no card saved, add a card and tap Buy again; ideas and reminders are paused", () => {
     const m = TEMPLATES.needs_attention({ ...OCC, reason: "", orderByText: "March 5", cardNeeded: { saved: false } }, OPEN);
     expect(m.subject).toBe("Sorry, we couldn't buy Jimmy's gift yet");
     expect(m.text).toContain("Your card changed or couldn't be charged. Nothing was bought.");
     expect(m.text).toContain("Add a card and tap Buy again.");
+    expect(m.text).toContain("Gift ideas and reminders are paused until you add a card.");
     expect(m.html).toContain(">Add a card</a>");
     expect(m.text).toContain("What happens next: we won't try again on our own. Nothing is bought until you tap Buy again.");
     expect(said(m)).not.toMatch(/store couldn't place/);
@@ -66,6 +67,7 @@ describe("card needed (6d, 6e)", () => {
     const m = TEMPLATES.needs_attention({ ...OCC, reason: "", orderByText: "March 5", cardNeeded: { saved: true } }, OPEN);
     expect(m.text).toContain("Tap Buy again.");
     expect(m.text).not.toContain("Add a card");
+    expect(m.text).not.toContain("paused until");
     expect(m.html).toContain(">Review and buy again</a>");
   });
 });

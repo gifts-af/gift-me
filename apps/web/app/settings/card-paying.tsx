@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AddCard, CardReturnNotice, PhoneField, type StartCardResult } from "@/app/rounds/card-ui";
 
 // Settings > Paying for gifts for a card buyer (mock-ups 4a to 4c, approved 2026-11-27): the saved
@@ -18,6 +19,8 @@ export type CardPayingInitial = {
   phone: string | null;
   /** The return route's `card=`, when the buyer just came back from Stripe's page. */
   cardReturn: string | null;
+  /** Approved card gifts not ordered yet (held): Remove's confirm says they'll need a card again. */
+  waitingGifts: number;
 };
 
 export type RemoveCardResult = { ok: true } | { ok: false; error: "placing" | "session" | "failed" };
@@ -50,10 +53,12 @@ export function CardPaying({ initial, actions }: { initial: CardPayingInitial; a
   const [card, setCard] = useState<SavedCardView>(initial.card);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [removing, startRemoving] = useTransition();
+  const [confirming, setConfirming] = useState(false);
   const [replaceError, setReplaceError] = useState<string | null>(null);
   const [replacing, startReplacing] = useTransition();
 
   function remove() {
+    setConfirming(false);
     setRemoveError(null);
     startRemoving(async () => {
       let r: RemoveCardResult;
@@ -115,18 +120,20 @@ export function CardPaying({ initial, actions }: { initial: CardPayingInitial; a
                 variant="outline"
                 disabled={removing}
                 aria-busy={removing}
-                onClick={remove}
+                onClick={() => setConfirming(true)}
                 className="border-destructive text-destructive dark:border-destructive"
               >
                 Remove card
               </Button>
             </div>
+            <RemoveConfirm open={confirming} onOpenChange={setConfirming} waitingGifts={initial.waitingGifts} onRemove={remove} />
             {(removeError ?? replaceError) && (
               <p role="alert" className="text-[14px] font-semibold text-destructive">
                 {removeError ?? replaceError}
               </p>
             )}
           </div>
+          <p className="text-[13px] text-muted-foreground">Your card turns on gift ideas and reminders for your people.</p>
           <p className="text-[13px] text-muted-foreground">Stripe keeps your card. We never see the number.</p>
           <PhoneBox phone={initial.phone} save={actions.savePhone} />
         </>
@@ -141,6 +148,48 @@ export function CardPaying({ initial, actions }: { initial: CardPayingInitial; a
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * Remove asks first and says what stops: the card is what turns gift ideas and
+ * reminders on, and approved gifts not ordered yet need a card again. Gifts already sent still arrive.
+ */
+function RemoveConfirm({
+  open,
+  onOpenChange,
+  waitingGifts,
+  onRemove,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  waitingGifts: number;
+  onRemove: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Remove your card?</DialogTitle>
+          <DialogDescription>Gift ideas and reminders stop until you add one. Gifts on their way still arrive.</DialogDescription>
+        </DialogHeader>
+        {waitingGifts > 0 && (
+          <p className="text-[15px]">
+            {waitingGifts === 1
+              ? "1 approved gift that hasn't been ordered yet will need a card again."
+              : `${waitingGifts} approved gifts that haven't been ordered yet will need a card again.`}
+          </p>
+        )}
+        <div className="grid grid-cols-2 gap-2">
+          <Button type="button" variant="destructive" onClick={onRemove}>
+            Remove card
+          </Button>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Keep it
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

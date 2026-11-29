@@ -9,7 +9,7 @@ import { render, screen } from "@testing-library/react";
 vi.mock("server-only", () => ({}));
 const getPerson = vi.hoisted(() => vi.fn());
 const getProfile = vi.hoisted(() => vi.fn());
-const readAccess = vi.hoisted(() => vi.fn(async () => ({ access: true, requested: false }) as { access: boolean; requested: boolean } | null));
+const readAccess = vi.hoisted(() => vi.fn(async () => ({ access: true }) as { access: boolean } | null));
 vi.mock("@/modules/concierge", () => ({ getPerson, getProfile }));
 vi.mock("@/components/concierge-gate", () => ({ readAccess }));
 vi.mock("@/lib/today", () => ({ todayForRequest: async () => "2026-11-01" }));

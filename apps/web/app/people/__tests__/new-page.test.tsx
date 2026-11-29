@@ -64,8 +64,8 @@ describe("adding someone from a shared list", () => {
   });
 
   it.each([
-    ["shows where held gifts ship, with access", { access: true, requested: false }, true],
-    ["hides it without access", { access: false, requested: false }, false],
+    ["shows where held gifts ship, with access", { access: true }, true],
+    ["hides it without access", { access: false }, false],
     ["shows it when the access check fails", null, true],
   ])("%s", async (_, access, shown) => {
     readAccess.mockResolvedValue(access);

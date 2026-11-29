@@ -25,7 +25,7 @@ export function paymentRowText(s: PaymentSummary | "error"): string {
 export type CardSummary = { card: "saved" | "none" | "paused" };
 
 export function cardRowText(s: CardSummary): string {
-  return s.card === "saved" ? "Saved" : s.card === "none" ? "Not added" : "Paused";
+  return s.card === "saved" ? "Saved" : s.card === "none" ? "No card · Add a card" : "Paused";
 }
 
 /** The right-hand text of Settings' "My address" row (ALL-115 AC-6). */

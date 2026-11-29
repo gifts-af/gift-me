@@ -10,7 +10,10 @@ import { LOCAL_DB, localStack } from "../../../test/local-db";
 import { FakeStripe } from "./fake-stripe";
 
 vi.mock("server-only", () => ({}));
-const { cardBuyer, finishCardSession, removeCard, saveCardPhone, savedCard, startCardSession, CARD_CONSENT_TEXT } = await import("../stripe/card");
+const { cardBuyer, cardVisitAllowed, finishCardSession, removeCard, saveCardPhone, savedCard, startCardSession, waitingCardGifts, CARD_CONSENT_TEXT } = await import(
+  "../stripe/card"
+);
+const { getAccessState } = await import("../access");
 type CardDeps = import("../stripe/card").CardDeps;
 
 const stack = await localStack({ api: true });
@@ -444,6 +447,7 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     expect(await saveCardPhone(deps(), wallet, "5555550102")).toBe("not_card");
     expect((await account(wallet)).buyer_phone).toBeNull();
   });
+
   it("AC-17: fifty card-page visits at once from one account reserve exactly card_sessions_per_day (5)", async () => {
     const u = await newUser();
     const clients = await Promise.all(
@@ -465,6 +469,91 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
       expect(rows[0].n).toBe(5);
     } finally {
       await Promise.all(clients.map((c) => c.end()));
+    }
+  });
+
+  // ─── open to everyone ─────────────────────────────────────────────────────
+
+  /** A fresh sign-up: no accounts row at all. */
+  async function bareUser(): Promise<string> {
+    const { data, error } = await admin!.auth.admin.createUser({ email: `card-${randomUUID()}@example.test`, password: "local-only-password", email_confirm: true });
+    if (error) throw error;
+    users.push(data.user.id);
+    return data.user.id;
+  }
+
+  const setOpen = (v: string) => pg.query("update concierge.app_settings set value = $1 where key = 'concierge_open'", [v]);
+  const openNow = async () => (await pg.query("select value::text as v from concierge.app_settings where key = 'concierge_open'")).rows[0].v as string;
+
+  it("AC-2: access is read through has_concierge_access: a saved card lets an account in with its flag off", async () => {
+    const u = await newUser({ paid: false });
+    await pg.query("update concierge.accounts set funding_mode = 'connect', concierge_access = false where user_id = $1", [u]);
+    const openWas = await openNow();
+    try {
+      await setOpen("0");
+      expect(await getAccessState(admin!, u)).toEqual({ access: false });
+      await setOpen("1");
+      expect(await getAccessState(admin!, u)).toEqual({ access: true });
+      await saveCard(u);
+      await setOpen("0");
+      expect(await getAccessState(admin!, u)).toEqual({ access: true });
+    } finally {
+      await setOpen(openWas);
+    }
+  });
+
+  it("AC-14: a fresh account with no row is a card buyer with no card, never a wallet buyer", async () => {
+    const u = await bareUser();
+    expect(await cardBuyer(deps(), u)).toMatchObject({ mode: "connect", on: true, hasCard: false, phone: null });
+  });
+
+  it("AC-14: a card visit is allowed while the concierge is open, or with paid features, the rule startCardSession uses", async () => {
+    const fresh = await bareUser();
+    const flagged = await newUser();
+    const openWas = await openNow();
+    try {
+      await setOpen("0");
+      expect(await cardVisitAllowed(deps(), fresh)).toBe(false);
+      expect(await cardVisitAllowed(deps(), flagged)).toBe(true);
+      await setOpen("1");
+      expect(await cardVisitAllowed(deps(), fresh)).toBe(true);
+    } finally {
+      await setOpen(openWas);
+    }
+  });
+
+  it("AC-8: counts this buyer's approved card gifts still held, and nothing else", async () => {
+    const u = await newUser();
+    const other = await newUser();
+    const r = await newRound(u);
+    expect(await waitingCardGifts(admin!, u)).toBe(0);
+    await newOrder(u, r.roundId, r.ideaIds[0], "held", null);
+    await newOrder(u, r.roundId, r.ideaIds[1], "held", null);
+    await newOrder(u, r.roundId, r.ideaIds[2], "placed", null);
+    await pg.query(
+      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status)
+       values ($1, $2, $3, 'zinc_wallet', 4500, 300, 'recipient', 'Dayton', 'OH', 'held')`,
+      [u, r.roundId, (await newRound(u)).ideaIds[0]],
+    );
+    const o = await newRound(other);
+    await newOrder(other, o.roundId, o.ideaIds[0], "held", null);
+    expect(await waitingCardGifts(admin!, u)).toBe(2);
+  });
+
+  it("AC-20: card.saved and card.removed carry our ids only", async () => {
+    const u = await newUser();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await saveCard(u);
+      expect(await removeCard(deps(), u)).toBe("ok");
+      const events = log.mock.calls.map((c) => JSON.parse(String(c[0])) as Record<string, unknown>);
+      const saved = events.find((e) => e.event === "card.saved")!;
+      const removed = events.find((e) => e.event === "card.removed")!;
+      // The user id, plus the round a visit started from (null from Settings): no card, customer or personal data.
+      expect(saved).toEqual({ event: "card.saved", at: expect.any(String), user_id: u, round_id: null });
+      expect(removed).toEqual({ event: "card.removed", at: expect.any(String), user_id: u });
+    } finally {
+      log.mockRestore();
     }
   });
 });

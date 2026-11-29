@@ -57,7 +57,7 @@ async function show(photoFailed = false) {
 describe("PersonView", () => {
   beforeEach(() => {
     getPerson.mockReset();
-    readAccess.mockResolvedValue({ access: true, requested: false });
+    readAccess.mockResolvedValue({ access: true });
     cardEnabled.value = 1;
   });
 
@@ -151,7 +151,7 @@ describe("PersonView", () => {
     });
 
     it("shows the linked card for a linked person without concierge access", async () => {
-      readAccess.mockResolvedValue({ access: false, requested: false });
+      readAccess.mockResolvedValue({ access: false });
       getPerson.mockResolvedValue({ ...dad, keepsList: true });
       await show();
       expect(screen.getByRole("heading", { level: 2, name: "Dad's GiftsAF list" })).toBeInTheDocument();
@@ -346,7 +346,7 @@ describe("PersonView", () => {
     });
 
     it.each([
-      ["without access", { access: false, requested: false }, true, false],
+      ["without access", { access: false }, true, false],
       // Money: where a held gift would ship is hidden only when there's surely none.
       ["when the check fails, but for where held gifts ship", null, false, true],
     ])("hides them, and shows the rest, %s (AC-19)", async (_, access, note, heldGifts) => {

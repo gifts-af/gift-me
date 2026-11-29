@@ -13,16 +13,16 @@ vi.mock("next/headers", () => ({
 
 import { SendHome } from "../home/send-home";
 
-type Reply = { data: { concierge_access: boolean; access_requested_at: null } | null; error: { message: string } | null };
+// has_concierge_access's answer.
+type Reply = { data: boolean | null; error: { message: string } | null };
 
 function client(userId: string | null, reply: Reply, claimsError: { message: string } | null = null) {
-  const query = { select: () => query, eq: () => query, maybeSingle: async () => reply };
   createClient.mockResolvedValue({
     auth: { getClaims: async () => ({ data: userId ? { claims: { sub: userId } } : null, error: claimsError }) },
-    schema: () => ({ from: () => query }),
+    schema: () => ({ rpc: async () => reply }),
   });
 }
-const row = (access: boolean): Reply => ({ data: { concierge_access: access, access_requested_at: null }, error: null });
+const row = (access: boolean): Reply => ({ data: access, error: null });
 
 beforeEach(() => {
   lastTab.value = undefined;

@@ -128,6 +128,8 @@ describe("failed while the round is open", () => {
     expect(t.emails[0].subject).toBe("Sorry, we couldn't buy Jimmy's gift yet");
     expect(t.said()).toContain(NEEDED);
     expect(t.said()).toContain("Add a card and tap Buy again.");
+    // AC-9: the decline cleared the card, so ideas and reminders stop; the email says so.
+    expect(t.said()).toContain("Gift ideas and reminders are paused until you add a card.");
     expect(t.said()).not.toContain("store couldn't place");
   });
 
@@ -136,6 +138,7 @@ describe("failed while the round is open", () => {
     await tellFailures(t.round, t.deps);
     expect(t.said()).toContain("Tap Buy again.");
     expect(t.said()).not.toContain("Add a card");
+    expect(t.said()).not.toContain("paused until");
   });
 
   it("AC-6: in the summary, each card_needed row says what to do", async () => {

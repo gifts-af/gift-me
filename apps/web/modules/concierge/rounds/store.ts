@@ -957,8 +957,8 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
       if (!(await hasPaidFeatures(db, userId))) return false;
       const { data, error } = await concierge.from("accounts").select("zinc_connected_at, funding_mode").eq("user_id", userId).maybeSingle();
       if (error) fail("Reading the account failed", error);
-      // A card buyer has no Zinc wallet to warn about.
-      return Boolean(data?.zinc_connected_at) && data?.funding_mode !== "connect";
+      // A card buyer has no Zinc wallet to warn about; no account row is a card buyer.
+      return data !== null && data.funding_mode !== "connect" && Boolean(data.zinc_connected_at);
     },
   };
 }

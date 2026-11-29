@@ -440,7 +440,12 @@ function cardNeededEmail(d: TemplateData["needs_attention"], saved: boolean, lin
     subject: title,
     ...renderEmail({
       heading: title,
-      paragraphs: [CARD_NEEDED, saved ? "Tap Buy again." : "Add a card and tap Buy again.", ...alsoOrderedLines(d)],
+      // No card saved means paid features are off (the decline cleared it): say what stops.
+      paragraphs: [
+        CARD_NEEDED,
+        ...(saved ? ["Tap Buy again."] : ["Add a card and tap Buy again.", "Gift ideas and reminders are paused until you add a card."]),
+        ...alsoOrderedLines(d),
+      ],
       button: { label: saved ? "Review and buy again" : "Add a card", url: links.open },
       footer: "What happens next: we won't try again on our own. Nothing is bought until you tap Buy again.",
     }),
