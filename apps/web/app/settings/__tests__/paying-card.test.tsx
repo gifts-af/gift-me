@@ -129,6 +129,24 @@ describe("Settings > Paying for gifts (AC-14)", () => {
     expect(m.zincWiring).not.toHaveBeenCalled();
   });
 
+  it("with card payments paused (connect_enabled 0) and the concierge open: the card screen, paused, with no Add a card", async () => {
+    m.allowed.mockResolvedValue(true);
+    m.buyer.mockResolvedValue({ mode: "connect", on: false, hasCard: false, phone: null });
+    render((await PayingForGiftsSection())!);
+    expect(screen.getByRole("status")).toHaveTextContent("No card saved. Buying is paused right now.");
+    expect(screen.queryByRole("button", { name: "Add a card" })).toBeNull();
+    expect(document.body).not.toHaveTextContent(/Zinc/);
+  });
+
+  it("with card payments paused, a saved card still shows with Remove (and no Replace)", async () => {
+    m.allowed.mockResolvedValue(true);
+    m.buyer.mockResolvedValue({ mode: "connect", on: false, hasCard: true, phone: "5555550100" });
+    m.stripeWiring.mockResolvedValue(null);
+    render((await PayingForGiftsSection())!);
+    expect(screen.getByRole("button", { name: "Remove card" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Replace card" })).toBeNull();
+  });
+
   it("while a card visit isn't allowed, it's today's screen: no Add a card", async () => {
     m.allowed.mockResolvedValue(false);
     render((await PayingForGiftsSection())!);

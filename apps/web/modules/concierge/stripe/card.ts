@@ -161,7 +161,9 @@ async function ownsTarget(d: DbDeps, userId: string, from: Exclude<CardFrom, "se
  * Whether this account may save a card: the concierge is open (concierge_open), or it already has
  * paid features (the admin flag, or a card to replace). startCardSession refuses otherwise, and
  * Settings shows its card screens only when this is true, so nobody sees an Add a card that
- * would be refused.
+ * would be refused. Card payments paused (connect_enabled) is left out on purpose: the screens
+ * still show then, with Add a card and Replace hidden (cardBuyer's `on`) and Remove kept, and
+ * startCardSession checks it first.
  */
 export async function cardVisitAllowed(d: DbDeps, userId: string): Promise<boolean> {
   return (await settingInt(d, "concierge_open")) === 1 || (await hasPaidFeatures(d.db, userId));
