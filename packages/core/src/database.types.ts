@@ -775,6 +775,7 @@ export type Database = {
           id: string;
           list_item_id: string;
           lookups: number;
+          product_url: string | null;
           reissued_at: string | null;
           retailer: string | null;
           retailer_product_id: string | null;
@@ -789,6 +790,7 @@ export type Database = {
           id?: string;
           list_item_id: string;
           lookups?: number;
+          product_url?: string | null;
           reissued_at?: string | null;
           retailer?: string | null;
           retailer_product_id?: string | null;
@@ -802,6 +804,7 @@ export type Database = {
           id?: string;
           list_item_id?: string;
           lookups?: number;
+          product_url?: string | null;
           reissued_at?: string | null;
           retailer?: string | null;
           retailer_product_id?: string | null;
@@ -1888,6 +1891,10 @@ export type Database = {
       };
       close_reacted_rounds: { Args: { p_today: string }; Returns: number };
       cost_per_gift: { Args: { p_now: string }; Returns: Json };
+      count_list_buy_lookup: {
+        Args: { p_check_id: string; p_user_id: string };
+        Returns: string;
+      };
       delete_occasion: { Args: { p_occasion_id: string }; Returns: undefined };
       delivered_rounds_untold: {
         Args: Record<PropertyKey, never>;
@@ -2429,6 +2436,7 @@ export type Database = {
       show_list_buy_check: {
         Args: {
           p_check_id: string;
+          p_product_url?: string;
           p_retailer: string;
           p_retailer_product_id: string;
           p_shown_max_cents: number;

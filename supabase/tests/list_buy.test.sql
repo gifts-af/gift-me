@@ -155,7 +155,7 @@ select table_privs_are('concierge', 'list_buy_checks', 'authenticated', array[]:
 select table_privs_are('concierge', 'list_buy_checks', 'anon', array[]::text[], 'visitors can''t touch the checks');
 select ok(not exists (
     select 1 from unnest(array['concierge.take_list_buy_check(uuid, uuid)',
-                               'concierge.show_list_buy_check(uuid, uuid, integer, text, text)',
+                               'concierge.show_list_buy_check(uuid, uuid, integer, text, text, text)',
                                'concierge.use_list_buy_check(uuid, uuid, uuid)',
                                'concierge.reissue_list_buy_check(uuid, uuid)',
                                'concierge.buy_list_gift(uuid, uuid, uuid, uuid, uuid, jsonb, jsonb, jsonb, timestamptz)',
@@ -164,7 +164,7 @@ select ok(not exists (
      where has_function_privilege(r, f, 'execute')),
   'nobody signed in, no visitor and not public can call any of the new functions');
 select ok(has_function_privilege('service_role', 'concierge.take_list_buy_check(uuid, uuid)', 'execute')
-          and has_function_privilege('service_role', 'concierge.show_list_buy_check(uuid, uuid, integer, text, text)', 'execute')
+          and has_function_privilege('service_role', 'concierge.show_list_buy_check(uuid, uuid, integer, text, text, text)', 'execute')
           and has_function_privilege('service_role', 'concierge.use_list_buy_check(uuid, uuid, uuid)', 'execute')
           and has_function_privilege('service_role', 'concierge.reissue_list_buy_check(uuid, uuid)', 'execute')
           and has_function_privilege('service_role', 'concierge.buy_list_gift(uuid, uuid, uuid, uuid, uuid, jsonb, jsonb, jsonb, timestamptz)', 'execute'),
