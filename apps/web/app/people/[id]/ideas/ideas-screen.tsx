@@ -82,7 +82,10 @@ export function IdeasScreen({
   action,
   savedProductIds,
   saveAction,
+  addCard,
 }: {
+  /** The Add a card prompt, shown in place of "not on your account" when a card would turn ideas on. */
+  addCard?: React.ReactNode;
   personId: string;
   personName: string;
   /** What a run costs, from settings, when the buyer can run one; otherwise why not. */
@@ -128,6 +131,8 @@ export function IdeasScreen({
             </p>
           )}
         </div>
+      ) : offer.kind === "not_paid" && addCard ? (
+        addCard
       ) : (
         <p className="text-[13px] text-muted-foreground">{offer.kind === "off" ? IDEA_MESSAGES.off : IDEA_RUN_OFF}</p>
       )}

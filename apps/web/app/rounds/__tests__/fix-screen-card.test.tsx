@@ -76,7 +76,7 @@ const NOTICE = "Checking today's price is a live lookup, which costs real money:
 function setup(card: Partial<FixCard> = {}, o: Partial<FixScreenProps> = {}, results: { check?: CheckResult; fix?: FixResult } = {}) {
   const checkPriceAction = vi.fn(async (...a: [string, string]): Promise<CheckResult> => (void a, results.check ?? { ok: true, oldCents: 2564, newCents: 2564, maxCents: 2797 }));
   const replaceAction = vi.fn(async (...a: [string, string, FormData]): Promise<FixResult> => (void a, results.fix ?? { ok: true, status: "ordered", reason: null }));
-  const startCard = vi.fn(async (phone: string | null): Promise<StartCardResult> => (void phone, { ok: true, url: "https://checkout.stripe.test/c/cs_1" }));
+  const startCard = vi.fn(async (): Promise<StartCardResult> => ({ ok: true, url: "https://checkout.stripe.test/c/cs_1" }));
   const props: FixScreenProps = {
     roundId: "r1",
     personId: "p1",
@@ -100,7 +100,7 @@ function setup(card: Partial<FixCard> = {}, o: Partial<FixScreenProps> = {}, res
     canSkip: false,
     pickAgainAction: vi.fn(),
     skipRoundAction: vi.fn(),
-    card: { on: true, hasCard: true, needsPhone: false, fee: FEE, fees: FEES, goodsFor: { i1: 2259, i2: 2800 }, cardReturn: null, startCard, maxFor: { i1: 2797, i2: 3380 }, ...card },
+    card: { on: true, hasCard: true, fee: FEE, fees: FEES, goodsFor: { i1: 2259, i2: 2800 }, cardReturn: null, startCard, maxFor: { i1: 2797, i2: 3380 }, ...card },
     ...o,
   };
   render(<FixScreen {...props} />);
@@ -120,7 +120,7 @@ describe("FixScreen for a card that couldn't be charged", () => {
     vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
     try {
       await userEvent.click(screen.getByRole("button", { name: "Add a card" }));
-      expect(startCard).toHaveBeenCalledWith(null);
+      expect(startCard).toHaveBeenCalledWith();
     } finally {
       vi.unstubAllGlobals();
     }

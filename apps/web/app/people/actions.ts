@@ -13,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { todayForRequest } from "@/lib/today";
 import { scheduleNotesTip } from "./notes-tip";
 import { onDemandIdeaDeps, placeAddressHeld } from "@/lib/wiring";
-import { IDEA_MESSAGES, NO_FACTS } from "./[id]/ideas/messages";
+import { IDEA_MESSAGES, NO_FACTS, ONDEMAND_TOTAL_LIMIT, ondemandLimitMessage } from "./[id]/ideas/messages";
 import {
   addPerson,
   addFact,
@@ -374,7 +374,7 @@ export async function saveIdeaAction(personId: string, ideaId: string): Promise<
 // list, within the run's worst-case time (two AI and two Zinc timeouts). The page has 300 s.
 type SuggestResult = { ok: true; count: number } | { ok: false; error: string };
 
-function suggestResult(outcome: IdeaOutcome): SuggestResult {
+async function suggestResult(outcome: IdeaOutcome): Promise<SuggestResult> {
   switch (outcome.status) {
     case "saved":
       return { ok: true, count: outcome.count };
@@ -388,6 +388,8 @@ function suggestResult(outcome: IdeaOutcome): SuggestResult {
       if (outcome.reason === "busy") return { ok: false, error: IDEA_MESSAGES.busy };
       if (outcome.reason === "not_paid") return { ok: false, error: IDEA_RUN_OFF };
       if (outcome.reason === "not_found") return { ok: false, error: IDEA_MESSAGES.notFound };
+      if (outcome.reason === "ondemand_limit") return { ok: false, error: ondemandLimitMessage(await appSettingInt("idea_ondemand_runs_per_day")) };
+      if (outcome.reason === "ondemand_total_limit") return { ok: false, error: ONDEMAND_TOTAL_LIMIT };
       // "done" and "limit" are a round's; an on-demand run never gets them.
       return { ok: false, error: IDEA_MESSAGES.failed };
     default:
@@ -422,7 +424,7 @@ export async function suggestIdeasAction(personId: string): Promise<SuggestResul
     );
     revalidatePath(`/people/${personId}/ideas`);
     revalidatePath(`/people/${personId}`);
-    return suggestResult(outcome);
+    return await suggestResult(outcome);
   } catch (e) {
     logEvent("ideas.action_failed", { user_id: userId, person_id: personId, ...errorFields(e) });
     return { ok: false, error: IDEA_MESSAGES.failed };

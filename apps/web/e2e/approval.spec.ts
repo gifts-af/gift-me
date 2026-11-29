@@ -442,7 +442,8 @@ test("a price_up gift is bought at the new price after Check today's price, and 
   await page.getByRole("button", { name: "Check today's price" }).click();
   await expect(page.getByText(/^Now \$40/)).toBeVisible();
   await page.getByRole("button", { name: /^Buy at about \$40/ }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Ordered" })).toBeVisible();
+  // Until the store confirms, the fix page says it's being ordered (ALL-197).
+  await expect(page.getByRole("status")).toHaveText(`We're ordering it: ${priceUp.title}. We'll email you when the store confirms.`);
 
   const after = await ordersOf(roundId);
   expect(after).toEqual([
@@ -473,7 +474,8 @@ test("an out_of_stock gift is replaced by the next-best idea", async ({ page }) 
   const next = page.getByRole("region", { name: "Or the next-best idea" });
   await expect(next).toContainText("Fly line dressing");
   await next.getByRole("button", { name: "Buy this instead" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Ordered" })).toBeVisible();
+  // Until the store confirms, the fix page says it's being ordered (ALL-197).
+  await expect(page.getByRole("status")).toHaveText("We're ordering it: Fly line dressing. We'll email you when the store confirms.");
 
   const orders = await ordersOf(roundId);
   expect(orders).toEqual([

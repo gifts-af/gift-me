@@ -15,7 +15,7 @@ import type { FeeSheet, RoundPageIdea } from "@/modules/concierge";
 import { money } from "@/app/people/[id]/money";
 import { listPriceNote } from "../round-screen";
 import { MoneyNotice, Outcome, UNKNOWN, outcomeWords, type BuyResult } from "../../outcome";
-import { AddCard, BuyingPaused, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, SavedCard, type StartCardResult } from "../../card-ui";
+import { AddCard, BuyingPaused, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, PhoneField, SavedCard, type StartCardResult } from "../../card-ui";
 import {
   EMPTY_ADDRESS,
   OtherAddressForm,
@@ -33,12 +33,14 @@ export type { BuyResult };
 
 /**
  * A card buyer's page (mock-ups 1a to 1d): each idea's total is its whole charge, fee included.
- * Without a card it offers Add a card (and asks for the phone there when none is saved); with
- * one, "Saved card" and Buy now. Paused (connect_enabled off): nothing to add or buy.
+ * Without a card it offers Add a card; with one, "Saved card" and Buy now, with the phone above
+ * it when none is saved (a card saved from Give asks for none, and an order needs one). Paused
+ * (connect_enabled off): nothing to add or buy.
  */
 export type ConfirmCard = {
   on: boolean;
   hasCard: boolean;
+  /** No phone saved: asked above Buy now, and saved by the buy. */
   needsPhone: boolean;
   fee: FeeSheet;
   /** The picks' goods caps together, for the (i) breakdown's "if the price goes up"; null past the allowance. */
@@ -48,7 +50,7 @@ export type ConfirmCard = {
   /** Each pick's price, shipping and tax alone, by idea id (cardGoods). */
   goodsFor: Record<string, number>;
   /** Leaves for Stripe's page and comes back to this gift; never buys. */
-  startCard: (phone: string | null) => Promise<StartCardResult>;
+  startCard: () => Promise<StartCardResult>;
 };
 
 // The confirm page (ALL-29 AC-2, AC-4, AC-8, AC-10, AC-11, AC-12b, AC-18, AC-19): everything that
@@ -84,7 +86,7 @@ export type ConfirmScreenProps = {
 };
 
 /** Errors that leave the page as it was, with the button, so the buyer can act and try again. */
-const STAY = new Set(["busy", "needs_confirmation", "gift_message_too_long", "no_address", "session", "price_changed", "no_card"]);
+const STAY = new Set(["busy", "needs_confirmation", "gift_message_too_long", "no_address", "session", "price_changed", "no_card", "bad_phone"]);
 
 function storeOf(i: RoundPageIdea): string | null {
   if (i.productUrl) {
@@ -123,6 +125,8 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
   const [maxNow, setMaxNow] = useState<number | null>(null);
   const card = p.card;
   const neverMoreThan = maxNow ?? p.neverMoreThanCents;
+  const [phone, setPhone] = useState("");
+  const asksPhone = card !== undefined && card.on && card.hasCard && card.needsPhone;
 
   if (result) {
     const gifts = ideas.length === 1 ? "gift" : "gifts";
@@ -185,6 +189,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
     if (over) form.set("over", "1");
     // What the page showed, so the server buys only while that's still the most (AC-4).
     if (card && neverMoreThan !== null) form.set("shownMaxCents", String(neverMoreThan));
+    if (asksPhone) form.set("phone", phone);
     putShipTo(form, choice);
     setError(null);
     setThrown(false);
@@ -292,13 +297,14 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
       {card && <CardReturnNotice status={card.cardReturn} />}
       {paused && <BuyingPaused />}
       {card?.on && !card.hasCard && (
-        <AddCard start={card.startCard} needsPhone={card.needsPhone}>
+        <AddCard start={card.startCard}>
           <p className="text-center text-[13px] text-muted-foreground">
             Opens Stripe&apos;s secure card page, then brings you back here. <b>Nothing is bought until you tap Buy now.</b>
           </p>
         </AddCard>
       )}
-      {card?.on && card.hasCard && <SavedCard start={() => card.startCard(null)} sub="Charged only when you tap Buy now." />}
+      {card?.on && card.hasCard && <SavedCard start={() => card.startCard()} sub="Charged only when you tap Buy now." />}
+      {asksPhone && <PhoneField value={phone} onChange={setPhone} hint="Stores need one for delivery. Asked once." />}
       {card ? (
         card.on && card.hasCard && <CardMoneyNotice feeLabel={card.fee.label} />
       ) : (

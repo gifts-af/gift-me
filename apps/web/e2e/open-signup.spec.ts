@@ -1,8 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createFreshUser, giveAccess } from "./fresh-user";
+import { keepConciergeClosed } from "./connect-switch";
 import { phoneLayoutProblems } from "./phone-layout";
 import { personFor, rest, rpcAs } from "./rounds";
 import { session, signIn, type Credentials } from "./sign-in";
+
+// What these show depends on the concierge being closed (a fresh database's value), which
+// open-concierge.spec.ts opens for a moment.
+keepConciergeClosed();
 
 // People are free. Without access, the concierge's pages show the closed card
 // and nothing of their own, whatever is in the account.
