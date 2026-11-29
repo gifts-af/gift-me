@@ -11,8 +11,9 @@ afterEach(() => vi.restoreAllMocks());
 // Each event without its `at` time: a clock like "21:59.522" would otherwise contain a size like "9.5".
 const withoutTime = (line: string) => {
   try {
-    const { at: _at, ...rest } = JSON.parse(line) as Record<string, unknown>;
-    return JSON.stringify(rest);
+    const event = JSON.parse(line) as Record<string, unknown>;
+    delete event.at;
+    return JSON.stringify(event);
   } catch {
     return line;
   }
