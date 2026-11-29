@@ -739,6 +739,13 @@ Step 1 of the launch (planning 66): the owner's account alone moves to card, the
 
 **What gates it (and what doesn't).** Taking money needs us off **Vercel Hobby**, which is for non-commercial use only. **Done 2026-11-28:** the GiftsAF team is on Vercel Pro. **Making the repo private (ALL-75) does not gate it.** Nothing secret is in the repo; ALL-75 ties the two together only because a private org repo can't deploy on Hobby. The repo stays public as a showcase until the public launch (owner). Also needed first: the owner's live Stripe account (done, sole proprietorship in the owner's name) and a support inbox that receives mail (Public details, step 4).
 
+**Owner's calls for step 1 (2026-11-29):**
+- **Support email** on Stripe is `allensforever711@gmail.com`: `giftsaf.com` has no MX record, so no giftsaf.com address receives mail yet.
+- **No terms link** on Stripe: there's no terms page yet. Privacy is linked.
+- **The US-only Radar rule waits** until other people move to card (before the launch's step 2). It needs paid Radar; the account is on Radar Lite, and the owner's own card is a US card.
+- **The Zinc wallet keeps its $12.47** instead of $0. Card orders always carry the card payment, so a mistake could spend at most that. Step 8's wallet check means "no more than $12.47".
+- Done in the dashboard: statement descriptor `GIFTSAF`, public name `GiftsAF`, privacy URL, branding (icon, logo, `#0f766e`), Link off. Auto top-up is off and Zinc's Stripe Connect shows Connected.
+
 1. **Wait for every one of the owner's wallet gifts to finish.** The loaf pan (order `48bd263a`) and any other wallet gift is delivered or closed: none held, placing, unconfirmed, placed or shipped (a gift on its way would send its tracking, cancel and refund events to the app webhook after step 3, which ignores wallet orders), and no failure unresolved. Also check that the owner's is the only account connected to Zinc (`select count(*) from concierge.accounts where zinc_connected_at is not null` is 1; on 2026-11-27 it was):
    ```sql
    select id, status, failure_type, resolved from concierge.orders
@@ -751,7 +758,7 @@ Step 1 of the launch (planning 66): the owner's account alone moves to card, the
 3. **Set the app webhook** on that Zinc account to `https://giftsaf.com/api/zinc/webhook/app`, signed with the secret in `ZINC_CONNECT_WEBHOOK_SECRET`. Check it with `GET /webhooks/endpoint` on the app key: the URL must be exactly that one. Production's env vars `ZINC_CONNECT_API_KEY` (live key, not `zn_test_`), `ZINC_CONNECT_WEBHOOK_SECRET` and `STRIPE_SECRET_KEY` (`sk_live_`) are set, and `ZINC_ENV=live`.
 4. **The shared Zinc wallet is at $0 with auto top-up off** (Zinc dashboard). An order sent without a card then fails instead of spending it. A refund or return on an older wallet order can put money back later, so check it again at step 8.
 5. **Stripe dashboard checklist** (owner): everything under **Before the first real card order**, step 4 above: the US-only Radar rule, statement descriptor `GIFTSAF`, business name, public details with the support inbox, branding, Link off.
-6. **Merge the step-1 PR** (the `20261130160000_card_launch_owner.sql` migration). Right before merging, repeat step 3's `GET /webhooks/endpoint` check. A green CI run doesn't mean the owner was switched (the migration only reports in its log), so after CI's `migrate` job on main, check it switched the owner and nobody else:
+6. **Merge the step-1 PR** (the `20261201120000_card_launch_owner.sql` migration). Right before merging, repeat step 3's `GET /webhooks/endpoint` check. A green CI run doesn't mean the owner was switched (the migration only reports in its log), so after CI's `migrate` job on main, check it switched the owner and nobody else:
    ```sql
    select u.email, a.funding_mode from concierge.accounts a join auth.users u on u.id = a.user_id where a.funding_mode = 'connect';
    ```
