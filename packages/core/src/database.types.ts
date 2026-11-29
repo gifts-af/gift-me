@@ -762,6 +762,49 @@ export type Database = {
         };
         Relationships: [];
       };
+      list_buy_checks: {
+        Row: {
+          bought_at: string | null;
+          created_at: string;
+          id: string;
+          list_item_id: string;
+          lookups: number;
+          reissued_at: string | null;
+          retailer: string | null;
+          retailer_product_id: string | null;
+          shown_max_cents: number | null;
+          used_at: string | null;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          bought_at?: string | null;
+          created_at?: string;
+          id?: string;
+          list_item_id: string;
+          lookups?: number;
+          reissued_at?: string | null;
+          retailer?: string | null;
+          retailer_product_id?: string | null;
+          shown_max_cents?: number | null;
+          used_at?: string | null;
+          user_id: string;
+        };
+        Update: {
+          bought_at?: string | null;
+          created_at?: string;
+          id?: string;
+          list_item_id?: string;
+          lookups?: number;
+          reissued_at?: string | null;
+          retailer?: string | null;
+          retailer_product_id?: string | null;
+          shown_max_cents?: number | null;
+          used_at?: string | null;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       monthly_bills: {
         Row: {
           cents: number;
@@ -954,6 +997,7 @@ export type Database = {
           idea_id: string;
           idempotency_key: string;
           is_gift: boolean;
+          list_buy: boolean;
           margin_cents: number | null;
           max_charge_cents: number | null;
           max_price_cents: number;
@@ -1001,6 +1045,7 @@ export type Database = {
           idea_id: string;
           idempotency_key?: string;
           is_gift?: boolean;
+          list_buy?: boolean;
           margin_cents?: number | null;
           max_charge_cents?: number | null;
           max_price_cents: number;
@@ -1047,6 +1092,7 @@ export type Database = {
           idea_id?: string;
           idempotency_key?: string;
           is_gift?: boolean;
+          list_buy?: boolean;
           margin_cents?: number | null;
           max_charge_cents?: number | null;
           max_price_cents?: number;
@@ -1478,6 +1524,69 @@ export type Database = {
           idea_id: string;
           idempotency_key: string;
           is_gift: boolean;
+          list_buy: boolean;
+          margin_cents: number | null;
+          max_charge_cents: number | null;
+          max_price_cents: number;
+          merchant_order_id: string | null;
+          packages: NonNullable<Json>;
+          payment_method_id: string | null;
+          placed_at: string | null;
+          provider: string;
+          provider_order_id: string | null;
+          refund_cents: number | null;
+          resolved: boolean;
+          round_id: string;
+          ship_city: string;
+          ship_state: string;
+          ship_to: string;
+          shipping_cents: number | null;
+          status: string;
+          subtotal_cents: number | null;
+          tax_cents: number | null;
+          total_cents: number | null;
+          tracking_event_at: string | null;
+          updated_at: string;
+          user_id: string;
+          zinc_fee_cents: number | null;
+        }[];
+        SetofOptions: {
+          from: "*";
+          to: "orders";
+          isOneToOne: false;
+          isSetofReturn: true;
+        };
+      };
+      approve_round_orders: {
+        Args: {
+          p_list_buy: boolean;
+          p_lock: string;
+          p_orders: Json;
+          p_round_id: string;
+          p_user_id: string;
+        };
+        Returns: {
+          address_owner_id: string | null;
+          address_source: string | null;
+          card_fee_bps: number | null;
+          card_fee_fixed_cents: number | null;
+          created_at: string;
+          delivered_at: string | null;
+          delivered_by: string | null;
+          est_delivery_date: string | null;
+          failed_after_close: boolean;
+          failed_at: string | null;
+          failure_type: string | null;
+          fee_cents: number;
+          final_charge_cents: number | null;
+          funding_mode: string;
+          gift_message: string | null;
+          hold_reason: string | null;
+          id: string;
+          idea_id: string;
+          idempotency_key: string;
+          is_gift: boolean;
+          list_buy: boolean;
           margin_cents: number | null;
           max_charge_cents: number | null;
           max_price_cents: number;
@@ -1538,6 +1647,7 @@ export type Database = {
           idea_id: string;
           idempotency_key: string;
           is_gift: boolean;
+          list_buy: boolean;
           margin_cents: number | null;
           max_charge_cents: number | null;
           max_price_cents: number;
@@ -1569,6 +1679,20 @@ export type Database = {
           isOneToOne: false;
           isSetofReturn: true;
         };
+      };
+      buy_list_gift: {
+        Args: {
+          p_check_id: string;
+          p_idea: Json;
+          p_list_item_id: string;
+          p_now: string;
+          p_occasion_id: string;
+          p_order: Json;
+          p_person_id: string;
+          p_round: Json;
+          p_user_id: string;
+        };
+        Returns: Json;
       };
       cancel_held: {
         Args: { p_context: string; p_round_id: string };
@@ -1886,6 +2010,7 @@ export type Database = {
       };
       inbound_count_today: { Args: { p_user_id: string }; Returns: number };
       launch_numbers: { Args: { p_now: string }; Returns: Json };
+      list_buy_lookup_refusal: { Args: { p_user_id: string }; Returns: string };
       lookahead_rounds: {
         Args: { p_until: string; p_user_id: string };
         Returns: {
@@ -1908,6 +2033,10 @@ export type Database = {
         Returns: Database["concierge"]["Enums"]["round_status"];
       };
       may_store_file: { Args: { p_bucket: string }; Returns: boolean };
+      occasion_budget_cents: {
+        Args: { p_occasion_id: string };
+        Returns: number;
+      };
       order_by_reference: {
         Args: { p_order_id: string; p_user_id: string };
         Returns: {
@@ -1931,6 +2060,7 @@ export type Database = {
           idea_id: string;
           idempotency_key: string;
           is_gift: boolean;
+          list_buy: boolean;
           margin_cents: number | null;
           max_charge_cents: number | null;
           max_price_cents: number;
@@ -2013,6 +2143,7 @@ export type Database = {
           idea_id: string;
           idempotency_key: string;
           is_gift: boolean;
+          list_buy: boolean;
           margin_cents: number | null;
           max_charge_cents: number | null;
           max_price_cents: number;
@@ -2081,6 +2212,10 @@ export type Database = {
         };
         Returns: string;
       };
+      reissue_list_buy_check: {
+        Args: { p_old_check_id: string; p_user_id: string };
+        Returns: string;
+      };
       reject_round_ideas: {
         Args: {
           p_expect_more: boolean;
@@ -2141,6 +2276,7 @@ export type Database = {
           idea_id: string;
           idempotency_key: string;
           is_gift: boolean;
+          list_buy: boolean;
           margin_cents: number | null;
           max_charge_cents: number | null;
           max_price_cents: number;
@@ -2284,6 +2420,16 @@ export type Database = {
         Args: { p_round_id: string };
         Returns: string;
       };
+      show_list_buy_check: {
+        Args: {
+          p_check_id: string;
+          p_retailer: string;
+          p_retailer_product_id: string;
+          p_shown_max_cents: number;
+          p_user_id: string;
+        };
+        Returns: undefined;
+      };
       skip_failed_round: {
         Args: {
           p_lock: string;
@@ -2320,6 +2466,7 @@ export type Database = {
           idea_id: string;
           idempotency_key: string;
           is_gift: boolean;
+          list_buy: boolean;
           margin_cents: number | null;
           max_charge_cents: number | null;
           max_price_cents: number;
@@ -2395,6 +2542,10 @@ export type Database = {
       };
       switch_user_to_card: { Args: { p_user: string }; Returns: string };
       take_capture_read: { Args: { p_user_id: string }; Returns: string };
+      take_list_buy_check: {
+        Args: { p_list_item_id: string; p_user_id: string };
+        Returns: Json;
+      };
       tracking_candidates: {
         Args: { p_today: string };
         Returns: {
@@ -2421,6 +2572,10 @@ export type Database = {
         Returns: undefined;
       };
       untold_failures: { Args: { p_round_id: string }; Returns: string[] };
+      use_list_buy_check: {
+        Args: { p_check_id: string; p_list_item_id: string; p_user_id: string };
+        Returns: number;
+      };
       zinc_claim_poll: {
         Args: { p_now: string; p_user_id: string };
         Returns: {

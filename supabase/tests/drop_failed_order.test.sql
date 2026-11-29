@@ -1,9 +1,10 @@
 -- "Pick a different gift" (ALL-185): drop_failed_order resolves a failed
--- order and puts its round back to choosing, under the round's lease, only
--- when that order is the round's only one still in play.
+-- order under the round's lease. When that order is the round's only one still
+-- in play, the round goes back to choosing; next to another gift, only it goes
+-- (list_buy.test.sql covers that and the list-made round).
 begin;
 \ir _helpers.psql
-select plan(36);
+select plan(37);
 
 select tests.create_user('drop-buyer@example.com', 'Buyer') as a \gset
 select tests.create_user('drop-mom@example.com', 'Mom') as mom \gset
@@ -150,14 +151,17 @@ select throws_ok(tests.df_sql(:'d1_round_id', :'a', :'d1_lock', :'d1_failed_orde
   'P0001', 'drop_failed_order: not current', 'refused for an order that is already resolved');
 select tests.reset_role();
 
--- Another failure still to fix in the same round.
+-- Another failure still to fix in the same round: only this one goes ("Remove this
+-- gift"), and the round keeps needing attention for the other.
 insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status,
                               failure_type, ship_to, ship_city, ship_state)
 values (:'a', :'d4_round_id', :'d4_other_idea', 'zinc_wallet', 1800, 100, 'failed', 'out_of_stock', 'recipient', 'Dayton', 'OH');
 select tests.act_as_server();
-select throws_ok(tests.df_sql(:'d4_round_id', :'a', :'d4_lock', :'d4_failed_order'),
-  'P0001', 'drop_failed_order: other gifts', 'refused while another gift in the round is still in play');
+select lives_ok(tests.df_sql(:'d4_round_id', :'a', :'d4_lock', :'d4_failed_order'),
+  'with another gift in play, the failed one is removed alone');
 select tests.reset_role();
+select is((select array[r.status::text, r.attention_reason] from concierge.gift_rounds r where r.id = :'d4_round_id'),
+  array['needs_attention', 'out_of_stock'], 'and the round follows the other gift');
 
 -- ─── skip_failed_round ───────────────────────────────────────────────────────
 create function tests.sk_sql(p_round uuid, p_user uuid, p_lock timestamptz, p_shown uuid[] default '{}')

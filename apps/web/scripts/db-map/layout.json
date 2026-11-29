@@ -8,7 +8,7 @@
     "round": ["concierge.gift_rounds", "concierge.gift_ideas", "concierge.orders", "concierge.order_addresses",
               "concierge.idea_runs", "concierge.rejections", "concierge.round_sends", "concierge.notifications",
               "concierge.action_links", "concierge.reactions", "concierge.tick_heartbeats",
-              "concierge.cost_events", "concierge.monthly_bills"],
+              "concierge.cost_events", "concierge.monthly_bills", "concierge.list_buy_checks"],
     "strip": ["concierge.accounts", "concierge.card_sessions", "concierge.card_session_starts", "concierge.budget_defaults", "concierge.zinc_connect_attempts", "concierge.app_settings",
               "concierge.inbound_events", "concierge.inbound_seen", "lists.amazon_lookups", "lists.photo_deletions", "admin.deletion_log"]
   },
@@ -67,6 +67,7 @@
     "concierge.cost_events": "what each costed call cost",
     "concierge.card_sessions": "one visit to Stripe's card page, used once",
     "concierge.card_session_starts": "a card-page visit reserved, for the daily cap",
+    "concierge.list_buy_checks": "a counted price check for buying from a list, used once",
     "concierge.monthly_bills": "running the service, by month",
     "concierge.accounts": "wallet, phone, settings",
     "concierge.zinc_connect_attempts": "Zinc sign-in steps",
