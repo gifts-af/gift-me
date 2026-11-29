@@ -21,6 +21,7 @@ import {
   rejectionOutlook,
   type RejectionOutlook,
   rejectRoundIdeas,
+  saveCardPhone,
   replaceFailedOrder,
   replacementMaxCents,
   roundAccess,
@@ -189,12 +190,20 @@ export async function buyAction(roundId: string, form: FormData): Promise<BuyRes
   const note = z.string().max(2000).safeParse(field(form, "note") ?? "");
   const shipTo = shipToOf(form);
   const shownMax = shownMaxOf(form);
-  if (!id.success || !ideas.success || !note.success || shipTo === null || shownMax === null) return { ok: false, error: "bad_form" };
+  // The phone a card buyer gives above Buy now when none is saved; an input bound, not a rule.
+  const phone = z.string().max(40).optional().safeParse(field(form, "phone") ?? undefined);
+  if (!id.success || !ideas.success || !note.success || shipTo === null || shownMax === null || !phone.success) return { ok: false, error: "bad_form" };
   const user = await signedIn();
   if (!user) return { ok: false, error: "session" };
 
   const { purchase } = await buyingWiring(new Date(), process.env, { user_id: user.userId });
   if (!purchase) return { ok: false, error: "zinc_off" };
+  // Saved first, as Settings saves it: an order needs it (check_card_order), and it stays saved
+  // even if this buy is refused. Only a card buyer's is saved here.
+  if (phone.data !== undefined) {
+    const saved = await saveCardPhone({ db: createAdminClient(), now: new Date() }, user.userId, phone.data);
+    if (saved === "bad_phone") return { ok: false, error: "bad_phone" };
+  }
   const result = await approveAndBuy(
     {
       userId: user.userId,
@@ -285,18 +294,19 @@ export async function replaceAction(roundId: string, orderId: string, form: Form
 const CardFrom = z.union([
   z.literal("settings"),
   z.object({ roundId: z.uuid(), ideaIds: z.array(z.uuid()).max(50), failedOrderId: z.uuid().optional() }).strict(),
+  z.object({ kind: z.literal("give") }).strict(),
+  z.object({ kind: z.enum(["person", "ideas"]), personId: z.uuid() }).strict(),
 ]);
 
 /**
  * "Add a card", "Change" and Settings' "Replace card": leaves for Stripe's card page, which comes
- * back to where the buyer started. It never buys anything. `phone` is asked for only when the
- * account has none (Zinc needs one on every order). The module checks the round, ideas and failed
- * order are this buyer's, and that paying by card is on.
+ * back to where the buyer started (a gift, Settings, Give, or a person's page or Gift ideas). It
+ * never buys anything, and asks for no phone. The module checks the round, ideas, failed order or
+ * person are this buyer's, that paying by card is on, and the day's limit on card-page visits.
  */
-export async function startCardAction(from: unknown, phone: string | null): Promise<StartCardResult> {
+export async function startCardAction(from: unknown): Promise<StartCardResult> {
   const parsed = CardFrom.safeParse(from);
-  const phoneOk = phone === null || (typeof phone === "string" && phone.length <= 40);
-  if (!parsed.success || !phoneOk) return { ok: false, error: "not_yours" };
+  if (!parsed.success) return { ok: false, error: "not_yours" };
   const user = await signedIn();
   if (!user) return { ok: false, error: "session" };
   const db = createAdminClient();
@@ -305,10 +315,7 @@ export async function startCardAction(from: unknown, phone: string | null): Prom
     if (!stripe) return { ok: false, error: "unavailable" };
     // Stripe sends the buyer back to the host they're on (a preview, or local), else the site's own.
     const site = baseUrlFrom(await headers()) ?? siteUrl();
-    const out = await startCardSession(
-      { db, now: new Date(), stripe, siteUrl: site },
-      { userId: user.userId, from: parsed.data, ...(phone !== null ? { phone } : {}) },
-    );
+    const out = await startCardSession({ db, now: new Date(), stripe, siteUrl: site }, { userId: user.userId, from: parsed.data });
     if (typeof out === "string") return { ok: false, error: out };
     return { ok: true, url: out.url };
   } catch (error) {

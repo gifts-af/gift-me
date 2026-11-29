@@ -27,7 +27,7 @@ export type RemoveCardResult = { ok: true } | { ok: false; error: "placing" | "s
 export type SavePhoneResult = { ok: true } | { ok: false; error: string };
 
 export type CardPayingActions = {
-  startCard: (phone: string | null) => Promise<StartCardResult>;
+  startCard: () => Promise<StartCardResult>;
   remove: () => Promise<RemoveCardResult>;
   savePhone: (raw: string) => Promise<SavePhoneResult>;
 };
@@ -77,7 +77,7 @@ export function CardPaying({ initial, actions }: { initial: CardPayingInitial; a
     startReplacing(async () => {
       let r: StartCardResult;
       try {
-        r = await actions.startCard(null);
+        r = await actions.startCard();
       } catch {
         r = { ok: false, error: "unavailable" };
       }
@@ -140,7 +140,7 @@ export function CardPaying({ initial, actions }: { initial: CardPayingInitial; a
       ) : initial.on ? (
         <>
           <p className="text-[15px]">No card saved. Add one to buy gifts. Saving a card doesn&apos;t buy anything.</p>
-          <AddCard start={actions.startCard} needsPhone={initial.phone === null} variant="outline" />
+          <AddCard start={actions.startCard} variant="outline" />
         </>
       ) : (
         <p role="status" className="text-[15px]">

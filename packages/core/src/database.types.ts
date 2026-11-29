@@ -327,6 +327,8 @@ export type Database = {
           failed_order_id: string | null;
           id: string;
           idea_ids: string[] | null;
+          return_kind: string | null;
+          return_person_id: string | null;
           round_id: string | null;
           stripe_customer_id: string;
           stripe_session_id: string;
@@ -339,6 +341,8 @@ export type Database = {
           failed_order_id?: string | null;
           id?: string;
           idea_ids?: string[] | null;
+          return_kind?: string | null;
+          return_person_id?: string | null;
           round_id?: string | null;
           stripe_customer_id: string;
           stripe_session_id: string;
@@ -350,6 +354,8 @@ export type Database = {
           failed_order_id?: string | null;
           id?: string;
           idea_ids?: string[] | null;
+          return_kind?: string | null;
+          return_person_id?: string | null;
           round_id?: string | null;
           stripe_customer_id?: string;
           stripe_session_id?: string;
@@ -2504,6 +2510,19 @@ export type Database = {
           p_customer: string;
           p_failed_order_id: string;
           p_idea_ids: string[];
+          p_round_id: string;
+          p_session_id: string;
+          p_user_id: string;
+        };
+        Returns: string;
+      };
+      start_card_visit: {
+        Args: {
+          p_customer: string;
+          p_failed_order_id: string;
+          p_idea_ids: string[];
+          p_return_kind: string;
+          p_return_person_id: string;
           p_round_id: string;
           p_session_id: string;
           p_user_id: string;

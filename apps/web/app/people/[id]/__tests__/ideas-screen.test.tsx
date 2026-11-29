@@ -81,6 +81,24 @@ describe("IdeasScreen", () => {
     expect(screen.queryByRole("note")).toBeNull();
   });
 
+  it("AC-4: a buyer who could add a card sees the Add a card prompt in place of the line, with no Suggest", () => {
+    render(
+      <IdeasScreen
+        personId="p1"
+        personName="Dad"
+        offer={{ kind: "not_paid" }}
+        ideas={[]}
+        action={async () => ({ ok: true, count: 0 })}
+        savedProductIds={[]}
+        saveAction={async () => ({ ok: true })}
+        addCard={<p>The prompt</p>}
+      />,
+    );
+    expect(screen.getByText("The prompt")).toBeInTheDocument();
+    expect(screen.queryByText(IDEA_RUN_OFF)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Suggest/ })).toBeNull();
+  });
+
   it("disables the button while running", async () => {
     let finish: (r: Result) => void = () => {};
     const action = vi.fn((...a: [string]) => (void a, new Promise<Result>((done) => (finish = done))));

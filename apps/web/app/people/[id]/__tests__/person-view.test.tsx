@@ -12,6 +12,14 @@ const readAccess = vi.hoisted(() => vi.fn());
 const hasPastGifts = vi.hoisted(() => vi.fn(async (...args: unknown[]) => (void args, false)));
 vi.mock("@/modules/concierge", () => ({ hasPastGifts, getPerson, getProfile, countSavedGifts, onDemandIdeas }));
 vi.mock("@/components/concierge-gate", () => ({ readAccess }));
+// The Add a card prompt reads the card with the service role; what it shows is in add-card-prompt.test.tsx.
+vi.mock("@/components/concierge/add-card-slot", () => ({
+  // `start` is startCardAction bound to this person (faked below to hand back what it was bound to).
+  AddCardSlot: ({ heading, text, start }: { heading: string; text: string; start: () => unknown }) => (
+    <p data-testid="add-card">{`${heading} | ${text} | ${JSON.stringify(start())}`}</p>
+  ),
+}));
+vi.mock("@/app/rounds/actions", () => ({ startCardAction: { bind: (_this: unknown, from: unknown) => () => from } }));
 const getPersonListPhotos = vi.hoisted(() => vi.fn(async (...args: unknown[]) => (void args, [] as { giftId: string; name: string; url: string }[])));
 const getPersonShareToken = vi.hoisted(() => vi.fn(async (...args: unknown[]) => (void args, "tok" as string | null)));
 vi.mock("@/modules/lists", () => ({ getPersonListPhotos, getPersonShareToken }));
@@ -366,6 +374,18 @@ describe("PersonView", () => {
       for (const name of [/^What we know/, /^About Dad/, /^Budget/, /^Saved gifts/, /^Shipping address/]) expect(screen.getByRole("link", { name })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Delete Dad" })).toBeInTheDocument();
     });
+  });
+
+  it("ALL-193 AC-4: with access, the Add a card prompt for them, coming back to them; without, none", async () => {
+    getPerson.mockResolvedValue(dad);
+    await show();
+    expect(screen.getByTestId("add-card")).toHaveTextContent(
+      'Add a card to start gift ideas for Dad | Saving a card buys nothing. You\'ll get ideas before their birthday and approve every gift. | {"kind":"person","personId":"p1"}',
+    );
+    document.body.innerHTML = "";
+    readAccess.mockResolvedValue({ access: false });
+    await show();
+    expect(screen.queryByTestId("add-card")).toBeNull();
   });
 
   it("notes a photo that failed to save", async () => {

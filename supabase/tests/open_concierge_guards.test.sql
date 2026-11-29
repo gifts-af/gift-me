@@ -85,7 +85,7 @@ insert into concierge.accounts (user_id, paid_features) values (:'a', true), (:'
 select is(concierge.setting_int(k), v, k || ' is ' || v)
   from (values ('idea_ondemand_runs_per_day', 3), ('idea_ondemand_runs_per_day_total', 50),
                ('capture_reads_per_day', 30), ('capture_reads_per_day_total', 500),
-               ('card_sessions_per_day', 5), ('card_sessions_per_day_total', 50)) s(k, v);
+               ('card_sessions_per_day', 5), ('card_sessions_per_day_total', 200)) s(k, v);
 
 -- ─── on-demand idea runs (AC-15) ─────────────────────────────────
 
@@ -140,13 +140,13 @@ select is(concierge.reserve_card_session(:'a'), 'user_limit', 'the sixth visit t
 select is((select count(*)::int from concierge.card_session_starts where user_id = :'a'), 5, 'and reserves nothing');
 select is(concierge.reserve_card_session(:'b'), 'ok', 'another account still gets its visits');
 insert into concierge.card_session_starts (user_id)
-select :'c' from generate_series(1, 50 - (select count(*)::int from concierge.card_session_starts where created_at >= :today));
-select is(concierge.reserve_card_session(:'d'), 'total_limit', 'with 50 visits today in all, everyone is refused');
+select :'c' from generate_series(1, concierge.setting_int('card_sessions_per_day_total') - (select count(*)::int from concierge.card_session_starts where created_at >= :today));
+select is(concierge.reserve_card_session(:'d'), 'total_limit', 'with card_sessions_per_day_total visits today in all, everyone is refused');
 update concierge.card_session_starts set created_at = now() - interval '1 day' where user_id = :'a';
 select is(concierge.reserve_card_session(:'a'), 'ok', 'yesterday''s visits don''t count');
 delete from concierge.app_settings where key = 'card_sessions_per_day_total';
 select throws_ok(format('select concierge.reserve_card_session(%L)', :'b'), 'P0001', null, 'a missing visit limit raises');
-insert into concierge.app_settings (key, value, description) values ('card_sessions_per_day_total', '50', 'restored');
+insert into concierge.app_settings (key, value, description) values ('card_sessions_per_day_total', '200', 'restored');
 
 -- ─── capture reads (AC-25) ───────────────────────────────────────
 

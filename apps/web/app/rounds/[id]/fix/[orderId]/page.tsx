@@ -128,7 +128,6 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
     card = {
       on: buyer.on,
       hasCard: buyer.hasCard,
-      needsPhone: buyer.phone === null,
       fee: buyer.fee,
       fees: buyer.payer.fees,
       goodsFor: cardGoods(targets),

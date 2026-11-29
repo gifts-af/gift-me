@@ -6,6 +6,7 @@
 import { checkAddress, classifyTotal, isShippableAddress, type Address, type AddressDraft } from "@gifts-af/core";
 import { errorFields, logEvent } from "@/lib/log";
 import { hasPaidFeatures } from "../paid-features";
+import type { DbDeps } from "../zinc/types";
 import { capsForPayer, ideaTotalCents, readPayer, type Payer } from "./payer";
 import { EMAILED_REASONS, FAILURE_REASONS, placeRound, sequentialCaps } from "./place";
 import {
@@ -216,6 +217,16 @@ export function refusalOf(message: string, fn: string): string {
   return message.startsWith(`${fn}: `) ? message.slice(fn.length + 2) : "";
 }
 
+/**
+ * Why a buyer without paid features can't buy now: a card buyer who may add a card (the concierge
+ * open to them, the rule cardVisitAllowed uses without paid features) is asked to (no_card), since
+ * saving one turns paid features on; anyone else isn't allowed, as before the concierge opened.
+ */
+export async function notPaidError(deps: DbDeps, userId: string): Promise<"no_card" | "not_allowed"> {
+  const [payer, open] = await Promise.all([readPayer(deps, userId), setting(deps, "concierge_open")]);
+  return payer.mode === "connect" && open === 1 ? "no_card" : "not_allowed";
+}
+
 /** A pick already on one of the round's live orders (not a failure to fix): the buy went through in another tab. */
 async function alreadyOrdered(deps: PurchaseDeps, roundId: string, ideaIds: string[]): Promise<boolean> {
   return (await liveOrders(deps, roundId)).some((o) => o.status !== "failed" && ideaIds.includes(o.idea_id));
@@ -250,7 +261,7 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
 
   const refused = await withLease(deps, roundId, lock, async (): Promise<ApproveResult | null> => {
     // 2. Paid features, then the round as it is now, under the lease (AC-9).
-    if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: "not_allowed" };
+    if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps, userId) };
     const round = await readRound(deps, roundId);
     if (!round || round.user_id !== userId) return { ok: false, error: "not_found" };
     const ideas = await readIdeas(deps, input.ideaIds);

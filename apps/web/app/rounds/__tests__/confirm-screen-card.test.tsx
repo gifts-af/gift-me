@@ -47,7 +47,7 @@ function idea(o: Partial<RoundPageIdea> = {}): RoundPageIdea {
 
 function setup(card: Partial<ConfirmCard> = {}, result: BuyResult = { ok: true, status: "ordered", reason: null }, start: StartCardResult = { ok: true, url: "https://checkout.stripe.test/c/cs_1" }) {
   const buyAction = vi.fn(async (...a: [string, FormData]): Promise<BuyResult> => (void a, result));
-  const startCard = vi.fn(async (phone: string | null): Promise<StartCardResult> => (void phone, start));
+  const startCard = vi.fn(async (): Promise<StartCardResult> => start);
   const props: ConfirmScreenProps = {
     roundId: "r1",
     personId: "p1",
@@ -93,16 +93,16 @@ describe("ConfirmScreen for a card buyer", () => {
     expect(await screen.findByText("Ordered")).toBeInTheDocument();
   });
 
-  it("AC-1, AC-17 (1a): no card and no phone asks for the phone next to Add a card, and there's no Buy now", async () => {
+  it("AC-1, AC-5 (1a): no card: Add a card, with no phone asked there, and there's no Buy now", async () => {
     const { startCard, buyAction } = setup({ hasCard: false, needsPhone: true });
     expect(screen.queryByRole("button", { name: /Buy now/ })).toBeNull();
+    expect(screen.queryByLabelText("Your phone")).toBeNull();
     expect(screen.getByText(/Nothing is bought until you tap Buy now\./)).toBeInTheDocument();
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign });
     try {
-      await userEvent.type(screen.getByLabelText("Your phone"), "(555) 123-4567");
       await userEvent.click(screen.getByRole("button", { name: "Add a card" }));
-      expect(startCard).toHaveBeenCalledWith("(555) 123-4567");
+      expect(startCard).toHaveBeenCalledWith();
       await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.stripe.test/c/cs_1"));
     } finally {
       vi.unstubAllGlobals();
@@ -110,24 +110,39 @@ describe("ConfirmScreen for a card buyer", () => {
     expect(buyAction).not.toHaveBeenCalled();
   });
 
-  it("AC-17: a refused phone says what to fix and stays on the page", async () => {
-    setup({ hasCard: false, needsPhone: true }, undefined, { ok: false, error: "bad_phone" });
-    await userEvent.click(screen.getByRole("button", { name: "Add a card" }));
+  it("AC-5: a card and no phone asks for the phone above Buy now, which sends it", async () => {
+    const { buyAction } = setup({ hasCard: true, needsPhone: true });
+    const field = screen.getByLabelText("Your phone");
+    const buy = screen.getByRole("button", { name: "Buy now · about $25.64" });
+    // Above the button.
+    expect(field.compareDocumentPosition(buy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.type(field, "(555) 123-4567");
+    await userEvent.click(buy);
+    expect(buyAction.mock.calls[0][1].get("phone")).toBe("(555) 123-4567");
+    expect(await screen.findByText("Ordered")).toBeInTheDocument();
+  });
+
+  it("AC-5: a refused phone says what to fix and stays on the page, with the button", async () => {
+    setup({ hasCard: true, needsPhone: true }, { ok: false, error: "bad_phone" });
+    await userEvent.type(screen.getByLabelText("Your phone"), "555");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $25.64" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter a 10-digit phone number.");
+    expect(screen.getByRole("button", { name: "Buy now · about $25.64" })).toBeInTheDocument();
   });
 
-  it("a phone already saved isn't asked again", () => {
-    setup({ hasCard: false, needsPhone: false });
+  it("a phone already saved isn't asked again, and Buy now sends none", async () => {
+    const { buyAction } = setup({ hasCard: true, needsPhone: false });
     expect(screen.queryByLabelText("Your phone")).toBeNull();
-    expect(screen.getByRole("button", { name: "Add a card" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $25.64" }));
+    expect(buyAction.mock.calls[0][1].has("phone")).toBe(false);
   });
 
-  it("Change on the saved card opens Stripe's page again, with no phone", async () => {
+  it("Change on the saved card opens Stripe's page again", async () => {
     const { startCard } = setup();
     vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
     try {
       await userEvent.click(screen.getByRole("button", { name: "Change card" }));
-      expect(startCard).toHaveBeenCalledWith(null);
+      expect(startCard).toHaveBeenCalledWith();
     } finally {
       vi.unstubAllGlobals();
     }

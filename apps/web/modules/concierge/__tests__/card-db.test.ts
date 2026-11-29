@@ -10,7 +10,7 @@ import { LOCAL_DB, localStack } from "../../../test/local-db";
 import { FakeStripe } from "./fake-stripe";
 
 vi.mock("server-only", () => ({}));
-const { cardBuyer, cardVisitAllowed, finishCardSession, removeCard, saveCardPhone, savedCard, startCardSession, waitingCardGifts, CARD_CONSENT_TEXT } = await import(
+const { addCardState, cardBuyer, cardVisitAllowed, finishCardSession, removeCard, saveCardPhone, savedCard, startCardSession, waitingCardGifts, CARD_CONSENT_TEXT } = await import(
   "../stripe/card"
 );
 const { getAccessState } = await import("../access");
@@ -27,6 +27,7 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
   const users: string[] = [];
   let stripe: FakeStripe;
   let connectWas: string;
+  let totalWas: string;
 
   const deps = (): CardDeps => ({ db: admin!, now: new Date(), stripe: stripe.http(), siteUrl: SITE });
 
@@ -35,9 +36,14 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     await pg.connect();
     connectWas = (await pg.query("select value from concierge.app_settings where key = 'connect_enabled'")).rows[0].value;
     await pg.query("update concierge.app_settings set value = '1' where key = 'connect_enabled'");
+    // Every visit here takes a place for the day, and this file starts more than everyone's daily
+    // total (card_sessions_per_day_total); the tests of that total set it themselves.
+    totalWas = (await pg.query("select value from concierge.app_settings where key = 'card_sessions_per_day_total'")).rows[0].value;
+    await pg.query("update concierge.app_settings set value = '100000' where key = 'card_sessions_per_day_total'");
   });
   afterAll(async () => {
     await pg.query("update concierge.app_settings set value = $1 where key = 'connect_enabled'", [connectWas]);
+    await pg.query("update concierge.app_settings set value = $1 where key = 'card_sessions_per_day_total'", [totalWas]);
     if (users.length) await pg.query("delete from auth.users where id = any($1::uuid[])", [users]);
     await pg.end();
   });
@@ -253,14 +259,177 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     expect(stripe.requests.find((r) => r.path === "/v1/checkout/sessions")?.body.get("customer")).toBe("cus_other_start");
   });
 
-  it("AC-17: asks for a phone when the account has none, and saves it", async () => {
+  it("AC-5: asks for no phone: a visit starts with none saved, and saves none", async () => {
     const u = await newUser({ phone: null });
-    expect(await startCardSession(deps(), { userId: u, from: "settings" })).toBe("bad_phone");
-    expect(await startCardSession(deps(), { userId: u, from: "settings", phone: "555-01" })).toBe("bad_phone");
-    expect(stripe.requests).toEqual([]);
-    const out = await startCardSession(deps(), { userId: u, from: "settings", phone: "+1 (555) 555-0199" });
+    const out = await startCardSession(deps(), { userId: u, from: { kind: "give" } });
     expect(out).toHaveProperty("url");
-    expect((await account(u)).buyer_phone).toBe("5555550199");
+    expect((await account(u)).buyer_phone).toBeNull();
+  });
+
+  // ─── the daily cap on visits ──────────────────────────────────────────────
+
+  const placesTaken = async (userId: string) =>
+    (await pg.query("select count(*)::int as n from concierge.card_session_starts where user_id = $1", [userId])).rows[0].n as number;
+
+  it("AC-17: past card_sessions_per_day for the account, refused before any Stripe call and logged with which limit", async () => {
+    const u = await newUser();
+    const perDay = Number((await pg.query("select value from concierge.app_settings where key = 'card_sessions_per_day'")).rows[0].value);
+    for (let i = 0; i < perDay; i++) await pg.query("insert into concierge.card_session_starts (user_id) values ($1)", [u]);
+    // A Stripe that fails the test if it's called at all.
+    const http = stripe.http();
+    const failing = { ...http, fetch: (async () => expect.fail("Stripe was called")) as unknown as typeof http.fetch };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await startCardSession({ ...deps(), stripe: failing }, { userId: u, from: { kind: "give" } })).toBe("limit");
+      expect((await account(u)).stripe_customer_id).toBeNull();
+      const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.includes('"card.session_refused"'));
+      expect(JSON.parse(line!)).toEqual({ event: "card.session_refused", at: expect.any(String), user_id: u, reason: "limit", limit: "user" });
+    } finally {
+      log.mockRestore();
+    }
+    expect(await placesTaken(u)).toBe(perDay);
+  });
+
+  it("AC-17: past everyone's card_sessions_per_day_total, refused before any Stripe call, with an alert", async () => {
+    const u = await newUser();
+    const today = (
+      await pg.query(
+        "select count(*)::int as n from concierge.card_session_starts where created_at >= date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'",
+      )
+    ).rows[0].n as number;
+    await pg.query("update concierge.app_settings set value = $1 where key = 'card_sessions_per_day_total'", [String(today)]);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await startCardSession(deps(), { userId: u, from: "settings" })).toBe("limit");
+      expect(stripe.requests).toEqual([]);
+      const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.includes('"card.session_refused"'));
+      expect(JSON.parse(line!)).toEqual({ event: "card.session_refused", at: expect.any(String), user_id: u, reason: "limit", limit: "total", alert: true });
+    } finally {
+      log.mockRestore();
+      await pg.query("update concierge.app_settings set value = '100000' where key = 'card_sessions_per_day_total'");
+    }
+    expect(await placesTaken(u)).toBe(0);
+  });
+
+  it("AC-17: each visit takes a place; one refused as off, closed or not theirs takes none", async () => {
+    const u = await newUser({ paid: false });
+    const other = await newUser();
+    const theirs = await newRound(other);
+    const openWas = await openNow();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await setOpen("1");
+      expect(await startCardSession(deps(), { userId: u, from: { kind: "give" } })).toHaveProperty("url");
+      expect(await placesTaken(u)).toBe(1);
+      expect(await startCardSession(deps(), { userId: u, from: { roundId: theirs.roundId, ideaIds: [] } })).toBe("not_yours");
+      await pg.query("update concierge.app_settings set value = '0' where key = 'connect_enabled'");
+      expect(await startCardSession(deps(), { userId: u, from: { kind: "give" } })).toBe("off");
+      await pg.query("update concierge.app_settings set value = '1' where key = 'connect_enabled'");
+      await setOpen("0");
+      expect(await startCardSession(deps(), { userId: u, from: { kind: "give" } })).toBe("off");
+      expect(await placesTaken(u)).toBe(1);
+    } finally {
+      log.mockRestore();
+      await pg.query("update concierge.app_settings set value = '1' where key = 'connect_enabled'");
+      await setOpen(openWas);
+    }
+  });
+
+  // ─── where a visit goes back to ───────────────────────────────────────────
+
+  async function newPerson(userId: string): Promise<string> {
+    return (await pg.query("insert into public.people (user_id, name, relationship) values ($1, 'Jennifer', 'friend') returning id", [userId])).rows[0]
+      .id as string;
+  }
+
+  /** Starts a visit from `from`, finishes Stripe's page (saving a card unless `cancel`), and comes back. */
+  async function visit(userId: string, from: Parameters<typeof startCardSession>[1]["from"], cancel = false) {
+    const out = await startCardSession(deps(), { userId, from });
+    if (typeof out === "string") throw new Error(`start returned ${out}`);
+    const sessionId = [...stripe.sessions.keys()].at(-1)!;
+    if (!cancel) stripe.complete(sessionId);
+    return finishCardSession(deps(), { userId, sessionId });
+  }
+
+  it("AC-5: a visit from Give comes back to Give, saying the card is saved; cancelled, to Give", async () => {
+    const u = await newUser();
+    expect(await visit(u, { kind: "give" })).toEqual({ status: "saved", backTo: "/give?card=saved" });
+    expect(await visit(u, { kind: "give" }, true)).toEqual({ status: "cancelled", backTo: "/give" });
+    const rows = (await pg.query("select return_kind, return_person_id, round_id from concierge.card_sessions where user_id = $1", [u])).rows;
+    expect(rows).toEqual([
+      { return_kind: "give", return_person_id: null, round_id: null },
+      { return_kind: "give", return_person_id: null, round_id: null },
+    ]);
+  });
+
+  it("AC-5: a visit from a person's page or their Gift ideas comes back there", async () => {
+    const u = await newUser();
+    const p = await newPerson(u);
+    expect(await visit(u, { kind: "person", personId: p })).toEqual({ status: "saved", backTo: `/people/${p}` });
+    expect(await visit(u, { kind: "ideas", personId: p }, true)).toEqual({ status: "cancelled", backTo: `/people/${p}/ideas` });
+  });
+
+  it("AC-5: a person removed while the buyer was on Stripe's page sends them to Give", async () => {
+    const u = await newUser();
+    const p = await newPerson(u);
+    const out = await startCardSession(deps(), { userId: u, from: { kind: "person", personId: p } });
+    if (typeof out === "string") throw new Error(`start returned ${out}`);
+    const sessionId = [...stripe.sessions.keys()].at(-1)!;
+    // Removed from the app (soft delete), as Delete does.
+    await pg.query("update public.people set deleted_at = now() where id = $1", [p]);
+    expect(await finishCardSession(deps(), { userId: u, sessionId })).toEqual({ status: "cancelled", backTo: "/give" });
+  });
+
+  it("AC-5: a person who isn't the buyer's own, or is deleted, is refused before any Stripe call", async () => {
+    const me = await newUser();
+    const other = await newUser();
+    const theirs = await newPerson(other);
+    const gone = await newPerson(me);
+    await pg.query("update public.people set deleted_at = now() where id = $1", [gone]);
+    for (const from of [
+      { kind: "person", personId: theirs },
+      { kind: "ideas", personId: theirs },
+      { kind: "person", personId: gone },
+      { kind: "ideas", personId: "not-an-id" },
+    ] as const) {
+      expect(await startCardSession(deps(), { userId: me, from })).toBe("not_yours");
+    }
+    expect(stripe.requests).toEqual([]);
+    expect(await placesTaken(me)).toBe(0);
+  });
+
+  it("AC-5: start_card_visit checks the target itself, and writes nothing for a bad one", async () => {
+    const me = await newUser();
+    const other = await newUser();
+    const theirs = await newPerson(other);
+    const mine = await newPerson(me);
+    const r = await newRound(me);
+    const start = async (kind: string | null, person: string | null, round: string | null = null) =>
+      (
+        await pg.query("select concierge.start_card_visit($1::uuid, $2, 'cus_visit_' || $1::text, $3, $4::uuid, $5::uuid, null, null) as r", [
+          me,
+          `cs_test_${randomUUID().replaceAll("-", "")}`,
+          kind,
+          person,
+          round,
+        ])
+      ).rows[0].r as string;
+    expect(await start("person", theirs)).toBe("not_yours");
+    expect(await start("ideas", theirs)).toBe("not_yours");
+    expect(await start("person", null)).toBe("not_yours");
+    expect(await start("give", mine)).toBe("not_yours");
+    expect(await start("give", null, r.roundId)).toBe("not_yours");
+    expect(await start("elsewhere", null)).toBe("not_yours");
+    expect((await pg.query("select count(*)::int as n from concierge.card_sessions where user_id = $1", [me])).rows[0].n).toBe(0);
+    expect(await start("ideas", mine)).toBe("ok");
+    expect((await pg.query("select return_kind, return_person_id from concierge.card_sessions where user_id = $1", [me])).rows).toEqual([
+      { return_kind: "ideas", return_person_id: mine },
+    ]);
+    // Server only: a signed-in client can't call it.
+    const grant = await pg.query(
+      "select has_function_privilege('authenticated', 'concierge.start_card_visit(uuid, text, text, text, uuid, uuid, uuid[], uuid)', 'execute') as g",
+    );
+    expect(grant.rows[0].g).toBe(false);
   });
 
   // ─── coming back ──────────────────────────────────────────────────────────
@@ -534,6 +703,33 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
       await setOpen("1");
       expect(await cardVisitAllowed(deps(), fresh)).toBe(true);
     } finally {
+      await setOpen(openWas);
+    }
+  });
+
+  it("AC-4, Q6: the Add a card prompt shows only while a card visit would be allowed, paused while card payments are", async () => {
+    const fresh = await bareUser();
+    const wallet = await newUser({ paid: false });
+    const flagged = await newUser();
+    await pg.query("update concierge.accounts set funding_mode = 'connect' where user_id = $1", [flagged]);
+    const carded = await newUser({ paid: false });
+    await pg.query("update concierge.accounts set funding_mode = 'connect', stripe_customer_id = 'cus_x', stripe_payment_method_id = 'pm_x' where user_id = $1", [carded]);
+    const openWas = await openNow();
+    try {
+      await setOpen("1");
+      expect(await addCardState(deps(), fresh)).toBe("add");
+      // A wallet buyer, an admin-flag account and one with a card are never asked.
+      expect(await addCardState(deps(), wallet)).toBeNull();
+      expect(await addCardState(deps(), flagged)).toBeNull();
+      expect(await addCardState(deps(), carded)).toBeNull();
+      await pg.query("update concierge.app_settings set value = '0' where key = 'connect_enabled'");
+      expect(await addCardState(deps(), fresh)).toBe("paused");
+      await pg.query("update concierge.app_settings set value = '1' where key = 'connect_enabled'");
+      // Closed (production before switch-on): no prompt, so the screens stay as they were.
+      await setOpen("0");
+      expect(await addCardState(deps(), fresh)).toBeNull();
+    } finally {
+      await pg.query("update concierge.app_settings set value = '1' where key = 'connect_enabled'");
       await setOpen(openWas);
     }
   });

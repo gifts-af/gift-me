@@ -17,7 +17,7 @@ vi.mock("@/lib/today", () => ({ todayForRequest: async () => "2026-11-01" }));
 vi.mock("@/lib/wiring", () => ({ placeAddressHeld: async () => {}, onDemandIdeaDeps }));
 vi.mock("@/lib/app-settings", () => ({
   appSettingInt: async (key: string) =>
-    ({ idea_ai_timeout_ms: 60000, idea_zinc_timeout_ms: 15000, idea_list_lookups_max: 10, zinc_requests_per_second: 10 })[key],
+    ({ idea_ai_timeout_ms: 60000, idea_zinc_timeout_ms: 15000, idea_list_lookups_max: 10, zinc_requests_per_second: 10, idea_ondemand_runs_per_day: 4 })[key],
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getClaims: async () => ({ data: claims.sub ? { claims: { sub: claims.sub } } : null }) } }),
@@ -69,6 +69,9 @@ describe("suggestIdeasAction", () => {
     [{ status: "cost_cap" }, IDEA_MESSAGES.failed],
     [{ status: "refused", reason: "not_paid" }, IDEA_RUN_OFF],
     [{ status: "refused", reason: "not_found" }, IDEA_MESSAGES.notFound],
+    // The account's count comes from idea_ondemand_runs_per_day (4 here), never a literal (T23).
+    [{ status: "refused", reason: "ondemand_limit" }, "You've asked for ideas 4 times today. Try again tomorrow."],
+    [{ status: "refused", reason: "ondemand_total_limit" }, "We've hit today's limit for new ideas. Try again tomorrow."],
   ])("says what happened: %j", async (outcome, error) => {
     runIdeas.mockResolvedValue(outcome);
     expect(await suggestIdeasAction(ID)).toEqual({ ok: false, error });

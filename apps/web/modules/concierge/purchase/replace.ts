@@ -20,6 +20,7 @@ import {
   CARD_REFUSALS,
   destinationFor,
   moneyFields,
+  notPaidError,
   refusalOf,
   saveDestination,
   shownTooLow,
@@ -69,6 +70,8 @@ export type QuoteResult =
   // `byCard`: the buyer pays by card, so the caller works out a "Most you'll pay" (a wallet buyer has none).
   | { oldCents: number; newCents: number; byCard: boolean }
   | "not_allowed"
+  /** A card buyer with no saved card: the page asks for one. */
+  | "no_card"
   | "not_current"
   | "not_open"
   | "unavailable"
@@ -282,7 +285,7 @@ export async function quoteFailedOrder(input: { userId: string; roundId: string;
   if (!canReplace(round, deps.now)) return "not_open";
   if (!isCurrentFailure(failed, userId, roundId)) return "not_current";
   if (!REQUOTED.includes(failed.failure_type ?? "")) return "not_allowed";
-  if (!(await hasPaidFeatures(deps.db, userId))) return "not_allowed";
+  if (!(await hasPaidFeatures(deps.db, userId))) return notPaidError(deps, userId);
   // Stop all ordering stops this paid lookup too: a re-buy would only be held as paused.
   if ((await setting(deps, "zinc_ordering_enabled")) !== 1) return "zinc_off";
   // Once per gift for a price rise (S2); a card that couldn't be charged may be tried again.
@@ -350,7 +353,7 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
   // Only the buyer's own round is ever leased, and nothing paid runs without paid features.
   const owned = await readRound(deps, roundId);
   if (!owned || owned.user_id !== userId) return { ok: false, error: "not_found" };
-  if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: "not_allowed" };
+  if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps, userId) };
 
   const lock = await claimRoundNow(deps, roundId);
   if (!lock) return { ok: false, error: "busy" };

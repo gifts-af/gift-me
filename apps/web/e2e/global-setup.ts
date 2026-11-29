@@ -1,4 +1,4 @@
-import { clearConnectSwitch } from "./connect-switch";
+import { clearSwitches } from "./connect-switch";
 import { startFakeGateway } from "./fake-gateway";
 import { startFakeStripe } from "./fake-stripe";
 import { startFakeZinc } from "./fake-zinc";
@@ -17,7 +17,7 @@ export default async function globalSetup() {
   // engine (ALL-27). Not needed against a deployed site.
   if (process.env.E2E_BASE_URL) return;
   const servers = [await startFakeZinc(), await startFakeGateway(), await startFakeStripe()];
-  clearConnectSwitch();
+  clearSwitches();
   const before = new Map<string, unknown>();
   for (const key of [...Object.keys(RUN_SETTINGS), ...SPEC_SWITCHES]) before.set(key, await getSetting(key));
   for (const [key, value] of Object.entries(RUN_SETTINGS)) await setSetting(key, value);

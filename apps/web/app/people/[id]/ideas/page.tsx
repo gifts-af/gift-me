@@ -4,9 +4,13 @@ import { AppNav } from "@/components/app-shell/app-nav";
 import { BackLink, PageFrame, PageTitle } from "@/components/app-shell/page-frame";
 import { TopBar } from "@/components/app-shell/top-bar";
 import { ConciergeGate } from "@/components/concierge-gate";
+import { ideasCardCopy } from "@/components/concierge/add-card-copy";
+import { AddCardPrompt } from "@/components/concierge/add-card-prompt";
+import { readAddCardState } from "@/components/concierge/add-card-slot";
 import { createClient } from "@/lib/supabase/server";
 import { todayForRequest } from "@/lib/today";
 import { getPerson, ideaRunOffer, onDemandIdeas, savedProductIds, type Db } from "@/modules/concierge";
+import { startCardAction } from "@/app/rounds/actions";
 import { saveIdeaAction, suggestIdeasAction } from "../../actions";
 import { IdeasScreen } from "./ideas-screen";
 
@@ -44,6 +48,8 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
   if (!person) notFound();
   const db = (await createClient()) as unknown as Db;
   const [ideas, offer, saved] = await Promise.all([onDemandIdeas(db, person.id), ideaRunOffer(db), savedProductIds(person.id)]);
+  // Without paid features, a card buyer who could add a card is asked to, in place of the "not on your account" line.
+  const addCard = offer.kind === "not_paid" ? await readAddCardState() : null;
 
   return (
     <>
@@ -57,6 +63,7 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
         action={suggestIdeasAction}
         savedProductIds={saved}
         saveAction={saveIdeaAction}
+        addCard={addCard ? <AddCardPrompt {...ideasCardCopy()} start={startCardAction.bind(null, { kind: "ideas", personId: person.id })} paused={addCard === "paused"} /> : undefined}
       />
     </>
   );

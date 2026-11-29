@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // buyAction's input checks (ALL-29 Task 12): malformed input is refused before the session or
 // any money path is touched. The real action runs in the round journeys (Task 13).
-const { createClient, approveAndBuy, quoteFailedOrder, replaceFailedOrder, costRecorder, createAdminClient, recorder, buyingWiring, lookupWiring, replacementMaxCents } = vi.hoisted(() => ({
+const { createClient, approveAndBuy, quoteFailedOrder, replaceFailedOrder, costRecorder, createAdminClient, recorder, buyingWiring, lookupWiring, replacementMaxCents, saveCardPhone } = vi.hoisted(() => ({
+  saveCardPhone: vi.fn(),
   createClient: vi.fn(),
   approveAndBuy: vi.fn(),
   quoteFailedOrder: vi.fn(),
@@ -18,7 +19,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
 vi.mock("@/lib/wiring", () => ({ buyingWiring, lookupWiring, roundDbDeps: vi.fn() }));
-vi.mock("@/modules/concierge", () => ({ approveAndBuy, quoteFailedOrder, replaceFailedOrder, replacementMaxCents, costRecorder, MAX_BUDGET_CENTS: 1 }));
+vi.mock("@/modules/concierge", () => ({ approveAndBuy, quoteFailedOrder, replaceFailedOrder, replacementMaxCents, costRecorder, saveCardPhone, MAX_BUDGET_CENTS: 1 }));
 
 import { buyAction, checkPriceAction, replaceAction } from "../actions";
 
@@ -132,6 +133,27 @@ describe("a card buyer's Most you'll pay (AC-4)", () => {
     replaceFailedOrder.mockResolvedValue({ ok: false, error: "busy" });
     await replaceAction(ROUND, id(2), form({ ideaId: id(3), shownMaxCents: "3380" }));
     expect(replaceFailedOrder.mock.calls[0][0]).toMatchObject({ shownMaxCents: 3380 });
+  });
+
+  it("ALL-193 AC-5: the phone asked above Buy now is saved first, then the buy goes ahead", async () => {
+    signedIn();
+    buyingWiring.mockResolvedValue({ engine: {}, purchase: {} });
+    saveCardPhone.mockResolvedValue("ok");
+    approveAndBuy.mockResolvedValue({ ok: false, error: "busy" });
+    await buyAction(ROUND, form({ ideas: id(2), phone: "(555) 123-4567" }));
+    expect(saveCardPhone.mock.calls[0].slice(1)).toEqual(["u1", "(555) 123-4567"]);
+    expect(saveCardPhone.mock.invocationCallOrder[0]).toBeLessThan(approveAndBuy.mock.invocationCallOrder[0]);
+  });
+
+  it("ALL-193 AC-5: a phone that isn't 10 digits buys nothing and says what to fix", async () => {
+    signedIn();
+    buyingWiring.mockResolvedValue({ engine: {}, purchase: {} });
+    saveCardPhone.mockResolvedValue("bad_phone");
+    expect(await buyAction(ROUND, form({ ideas: id(2), phone: "555" }))).toEqual({ ok: false, error: "bad_phone" });
+    expect(approveAndBuy).not.toHaveBeenCalled();
+    // Without a phone field nothing is saved.
+    await buyAction(ROUND, form({ ideas: id(2) }));
+    expect(saveCardPhone).toHaveBeenCalledTimes(1);
   });
 
   it("checkPriceAction returns the Most you'll pay at today's price", async () => {

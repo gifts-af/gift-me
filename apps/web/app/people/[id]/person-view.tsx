@@ -1,5 +1,9 @@
+import { Suspense } from "react";
 import { ListChecks } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
+import { personCardCopy } from "@/components/concierge/add-card-copy";
+import { AddCardSlot } from "@/components/concierge/add-card-slot";
+import { startCardAction } from "@/app/rounds/actions";
 import { relationshipLabel } from "@gifts-af/core";
 import { OCCASION_NAMES, monthDay, shortDate } from "@/lib/occasion-format";
 import { PersonAvatar } from "@/components/person-avatar";
@@ -121,6 +125,13 @@ export async function PersonView({
       )}
 
       {gifts}
+
+      {hasAccess && (
+        // Where gifts in progress would be, until a card turns gift ideas on.
+        <Suspense fallback={null}>
+          <AddCardSlot {...personCardCopy(person.name, person.next?.kind ?? null)} start={startCardAction.bind(null, { kind: "person", personId: person.id })} />
+        </Suspense>
+      )}
 
       {photoFailed && (
         <p role="status" className="text-[13px] text-muted-foreground">
