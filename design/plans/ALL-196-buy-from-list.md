@@ -352,3 +352,13 @@ Task 1's interface text above is superseded by what merged:
 - `occasion_budget_cents(p_occasion_id)` holds the budget rule for `round_candidates` and `buy_list_gift`.
 - `approved_at` is set on every approval as before; nothing reads it.
 - **Cap units:** `listBuyCapCents`' shown cap is in the units of its total. For a card order that is the charge (M, or the order's `max_charge_cents`), and the result goes through `goodsCapCents`. Placing's re-check never passes the saved goods `max_price` as the shown cap.
+
+### As built: Tasks 3 to 5 (PRs #229, #232, #233, #235)
+
+- **Every paid lookup counts** toward the daily limits, including `listGiftQuote`'s second call (the store check after a rejected product lookup). The check also saves the gift's link (`product_url`), so a link edited on a store Zinc can only check is refused as `changed`. Product ids are compared only when both quotes are live.
+- **Nothing fails after the buy is saved.** Placing, saving the address and telling the buyer each run in their own try. Only a placing failure alerts (`list_buy.place_failed`); the gift stays held for the tick, and the buyer sees it held.
+- **"Needs you first"** only for a hold the buyer can fix (funds, setup, address). Paused, retry, placing and unconfirmed read "busy", and "busy" is said only while a round really holds a lease.
+- **Remove this gift:** one pure function (`app/rounds/failed-gift-choices.ts`) decides Pick, Skip, Remove and See their list on both the fix page and the round screen. A failed list buy never offers Pick or Skip, and the server refuses Skip for it (`list_gift`), so the occasion isn't closed for the year. "Another gift in play" counts as `drop_failed_order` does (a refunded gift counts). A list gift priced from the list loses only the re-quote after a price rise or sell-out; its address fix, card "Buy again" and "Try this gift again" stay.
+- **The shared list's Buy** meets `SharedList` through a small context, `lib/list-buy-slot.tsx`, not plain props. Buy's state lives in the share page's client component, which can't render `SharedList` itself (the lists module's index exports server-only code, and deep imports are refused). Only data (`ordered`) is a plain prop.
+- **Copy:** people have no pronoun, so the page says "their list"; AC-5's link reads "Add an occasion" (mock-up). Share tokens are UUIDs, so `safe-next` accepts `/share/<uuid>` only.
+- **For Task 6's runbook (E8):** the alerting events `list_buy.place_failed`, `list_buy.bought_unreadable` and the `bad_dates` refusal need rows in `design/operations.md` > Alerts.
