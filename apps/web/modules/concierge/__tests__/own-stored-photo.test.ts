@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 const { ownStoredPhoto } = await import("../ideas/store");
+// Loaded once, outside any test's time limit: the lists index is large.
+const { storedPhotoId } = await import("@/modules/lists");
 
 const OURS = "https://abc.supabase.co";
 const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -13,6 +15,10 @@ const stored = `${OURS}/storage/v1/object/public/list-photos/${ID}.jpg`;
 describe("ownStoredPhoto", () => {
   it("keeps the gift's own photo in our list-photos bucket", () => {
     expect(ownStoredPhoto(stored, ID, OURS)).toBe(stored);
+  });
+
+  it("agrees with how lists names a stored photo (T19), so a naming change there fails here", () => {
+    expect(storedPhotoId(stored)).toBe(ID);
   });
 
   it.each([

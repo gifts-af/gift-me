@@ -5,7 +5,6 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import { hasPaidFeatures } from "../paid-features";
 import { activeFacts, type ActiveFact } from "../profile/profile";
 import { readPayer } from "../purchase/payer";
-import { storedPhotoId } from "@/modules/lists";
 
 // Everything one idea run needs from the database (ALL-27). runIdeas works on
 // this interface, so its tests use an in-memory store; this file is thin glue
@@ -197,19 +196,23 @@ const excludedOffer = z.object({ retailer: z.string().nullable(), product_id: z.
 type ExcludedOffer = z.infer<typeof excludedOffer>;
 const personList = z.object({ items: z.array(z.unknown()) }).nullable();
 
+// The file lists stores a gift's photo as. Lists' storedPhotoId owns the naming (T19); a test pins
+// the two together. Copied, not imported: the lists index brings client components, which break
+// the react-server email render.
+const storedPath = (itemId: string) => `/storage/v1/object/public/list-photos/${itemId}.jpg`;
+
 /**
  * The list item's photo when the lists product stored it in our own bucket for this very gift
- * (T106), else null. Lists' storedPhotoId owns the file naming (T19). Any other link isn't reused,
- * and Zinc's photo is fetched instead: a retailer's link, a guessed Amazon one (often a blank
- * pixel), a server the list owner picked (which could see the buyer open the round), or another
- * gift's file (deleted with that gift).
+ * (T106), else null. Any other link isn't reused, and Zinc's photo is fetched instead: a
+ * retailer's link, a guessed Amazon one (often a blank pixel), a server the list owner picked
+ * (which could see the buyer open the round), or another gift's file (deleted with that gift).
  */
 export function ownStoredPhoto(imageUrl: string | null, itemId: string, ourOrigin: string): string | null {
   if (imageUrl === null) return null;
   try {
     const u = new URL(imageUrl);
     const exact = u.search === "" && u.hash === "";
-    return u.origin === ourOrigin && exact && storedPhotoId(imageUrl) === itemId ? imageUrl : null;
+    return u.origin === ourOrigin && exact && u.pathname === storedPath(itemId) ? imageUrl : null;
   } catch {
     return null;
   }
