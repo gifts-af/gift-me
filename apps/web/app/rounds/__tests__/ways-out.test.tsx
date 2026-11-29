@@ -230,7 +230,6 @@ const NOTICE = "Checking today's price is a live lookup, which costs real money:
 const CARD: FixCard = {
   on: true,
   hasCard: true,
-  needsPhone: false,
   fee: { label: "GiftsAF fee", pricingNote: "Launch pricing: at cost", zincFeeCents: 100, aiCents: 65, runningCents: 35, cardFeeBps: 290, cardFeeFixedCents: 30 },
   fees: { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 },
   goodsFor: { x: 1148 },
