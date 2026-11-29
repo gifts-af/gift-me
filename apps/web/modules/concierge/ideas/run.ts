@@ -345,6 +345,8 @@ type PassDeps = { req: IdeaRequest; deps: IdeaDeps; s: IdeaSettings; ctx: JudgeC
 type Kept = { idea: Omit<SavedIdea, "rank">; photo: { retailer: ZincRetailer; productId: string } | null; amazonId: string | null };
 
 const ON_THEIR_LIST = "On their list";
+/** Idea photos are https only, as gift_ideas' check reads it (T83); local dev's http storage counts as none. */
+const HTTPS = /^https:\/\//;
 
 /** The most list gifts a run keeps (T105); at idea_keep_max the cap is off. */
 const listCap = (s: IdeaSettings) => Math.min(s.listKeepMax, s.keepMax);
@@ -373,6 +375,8 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
     const routeName = route.kind === "check" ? "check" : route.kind === "refused" ? "amazon" : route.retailer;
     const note = (outcome: string, kind?: ZincErrorKind) =>
       logEvent("ideas.list_gift", { run_id: runId, route: routeName, outcome, ...(kind ? { kind } : {}) });
+    // The list's own photo, when usable, saves a photo lookup (T106).
+    const listPhoto = g.imageUrl !== null && HTTPS.test(g.imageUrl) ? g.imageUrl : null;
     const retailer = storeName(g.url);
     if (retailer === null) {
       note("unsupported");
@@ -443,12 +447,13 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
           arriveBy: v.arriveBy,
           reason: ON_THEIR_LIST,
           overBudget: v.fit === "over",
-          imageUrl: q.kind === "offer" ? q.imageUrl : null,
+          // The list's own photo first (T106): no lookup for it. Otherwise Zinc's, if a details reply carried one.
+          imageUrl: listPhoto ?? (q.kind === "offer" ? q.imageUrl : null),
           source: "list",
           listItemId: g.itemId,
         },
-        // The offers lookup has no photo: ask the product's details. A details reply already said.
-        photo: route.kind === "offers" ? { retailer: route.retailer, productId: route.productId } : null,
+        // The offers lookup has no photo: ask the product's details, unless the list has one. A details reply already said.
+        photo: route.kind === "offers" && listPhoto === null ? { retailer: route.retailer, productId: route.productId } : null,
         amazonId,
       };
     } catch (e) {

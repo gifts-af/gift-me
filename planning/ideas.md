@@ -159,6 +159,7 @@ One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 - Amazon affiliate link on "buy it yourself" for list gifts only, so people keep Prime and rewards; the concierge stays buy-through-us only, since its idea runs cost us (owner, 2026-11-29).
 - A Vercel log drain to keep app events longer than runtime-log retention; wait until real card orders are flowing (owner, 2026-11-29).
 - **Fewer AI candidates when only a few slots are open (ALL-194 review, 2026-11-29):** with the list cap, a long-list round brainstorms 8 candidates (up to 16 Zinc lookups) to fill 2 slots; asking for fewer when fewer slots are open would cut that cost.
+- **Keep a copy of a reused list photo (ALL-195 review, 2026-11-29):** an idea that reuses a list gift's bucket photo loses it when the list owner later removes the gift (cleanup deletes the file); copying the file for ideas would keep it on orders, saved gifts and reactions.
 
 ## A common thread
 

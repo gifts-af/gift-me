@@ -205,7 +205,7 @@ export async function seedFailedOrder(buyerId: string, roundId: string, ideaId: 
 /** A list for `owner`, saved as My list does, with these gifts; its share token and item ids, in order. */
 export async function listFor(
   owner: Credentials,
-  items: { name: string; url: string | null; priceCents: number | null; asin?: string | null }[],
+  items: { name: string; url: string | null; priceCents: number | null; asin?: string | null; imageUrl?: string | null }[],
 ): Promise<{ token: string; itemIds: string[] }> {
   await rpcAs(owner, "lists", "save_list_checked", {
     p_list_id: null,
@@ -214,7 +214,7 @@ export async function listFor(
       id: null,
       name: i.name,
       price_cents: i.priceCents,
-      image_url: null,
+      image_url: i.imageUrl ?? null,
       product_url: i.url,
       asin: i.asin ?? null,
       source: "manual",
