@@ -69,11 +69,11 @@ async function readAccount(userId: string, deps: DbDeps): Promise<Account> {
   return data ?? { zinc_connected_at: null, buyer_phone: null, auto_topup_on: null };
 }
 
-/** Whether the account pays by card (funding_mode connect). No account row means wallet. */
+/** Whether the account pays by card (funding_mode connect). No account row is a card buyer, as readPayer reads it. */
 async function paysByCard(userId: string, deps: DbDeps): Promise<boolean> {
   const { data, error } = await deps.db.schema("concierge").from("accounts").select("funding_mode").eq("user_id", userId).maybeSingle();
   if (error) fail("Reading the account failed", error);
-  return data?.funding_mode === "connect";
+  return (data?.funding_mode ?? "connect") === "connect";
 }
 
 async function readKey(userId: string, deps: DbDeps): Promise<string | null> {

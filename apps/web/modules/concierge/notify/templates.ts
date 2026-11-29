@@ -126,9 +126,10 @@ export type TemplateData = {
   /** `orderByText`: when the buyer can still choose again; absent once there's nothing to choose. */
   /**
    * `cardNeeded`: a card order ended card_needed (the card changed or couldn't be charged), told
-   * in its own words; `saved`: a card is saved now, so only Buy again is left to do.
+   * in its own words; `saved`: a card is saved now, so only Buy again is left to do; `paused`:
+   * with no card and no paid features, gift ideas and reminders are off until one is added.
    */
-  needs_attention: Occasion & OtherGifts & ByCard & { reason: string; orderByText?: string; cardNeeded?: { saved: boolean } };
+  needs_attention: Occasion & OtherGifts & ByCard & { reason: string; orderByText?: string; cardNeeded?: { saved: boolean; paused: boolean } };
   /** Each occasion's delivered gifts without an answer. */
   reaction_prompt: { rounds: (Occasion & { gifts: { title: string }[] })[] };
   needs_address: Occasion & { reminder?: boolean };
@@ -180,7 +181,8 @@ export type TemplateData = {
   };
   /** ALL-116: `tried`, how many gifts were ordered in the round. */
   // `card`: paid by card, for the refund wording; `pendingHold`: a listed card failure may have left a hold.
-  failed_several: Occasion & OtherGifts & ByCard & { tried: number; failed: FailedGift[]; orderByText: string; pendingHold?: boolean };
+  /** `ideasPaused`: a gift needs a card, none is saved and nothing else keeps ideas on. */
+  failed_several: Occasion & OtherGifts & ByCard & { tried: number; failed: FailedGift[]; orderByText: string; pendingHold?: boolean; ideasPaused?: boolean };
   /**
    * ALL-33: gifts the store cancelled after they were bought, too late to ship another. `store`
    * and `amountText` (the refund) are left out when unknown, never guessed.
@@ -433,14 +435,23 @@ const costOnceSorted = (feeText: string, card?: boolean) =>
 /** Why a card order ended card_needed, in every email that tells it. */
 export const CARD_NEEDED = "Your card changed or couldn't be charged. Nothing was bought.";
 
+/** With the card gone and no paid features otherwise, a card_needed email says what stops. */
+const IDEAS_PAUSED = "Gift ideas and reminders are paused until you add a card.";
+
 /** A card order that ended card_needed (owner, 2026-11-25): saving a card never buys anything, only Buy again. */
-function cardNeededEmail(d: TemplateData["needs_attention"], saved: boolean, links: TemplateLinks["needs_attention"]): RenderedEmail {
+function cardNeededEmail(d: TemplateData["needs_attention"], c: { saved: boolean; paused: boolean }, links: TemplateLinks["needs_attention"]): RenderedEmail {
+  const { saved } = c;
   const title = `Sorry, we couldn't buy ${d.personName}'s gift yet`;
   return {
     subject: title,
     ...renderEmail({
       heading: title,
-      paragraphs: [CARD_NEEDED, saved ? "Tap Buy again." : "Add a card and tap Buy again.", ...alsoOrderedLines(d)],
+      paragraphs: [
+        CARD_NEEDED,
+        saved ? "Tap Buy again." : "Add a card and tap Buy again.",
+        ...(!saved && c.paused ? [IDEAS_PAUSED] : []),
+        ...alsoOrderedLines(d),
+      ],
       button: { label: saved ? "Review and buy again" : "Add a card", url: links.open },
       footer: "What happens next: we won't try again on our own. Nothing is bought until you tap Buy again.",
     }),
@@ -561,7 +572,7 @@ export const TEMPLATES: {
     }),
   }),
 
-  needs_attention: (d, links) => d.cardNeeded ? cardNeededEmail(d, d.cardNeeded.saved, links) : ({
+  needs_attention: (d, links) => d.cardNeeded ? cardNeededEmail(d, d.cardNeeded, links) : ({
     subject: `Sorry, there's a problem with ${d.personName}'s gift`,
     ...renderEmail({
       heading: `Sorry, there's a problem with ${d.personName}'s gift`,
@@ -978,7 +989,7 @@ export const TEMPLATES: {
         heading: title,
         // A pending hold only when a listed failure may have made one: not a cancelled gift (charged
         // and refunded), nor a refused card (no hold was made).
-        paragraphs: [lead, ...(d.pendingHold ? [HOLD_DROPS] : []), ...alsoOrderedLines(d)],
+        paragraphs: [lead, ...(d.pendingHold ? [HOLD_DROPS] : []), ...(d.ideasPaused ? [IDEAS_PAUSED] : []), ...alsoOrderedLines(d)],
         rows: d.failed.map((f) => ({ title: f.title, detail: f.detail })),
         button: { label: `See ${d.personName}'s gift`, url: links.open },
         link: d.failed.filter((f) => f.action).map((f) => ({ label: f.action as string, url: f.url })),

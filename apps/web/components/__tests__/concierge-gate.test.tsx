@@ -10,19 +10,18 @@ vi.mock("server-only", () => ({}));
 
 import { ConciergeGate } from "../concierge-gate";
 
-type Reply = { data: { concierge_access: boolean; access_requested_at: string | null } | null; error: { message: string } | null };
+// has_concierge_access's answer (it works access out: open, the flag, or a saved card).
+type Reply = { data: boolean | null; error: { message: string } | null };
 
+const rpc = vi.fn();
 function client(userId: string | null, reply: Reply, claimsError: { message: string } | null = null) {
-  const query = { select: () => query, eq: () => query, maybeSingle: async () => reply };
+  rpc.mockReset().mockResolvedValue(reply);
   createClient.mockResolvedValue({
     auth: { getClaims: async () => ({ data: userId && !claimsError ? { claims: { sub: userId } } : null, error: claimsError }) },
-    schema: () => ({ from: () => query }),
+    schema: () => ({ rpc }),
   });
 }
-const row = (access: boolean, requestedAt: string | null = null): Reply => ({
-  data: { concierge_access: access, access_requested_at: requestedAt },
-  error: null,
-});
+const row = (access: boolean): Reply => ({ data: access, error: null });
 
 const child = vi.fn(() => <p>Page content</p>);
 const Child = () => child();
@@ -41,17 +40,17 @@ afterEach(() => {
 });
 
 describe("ConciergeGate", () => {
-  it("shows the page to someone with access", async () => {
+  it("shows the page to someone with access, asking about the signed-in user only", async () => {
     client("u1", row(true));
     await show();
     expect(screen.getByText("Page content")).toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith("has_concierge_access", { p_user_id: "u1" });
     expect(screen.queryByText(/isn't taking new people/)).toBeNull();
   });
 
   it.each<[string, Reply]>([
     ["access off", row(false)],
-    ["no account row", { data: null, error: null }],
-    ["an old request", row(false, "2026-11-25T12:00:00Z")],
+    ["no answer", { data: null, error: null }],
   ])("shows the closed card, with no button, and never runs the page, with %s (AC-19)", async (_, reply) => {
     client("u1", reply);
     await show();

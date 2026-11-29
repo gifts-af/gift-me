@@ -67,7 +67,7 @@ describe("a person's Their list page", () => {
     getPerson.mockResolvedValue({ id: "p1", name: "Sam", keepsList: true });
     getPersonShareToken.mockResolvedValue(null);
     appSettingInt.mockResolvedValue(1);
-    readAccess.mockResolvedValue({ access: true, requested: false });
+    readAccess.mockResolvedValue({ access: true });
   });
 
   it("redirects to the share page when the person has a linked list and the card is on", async () => {
@@ -90,7 +90,7 @@ describe("a person's Their list page", () => {
 
   // Money: where a held gift would ship is hidden only when there's surely none.
   it.each([
-    ["hides where held gifts ship without access", { access: false, requested: false }, false],
+    ["hides where held gifts ship without access", { access: false }, false],
     ["shows it when the check fails", null, true],
   ])("%s", async (_, access, heldGiftNotice) => {
     readAccess.mockResolvedValue(access);

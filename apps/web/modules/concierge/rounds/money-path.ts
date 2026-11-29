@@ -627,6 +627,8 @@ async function sendOpenFailures(
           // A store cancel by card is refunded to the card; a failure that may have left a hold says so.
           ...(failed.some((o) => isCard(o) && STORE_CANCELLED(o)) || holdOn(failed).card ? { card: true } : {}),
           ...(holdOn(failed).card ? { pendingHold: true } : {}),
+          // The card is gone and nothing else keeps ideas on: said once, however many need a card.
+          ...(ctx.ideasPaused && failed.some((o) => isCard(o) && o.failureType === "card_needed") ? { ideasPaused: true } : {}),
           ...also,
           orderByText,
         },
@@ -652,7 +654,7 @@ async function sendOpenFailures(
     case "card_needed":
       // Its own email: the reason line is never shown.
       return notify(
-        { ...base, kind: "needs_attention", data: { ...occasion, ...also, reason: CARD_NEEDED, orderByText, cardNeeded: { saved: ctx.hasCard } }, links: fix(o) },
+        { ...base, kind: "needs_attention", data: { ...occasion, ...also, reason: CARD_NEEDED, orderByText, cardNeeded: { saved: ctx.hasCard, paused: ctx.ideasPaused } }, links: fix(o) },
         deps.notify,
       );
     case "store_cancelled": {

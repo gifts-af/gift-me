@@ -179,6 +179,7 @@ test("AC-1, AC-3, AC-4, AC-17: add a card (phone asked there), come back, nothin
   await page.goto("/settings/paying");
   await expect(page.getByText("Visa ending in 4242")).toBeVisible();
   await page.getByRole("button", { name: "Remove card" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove card" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "A gift is being bought with this card." })).toBeVisible();
   await pictures(page, "4b-settings-remove-refused");
   expect(await savedCardOf(buyer.id)).toMatch(/^pm_/);
@@ -258,6 +259,7 @@ test("AC-13: a held gift whose card was removed isn't bought on the card added f
   // Remove the card: allowed, since A is only held.
   await page.goto("/settings/paying");
   await page.getByRole("button", { name: "Remove card" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove card" }).click();
   await expect(page.getByRole("button", { name: "Add a card" })).toBeVisible();
   expect(await savedCardOf(buyer.id)).toBeNull();
 
@@ -385,6 +387,7 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
   // 3a: no card.
   await page.goto("/settings/paying");
   await page.getByRole("button", { name: "Remove card" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove card" }).click();
   await expect(page.getByRole("button", { name: "Add a card" })).toBeVisible();
   await page.goto(`/rounds/${r.roundId}/fix/${failed}`);
   await expect(page.getByRole("button", { name: "Add a card" })).toBeVisible();

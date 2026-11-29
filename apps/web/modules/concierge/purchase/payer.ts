@@ -11,14 +11,16 @@ import { concierge, fail, setting, type Account, type RoundRow } from "./store";
 export type Payer = { mode: "zinc_wallet"; feeCents: number } | { mode: "connect"; fees: FeeInputs };
 
 /**
- * The buyer's way of paying, from accounts.funding_mode (no account row pays by wallet, as the
- * SQL does), with today's fee settings. The margin is its two parts (card_margin_cents). A
- * missing setting throws (T23).
+ * The buyer's way of paying, from accounts.funding_mode, with today's fee settings. No account
+ * row pays by card, the column's default, so a new account is a card buyer. (approve_round and
+ * replace_failed_order still read a missing row as wallet, but an account with no row has no
+ * card, so no paid features, and never reaches them.) The margin is its two parts
+ * (card_margin_cents). A missing setting throws (T23).
  */
 export async function readPayer(d: DbDeps, userId: string): Promise<Payer> {
   const { data, error } = await concierge(d).from("accounts").select("funding_mode").eq("user_id", userId).maybeSingle();
   if (error) fail("Reading how the buyer pays failed", error);
-  if (data?.funding_mode !== "connect") return { mode: "zinc_wallet", feeCents: await setting(d, "zinc_order_fee_cents") };
+  if ((data?.funding_mode ?? "connect") !== "connect") return { mode: "zinc_wallet", feeCents: await setting(d, "zinc_order_fee_cents") };
   const [ai, running, zincFeeCents, cardFeeBps, cardFeeFixedCents] = await Promise.all([
     setting(d, "fee_part_ai_cents"),
     setting(d, "fee_part_running_cents"),

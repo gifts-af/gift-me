@@ -158,6 +158,34 @@ async function ownsTarget(d: DbDeps, userId: string, from: Exclude<CardFrom, "se
 }
 
 /**
+ * Whether this account may save a card: the concierge is open (concierge_open), or it already has
+ * paid features (the admin flag, or a card to replace). startCardSession refuses otherwise, and
+ * Settings shows its card screens only when this is true, so nobody sees an Add a card that
+ * would be refused. Card payments paused (connect_enabled) is left out on purpose: the screens
+ * still show then, with Add a card and Replace hidden (cardBuyer's `on`) and Remove kept, and
+ * startCardSession checks it first.
+ */
+export async function cardVisitAllowed(d: DbDeps, userId: string): Promise<boolean> {
+  return (await settingInt(d, "concierge_open")) === 1 || (await hasPaidFeatures(d.db, userId));
+}
+
+/**
+ * Approved card gifts still waiting to be ordered (held): each needs a card again once the card
+ * is removed, so Remove's confirm counts them. Service role: it reads across rounds.
+ */
+export async function waitingCardGifts(db: DbDeps["db"], userId: string): Promise<number> {
+  const { count, error } = await db
+    .schema("concierge")
+    .from("orders")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("funding_mode", "connect")
+    .eq("status", "held");
+  if (error) fail("Counting the waiting card gifts failed", error);
+  return count ?? 0;
+}
+
+/**
  * Leaves for Stripe's card page. "off" while connect_enabled isn't 1, and while the concierge isn't
  * open (concierge_open) to an account without paid features: a saved card turns paid features on,
  * so until it opens only accounts that already have them (the admin flag, or a card to replace)
@@ -170,7 +198,7 @@ export async function startCardSession(
   i: { userId: string; from: CardFrom; phone?: string },
 ): Promise<{ url: string } | "off" | "bad_phone" | "not_yours"> {
   if ((await settingInt(d, "connect_enabled")) !== 1) return "off";
-  if ((await settingInt(d, "concierge_open")) !== 1 && !(await hasPaidFeatures(d.db, i.userId))) {
+  if (!(await cardVisitAllowed(d, i.userId))) {
     logEvent("card.session_refused", { user_id: i.userId, reason: "closed" });
     return "off";
   }
@@ -381,8 +409,8 @@ export type FeeSheet = {
 };
 
 /**
- * How this buyer pays, for the buy, fix and Settings screens. A wallet buyer (no account row
- * included) gets today's screens. A card buyer: whether paying by card is on (connect_enabled),
+ * How this buyer pays, for the buy, fix and Settings screens. A wallet buyer gets today's
+ * screens. A card buyer (no account row included, as readPayer reads it): whether paying by card is on (connect_enabled),
  * whether a card and a phone are saved (never the card's details, which only Settings reads live
  * from Stripe), the fee inputs the budget math uses, and the (i) breakdown.
  */

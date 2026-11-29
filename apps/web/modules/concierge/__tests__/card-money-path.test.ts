@@ -42,7 +42,7 @@ function order(over: Partial<RoundOrder> = {}): RoundOrder {
   };
 }
 
-function setup(orders: RoundOrder[], o: { hasCard?: boolean } = {}) {
+function setup(orders: RoundOrder[], o: { hasCard?: boolean; ideasPaused?: boolean } = {}) {
   const sends = new Set<string>();
   const ctx = {
     userId: USER,
@@ -57,6 +57,8 @@ function setup(orders: RoundOrder[], o: { hasCard?: boolean } = {}) {
     ideas: [],
     orders,
     hasCard: o.hasCard ?? false,
+    // No card and no paid features (no admin flag), unless the test says otherwise.
+    ideasPaused: o.ideasPaused ?? !(o.hasCard ?? false),
     personRemoved: false,
     closedEarly: false,
     dateChanged: false,
@@ -128,6 +130,8 @@ describe("failed while the round is open", () => {
     expect(t.emails[0].subject).toBe("Sorry, we couldn't buy Jimmy's gift yet");
     expect(t.said()).toContain(NEEDED);
     expect(t.said()).toContain("Add a card and tap Buy again.");
+    // AC-9: the decline cleared the card, so ideas and reminders stop; the email says so.
+    expect(t.said()).toContain("Gift ideas and reminders are paused until you add a card.");
     expect(t.said()).not.toContain("store couldn't place");
   });
 
@@ -136,17 +140,51 @@ describe("failed while the round is open", () => {
     await tellFailures(t.round, t.deps);
     expect(t.said()).toContain("Tap Buy again.");
     expect(t.said()).not.toContain("Add a card");
+    expect(t.said()).not.toContain("paused until");
   });
 
-  it("AC-6: in the summary, each card_needed row says what to do", async () => {
+  it("AC-10: card_needed with no card on an account with the admin flag: ideas aren't paused, so it doesn't say so", async () => {
+    const t = setup([order({ status: "failed", failureType: "card_needed", sent: false })], { hasCard: false, ideasPaused: false });
+    await tellFailures(t.round, t.deps);
+    expect(t.said()).toContain("Add a card and tap Buy again.");
+    expect(t.said()).not.toContain("paused until");
+  });
+
+  it("AC-6, AC-9: in the summary, each card_needed row says what to do, and the pause is said once", async () => {
     const t = setup(
-      [order({ status: "failed", failureType: "card_needed" }), order({ id: "o2", ideaId: "i2", title: "Mug", status: "failed", failureType: "out_of_stock" })],
+      [
+        order({ status: "failed", failureType: "card_needed" }),
+        order({ id: "o2", ideaId: "i2", title: "Mug", status: "failed", failureType: "card_needed" }),
+        order({ id: "o3", ideaId: "i3", title: "Hat", status: "failed", failureType: "out_of_stock" }),
+      ],
       { hasCard: false },
     );
     await tellFailures(t.round, t.deps);
     expect(t.said()).toContain(`${NEEDED} Add a card and tap Buy again.`);
+    expect(t.emails[0].text.split("Gift ideas and reminders are paused until you add a card.")).toHaveLength(2);
     expect(t.said()).not.toContain("store couldn't place");
     expect(t.said()).not.toMatch(ZINC);
+  });
+
+  it.each([
+    ["a card saved", { hasCard: true }],
+    ["the admin flag (AC-10)", { hasCard: false, ideasPaused: false }],
+  ])("AC-9: a summary with card_needed doesn't say ideas are paused with %s", async (_, o) => {
+    const t = setup(
+      [order({ status: "failed", failureType: "card_needed" }), order({ id: "o2", ideaId: "i2", title: "Mug", status: "failed", failureType: "out_of_stock" })],
+      o,
+    );
+    await tellFailures(t.round, t.deps);
+    expect(t.said()).not.toContain("paused until");
+  });
+
+  it("AC-9: a summary with no card_needed doesn't say ideas are paused", async () => {
+    const t = setup(
+      [order({ status: "failed", failureType: "out_of_stock" }), order({ id: "o2", ideaId: "i2", title: "Mug", status: "failed", failureType: "too_late" })],
+      { hasCard: false },
+    );
+    await tellFailures(t.round, t.deps);
+    expect(t.said()).not.toContain("paused until");
   });
 
   it("a summary of a store cancel and a card_needed: refunded to the card, and no pending hold (neither made one)", async () => {

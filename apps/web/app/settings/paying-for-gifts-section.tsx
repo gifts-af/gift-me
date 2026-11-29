@@ -2,7 +2,7 @@ import { unstable_rethrow } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { errorFields, logEvent } from "@/lib/log";
-import { cardBuyer, getPaymentStatus, hasPaidFeatures, hasZincConnection, savedCard } from "@/modules/concierge";
+import { cardBuyer, cardVisitAllowed, getPaymentStatus, hasPaidFeatures, hasZincConnection, savedCard, waitingCardGifts } from "@/modules/concierge";
 import { siteUrl } from "@/lib/site-url";
 import { startCardAction } from "@/app/rounds/actions";
 import { cancelZincConnect, disconnectZincAccount, pollZincConnect, removeCardAction, saveBuyerPhone, saveCardPhoneAction, startZincConnect } from "./actions";
@@ -38,8 +38,9 @@ async function liveCard(db: ReturnType<typeof createAdminClient>, userId: string
   }
 }
 
-// Loads what Settings > Paying for gifts shows (ALL-32). A card buyer sees their card instead of
-// Zinc (ALL-98 mock-ups 4a to 4c); a wallet buyer sees today's screen. Someone without paid features
+// Loads what Settings > Paying for gifts shows (ALL-32). A card buyer (a new account with no
+// account row is one) sees their card instead of Zinc (ALL-98 mock-ups 4a to 4c) whenever they
+// could add one; a wallet buyer sees today's screen. Someone without paid features
 // never reaches Zinc; a paid user where Zinc isn't switched on sees a plain line, and a
 // failed load shows a short line instead of taking Settings down with it. Anyone with a
 // Zinc key still saved can always disconnect it (owner, S7).
@@ -54,11 +55,15 @@ export async function PayingForGiftsSection({ cardReturn = null }: { cardReturn?
     userId = auth?.claims?.sub;
     if (!userId) return null;
     const db = createAdminClient();
+    const buyer = await cardBuyer({ db, now: new Date() }, userId);
+    // The card screens show whenever a card could be added (the rule startCardSession uses),
+    // not only once paid: adding the card is what turns paid features on.
+    const cardScreens = buyer.mode === "connect" && (await cardVisitAllowed({ db, now: new Date() }, userId));
     const paid = await hasPaidFeatures(db, userId);
-    const buyer = paid ? await cardBuyer({ db, now: new Date() }, userId) : null;
-    const wiring = paid && buyer?.mode !== "connect" ? await zincWiring(db) : null;
-    if (buyer?.mode === "connect") {
-      card = { on: buyer.on, card: buyer.hasCard ? await liveCard(db, userId) : null, phone: buyer.phone, cardReturn };
+    const wiring = paid && buyer.mode !== "connect" ? await zincWiring(db) : null;
+    if (buyer.mode === "connect" && cardScreens) {
+      const [saved, waitingGifts] = await Promise.all([buyer.hasCard ? liveCard(db, userId) : null, waitingCardGifts(db, userId)]);
+      card = { on: buyer.on, card: saved, phone: buyer.phone, cardReturn, waitingGifts };
       initial = { kind: "not_allowed" };
     } else if (!paid || !wiring) {
       const text = paid ? "Paying for gifts isn't switched on here yet." : null;
