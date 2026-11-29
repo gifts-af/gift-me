@@ -107,7 +107,7 @@ Owner's answers, 2026-11-29, and the redesign they asked for. Recorded as T104.
 
 ## Owner decisions
 
-New, from the redesign. Each is a pick, not a blocker; the plan is written to the picks.
+**All answered by the owner, 2026-11-29, each with Claude's pick:** A yes, B yes, C yes, D not in this ticket, E yes, F yes. The plan is written to these.
 
 - **A.** No list buy while the occasion's other gift is held, being placed or unconfirmed ("Try again in a few minutes")? My pick: yes.
 - **B.** A failed list gift offers only the same gift again, Remove, or "See their list", no next-best idea from the round? My pick: yes.
