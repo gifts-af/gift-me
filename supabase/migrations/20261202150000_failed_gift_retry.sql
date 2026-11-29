@@ -15,7 +15,7 @@
 --     and the round lease still keep it to one live order per idea (T26).
 --
 -- replace_failed_order is copied from its latest definition in
--- 20261130120000_card_payments.sql. Only the lines marked New differ. Same
+-- 20261202130000_list_buy.sql. Only the lines marked New differ. Same
 -- signature, so create or replace keeps its grants. Expand-only (E7): a setting
 -- and a function that allows one more case. The off switch is connect_enabled
 -- (check_card_order refuses every card order), or the setting at 0.
@@ -48,7 +48,7 @@ begin
   if not found or r.user_id is distinct from p_user_id or r.locked_until is distinct from p_lock then
     raise exception 'replace_failed_order: lease not held' using errcode = 'P0001';
   end if;
-  -- Who pays, from the account under its lock, as approve_round.
+  -- who pays, from the account under its lock, as approve_round.
   select * into a from concierge.accounts where user_id = p_user_id for update;
   v_mode := coalesce(a.funding_mode, 'zinc_wallet');
   -- Open, and before the ship-by deadline (the engine's UTC day), as approve_round.
@@ -74,6 +74,11 @@ begin
      or (v_same and v_old.failure_type not in ('price_up', 'address_withdrawn', 'address_rejected', 'card_needed')
          and not (v_old.failure_type = 'failed' and v_old.funding_mode = 'connect' and v_mode = 'connect')) -- New: a card order the store couldn't take.
      or (not v_same and v_idea.status <> 'proposed') then
+    raise exception 'replace_failed_order: replaced' using errcode = 'P0001';
+  end if;
+  -- A failed list purchase is fixed only as the same gift, never by a round idea,
+  -- which as list_buy would escape the round's budget (T104).
+  if v_old.list_buy and not v_same then
     raise exception 'replace_failed_order: replaced' using errcode = 'P0001';
   end if;
 
@@ -111,7 +116,7 @@ begin
     raise exception 'replace_failed_order: fixed address' using errcode = 'P0001';
   end if;
 
-  -- A card buyer's replacement passes the same card checks as approving.
+  -- a card buyer's replacement passes the same card checks as approving.
   if v_mode = 'connect' then
     perform concierge.check_card_order(a, jsonb_build_array(p_order), 'replace_failed_order');
   end if;
@@ -167,7 +172,8 @@ begin
                                 status, hold_reason, ship_to, ship_city, ship_state, address_source,
                                 address_owner_id,
                                 margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents,
-                                max_charge_cents, payment_method_id)
+                                max_charge_cents, payment_method_id,
+                                list_buy)
   values (p_user_id, p_round_id, v_idea.id, v_mode, (p_order ->> 'max_price_cents')::integer,
           case when v_mode = 'connect'
                then concierge.card_charge_cents((p_order ->> 'max_price_cents')::integer, (p_order ->> 'margin_cents')::integer, (p_order ->> 'zinc_fee_cents')::integer,
@@ -178,14 +184,15 @@ begin
           case when p_order ->> 'address_source' = 'shared'
                then coalesce((p_order ->> 'address_owner_id')::uuid,
                              (select l.owner_id from lists.active_link(r.person_id) l)) end,
-          -- Today's fees (as checked) and card, as approve_round.
+          -- today's fees (as checked) and card, as approve_round.
           case when v_mode = 'connect' then (p_order ->> 'margin_cents')::integer end,
           case when v_mode = 'connect' then (p_order ->> 'zinc_fee_cents')::integer end,
           case when v_mode = 'connect' then (p_order ->> 'card_fee_bps')::integer end,
           case when v_mode = 'connect' then (p_order ->> 'card_fee_fixed_cents')::integer end,
           case when v_mode = 'connect' then concierge.card_charge_cents((p_order ->> 'max_price_cents')::integer, (p_order ->> 'margin_cents')::integer, (p_order ->> 'zinc_fee_cents')::integer,
                                                         (p_order ->> 'card_fee_bps')::integer, (p_order ->> 'card_fee_fixed_cents')::integer) end,
-          case when v_mode = 'connect' then a.stripe_payment_method_id end)
+          case when v_mode = 'connect' then a.stripe_payment_method_id end,
+          v_old.list_buy) -- The re-buy keeps the mark.
   returning * into v_order;
   insert into concierge.order_addresses (order_id, user_id, recipient_first_name, recipient_last_name, address_line1,
                                          address_line2, city, state, zip, country, phone)
@@ -219,4 +226,3 @@ begin
   return next v_order;
 end;
 $$;
-
