@@ -271,7 +271,14 @@ export async function setRoundBudget(
 
 // ─── a failed gift's ways out ────────────────────────────────────────────────
 
-export type DropResult = { ok: true } | { ok: false; error: "not_found" | "busy" | "not_open" | "not_current" | "other_gifts" };
+/**
+ * Which way drop_failed_order went: `choosing`, the round's only gift, so it's back to choosing;
+ * `company`, another gift is in play, so only this one went and the round follows the others;
+ * `handed_back`, the only gift of a round a list buy made, so the round is the occasion's
+ * normal one again, scheduled (T104).
+ */
+export type DropBranch = "choosing" | "company" | "handed_back";
+export type DropResult = { ok: true; branch: DropBranch } | { ok: false; error: "not_found" | "busy" | "not_open" | "not_current" | "other_gifts" };
 
 const DROP_REFUSALS: Record<string, Extract<DropResult, { ok: false }>["error"]> = {
   "lease not held": "busy",
@@ -281,9 +288,10 @@ const DROP_REFUSALS: Record<string, Extract<DropResult, { ok: false }>["error"]>
 };
 
 /**
- * "Pick a different gift" on a failed gift: drop_failed_order resolves it and puts the round back
- * to choosing, under the round's lease. Only when it's the round's only gift still in play (see
- * the migration); otherwise each gift is fixed on its own.
+ * "Pick a different gift" or "Remove this gift" on a failed gift: drop_failed_order resolves it
+ * under the round's lease. The round's only gift sends it back to choosing; next to another gift
+ * only this one goes; the only gift of a round a list buy made hands the occasion back (T104).
+ * Which of these ran is read from the round, still under the lease.
  */
 export async function dropFailedOrder(input: { userId: string; roundId: string; orderId: string }, deps: DbDeps): Promise<DropResult> {
   const { userId, roundId, orderId } = input;
@@ -307,12 +315,16 @@ export async function dropFailedOrder(input: { userId: string; roundId: string; 
       logEvent("order.drop_refused", { round_id: roundId, user_id: userId, order_id: orderId, reason: why });
       return { ok: false, error: why };
     }
-    logEvent("order.dropped", { round_id: roundId, user_id: userId, order_id: orderId });
-    return { ok: true };
+    const after = await concierge(deps).from("gift_rounds").select("status").eq("id", roundId).single();
+    if (after.error) fail("Reading the round after a drop failed", after.error);
+    const branch: DropBranch =
+      after.data.status === "awaiting_approval" ? "choosing" : after.data.status === "scheduled" ? "handed_back" : "company";
+    logEvent("order.dropped", { round_id: roundId, user_id: userId, order_id: orderId, branch });
+    return { ok: true, branch };
   });
 }
 
-export type SkipRoundResult = { ok: true } | { ok: false; error: "not_found" | "busy" | "not_open" | "on_its_way" };
+export type SkipRoundResult = { ok: true } | { ok: false; error: "not_found" | "busy" | "not_open" | "on_its_way" | "list_gift" };
 
 const SKIP_REFUSALS: Record<string, Extract<SkipRoundResult, { ok: false }>["error"]> = {
   "lease not held": "busy",
@@ -339,6 +351,21 @@ export async function skipRound(
   if (!lock) return { ok: false, error: round.status === "needs_attention" && round.closed_at === null ? "busy" : "not_open" };
 
   return withLease(deps, roundId, lock, async (): Promise<SkipRoundResult> => {
+    // A failed list buy is removed, never skipped: a skip would close the occasion for the year
+    // (T104, owner decision C). Under the lease, as only buy_list_gift, which takes it, adds one.
+    const listBuy = await concierge(deps)
+      .from("orders")
+      .select("id")
+      .eq("round_id", roundId)
+      .eq("status", "failed")
+      .eq("resolved", false)
+      .eq("list_buy", true)
+      .limit(1);
+    if (listBuy.error) fail("Reading the round's list gifts failed", listBuy.error);
+    if (listBuy.data.length > 0) {
+      logEvent("round.skip_refused", { round_id: roundId, user_id: userId, reason: "list_gift" });
+      return { ok: false, error: "list_gift" };
+    }
     const { error } = await concierge(deps).rpc("skip_failed_round", {
       p_round_id: roundId,
       p_user_id: userId,
@@ -457,6 +484,11 @@ export type RoundPageView = {
   liveOrders: RoundPageOrder[];
   /** Failed orders still to fix: not yet replaced, and their round still open. */
   failedOrders: RoundPageOrder[];
+  /**
+   * Every order drop_failed_order counts as still in play: all but cancelled ones and resolved
+   * failures, so a refunded gift counts (T104's Remove this gift).
+   */
+  inPlayOrderIds: string[];
   /**
    * Gifts the store cancelled, resolved or not, so one cancelled on or after the ship-by date
    * (resolved at once, so not in failedOrders) still shows with its refund.
@@ -827,6 +859,7 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
     ideas,
     liveOrders,
     failedOrders,
+    inPlayOrderIds: all.filter((o) => o.status !== "cancelled" && !(o.status === "failed" && o.resolved)).map((o) => o.id),
     storeCancelled,
     closedText,
     waiting,

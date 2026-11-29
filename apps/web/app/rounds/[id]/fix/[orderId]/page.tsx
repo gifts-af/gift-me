@@ -14,6 +14,7 @@ import { settingInt } from "@/lib/wiring";
 import { checkPriceAction, pickAgainAction, replaceAction, skipRoundAction, startCardAction } from "../../../actions";
 import { OtherAccount } from "../../../access";
 import { loadRound, shipToChoices } from "../../../load";
+import { failedGiftChoices } from "../../../failed-gift-choices";
 import { FixScreen, type FixCard } from "./fix-screen";
 
 // For replaceAction on this page: replacing places the new gift at Zinc, which can run for a
@@ -97,7 +98,10 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
 
   const idea = view.ideas.find((i) => i.id === order.ideaId) ?? null;
   // Address failures re-offer the same gift with a different address, never another one (AC-15a).
-  const nextBest = ADDRESS_FAILURES.has(order.failureType ?? "") ? null : (view.ideas.find((i) => i.id === view.nextBestIdeaId) ?? null);
+  // A failed list buy is fixed only as the same gift: a round idea bought in its place would escape
+  // the round budget (T104).
+  const nextBest =
+    order.listBuy || ADDRESS_FAILURES.has(order.failureType ?? "") ? null : (view.ideas.find((i) => i.id === view.nextBestIdeaId) ?? null);
   // What the round's other live orders hold, as replaceFailedOrder counts it: a list-bought gift
   // has its own budget, so it counts none and is never counted (capOrders, T104).
   const committed = committedSpendCents(
@@ -106,10 +110,13 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
       view.liveOrders.map((o) => ({ ...o, list_buy: o.listBuy })),
     ).map((o) => ({ id: o.id, status: "placing", maxPriceCents: o.maxPriceCents, finalTotalCents: o.totalCents, feeCents: o.feeCents })),
   );
-  // The ways out besides buying (drop_failed_order, cancel_held): skipping only while nothing in
-  // the round is held, being ordered or on its way; picking again only when this is the one gift.
-  const canSkip = view.liveOrders.length === 0;
-  const canPick = canSkip && view.round.status === "needs_attention" && view.failedOrders.length === 1;
+  // The ways out besides buying (drop_failed_order, cancel_held), as the round screen offers them.
+  const waysOut = failedGiftChoices(order, view);
+  // Mock-up 3i: next to one other gift on its way, the page says so.
+  const onItsWay =
+    waysOut.remove?.kind === "company" && view.liveOrders.length === 1 && ["placed", "shipped"].includes(view.liveOrders[0].status)
+      ? view.liveOrders[0].title
+      : null;
   const db = createAdminClient();
   const deps = { db, now: new Date() };
   const [lookupCents, feeCents, choices, buyer] = await Promise.all([
@@ -161,8 +168,8 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
         checkPriceAction={checkPriceAction}
         replaceAction={replaceAction}
         occasionKind={view.round.occasionKind}
-        canPick={canPick}
-        canSkip={canSkip}
+        {...waysOut}
+        onItsWay={onItsWay}
         pickAgainAction={pickAgainAction}
         skipRoundAction={skipRoundAction}
         card={card}

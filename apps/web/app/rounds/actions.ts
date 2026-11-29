@@ -326,7 +326,7 @@ export async function startCardAction(from: unknown): Promise<StartCardResult> {
 
 // ─── a failed gift's ways out ────────────────────────────────────────────────
 
-/** "Pick a different gift": drops the failed gift and puts the round back to choosing. */
+/** "Pick a different gift" and "Remove this gift": drops the failed gift (dropFailedOrder says which way the round went). */
 export async function pickAgainAction(roundId: string, orderId: string): Promise<PickAgainResult> {
   const id = RoundId.safeParse(roundId);
   const order = RoundId.safeParse(orderId);

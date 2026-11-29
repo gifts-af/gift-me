@@ -67,6 +67,7 @@ function view(o: Partial<RoundPageView> = {}, round: Partial<RoundPageView["roun
     restored: null,
     nextBestIdeaId: null,
     buyYourself: [],
+    inPlayOrderIds: [...(o.liveOrders ?? []), ...(o.failedOrders ?? [])].map((x) => x.id),
     ...o,
   };
 }
@@ -908,6 +909,20 @@ describe("RoundScreen: a failed gift's ways out (ALL-185)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Pick a different gift" }));
     expect(pick).toHaveBeenCalledWith("r1", "of1");
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/rounds/r1"));
+  });
+
+  it("a failed list buy, the round's only gift: Remove this gift and See Mom's list, never Pick or Skip (AC-23)", async () => {
+    router.push.mockClear();
+    const butter = idea({ title: "Cookie butter", status: "selected", source: "list" });
+    const failed = order({ id: "of2", ideaId: butter.id, title: "Cookie butter", status: "failed", failureType: "out_of_stock", listBuy: true });
+    const { pick } = withWaysOut(view({ ideas: [butter], failedOrders: [failed] }, { status: "needs_attention" }));
+    expect(screen.queryByRole("button", { name: "Pick a different gift" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Skip/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "See Mom's list" })).toHaveAttribute("href", "/people/p1/list");
+    expect(screen.getByText("Nothing will be bought in its place. We'll look for ideas for Mom's birthday as usual.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove this gift" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Remove it" }));
+    expect(pick).toHaveBeenCalledWith("r1", "of2");
   });
 
   it("with two gifts to fix, only Skip is offered", () => {

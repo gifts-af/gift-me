@@ -27,6 +27,7 @@ import { money } from "@/app/people/[id]/money";
 import { deliveredText, failedOrderText } from "../gift-status";
 import { OverBudgetSheet } from "../over-budget-sheet";
 import { personAddressHref } from "../ship-to";
+import { failedGiftChoices } from "../failed-gift-choices";
 import { WaysOut, type PickAgainResult, type SkipResult } from "../ways-out";
 
 // The round screen (ALL-29, design/plans/ALL-29-approval.md AC-5–AC-7, AC-9, AC-12, AC-13a,
@@ -830,23 +831,30 @@ export function RoundScreen({
         </section>
       )}
 
-      {/* A failed gift's ways out besides buying, as on its fix page: only while nothing in the
-          round is held, being ordered or on its way; picking again only when it's the one gift. */}
-      {waysOut && view.closedText === null && view.failedOrders.length > 0 && view.liveOrders.length === 0 && (
-        <WaysOut
-          roundId={round.id}
-          orderId={view.failedOrders[0].id}
-          giftTitle={view.failedOrders[0].title}
-          failureType={view.failedOrders[0].failureType}
-          personName={round.personName}
-          occasionKind={round.occasionKind}
-          canPick={round.status === "needs_attention" && view.failedOrders.length === 1}
-          canSkip
-          pickAction={waysOut.pick}
-          skipAction={waysOut.skip}
-          shownOrderIds={view.failedOrders.map((o) => o.id)}
-        />
-      )}
+      {/* A failed gift's ways out besides buying, worked out as its fix page does
+          (failedGiftChoices), only while nothing in the round is held, being ordered or on its
+          way. Remove this gift only when it's the one failed gift, so it's clear which one goes. */}
+      {waysOut && view.closedText === null && view.failedOrders.length > 0 && view.liveOrders.length === 0 && (() => {
+        const failed = view.failedOrders[0];
+        const choices = failedGiftChoices(failed, view);
+        return (
+          <WaysOut
+            roundId={round.id}
+            orderId={failed.id}
+            giftTitle={failed.title}
+            failureType={failed.failureType}
+            personName={round.personName}
+            occasionKind={round.occasionKind}
+            canPick={choices.canPick}
+            canSkip={choices.canSkip}
+            remove={view.failedOrders.length === 1 ? choices.remove : null}
+            listHref={choices.listHref}
+            pickAction={waysOut.pick}
+            skipAction={waysOut.skip}
+            shownOrderIds={view.failedOrders.map((o) => o.id)}
+          />
+        );
+      })()}
 
       {canBuy && budget === null && <BudgetField roundId={round.id} action={setBudgetAction} />}
 
