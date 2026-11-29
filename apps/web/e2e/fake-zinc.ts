@@ -63,6 +63,14 @@ export const FAKE_PRODUCTS = {
   },
   /** card-payments.spec.ts: bought by card. */
   cardBuy: { retailer: "amazon", productId: "B0E2ECARD1", url: "https://www.amazon.com/dp/B0E2ECARD1", title: "Mouse pad", priceCents: 2259 },
+  /** list-buy.spec.ts and the gallery (ALL-196): bought by card straight from Jennifer's list. */
+  listBuy: {
+    retailer: "amazon",
+    productId: "B0E2EBISCO",
+    url: "https://www.amazon.com/dp/B0E2EBISCO",
+    title: "Lotus Biscoff Cookie Butter, 2 pack",
+    priceCents: 1148,
+  },
   /** card-payments.spec.ts: the card is declined on the first order, and the next one goes through. */
   cardDecline: {
     retailer: "amazon",

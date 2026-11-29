@@ -6,7 +6,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { holdConnectOn, keepConciergeClosed, whileConciergeOpen, whileConnectOff } from "./connect-switch";
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
-import { listFor, personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type PastGiftsSeed } from "./rounds";
+import { FAKE_PRODUCTS } from "./fake-zinc";
+import { listBuyer, listFor, personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type ListBuyer, type PastGiftsSeed } from "./rounds";
 import { addMother, addSavedGift, linkListWithPhotos, saveBudgets, saveOneGiftList, saveSharedShoeAndColor, saveSneakerList } from "./seed";
 import { signIn, session, type Credentials } from "./sign-in";
 
@@ -269,6 +270,44 @@ for (const [name, url, connectOn] of OPEN) {
     );
   });
 }
+
+// Buying from a list (ALL-196): a card buyer on Jennifer's linked list, with Buy, and its Buy page.
+// Its own buyer, so the other screens keep a buyer with no card. Buy checks the price on the fake
+// Zinc; nothing is bought. Buy needs paying by card on, which a shot above turns off for a while.
+test.describe("list buy", () => {
+  let buyer: ListBuyer;
+  let release: (() => void) | null = null;
+  test.beforeEach(async () => {
+    test.setTimeout(300_000);
+    release = await holdConnectOn();
+  });
+  test.afterEach(() => {
+    release?.();
+    release = null;
+  });
+  test.beforeAll(async () => {
+    const butter = FAKE_PRODUCTS.listBuy;
+    buyer = await listBuyer([
+      { name: butter.title, url: butter.url, priceCents: butter.priceCents, asin: butter.productId },
+      { name: "Cake tester", url: null, priceCents: 899 },
+    ]);
+  });
+
+  test("shared-list-buy", async ({ page }) => {
+    await signIn(page, buyer.creds);
+    await page.goto(`/share/${buyer.token}`);
+    await expect(page.getByRole("button", { name: `Buy ${FAKE_PRODUCTS.listBuy.title}` })).toBeVisible();
+    await shoot(page, "shared-list-buy");
+  });
+
+  test("shared-list-buy-view", async ({ page }) => {
+    await signIn(page, buyer.creds);
+    await page.goto(`/share/${buyer.token}`);
+    await page.getByRole("button", { name: `Buy ${FAKE_PRODUCTS.listBuy.title}` }).click();
+    await expect(page.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
+    await shoot(page, "shared-list-buy-view");
+  });
+});
 
 // Emails are read on phones, and their colors don't follow dark mode, so only the light phone.
 test("emails", async ({ page }) => {

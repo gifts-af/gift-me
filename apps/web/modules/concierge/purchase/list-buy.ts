@@ -31,6 +31,7 @@ import { hasPaidFeatures } from "../paid-features";
 import { occasionWord } from "../rounds/emails";
 import { cardBuyer, type FeeSheet } from "../stripe/card";
 import { ZincError } from "../zinc/client";
+import type { DbDeps } from "../zinc/types";
 import { listGiftQuote, listGiftRoute, type ZincStep } from "../zinc/products";
 import { destinationFor, moneyFields, orderOutcome, saveDestination, tellCustomer, type GiftOutcome, type ShipTo } from "./approve";
 import { listBuyCapsForPayer, type Payer } from "./payer";
@@ -417,7 +418,7 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
 type Gate = { payer: Extract<Payer, { mode: "connect" }>; fee: FeeSheet };
 
 /** Every switch on, paid features, a card buyer with a card and a phone; read as code reads settings elsewhere (T23). */
-async function gate(deps: ListBuyDeps, userId: string): Promise<Gate | ListBuyRefusal> {
+async function gate(deps: DbDeps, userId: string): Promise<Gate | ListBuyRefusal> {
   const [on, ordering, connect] = await Promise.all([
     setting(deps, "list_buy_enabled"),
     setting(deps, "zinc_ordering_enabled"),
@@ -553,14 +554,30 @@ function toRule(kind: string, month: number | null, day: number | null): Occasio
 }
 
 /** The gift is on one of the buyer's live orders already, in any round (order_is_given's rule). */
-async function alreadyBought(deps: ListBuyDeps, userId: string, itemId: string): Promise<boolean> {
+async function alreadyBought(deps: DbDeps, userId: string, itemId: string): Promise<boolean> {
+  return (await orderedListItems(deps, userId, [itemId])).length > 0;
+}
+
+/**
+ * Whether the shared list shows Buy to this buyer (AC-1, AC-2): every switch on, paid features,
+ * a card buyer with a card and a phone. Reads settings and the account only; never looks a price up.
+ */
+export async function listBuyOpen(deps: DbDeps, userId: string): Promise<boolean> {
+  return !("ok" in (await gate(deps, userId)));
+}
+
+/** Which of these list gifts are on one of the buyer's live orders, in any round (order_is_given's rule; AC-14a). */
+export async function orderedListItems(deps: DbDeps, userId: string, itemIds: string[]): Promise<string[]> {
+  if (itemIds.length === 0) return [];
   const { data, error } = await concierge(deps)
     .from("orders")
     .select("status, resolved, gift_ideas!inner(list_item_id)")
     .eq("user_id", userId)
-    .eq("gift_ideas.list_item_id", itemId);
-  if (error) fail("Loading the gift's orders failed", error);
-  return (data ?? []).some((o) => !["failed", "cancelled", "refunded"].includes(o.status) || (o.status === "failed" && !o.resolved));
+    .in("gift_ideas.list_item_id", itemIds);
+  if (error) fail("Loading the gifts' orders failed", error);
+  const live = (data ?? []).filter((o) => !["failed", "cancelled", "refunded"].includes(o.status) || (o.status === "failed" && !o.resolved));
+  const ids = new Set(live.map((o) => o.gift_ideas.list_item_id).filter((id): id is string => id !== null));
+  return itemIds.filter((id) => ids.has(id));
 }
 
 const today = (deps: { now: Date }) => deps.now.toISOString().slice(0, 10);

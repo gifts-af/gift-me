@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { AppNav } from "@/components/app-shell/app-nav";
 import { BackLink, PageFrame, PageTitle } from "@/components/app-shell/page-frame";
 import { TopBar } from "@/components/app-shell/top-bar";
-import { roundReturnPath } from "@/lib/safe-next";
+import { addressReturnPath } from "@/lib/safe-next";
 import { todayForRequest } from "@/lib/today";
 import { getPerson } from "@/modules/concierge";
 import { removeAddressAction, saveAddressAction } from "../../actions";
@@ -59,7 +59,7 @@ async function Loaded({
         name={person.name}
         address={person.address}
         startOpen={open === "1"}
-        next={roundReturnPath(next)}
+        next={addressReturnPath(next)}
         saveAction={saveAddressAction}
         removeAction={removeAddressAction}
       />

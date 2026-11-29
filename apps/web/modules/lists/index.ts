@@ -17,7 +17,7 @@ export {
 // Link or unlink a person's list (ALL-123). Plain functions: the share page's
 // server actions call them and log the events.
 export { linkUnlinkedPerson, unlinkPerson } from "./lib/person-link";
-export type { ListPhoto, MyList, SharedList as SharedListData } from "./lib/lists";
+export type { ListPhoto, MyList, SharedGift, SharedList as SharedListData } from "./lib/lists";
 // The close route drops gifts held for Undo when a tab goes away (ALL-127).
 export { LIST_ITEM_SOURCES, removeGifts } from "./lib/save-list";
 // Reading a pasted gift link, for saved gifts on a person's page (ALL-93).

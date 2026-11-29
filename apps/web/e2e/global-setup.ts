@@ -41,6 +41,9 @@ const RUN_SETTINGS: Record<string, number> = {
   // Paying by card on, as on production: new accounts start on card, so every spec whose
   // account isn't put on the wallet buys by card.
   connect_enabled: 1,
+  // Buying from a list on (ALL-196), as it will be on production: only card buyers with a saved
+  // card see Buy, and only list-buy.spec.ts and the gallery make them.
+  list_buy_enabled: 1,
 };
 // suggest-ideas.spec.ts, round-engine.spec.ts and approval.spec.ts switch the engines on, and run
 // at the same time, so none switches them back: the teardown does, once every spec has finished.

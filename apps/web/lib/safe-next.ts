@@ -25,11 +25,15 @@ export function withNext(path: string, next: string | null | undefined): string 
   return to === "/" ? path : `${path}${path.includes("?") ? "&" : "?"}next=${encodeURIComponent(to)}`;
 }
 
+// A shared list's link: /share/ and its token, a UUID, with nothing after it but a query or a hash.
+const SHARED_LIST = /^\/share\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:[?#].*)?$/i;
+
 /**
- * Where an address form goes back to once saved (ALL-29): only a gift's own page under
- * /rounds/, checked like safeNext; undefined for anything else, which saves and stays.
+ * Where an address form goes back to once saved (ALL-29): a gift's own page under /rounds/, or
+ * a shared list the buyer is buying from (T104, revising T80's /rounds/-only rule), checked like
+ * safeNext; undefined for anything else, which saves and stays.
  */
-export function roundReturnPath(value: string | null | undefined): string | undefined {
+export function addressReturnPath(value: string | null | undefined): string | undefined {
   const path = safeNext(value);
-  return path.startsWith("/rounds/") ? path : undefined;
+  return path.startsWith("/rounds/") || SHARED_LIST.test(path) ? path : undefined;
 }

@@ -235,6 +235,47 @@ export async function linkList(buyer: Credentials, personId: string, token: stri
   await rpcAs(buyer, "lists", "link_person", { p_token: token, p_person_id: personId });
 }
 
+export type ListBuyer = { creds: Credentials; id: string; personId: string; token: string; itemIds: string[] };
+
+/**
+ * Buying from a list (ALL-196): Jennifer's own account and list with these gifts, and a card
+ * buyer whose Jennifer (with a birthday 50 days out) is linked to it. The saved card and the phone
+ * are set with the service role, as only Stripe's page and the card form set them for real.
+ * `address: false` leaves Jennifer without an address.
+ */
+export async function listBuyer(
+  gifts: { name: string; url: string | null; priceCents: number; asin?: string | null }[],
+  o: { address?: boolean } = {},
+): Promise<ListBuyer> {
+  const { createFreshUser } = await import("./fresh-user");
+  const { token, itemIds } = await listFor(await createFreshUser("Jennifer Allen"), gifts);
+  const creds = await createFreshUser();
+  const id = (await session(creds)).user.id;
+  await rest("accounts?on_conflict=user_id", {
+    method: "POST",
+    upsert: true,
+    body: {
+      user_id: id,
+      funding_mode: "connect",
+      buyer_phone: "5555550100",
+      over_budget_pct: 20,
+      stripe_customer_id: `cus_e2e_${id}`,
+      stripe_payment_method_id: `pm_e2e_${id}`,
+    },
+  });
+  let personId: string;
+  if (o.address === false) {
+    const [person] = await rest<{ id: string }[]>("people", { method: "POST", profile: "public", body: { user_id: id, name: "Jennifer", relationship: "friend" } });
+    const d = new Date(Date.now() + 50 * DAY_MS);
+    await rest("occasions", { method: "POST", body: { user_id: id, person_id: person.id, kind: "birthday", month: d.getUTCMonth() + 1, day: d.getUTCDate() } });
+    personId = person.id;
+  } else {
+    personId = (await personFor(id, "Jennifer")).personId;
+  }
+  await rpcAs(creds, "lists", "link_unlinked_person", { p_token: token, p_person_id: personId });
+  return { creds, id, personId, token, itemIds };
+}
+
 /** The round's orders, oldest first. */
 export async function ordersOf(roundId: string): Promise<{ id: string; idea_id: string; status: string; failure_type: string | null; resolved: boolean }[]> {
   return rest(`orders?select=id,idea_id,status,failure_type,resolved&round_id=eq.${roundId}&order=created_at`);

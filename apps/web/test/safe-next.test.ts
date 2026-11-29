@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { roundReturnPath, safeNext } from "@/lib/safe-next";
+import { addressReturnPath, safeNext } from "@/lib/safe-next";
 
 describe("safeNext", () => {
   it.each(["/settings", "/share/abc?as=guest", "/"])("keeps the same-site path %s", (path) => {
@@ -68,12 +68,33 @@ describe("GET /auth/confirm", () => {
   });
 });
 
-describe("roundReturnPath", () => {
+describe("addressReturnPath", () => {
   it("keeps a gift's page", () => {
-    expect(roundReturnPath("/rounds/r1/buy?ideas=a,b")).toBe("/rounds/r1/buy?ideas=a,b");
+    expect(addressReturnPath("/rounds/r1/buy?ideas=a,b")).toBe("/rounds/r1/buy?ideas=a,b");
   });
 
-  it.each(["/settings", "//evil.com/rounds/x", "https://evil.com/rounds/x", "/\\evil.com", "/rounds/../settings", "/rounds/%2e%2e/x", "", null, undefined])("refuses %j", (value) => {
-    expect(roundReturnPath(value)).toBeUndefined();
+  // Buying from a list sends the buyer to add an address, then back to the list.
+  it.each(["/share/0b6f3a52-1c2d-4e5f-8a9b-0c1d2e3f4a5b", "/share/0B6F3A52-1C2D-4E5F-8A9B-0C1D2E3F4A5B#gift-x"])("keeps a shared list %s", (path) => {
+    expect(addressReturnPath(path)).toBe(path);
+  });
+
+  it.each([
+    "/settings",
+    "//evil.com/rounds/x",
+    "https://evil.com/rounds/x",
+    "/\evil.com",
+    "/rounds/../settings",
+    "/rounds/%2e%2e/x",
+    "/share/../x",
+    "/share/%2e%2e/x",
+    "/share/abc_D-1",
+    "/share/0b6f3a52-1c2d-4e5f-8a9b-0c1d2e3f4a5b/sizes",
+    "//evil",
+    "https://evil",
+    "",
+    null,
+    undefined,
+  ])("refuses %j", (value) => {
+    expect(addressReturnPath(value)).toBeUndefined();
   });
 });
