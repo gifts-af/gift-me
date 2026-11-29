@@ -12,6 +12,7 @@ import {
   checkListGift,
   costRecorder,
   listBuyRefusalText,
+  saveCardPhone,
   type GiftOutcome,
   type ListBuyDeps,
   type ListBuyError,
@@ -62,6 +63,8 @@ const BuyInput = z.object({
   shipTo: z.enum(["recipient", "buyer"]),
   // An input bound, not the business limit: the module checks zinc_gift_message_max_chars (T23).
   note: z.string().max(2000).optional(),
+  // The phone the page asks for when none is saved; an input bound, not a rule (saveCardPhone checks it).
+  phone: z.string().max(40).optional(),
 });
 
 const RELOAD = "Something changed. Reload the page.";
@@ -160,6 +163,7 @@ export async function buyFromListAction(form: FormData): Promise<BuyDone | BuyRe
     over: get("over"),
     shipTo: get("shipTo"),
     note: get("note"),
+    phone: get("phone"),
   });
   if (!input.success) return refused("bad_form");
   const f = input.data;
@@ -176,6 +180,12 @@ export async function buyFromListAction(form: FormData): Promise<BuyDone | BuyRe
     return words({ ok: false, error: "unavailable" }, t.name, null);
   }
   if (typeof d === "string") return words({ ok: false, error: d }, t.name, occasion);
+  // Saved first, as the round's Buy page saves it: an order needs it, and it stays saved even if
+  // this buy is refused.
+  if (f.phone !== undefined) {
+    const saved = await saveCardPhone({ db: createAdminClient(), now: new Date() }, t.userId, f.phone);
+    if (saved === "bad_phone") return words({ ok: false, error: "bad_phone" }, t.name, occasion);
+  }
   const r = await buyFromList(
     {
       userId: t.userId,

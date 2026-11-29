@@ -30,7 +30,7 @@ describe.skipIf(!stack)("Buy on the shared list: who sees it, and what's ordered
   beforeAll(async () => {
     pg = new Client({ connectionString: LOCAL_DB });
     await pg.connect();
-    was = (await pg.query("select key, value::text from concierge.app_settings where key = any($1)", [SWITCHES])).rows;
+    was = (await pg.query("select key, value::text from concierge.app_settings where key = any($1)", [[...SWITCHES, "concierge_open"]])).rows;
     today = (await pg.query("select ((now() at time zone 'utc')::date)::text as d")).rows[0].d;
   });
   afterAll(async () => {
@@ -117,7 +117,6 @@ describe.skipIf(!stack)("Buy on the shared list: who sees it, and what's ordered
 
   it.each<[string, Buyer | null]>([
     ["no saved card", { card: false }],
-    ["no phone", { phone: false }],
     ["a wallet buyer", { mode: "zinc_wallet" }],
     ["no account row and no card", null],
   ])("AC-2: %s sees no Buy", async (_, o) => {
@@ -130,6 +129,43 @@ describe.skipIf(!stack)("Buy on the shared list: who sees it, and what's ordered
     const buyer = await newUser();
     await setSwitch(key, false);
     expect(await listBuyOpen({ db: db(), now: new Date() }, buyer)).toBe(false);
+  });
+
+  // Saving a card no longer asks for a phone (ALL-193): the Buy page asks, and Buy now needs it.
+  it("a card holder with no phone sees Buy, gets the Buy page asking for it, and Buy now refuses no_phone with no lookup", async () => {
+    const buyer = await newUser({ phone: false });
+    expect(await listBuyOpen({ db: db(), now: new Date() }, buyer)).toBe(true);
+    const { personId, itemIds } = await linkedList(buyer);
+    const view = await checkListGift({ userId: buyer, personId, listItemId: itemIds[0] }, deps());
+    if (!("checkId" in view)) throw new Error(`Buy refused: ${JSON.stringify(view)}`);
+    expect(view.needsPhone).toBe(true);
+    const before = lookups();
+    const r = await buyFromList(
+      { userId: buyer, personId, listItemId: itemIds[0], occasionId: view.occasionId, checkId: view.checkId, overBudgetConfirmed: true, shipTo: { kind: "recipient" }, giftMessage: null },
+      deps(),
+    );
+    expect(r).toEqual({ ok: false, error: "no_phone" });
+    expect(lookups()).toBe(before);
+    expect((await pg.query("select used_at from concierge.list_buy_checks where id = $1", [view.checkId])).rows[0].used_at).toBeNull();
+  });
+
+  it("a card holder with a phone gets a Buy page that doesn't ask", async () => {
+    const buyer = await newUser();
+    const { personId, itemIds } = await linkedList(buyer);
+    const view = await checkListGift({ userId: buyer, personId, listItemId: itemIds[0] }, deps());
+    expect(view).toMatchObject({ needsPhone: false });
+  });
+
+  // As approve and replace answer it (notPaidError): asked to add a card while the concierge is open.
+  it.each([
+    [1, "no_card"],
+    [0, "not_allowed"],
+  ] as const)("a card buyer without paid features, concierge_open %i: %s, with no lookup", async (open, error) => {
+    await setSwitch("concierge_open", open === 1);
+    const buyer = await newUser({ card: false });
+    const { personId, itemIds } = await linkedList(buyer);
+    expect(await checkListGift({ userId: buyer, personId, listItemId: itemIds[0] }, deps())).toEqual({ ok: false, error });
+    expect(lookups()).toBe(0);
   });
 
   it("AC-14a: only the gift on the buyer's order reads as ordered, and only for that buyer", async () => {

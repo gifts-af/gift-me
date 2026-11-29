@@ -13,7 +13,7 @@ import { OCCASION_NAMES, shortDate } from "@/lib/occasion-format";
 import { cn } from "@/lib/utils";
 import { money } from "@/app/people/[id]/money";
 import { startCardAction } from "@/app/rounds/actions";
-import { CardMoneyNotice, CostLine, FeeInfo, SavedCard } from "@/app/rounds/card-ui";
+import { AddCard, CardMoneyNotice, CostLine, FeeInfo, PhoneField, SavedCard } from "@/app/rounds/card-ui";
 import { outcomeWords } from "@/app/rounds/outcome";
 import { personAddressHref } from "@/app/rounds/ship-to";
 import type { ListBuyView } from "@/modules/concierge";
@@ -53,7 +53,10 @@ type Screen =
 /** "birthday", "Christmas": as the occasion reads mid-sentence. */
 const word = (kind: OccasionKind) => (kind === "birthday" || kind === "anniversary" ? OCCASION_NAMES[kind].toLowerCase() : OCCASION_NAMES[kind]);
 
-const THROWN = "Something went wrong. Check Gifts in progress before trying again.";
+/** Buy now's refusals that come before its check is used: the page stays, to fix and try again. */
+const STAY = new Set(["bad_phone", "no_phone", "gift_message_too_long"]);
+
+const THROWN ="Something went wrong. Check Gifts in progress before trying again.";
 const CHECK_FAILED = "We couldn't check the price just now. Try again in a few minutes.";
 
 /** Buy on the shared list it wraps, its Buy page, and the line after a buy. */
@@ -126,13 +129,17 @@ export function ListBuy(p: ListBuyProps) {
         back={back}
         name={name}
         token={p.token}
+        personId={p.personId}
         opened={screen.opened}
         wasCents={screen.wasCents}
         alert={screen.alert}
         buyAction={p.buyAction}
         onDone={(r) => done(screen.gift, r)}
         onRefused={(r) => {
-          if (r.opened) {
+          // Refused before the check was used: the same page, to fix and tap Buy now again.
+          if (STAY.has(r.error)) {
+            setScreen({ ...screen, alert: r.text });
+          } else if (r.opened) {
             const priced = r.error === "price_changed";
             setScreen({ ...screen, opened: r.opened, wasCents: priced ? screen.opened.view.quote.totalCents : null, alert: priced ? null : r.text });
           } else {
@@ -193,6 +200,7 @@ type BuyViewProps = {
   back: ReactNode;
   name: string;
   token: string;
+  personId: string;
   opened: BuyOpened;
   /** The total shown before the price went up, for "Was about". */
   wasCents: number | null;
@@ -203,9 +211,10 @@ type BuyViewProps = {
 };
 
 /** The Buy page (AC-3, AC-4, AC-13): today's figures, For, Ships to, the gift note, the card, Buy now. */
-function BuyView({ back, name, token, opened, wasCents, alert, buyAction, onDone, onRefused }: BuyViewProps) {
+function BuyView({ back, name, token, personId, opened, wasCents, alert, buyAction, onDone, onRefused }: BuyViewProps) {
   const v: ListBuyView = opened.view;
   const [occasionId, setOccasionId] = useState(v.occasionId);
+  const [phone, setPhone] = useState("");
   const [shipTo, setShipTo] = useState<"recipient" | "buyer">(v.shipTo.recipient ? "recipient" : "buyer");
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -230,6 +239,8 @@ function BuyView({ back, name, token, opened, wasCents, alert, buyAction, onDone
     if (over) form.set("over", "1");
     form.set("shipTo", shipTo);
     if (note.trim()) form.set("note", note);
+    // Saved before the buy, as the round's Buy page saves it.
+    if (v.needsPhone) form.set("phone", phone);
     setThrown(false);
     startTransition(async () => {
       let r: BuyDone | BuyRefused;
@@ -362,7 +373,9 @@ function BuyView({ back, name, token, opened, wasCents, alert, buyAction, onDone
               )}
             </div>
           </div>
-          <SavedCard start={() => startCardAction("settings")} sub="Charged only when you tap Buy now." />
+          {v.needsPhone && <PhoneField value={phone} onChange={setPhone} hint="Stores need one for delivery. Asked once." />}
+          {/* Stripe's page comes back to the person's page, which links to their list. */}
+          <SavedCard start={() => startCardAction({ kind: "person", personId })} sub="Charged only when you tap Buy now." />
           <CardMoneyNotice feeLabel={v.fee.label} />
           {thrown && (
             <p role="alert" className="text-[13px] text-destructive">
@@ -414,6 +427,10 @@ function Refused({ back, name, gift, refused: r, personId, token, onClose, onCla
         <Button asChild variant="outline">
           <Link href={personAddressHref(personId, `/share/${token}`)}>{`Add ${name}'s address`}</Link>
         </Button>
+      )}
+      {r.error === "no_card" && (
+        // Stripe's page comes back to the person's page, which links to their list.
+        <AddCard start={() => startCardAction({ kind: "person", personId })} variant="outline" />
       )}
       {r.error === "no_occasion" && r.noOccasion === "none" && (
         <Button asChild variant="outline">

@@ -27,11 +27,13 @@ vi.mock("@/lib/wiring", () => ({
 const getSharedList = vi.fn();
 vi.mock("@/modules/lists", () => ({ getSharedList }));
 const checkListGift = vi.fn();
+const saveCardPhone = vi.fn(async (...args: unknown[]) => (void args, "ok"));
 const buyFromList = vi.fn();
 vi.mock("@/modules/concierge", () => ({
   checkListGift,
   buyFromList,
   costRecorder: () => async () => {},
+  saveCardPhone: (...args: unknown[]) => saveCardPhone(...args),
   listBuyRefusalText: (r: { error: string }, o: { name: string; occasion: string | null }) => `${r.error}:${o.name}:${o.occasion}`,
 }));
 
@@ -166,6 +168,31 @@ describe("buyFromListAction (Buy now)", () => {
   it("needs you first: links to the round", async () => {
     buyFromList.mockResolvedValue({ ok: false, error: "needs_you", roundId: "r9" });
     expect(await buyFromListAction(form())).toEqual({ ok: false, error: "needs_you", text: "needs_you:Jennifer:christmas", roundId: "r9" });
+  });
+
+  it("saves the phone the page asked for before buying, as the round's Buy page does", async () => {
+    const order: string[] = [];
+    saveCardPhone.mockImplementationOnce(async () => (order.push("phone"), "ok"));
+    buyFromList.mockImplementationOnce(async () => (order.push("buy"), { ok: true, roundId: "r1", outcome: { orderId: "o1", title: "x", status: "ordered", reason: null } }));
+    await buyFromListAction(form({ phone: "(555) 123-4567" }));
+    expect(saveCardPhone).toHaveBeenCalledWith(expect.anything(), "u1", "(555) 123-4567");
+    expect(order).toEqual(["phone", "buy"]);
+  });
+
+  it("a phone that isn't one is refused before buying", async () => {
+    saveCardPhone.mockResolvedValueOnce("bad_phone");
+    expect(await buyFromListAction(form({ phone: "12" }))).toEqual({ ok: false, error: "bad_phone", text: "bad_phone:Jennifer:christmas" });
+    expect(buyFromList).not.toHaveBeenCalled();
+  });
+
+  it("saves no phone when the page sent none", async () => {
+    await buyFromListAction(form());
+    expect(saveCardPhone).not.toHaveBeenCalled();
+  });
+
+  it("refuses a huge phone field before any work", async () => {
+    expect(await buyFromListAction(form({ phone: "5".repeat(41) }))).toMatchObject({ ok: false, error: "bad_form" });
+    expect(saveCardPhone).not.toHaveBeenCalled();
   });
 
   it("a failure before anything is bought says try again, not check your gifts", async () => {

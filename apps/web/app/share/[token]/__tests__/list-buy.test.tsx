@@ -12,7 +12,8 @@ const router = { refresh: vi.fn(), replace: vi.fn(), push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/modules/lists/actions/claims", () => ({ claimGift: vi.fn(), unclaimGift: vi.fn() }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/app/rounds/actions", () => ({ startCardAction: vi.fn() }));
+const startCardAction = vi.fn(async (from: unknown) => (void from, { ok: false as const, error: "unavailable" as const }));
+vi.mock("@/app/rounds/actions", () => ({ startCardAction: (from: unknown) => startCardAction(from) }));
 const { ListBuy } = await import("../list-buy");
 const { SharedList } = await import("@/modules/lists");
 
@@ -89,6 +90,7 @@ function view(o: Partial<ListBuyView> = {}): ListBuyView {
     budget: occasions[0].budget,
     overBudgetCents: occasions[0].overBudgetCents,
     shipTo: { recipient: { city: "Columbus", state: "OH" }, buyer: { city: "Dayton", state: "OH" } },
+    needsPhone: false,
     ...o,
   };
 }
@@ -327,6 +329,50 @@ describe("refusals: each says why, with the one thing to do next", () => {
     await openBuy();
     await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong. Check Gifts in progress before trying again.");
+  });
+});
+
+// Saving a card doesn't ask for a phone (ALL-193): the Buy page asks, as the round's Buy page does.
+describe("the phone and the card", () => {
+  it("no phone saved: the Buy page asks for it, and Buy now sends it", async () => {
+    const { buy } = setup({ check: opened(view({ needsPhone: true })) });
+    await openBuy();
+    await userEvent.type(screen.getByLabelText("Your phone"), "(555) 123-4567");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(sent(buy)).toMatchObject({ phone: "(555) 123-4567" });
+  });
+
+  it("with a phone saved, it isn't asked for or sent", async () => {
+    const { buy } = setup();
+    await openBuy();
+    expect(screen.queryByLabelText("Your phone")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(sent(buy)).not.toHaveProperty("phone");
+  });
+
+  it.each(["bad_phone", "no_phone", "gift_message_too_long"] as const)("%s keeps the Buy page, with its words, to fix and try again", async (error) => {
+    const { buy } = setup({ check: opened(view({ needsPhone: true })), buy: refused({ error, text: `words for ${error}` }) });
+    await openBuy();
+    await userEvent.type(screen.getByLabelText("Your phone"), "12");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(`words for ${error}`);
+    expect(screen.getByLabelText("Your phone")).toHaveValue("12");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    expect(buy).toHaveBeenCalledTimes(2);
+  });
+
+  it("no card any more: Add a card, which comes back to the person's page", async () => {
+    setup({ check: refused({ error: "no_card", text: "Add a card to buy this." }) });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Add a card" }));
+    expect(startCardAction).toHaveBeenCalledWith({ kind: "person", personId: "person-1" });
+  });
+
+  it("Change on the saved card comes back to the person's page too", async () => {
+    setup();
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Change card" }));
+    expect(startCardAction).toHaveBeenCalledWith({ kind: "person", personId: "person-1" });
   });
 });
 
