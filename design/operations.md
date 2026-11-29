@@ -742,7 +742,7 @@ Step 1 of the launch (planning 66): the owner's account alone moves to card, the
 **Owner's calls for step 1 (2026-11-29):**
 - **Support email** on Stripe is `allensforever711@gmail.com`: `giftsaf.com` has no MX record, so no giftsaf.com address receives mail yet.
 - **No terms link** on Stripe: there's no terms page yet. Privacy is linked.
-- **The US-only Radar rule waits** until other people move to card (before the launch's step 2). It needs paid Radar; the account is on Radar Lite, and the owner's own card is a US card.
+- **The US-only Radar rule is off** (planning 67): it needs paid Radar (the account is on Radar Lite), and the owner wants it only once card fraud is a real problem.
 - **The Zinc wallet keeps its $12.47** instead of $0. Card orders always carry the card payment, so a mistake could spend at most that. Step 8's wallet check means "no more than $12.47". **The wallet also pays Zinc's Data API: every live price or product lookup is 1¢** (Zinc dashboard, 2026-11-29: an idea run used 20 calls, $0.20). With auto top-up off, a wallet at $0 makes idea runs fail, so keep it funded and watch the balance.
 - Done in the dashboard: statement descriptor `GIFTSAF`, public name `GiftsAF`, privacy URL, branding (icon, logo, `#0f766e`), Link off. Auto top-up is off and Zinc's Stripe Connect shows Connected.
 
