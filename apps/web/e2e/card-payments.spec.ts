@@ -143,7 +143,7 @@ test.afterEach(() => {
   release = null;
 });
 
-test("AC-1, AC-3, AC-4, AC-17: add a card (phone asked there), come back, nothing bought; Buy now places one card order", async ({ page }) => {
+test("AC-1, AC-3, AC-4, AC-17: add a card, come back, nothing bought; the phone above Buy now, which places one card order", async ({ page }) => {
   const buyer = await cardBuyer({ phone: null });
   const r = await roundWith(buyer.id, FAKE_PRODUCTS.cardBuy);
   await signIn(page, buyer.creds);
@@ -153,7 +153,8 @@ test("AC-1, AC-3, AC-4, AC-17: add a card (phone asked there), come back, nothin
   await expect(cost).toContainText(/GiftsAF fee\W*i?\$3\.05/);
   await expect(cost).toContainText("Most you'll pay");
   await expect(page.getByRole("button", { name: /Buy now/ })).toHaveCount(0);
-  await page.getByLabel("Your phone").fill("(555) 123-4567");
+  // No phone is asked for to add a card (ALL-193 AC-5).
+  await expect(page.getByLabel("Your phone")).toHaveCount(0);
   await page.getByRole("button", { name: "Add a card" }).click();
   await onStripe(page, "Save card");
 
@@ -163,14 +164,16 @@ test("AC-1, AC-3, AC-4, AC-17: add a card (phone asked there), come back, nothin
   expect(await ordersOf(r.roundId)).toEqual([]);
   expect(await cardOrdersAtZinc(r.roundId)).toBe(0);
   expect(await savedCardOf(buyer.id)).toMatch(/^pm_/);
-  expect((await rest<{ buyer_phone: string }[]>(`accounts?select=buyer_phone&user_id=eq.${buyer.id}`))[0].buyer_phone).toBe("5551234567");
 
+  // With a card and no phone, the phone is asked above Buy now, and Buy now saves it.
+  await page.getByLabel("Your phone").fill("(555) 123-4567");
   await page.getByRole("button", { name: "Buy now · about $25.64" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Ordered" })).toBeVisible();
   const orders = await ordersOf(r.roundId);
   expect(orders).toHaveLength(1);
   expect(orders[0].status).not.toBe("failed");
   expect(await cardOrdersAtZinc(r.roundId)).toBe(1);
+  expect((await rest<{ buyer_phone: string }[]>(`accounts?select=buyer_phone&user_id=eq.${buyer.id}`))[0].buyer_phone).toBe("5551234567");
 
   // Settings shows the card read from Stripe. While the order is still being bought (`placing`),
   // Remove is refused and the card stays (AC-13). Zinc's answer or the sweep can move the order on
@@ -357,11 +360,12 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
 
   // 1b: with a card, and 2: the fee breakdown.
   await page.goto(buy);
-  await page.getByLabel("Your phone").fill("5551234567");
   await page.getByRole("button", { name: "Add a card" }).click();
   await onStripe(page, "Save card");
   await page.waitForURL(`**${buy}`);
   await expect(page.getByText("Saved card")).toBeVisible();
+  // With the card and no phone yet, the phone above Buy now (ALL-193 AC-5).
+  await expect(page.getByLabel("Your phone")).toBeVisible();
   await fitsAndShoot(page, "1b-buy-card-saved");
   await page.getByRole("button", { name: "What's in the GiftsAF fee" }).click();
   await expect(page.getByRole("dialog")).toContainText("At cost, shared by everyone");

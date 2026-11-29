@@ -10,3 +10,11 @@ export const IDEA_MESSAGES = {
   failed: "Couldn't get ideas. Try again.",
   notFound: "This person is no longer on your list.",
 } as const;
+
+/** One account's on-demand runs for the day used up; `n` is idea_ondemand_runs_per_day (T23). */
+export function ondemandLimitMessage(n: number): string {
+  return `You've asked for ideas ${n} times today. Try again tomorrow.`;
+}
+
+/** Everyone's on-demand runs for the day used up (idea_ondemand_runs_per_day_total). */
+export const ONDEMAND_TOTAL_LIMIT = "We've hit today's limit for new ideas. Try again tomorrow.";

@@ -166,6 +166,7 @@ export type { AmazonPasteDetails, ZincProductDetails } from "./zinc/products";
 export type { ZincHttp } from "./zinc/client";
 // Paying by card: saving, reading and removing the buyer's card on Stripe's own page.
 export {
+  addCardState,
   cardBuyer,
   cardGoods,
   cardVisitAllowed,

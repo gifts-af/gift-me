@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { holdConnectOn, keepConciergeClosed, whileConciergeOpen, whileConnectOff } from "./connect-switch";
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
 import { personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type PastGiftsSeed } from "./rounds";
@@ -117,6 +118,18 @@ test.describe("signed in", () => {
     seeded = { user, samsFriend, personId, linkedId, shareToken: await shareToken(user), friendSharePath, ...(await addRounds(user)) };
   });
 
+  // These show the screens as the run sets the switches (the concierge closed, paying by card on);
+  // the Add a card shots below flip them in turn (connect-switch.ts).
+  keepConciergeClosed();
+  let connectPass: (() => void) | null = null;
+  test.beforeEach(async () => {
+    connectPass = await holdConnectOn();
+  });
+  test.afterEach(() => {
+    connectPass?.();
+    connectPass = null;
+  });
+
   for (const [name, url] of SIGNED_IN) {
     test(name, async ({ page }) => {
       await signIn(page, seeded.user);
@@ -215,6 +228,46 @@ test.describe("signed in", () => {
     await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
   });
 });
+
+// The concierge open to everyone (ALL-193): a fresh card buyer's Add a card prompts on Give and a
+// person's page, and Give's while card payments are paused. The switches are
+// app-wide, so each shot flips them in turn (connect-switch.ts) while the other shots wait, and
+// puts them back after.
+async function setSetting(key: string, on: boolean): Promise<void> {
+  await rest(`app_settings?key=eq.${key}`, { method: "PATCH", body: { value: on ? 1 : 0 } });
+}
+const OPEN: [name: string, url: (personId: string) => string, connectOn: boolean][] = [
+  ["home-add-card", () => "/give", true],
+  ["home-add-card-paused", () => "/give", false],
+  ["person-add-card", (id) => `/people/${id}`, true],
+];
+for (const [name, url, connectOn] of OPEN) {
+  test(name, async ({ page }) => {
+    // Waiting for the other shots to let go of the switches counts against the time.
+    test.setTimeout(300_000);
+    const user = await createFreshUser();
+    const { personId } = await personFor((await session(user)).user.id, "Jennifer");
+    await signIn(page, user);
+    // Gift ideas' prompt needs the idea engine on, which the other shots need off, so it isn't shot.
+    const shot = async () => {
+      await page.goto(url(personId));
+      await expect(page.getByText(connectOn ? "Add a card" : "Gift ideas are paused right now").first()).toBeVisible();
+      await shoot(page, name);
+    };
+    await whileConciergeOpen(
+      (open) => setSetting("concierge_open", open),
+      async () => {
+        if (!connectOn) return whileConnectOff((on) => setSetting("connect_enabled", on), shot);
+        const pass = await holdConnectOn();
+        try {
+          await shot();
+        } finally {
+          pass();
+        }
+      },
+    );
+  });
+}
 
 // Emails are read on phones, and their colors don't follow dark mode, so only the light phone.
 test("emails", async ({ page }) => {

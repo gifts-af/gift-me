@@ -12,7 +12,9 @@ import { placeHeldForUser, sweepStalePlacing } from "../purchase/place";
 import type { PurchaseDeps } from "../purchase/store";
 import { readHoldGate } from "../rounds/hold-gate";
 import { createSupabaseRoundStore } from "../rounds/store";
+import { finishCardSession, saveCardPhone, startCardSession } from "../stripe/card";
 import { connectKey } from "../zinc/orders";
+import { FakeStripe } from "./fake-stripe";
 import { FakeZinc } from "./fake-zinc";
 
 vi.mock("server-only", () => ({}));
@@ -433,5 +435,71 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     const w = await newUser(false);
     expect(await createSupabaseRoundStore(admin).canBuy(w)).toBe(true);
     expect(await readHoldGate(admin, w, { adminDb: admin, zincEnv: "test" })).toEqual({ orderingOn: true, paid: true, setUp: true });
+  });
+
+  // ─── open to everyone: a card saved from Give, and no phone ───────────────
+
+  /** A fresh sign-up: an auth user with no accounts row, so a card buyer without paid features. */
+  async function bareUser(): Promise<string> {
+    const id = randomUUID();
+    users.push(id);
+    await pg.query(
+      `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+       values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
+      [id, `card-placing-${id}@example.com`],
+    );
+    return id;
+  }
+
+  it("AC-6: open, a card buyer with no card is asked for one (no_card) and the hold waits on setup; closed, both as before", async () => {
+    const u = await bareUser();
+    const r = await newRound(u);
+    const admin = createClient<Database>(supabase!.url, supabase!.serviceRoleKey, { auth: { persistSession: false } });
+    const openWas = (await pg.query("select value::text as v from concierge.app_settings where key = 'concierge_open'")).rows[0].v as string;
+    const setOpen = (v: string) => pg.query("update concierge.app_settings set value = $1 where key = 'concierge_open'", [v]);
+    try {
+      await setOpen("1");
+      expect(await buy(u, r)).toMatchObject({ ok: false, error: "no_card" });
+      // The Add a card state for a held gift, not "not allowed".
+      expect(await readHoldGate(admin, u, { adminDb: admin, zincEnv: "test" })).toEqual({ orderingOn: true, paid: true, setUp: false });
+      // Closed, a card can't be added, so nothing offers one: as before the concierge opened.
+      await setOpen("0");
+      expect(await buy(u, r)).toMatchObject({ ok: false, error: "not_allowed" });
+      expect(await readHoldGate(admin, u, { adminDb: admin, zincEnv: "test" })).toEqual({ orderingOn: true, paid: false, setUp: false });
+    } finally {
+      await setOpen(openWas);
+    }
+    expect(await orders(r.roundId)).toEqual([]);
+  });
+
+  it("AC-5: a card saved from Give with no phone: Buy is refused until the phone is saved, then places one card order", async () => {
+    const u = await bareUser();
+    const r = await newRound(u);
+    const stripe = new FakeStripe("test");
+    const cardDeps = { db: db(), now: new Date(), stripe: stripe.http(), siteUrl: "https://giftsaf.test" };
+    const openWas = (await pg.query("select value::text as v from concierge.app_settings where key = 'concierge_open'")).rows[0].v as string;
+    await pg.query("update concierge.app_settings set value = '1' where key = 'concierge_open'");
+    try {
+      const out = await startCardSession(cardDeps, { userId: u, from: { kind: "give" } });
+      if (typeof out === "string") throw new Error(`start returned ${out}`);
+      const sessionId = [...stripe.sessions.keys()].at(-1)!;
+      stripe.complete(sessionId);
+      expect(await finishCardSession(cardDeps, { userId: u, sessionId })).toEqual({ status: "saved", backTo: "/give?card=saved" });
+    } finally {
+      await pg.query("update concierge.app_settings set value = $1 where key = 'concierge_open'", [openWas]);
+    }
+    const account = (await pg.query("select buyer_phone, funding_mode, stripe_payment_method_id from concierge.accounts where user_id = $1", [u])).rows[0];
+    expect(account).toMatchObject({ buyer_phone: null, funding_mode: "connect", stripe_payment_method_id: expect.stringMatching(/^pm_/) });
+
+    // check_card_order needs the phone: nothing is ordered without it.
+    expect(await buy(u, r)).toMatchObject({ ok: false, error: "no_card" });
+    expect(zinc.posts).toHaveLength(0);
+
+    // The Buy page's phone field, saved by the buy action before it buys.
+    expect(await saveCardPhone({ db: db(), now: new Date() }, u, "(555) 123-4567")).toBe("ok");
+    expect(await buy(u, r)).toMatchObject({ ok: true });
+    const [o] = await orders(r.roundId);
+    expect(o).toMatchObject({ status: "placing", payment_method_id: account.stripe_payment_method_id });
+    expect(zinc.posts).toHaveLength(1);
   });
 });

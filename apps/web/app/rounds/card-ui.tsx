@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { CreditCard } from "lucide-react";
 import { topUpFeeLabel } from "@gifts-af/core";
 import { Button } from "@/components/ui/button";
@@ -10,22 +10,14 @@ import { Label } from "@/components/ui/label";
 import { FEE_PAYS_FOR } from "@/lib/fee-wording";
 import { cn } from "@/lib/utils";
 import type { FeeSheet } from "@/modules/concierge";
+import { useStartCard, type StartCardResult } from "@/components/concierge/start-card";
+
+export type { StartCardResult };
 
 // The pieces a card buyer sees on the buy, fix and Settings pages (mock-ups
 // design/mockups/ALL-98-card-payments.html, approved 2026-11-27): Add a card, the saved card,
-// the money notice, the phone asked next to Add a card, and the GiftsAF fee's (i) breakdown.
+// the money notice, the phone field, and the GiftsAF fee's (i) breakdown.
 // Adding a card leaves for Stripe's own page and comes back; it never buys anything.
-
-/** What leaving for Stripe's card page came to: its address, or why not. */
-export type StartCardResult = { ok: true; url: string } | { ok: false; error: "off" | "bad_phone" | "not_yours" | "session" | "unavailable" };
-
-const START_WORDS: Record<Extract<StartCardResult, { ok: false }>["error"], string> = {
-  off: "Buying is paused right now, so you can't add a card.",
-  bad_phone: "Enter a 10-digit phone number.",
-  not_yours: "That didn't go through. Reload and try again.",
-  session: "Your session ended. Sign in again.",
-  unavailable: "We couldn't open the card page. Try again in a minute.",
-};
 
 /**
  * What the page says after coming back from Stripe's page (the return route's `card=`). Only the
@@ -50,44 +42,21 @@ export function CardReturnNotice({ status }: { status: string | null | undefined
   );
 }
 
-/** Leaves for Stripe's page through `start`, so a button can say what went wrong instead. */
-function useStartCard(start: () => Promise<StartCardResult>) {
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  function go() {
-    setError(null);
-    startTransition(async () => {
-      let r: StartCardResult;
-      try {
-        r = await start();
-      } catch {
-        r = { ok: false, error: "unavailable" };
-      }
-      if (r.ok) window.location.assign(r.url);
-      else setError(START_WORDS[r.error]);
-    });
-  }
-  return { error, pending, go };
-}
 
-/** "Add a card", with what it does underneath and, when the account has none, the phone (AC-17). */
+/** "Add a card", with what it does underneath. No phone here: the Buy page asks for one. */
 export function AddCard({
   start,
-  needsPhone,
   variant = "default",
   children,
 }: {
-  start: (phone: string | null) => Promise<StartCardResult>;
-  needsPhone: boolean;
+  start: () => Promise<StartCardResult>;
   variant?: "default" | "outline";
   /** The line under the button. */
   children?: React.ReactNode;
 }) {
-  const [phone, setPhone] = useState("");
-  const { error, pending, go } = useStartCard(() => start(needsPhone ? phone : null));
+  const { error, pending, go } = useStartCard(start);
   return (
     <>
-      {needsPhone && <PhoneField value={phone} onChange={setPhone} hint="Stores need one for delivery. Asked once." />}
       <Button type="button" variant={variant} className="w-full" disabled={pending} aria-busy={pending} onClick={go}>
         <CreditCard aria-hidden="true" />
         Add a card

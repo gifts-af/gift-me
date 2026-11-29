@@ -50,13 +50,13 @@ describe("CardPaying", () => {
     expect(screen.getByRole("button", { name: "Add a card" })).toBeInTheDocument();
   });
 
-  it("AC-17: no card and no phone asks for the phone with Add a card", async () => {
+  it("ALL-193 AC-5: no card and no phone: Add a card asks for no phone (the Buy page does)", async () => {
     const actions = setup({ card: null, phone: null });
     vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
     try {
-      await userEvent.type(screen.getByLabelText("Your phone"), "5551234567");
+      expect(screen.queryByLabelText("Your phone")).toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "Add a card" }));
-      expect(actions.startCard).toHaveBeenCalledWith("5551234567");
+      expect(actions.startCard).toHaveBeenCalledWith();
     } finally {
       vi.unstubAllGlobals();
     }

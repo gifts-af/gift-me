@@ -1,6 +1,6 @@
 // Saving, reading, replacing and removing the buyer's card, on Stripe's own card page.
 // Saving a card never buys anything: the buyer taps Buy afterwards. The database side is
-// SQL under the account lock (start_card_session, save_card, remove_card); this file makes
+// SQL under the account lock (start_card_visit, save_card, remove_card); this file makes
 // the Stripe calls around it. Stripe gets our user id only, never a name, email or phone
 // (T42). Logs carry ids we own and codes only: no customer or card id (E6).
 import { z } from "zod";
@@ -16,7 +16,20 @@ import type { StripeHttp } from "./client";
 
 export type CardDeps = DbDeps & { stripe: StripeHttp; siteUrl: string };
 
-export type CardFrom = { roundId: string; ideaIds: string[]; failedOrderId?: string } | "settings";
+/**
+ * Where a card visit starts, and so where Stripe's page sends the buyer back: a gift (its round,
+ * ideas or failed order), Settings, Give, or a person's page or Gift ideas. Only our own pages
+ * and ids: nothing the buyer types becomes a URL.
+ */
+export type CardFrom =
+  | { roundId: string; ideaIds: string[]; failedOrderId?: string }
+  | "settings"
+  | { kind: "give" }
+  | { kind: "person"; personId: string }
+  | { kind: "ideas"; personId: string };
+
+type GiftFrom = Extract<CardFrom, { roundId: string }>;
+type PersonFrom = Extract<CardFrom, { personId: string }>;
 
 /**
  * Shown on Stripe's page above its button: when we charge, how the amount is set, and that saving
@@ -132,7 +145,7 @@ const uuidList = z.array(z.string().uuid());
  * Whether the round, ideas and failed order the buyer comes back to are theirs, checked before any
  * Stripe call. start_card_session checks the same again under the account lock.
  */
-async function ownsTarget(d: DbDeps, userId: string, from: Exclude<CardFrom, "settings">): Promise<boolean> {
+async function ownsTarget(d: DbDeps, userId: string, from: GiftFrom): Promise<boolean> {
   const ids = uuidList.safeParse([from.roundId, ...from.ideaIds, ...(from.failedOrderId ? [from.failedOrderId] : [])]);
   if (!ids.success) return false;
   const db = d.db.schema("concierge");
@@ -155,6 +168,26 @@ async function ownsTarget(d: DbDeps, userId: string, from: Exclude<CardFrom, "se
   const ideas = await db.from("gift_ideas").select("id").in("id", [...wanted]).eq("user_id", userId).eq("round_id", from.roundId);
   if (ideas.error) fail("Reading the ideas failed", ideas.error);
   return (ideas.data ?? []).length === wanted.size;
+}
+
+/** Whether the person a visit comes back to is the buyer's own, not deleted; start_card_visit checks it again. */
+async function ownsPerson(d: DbDeps, userId: string, from: PersonFrom): Promise<boolean> {
+  if (!z.string().uuid().safeParse(from.personId).success) return false;
+  const { data, error } = await d.db
+    .from("people")
+    .select("id")
+    .eq("id", from.personId)
+    .eq("user_id", userId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) fail("Reading the person failed", error);
+  return data !== null;
+}
+
+/** The stored return target for a visit that didn't start from a gift. */
+function returnTarget(from: Exclude<CardFrom, GiftFrom>): { kind: "give" | "settings" | "person" | "ideas"; personId: string | null } {
+  if (from === "settings") return { kind: "settings", personId: null };
+  return { kind: from.kind, personId: "personId" in from ? from.personId : null };
 }
 
 /**
@@ -186,57 +219,85 @@ export async function waitingCardGifts(db: DbDeps["db"], userId: string): Promis
 }
 
 /**
+ * What the Add a card prompts on Give, a person's page and Gift ideas show: "add" for a card buyer
+ * with no card and no paid features, while a card visit would be allowed (cardVisitAllowed);
+ * "paused" for the same buyer while card payments are paused (connect_enabled), when no Add a
+ * card is offered anywhere; null otherwise, so the screens stay as they were (a wallet buyer, an
+ * admin-flag account, one with a card, or the concierge not open to them).
+ */
+export async function addCardState(d: DbDeps, userId: string): Promise<"add" | "paused" | null> {
+  const [account, paid, open, connect] = await Promise.all([
+    d.db.schema("concierge").from("accounts").select("funding_mode, stripe_payment_method_id").eq("user_id", userId).maybeSingle(),
+    hasPaidFeatures(d.db, userId),
+    settingInt(d, "concierge_open"),
+    settingInt(d, "connect_enabled"),
+  ]);
+  if (account.error) fail("Reading the account failed", account.error);
+  // No account row pays by card, the column's default (as readPayer reads it).
+  if ((account.data?.funding_mode ?? "connect") !== "connect" || account.data?.stripe_payment_method_id) return null;
+  // cardVisitAllowed (open, or paid features) for an account without paid features: open.
+  if (paid || open !== 1) return null;
+  return connect === 1 ? "add" : "paused";
+}
+
+/**
  * Leaves for Stripe's card page. "off" while connect_enabled isn't 1, and while the concierge isn't
  * open (concierge_open) to an account without paid features: a saved card turns paid features on,
  * so until it opens only accounts that already have them (the admin flag, or a card to replace)
- * may save one, and closing it stops newcomers adding one. "bad_phone" when the
- * account has no phone and `phone` isn't a 10-digit number (Zinc needs one for every order);
- * "not_yours" when the round, ideas or failed order aren't this buyer's.
+ * may save one, and closing it stops newcomers adding one. "not_yours" when the round, ideas,
+ * failed order or person it comes back to aren't this buyer's. "limit" past the day's visits
+ * (card_sessions_per_day for the account, card_sessions_per_day_total for everyone): each visit
+ * reserves its place under a lock before any Stripe call, so parallel taps can't all get through
+ * (card testing). A refused visit takes no place. No phone is asked for: the Buy page asks for
+ * one when there's a card and none is saved, since Zinc needs it only on an order.
  */
-export async function startCardSession(
-  d: CardDeps,
-  i: { userId: string; from: CardFrom; phone?: string },
-): Promise<{ url: string } | "off" | "bad_phone" | "not_yours"> {
+export async function startCardSession(d: CardDeps, i: { userId: string; from: CardFrom }): Promise<{ url: string } | "off" | "not_yours" | "limit"> {
   if ((await settingInt(d, "connect_enabled")) !== 1) return "off";
   if (!(await cardVisitAllowed(d, i.userId))) {
     logEvent("card.session_refused", { user_id: i.userId, reason: "closed" });
     return "off";
   }
-  const account = await readAccount(d, i.userId);
-  let phone: string | null = null;
-  if (account.buyer_phone === null) {
-    phone = i.phone === undefined ? null : normalizePhone(i.phone);
-    if (!phone) return "bad_phone";
+
+  const gift = typeof i.from === "object" && "roundId" in i.from ? i.from : null;
+  const back = gift ? null : returnTarget(i.from as Exclude<CardFrom, GiftFrom>);
+  if (gift && !(await ownsTarget(d, i.userId, gift))) return "not_yours";
+  if (typeof i.from === "object" && "personId" in i.from && !(await ownsPerson(d, i.userId, i.from))) return "not_yours";
+
+  const place = await d.db.schema("concierge").rpc("reserve_card_session", { p_user_id: i.userId });
+  if (place.error) fail("Reserving the card visit failed", place.error);
+  if (place.data === "user_limit" || place.data === "total_limit") {
+    // Everyone's cap reached stops card saving for all until midnight UTC: the owner is alerted
+    // (runbook: operations.md > Daily spend limits). One account's is the cap working.
+    const total = place.data === "total_limit";
+    logEvent("card.session_refused", { user_id: i.userId, reason: "limit", limit: total ? "total" : "user", ...(total ? { alert: true } : {}) });
+    return "limit";
   }
+  if (place.data !== "ok") throw new Error(`reserve_card_session returned ${String(place.data)}.`);
 
-  const from = i.from === "settings" ? null : i.from;
-  if (from && !(await ownsTarget(d, i.userId, from))) return "not_yours";
-
+  const account = await readAccount(d, i.userId);
   const customer = await customerFor(d, i.userId, account.stripe_customer_id);
   const session = await stripeCall(d.stripe, "POST", "/v1/checkout/sessions", Session, {
     op: "create_session",
     body: checkoutSessionBody(customer, d.siteUrl),
   });
 
-  const { data, error } = await d.db.schema("concierge").rpc("start_card_session", {
+  const { data, error } = await d.db.schema("concierge").rpc("start_card_visit", {
     p_user_id: i.userId,
     p_session_id: session.id,
     p_customer: customer,
-    p_round_id: from?.roundId ?? null,
-    p_idea_ids: from ? from.ideaIds : null,
-    p_failed_order_id: from?.failedOrderId ?? null,
-    // The generated types mark every argument required; the SQL takes nulls for a Settings visit.
+    p_return_kind: back?.kind ?? null,
+    p_return_person_id: back?.personId ?? null,
+    p_round_id: gift?.roundId ?? null,
+    p_idea_ids: gift ? gift.ideaIds : null,
+    p_failed_order_id: gift?.failedOrderId ?? null,
+    // The generated types mark every argument required; the SQL takes nulls for the ones a visit hasn't.
   } as never);
   if (error) fail("Starting the card visit failed", error);
   if (data === "not_yours") return "not_yours";
   // The account's customer changed under us: only a second customer for one buyer does that.
-  if (data !== "ok") throw new Error(`start_card_session returned ${String(data)}.`);
+  if (data !== "ok") throw new Error(`start_card_visit returned ${String(data)}.`);
 
-  if (phone) {
-    const saved = await d.db.schema("concierge").from("accounts").update({ buyer_phone: phone }).eq("user_id", i.userId).is("buyer_phone", null);
-    if (saved.error) fail("Saving the phone failed", saved.error);
-  }
-  logEvent("card.session_started", { user_id: i.userId, round_id: from?.roundId ?? null });
+  logEvent("card.session_started", { user_id: i.userId, round_id: gift?.roundId ?? null });
   return { url: session.url };
 }
 
@@ -257,11 +318,21 @@ type VisitRow = {
   round_id: string | null;
   idea_ids: string[] | null;
   failed_order_id: string | null;
+  return_kind: string | null;
+  return_person_id: string | null;
   used_at: string | null;
 };
 
-/** Where the buyer goes back to, from what we stored when they left; never from the request. */
-function backTo(row: VisitRow): string {
+/**
+ * Where the buyer goes back to, from what we stored when they left; never from the request. Give
+ * says the card is saved, once (?card=saved). A person removed meanwhile sends them to Give.
+ */
+function backTo(row: VisitRow, saved: boolean): string {
+  if (row.return_kind === "give") return saved ? "/give?card=saved" : "/give";
+  if (row.return_kind === "person" || row.return_kind === "ideas") {
+    if (!row.return_person_id) return "/give";
+    return `/people/${row.return_person_id}${row.return_kind === "ideas" ? "/ideas" : ""}`;
+  }
   if (!row.round_id) return SETTINGS_PATH;
   if (row.failed_order_id) return `/rounds/${row.round_id}/fix/${row.failed_order_id}`;
   if (row.idea_ids?.length) return `/rounds/${row.round_id}/buy?ideas=${row.idea_ids.join(",")}`;
@@ -286,12 +357,16 @@ export async function finishCardSession(
   const { data: row, error } = await d.db
     .schema("concierge")
     .from("card_sessions")
-    .select("user_id, stripe_customer_id, round_id, idea_ids, failed_order_id, used_at")
+    .select("user_id, stripe_customer_id, round_id, idea_ids, failed_order_id, return_kind, return_person_id, used_at")
     .eq("stripe_session_id", i.sessionId)
     .maybeSingle();
   if (error) fail("Reading the card visit failed", error);
   if (!row || row.user_id !== i.userId) return refuse("not_yours", "visit");
   if (row.used_at) return refuse("used", "visit");
+  // A person removed while the buyer was on Stripe's page (deleted_at set) goes back to Give, as a gone one does.
+  if (row.return_person_id && !(await ownsPerson(d, i.userId, { kind: "person", personId: row.return_person_id }))) {
+    row.return_person_id = null;
+  }
 
   let session: z.infer<typeof SessionBack>;
   try {
@@ -307,7 +382,7 @@ export async function finishCardSession(
   if (session.customer !== row.stripe_customer_id) return refuse("not_yours", "customer");
   const si = session.setup_intent;
   if (session.status !== "complete" || !si || si.status !== "succeeded" || !si.payment_method) {
-    return { status: "cancelled", backTo: backTo(row) };
+    return { status: "cancelled", backTo: backTo(row, false) };
   }
   // Zinc charges the card later, without the buyer there.
   if (si.usage !== "off_session") return refuse("not_yours", "usage");
@@ -324,7 +399,7 @@ export async function finishCardSession(
 
   logEvent("card.saved", { user_id: i.userId, round_id: row.round_id });
   await detachOthers(d, i.userId, session.customer, si.payment_method);
-  return { status: "saved", backTo: backTo(row) };
+  return { status: "saved", backTo: backTo(row, true) };
 }
 
 const CardList = z.object({ data: z.array(z.object({ id: z.string() })), has_more: z.boolean() });

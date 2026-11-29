@@ -45,6 +45,7 @@ export type CheckResult =
       ok: false;
       error:
         | "not_allowed"
+        | "no_card"
         | "not_current"
         | "not_open"
         | "unavailable"
@@ -63,7 +64,6 @@ export type CheckResult =
 export type FixCard = {
   on: boolean;
   hasCard: boolean;
-  needsPhone: boolean;
   fee: FeeSheet;
   /** Today's fee inputs, as the server judges a card buyer's charges (CardBuyer.payer.fees). */
   fees: FeeInputs;
@@ -71,7 +71,7 @@ export type FixCard = {
   goodsFor: Record<string, number>;
   /** The return route's `card=`, when the buyer just came back from Stripe's page. */
   cardReturn: string | null;
-  startCard: (phone: string | null) => Promise<StartCardResult>;
+  startCard: () => Promise<StartCardResult>;
   /** "Most you'll pay" for each idea that can be bought here, at its total on the page; null past the allowance. */
   maxFor: Record<string, number | null>;
 };
@@ -173,6 +173,7 @@ const CHECK_WORDS: Record<
   retried: "This gift was already tried again. Pick another gift.",
   unavailable: "We can't get today's price for this one.",
   not_allowed: "Checking prices isn't open on your account yet.",
+  no_card: "Add a card first. Adding a card doesn't buy anything.",
   not_current: "This gift was already sorted out. Reload to see what happened.",
   not_open: "This gift can't be changed now. Reload to see what happened.",
   zinc_off: "Buying is switched off right now, so we didn't check the price.",
@@ -313,7 +314,7 @@ export function FixScreen(p: FixScreenProps) {
    * with a card saved now (3b, 3c), or a gift the store couldn't take, while it may be tried again.
    */
   function sameAgainBuy(c: FixCard, i: RoundPageIdea, label: string) {
-    const saved = <SavedCard start={() => c.startCard(null)} />;
+    const saved = <SavedCard start={() => c.startCard()} />;
     const askFirst = i.livePrice && (check === null || (!check.ok && (check.error === "session" || check.error === "bad_form")));
     if (askFirst) {
       return (
@@ -444,7 +445,7 @@ export function FixScreen(p: FixScreenProps) {
       {card && <CardReturnNotice status={card.cardReturn} />}
       {card && !card.on && <BuyingPaused />}
       {card?.on && !card.hasCard && (
-        <AddCard start={card.startCard} needsPhone={card.needsPhone}>
+        <AddCard start={card.startCard}>
           <p className="text-center text-[13px] text-muted-foreground">
             Then you&apos;ll come back here and tap Buy again. <b>Adding a card doesn&apos;t buy anything.</b>
           </p>
