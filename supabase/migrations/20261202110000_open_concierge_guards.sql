@@ -93,7 +93,8 @@ $$;
 
 -- ─── take_capture_read ───────────────────────────────────────────────────────
 -- The same for reading a capture. The capture store runs as the signed-in buyer, so a buyer may
--- take their own reads, never another's.
+-- take their own reads, never another's. 'not_paid' takes nothing: an account that can't read
+-- can't use up places from the browser, its own or everyone's.
 create function concierge.take_capture_read(p_user_id uuid)
 returns text
 language plpgsql
@@ -110,6 +111,9 @@ begin
   end if;
   if v_per_user is null or v_total is null then
     raise exception 'Capture read limits are missing';
+  end if;
+  if not concierge.has_paid_features(p_user_id) then
+    return 'not_paid';
   end if;
   perform pg_advisory_xact_lock(hashtext('concierge.capture_reads_per_day'), hashtext(p_user_id::text));
   perform pg_advisory_xact_lock(hashtext('concierge.capture_reads_per_day_total'), 0);
@@ -245,7 +249,9 @@ begin
 
   -- New: an on-demand run (no round) is capped per account and for everyone, each UTC day. The
   -- account's lock comes first, then the total's, so two people's tabs on one account count in
-  -- turn. Both come after the person's lock, and nothing takes them in the other order.
+  -- turn. Both come after the person's lock, and nothing takes them in the other order. A run
+  -- that ended no_credit (our AI credit ran out before any paid reply) spent nothing and isn't
+  -- counted. 'ondemand_limit' is the account's cap, 'ondemand_total_limit' everyone's.
   if p_round_id is null then
     v_od_user := concierge.setting_int('idea_ondemand_runs_per_day');
     v_od_total := concierge.setting_int('idea_ondemand_runs_per_day_total');
@@ -256,12 +262,15 @@ begin
     perform pg_advisory_xact_lock(hashtext('concierge.idea_ondemand_runs_per_day_total'), 0);
     v_day := date_trunc('day', p_now at time zone 'UTC') at time zone 'UTC';
     if (select count(*) from concierge.idea_runs u
-         where u.round_id is null and u.user_id = p_user_id
-           and u.started_at >= v_day and u.started_at < v_day + interval '1 day') >= v_od_user
-       or (select count(*) from concierge.idea_runs u
-            where u.round_id is null
-              and u.started_at >= v_day and u.started_at < v_day + interval '1 day') >= v_od_total then
+         where u.round_id is null and u.user_id = p_user_id and u.outcome is distinct from 'no_credit'
+           and u.started_at >= v_day and u.started_at < v_day + interval '1 day') >= v_od_user then
       return query select null::uuid, 'ondemand_limit'::text;
+      return;
+    end if;
+    if (select count(*) from concierge.idea_runs u
+         where u.round_id is null and u.outcome is distinct from 'no_credit'
+           and u.started_at >= v_day and u.started_at < v_day + interval '1 day') >= v_od_total then
+      return query select null::uuid, 'ondemand_total_limit'::text;
       return;
     end if;
   end if;

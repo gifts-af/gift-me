@@ -3,7 +3,7 @@
 -- orders checked for their card before paid features, and who can see or call any of it.
 begin;
 \ir _helpers.psql
-select plan(52);
+select plan(56);
 
 update concierge.app_settings set value = '1' where key in ('zinc_ordering_enabled', 'connect_enabled');
 
@@ -102,17 +102,22 @@ select is((select count(*)::int from concierge.idea_runs where user_id = :'a' an
           'the refused run wrote nothing, so it spends nothing');
 select is(tests.og_suggest(:'b', :'b1', :day), 'ok', 'another account still has its own runs');
 select is(tests.og_suggest(:'a', :'a1', (:day)::timestamptz + interval '1 day'), 'ok', 'the next UTC day starts again');
+-- Runs that ended no_credit (our AI credit ran out first) spent nothing, so they don't count.
+insert into concierge.idea_runs (user_id, person_id, round_id, started_at, finished_at, outcome)
+select :'b', :'b1', null, (:day)::timestamptz - interval '1 hour', (:day)::timestamptz - interval '1 hour', 'no_credit'
+  from generate_series(1, 3);
+select is(tests.og_suggest(:'b', :'b1', :day), 'ok', 'runs that ended no_credit don''t use up the account''s runs');
 
 -- The total: 50 on-demand runs today in all refuses everyone.
 insert into concierge.idea_runs (user_id, person_id, round_id, started_at, finished_at)
 select :'c', :'c1', null, (:day)::timestamptz + make_interval(hours => -10), (:day)::timestamptz
   from generate_series(1, 50 - (select count(*)::int from concierge.idea_runs
-                                  where round_id is null and started_at >= date_trunc('day', (:day)::timestamptz at time zone 'UTC') at time zone 'UTC'
+                                  where round_id is null and outcome is distinct from 'no_credit' and started_at >= date_trunc('day', (:day)::timestamptz at time zone 'UTC') at time zone 'UTC'
                                     and started_at < (date_trunc('day', (:day)::timestamptz at time zone 'UTC') at time zone 'UTC') + interval '1 day'));
 select tests.create_user('og-d@example.com') as d \gset
 insert into concierge.accounts (user_id, paid_features) values (:'d', true);
 select tests.og_person(:'d') as d1 \gset
-select is(tests.og_suggest(:'d', :'d1', :day), 'ondemand_limit', 'with 50 on-demand runs today in all, a new account is refused');
+select is(tests.og_suggest(:'d', :'d1', :day), 'ondemand_total_limit', 'with 50 on-demand runs today in all, a new account is refused as the total');
 
 -- A round's run isn't counted here (it has idea_round_runs_per_day).
 select tests.og_round(:'a') as ra \gset
@@ -128,12 +133,14 @@ insert into concierge.app_settings (key, value, description) values ('idea_ondem
 
 -- ─── card-page visits (AC-17) ────────────────────────────────────
 
-delete from concierge.card_session_starts;
+-- Today's visits by anyone else count toward the total, so the fill below tops up from them.
+\set today 'date_trunc(''day'', now() at time zone ''UTC'') at time zone ''UTC'''
 select is(concierge.reserve_card_session(:'a'), 'ok', 'visit ' || n) from generate_series(1, 5) n;
 select is(concierge.reserve_card_session(:'a'), 'user_limit', 'the sixth visit today is refused for the account');
 select is((select count(*)::int from concierge.card_session_starts where user_id = :'a'), 5, 'and reserves nothing');
 select is(concierge.reserve_card_session(:'b'), 'ok', 'another account still gets its visits');
-insert into concierge.card_session_starts (user_id) select :'c' from generate_series(1, 44);
+insert into concierge.card_session_starts (user_id)
+select :'c' from generate_series(1, 50 - (select count(*)::int from concierge.card_session_starts where created_at >= :today));
 select is(concierge.reserve_card_session(:'d'), 'total_limit', 'with 50 visits today in all, everyone is refused');
 update concierge.card_session_starts set created_at = now() - interval '1 day' where user_id = :'a';
 select is(concierge.reserve_card_session(:'a'), 'ok', 'yesterday''s visits don''t count');
@@ -143,13 +150,13 @@ insert into concierge.app_settings (key, value, description) values ('card_sessi
 
 -- ─── capture reads (AC-25) ───────────────────────────────────────
 
-delete from concierge.capture_reads;
 insert into concierge.capture_reads (user_id) select :'a' from generate_series(1, 29);
 select is(concierge.take_capture_read(:'a'), 'ok', 'the 30th read today is allowed');
 select is(concierge.take_capture_read(:'a'), 'user_limit', 'the 31st is refused');
 select is((select count(*)::int from concierge.capture_reads where user_id = :'a'), 30, 'and takes no place');
 select is(concierge.take_capture_read(:'b'), 'ok', 'another account still reads');
-insert into concierge.capture_reads (user_id) select :'c' from generate_series(1, 469);
+insert into concierge.capture_reads (user_id)
+select :'c' from generate_series(1, 500 - (select count(*)::int from concierge.capture_reads where created_at >= :today));
 select is(concierge.take_capture_read(:'d'), 'total_limit', 'with 500 reads today in all, everyone is refused');
 
 -- ─── privacy (T26) ───────────────────────────────────────────────
@@ -172,11 +179,21 @@ select tests.act_as_server();
 select is(concierge.take_capture_read(:'d'), 'total_limit', 'the server takes reads for any buyer');
 select tests.reset_role();
 
+-- An account without paid features takes no place, so free accounts can't use up the day's reads.
+select tests.create_user('og-free@example.com') as f \gset
+select tests.act_as_server();
+select is(concierge.take_capture_read(:'f'), 'not_paid', 'an account without paid features is refused');
+select tests.reset_role();
+select is((select count(*)::int from concierge.capture_reads where user_id = :'f'), 0, 'and takes no place');
+select tests.act_as(:'f');
+select is(concierge.take_capture_read(:'f'), 'not_paid', 'from the browser too');
+select tests.reset_role();
+
 -- ─── housekeeping ────────────────────────────────────────────────
 
 insert into concierge.capture_reads (user_id, created_at) values (:'d', now() - interval '3 days');
 insert into concierge.card_session_starts (user_id, created_at) values (:'d', now() - interval '3 days');
-select is(concierge.prune_limit_rows(), 2, 'the daily prune drops rows older than two days');
+select ok(concierge.prune_limit_rows() >= 2, 'the daily prune drops rows older than two days');
 select is((select count(*)::int from concierge.capture_reads where created_at < now() - interval '2 days'), 0, 'no old reads left');
 select ok((select count(*) from concierge.card_session_starts) > 0, 'and today''s visits are kept');
 

@@ -108,7 +108,7 @@ export function captureStoreFor(supabase: SupabaseClient<Database>, userId: stri
     async takeRead() {
       const { data, error: err } = await concierge().rpc("take_capture_read", { p_user_id: userId });
       if (err) throw err;
-      if (data !== "ok" && data !== "user_limit" && data !== "total_limit") throw new Error("take_capture_read gave an unknown answer");
+      if (data !== "ok" && data !== "not_paid" && data !== "user_limit" && data !== "total_limit") throw new Error("take_capture_read gave an unknown answer");
       return data;
     },
     async loadCapture(id) {

@@ -46,7 +46,7 @@ export interface CaptureStore {
   /** Whether this user may spend money on reading (ALL-94). */
   hasPaidFeatures(): Promise<boolean>;
   /** Takes one of today's AI reads for this user, under the database's lock (take_capture_read). */
-  takeRead(): Promise<"ok" | "user_limit" | "total_limit">;
+  takeRead(): Promise<"ok" | "not_paid" | "user_limit" | "total_limit">;
   /** Null for an unknown or someone else's capture. */
   loadCapture(id: string): Promise<StoredCapture | null>;
   downloadScreenshot(path: string): Promise<Uint8Array>;

@@ -29,7 +29,7 @@ export class FakeCaptureStore implements CaptureStore {
   paidFeatures = true;
   failPaidCheck = false;
   /** What takeRead answers, and how many places were taken. */
-  readAnswer: "ok" | "user_limit" | "total_limit" = "ok";
+  readAnswer: "ok" | "not_paid" | "user_limit" | "total_limit" = "ok";
   readsTaken = 0;
   captures = new Map<string, StoredCapture>();
   screenshots = new Map<string, Uint8Array>();

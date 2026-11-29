@@ -13,7 +13,7 @@ import { readPayer } from "../purchase/payer";
 
 export type AdminDb = ReturnType<typeof createAdminClient>;
 
-const IDEA_REFUSALS = ["not_found", "not_paid", "done", "busy", "limit", "daily_limit", "closed", "ondemand_limit"] as const;
+const IDEA_REFUSALS = ["not_found", "not_paid", "done", "busy", "limit", "daily_limit", "closed", "ondemand_limit", "ondemand_total_limit"] as const;
 export type IdeaRefusal = (typeof IDEA_REFUSALS)[number];
 
 /**

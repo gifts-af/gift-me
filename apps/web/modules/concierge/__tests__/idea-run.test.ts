@@ -301,19 +301,24 @@ describe("runIdeas: nothing spent", () => {
     expect(store.finished).toEqual([]);
   });
 
-  it("AC-15: an on-demand run past the day's cap is refused before it spends, and logged", async () => {
+  it.each([
+    ["ondemand_limit", "user", undefined],
+    ["ondemand_total_limit", "total", true],
+  ] as const)("AC-15: an on-demand run refused %s spends nothing and is logged; only the total alerts", async (reason, limit, alert) => {
     world([2000], { zinc, gateway });
-    store.refusal = "ondemand_limit";
-    expect(await runIdeas(req(), deps())).toEqual({ status: "refused", reason: "ondemand_limit" });
+    store.refusal = reason;
+    expect(await runIdeas(req(), deps())).toEqual({ status: "refused", reason });
     expect(gateway.messages).toBe(0);
     expect(zinc.calls).toEqual([]);
-    expect(event("ideas.ondemand_limit_reached")).toMatchObject({ user_id: req().userId, person_id: req().personId });
+    const e = event("ideas.ondemand_limit_reached");
+    expect(e).toMatchObject({ user_id: req().userId, person_id: req().personId, limit });
+    expect(e?.alert).toBe(alert);
   });
 });
 
 describe("ideaRefusal", () => {
   it("passes every refusal start_idea_run gives", () => {
-    for (const word of ["not_found", "not_paid", "done", "busy", "limit", "daily_limit", "closed", "ondemand_limit"]) {
+    for (const word of ["not_found", "not_paid", "done", "busy", "limit", "daily_limit", "closed", "ondemand_limit", "ondemand_total_limit"]) {
       expect(ideaRefusal(word)).toBe(word);
     }
   });

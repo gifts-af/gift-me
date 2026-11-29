@@ -218,7 +218,7 @@ describe("handleInbound: filing", () => {
     expect(extract).not.toHaveBeenCalled();
     expect(costs).toEqual([]);
     expect([...captures.captures.values()].map((c) => c.status)).toEqual(["pending"]);
-    expect(events("capture.read_limit")).toMatchObject([{ user_id: USER, person_id: DAD, limit: "user_limit" }]);
+    expect(events("capture.read_limit")).toMatchObject([{ user_id: USER, person_id: DAD, limit: "user" }]);
   });
 
   it("files a forwarded product email with its photo as the screenshot (AC-2)", async () => {

@@ -96,7 +96,7 @@ describe.skipIf(!dbUp)("idea run limits (real connections, local Supabase)", () 
     }
   });
 
-  it("AC-16: six card accounts with a round due, five round runs a day: five start, the sixth is refused daily_limit", async () => {
+  it("AC-16: round idea runs for six card accounts, one after another, five a day: five start, the sixth is refused daily_limit", async () => {
     const rounds: { userId: string; personId: string; roundId: string }[] = [];
     for (let i = 0; i < 6; i++) {
       const userId = await cardAccount();
@@ -117,6 +117,41 @@ describe.skipIf(!dbUp)("idea run limits (real connections, local Supabase)", () 
       expect(rows[5]).toEqual({ run_id: null, refusal: "daily_limit" });
     } finally {
       await c.end();
+    }
+  });
+
+  /**
+   * Today's rows in a counting table, topped up to one short of its total with a filler account's
+   * rows (deleted with it afterwards). Other runs' rows today count too, so it tops up from them.
+   */
+  async function fillToOneShort(table: "card_session_starts" | "capture_reads", total: number): Promise<void> {
+    const filler = await cardAccount();
+    const { rows } = await admin.query(
+      `select count(*)::int as n from concierge.${table} where created_at >= date_trunc('day', now() at time zone 'UTC') at time zone 'UTC'`,
+    );
+    expect(rows[0].n).toBeLessThan(total);
+    await admin.query(`insert into concierge.${table} (user_id) select $1 from generate_series(1, $2::int)`, [filler, total - 1 - rows[0].n]);
+  }
+  const totalOf = async (key: string) =>
+    Number((await admin.query("select concierge.setting_int($1) as v", [key])).rows[0].v);
+
+  it.each([
+    ["AC-17", "card_session_starts", "card_sessions_per_day_total", "reserve_card_session"],
+    ["AC-25", "capture_reads", "capture_reads_per_day_total", "take_capture_read"],
+  ] as const)("%s: eight accounts racing for the day's last place in %s: exactly one gets it", async (_ac, table, setting, fn) => {
+    await fillToOneShort(table, await totalOf(setting));
+    const racers = await Promise.all(Array.from({ length: 8 }, () => cardAccount()));
+    const clients = await serverClients(racers.length);
+    try {
+      const answers = await Promise.all(
+        clients.map(async (c, i) => (await c.query(`select concierge.${fn}($1) as r`, [racers[i]])).rows[0].r as string),
+      );
+      expect(answers.filter((a) => a === "ok")).toHaveLength(1);
+      expect(answers.filter((a) => a === "total_limit")).toHaveLength(7);
+    } finally {
+      await Promise.all(clients.map((c) => c.end()));
+      // The filler and racers go in afterAll; their rows go with them, freeing today's places.
+      await admin.query(`delete from concierge.${table} where user_id = any($1::uuid[])`, [users]);
     }
   });
 });
