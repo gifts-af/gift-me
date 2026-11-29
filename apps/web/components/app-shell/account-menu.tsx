@@ -1,6 +1,6 @@
 "use client";
 
-import { Laptop, LogOut, Moon, Puzzle, Settings, Sun, User } from "lucide-react";
+import { Laptop, LogOut, MessageSquare, Moon, Puzzle, Settings, Sun, User } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useExtensionInstalled, useExtensionStoreUrl } from "@/components/extension-link";
@@ -18,7 +18,7 @@ import {
 import { finishBeforeLeaving } from "@/lib/leaving-page";
 import { createClient } from "@/lib/supabase/client";
 
-// Settings, the light/dark switch and sign-out, behind one icon
+// Settings, feedback, the light/dark switch and sign-out, behind one icon
 // (design/ui.md > Colours: the manual switch lives in the account menu).
 export function AccountMenu({ email }: { email?: string | null }) {
   const { theme, setTheme } = useTheme();
@@ -51,6 +51,13 @@ export function AccountMenu({ email }: { email?: string | null }) {
           <Link href="/settings">
             <Settings aria-hidden="true" />
             Settings
+          </Link>
+        </DropdownMenuItem>
+        {/* The corner Feedback link is wide-screen only, so phones reach it here. */}
+        <DropdownMenuItem asChild className="min-h-11">
+          <Link href="/feedback">
+            <MessageSquare aria-hidden="true" />
+            Send feedback
           </Link>
         </DropdownMenuItem>
         {/* Desktop Chrome only, until it's installed; opens a new tab, so the page isn't left. */}
