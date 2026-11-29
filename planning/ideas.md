@@ -123,6 +123,8 @@ Take a picture of a list, such as a kid's letter to Santa, a handwritten note, o
 
 One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 
+- Card buyers' tests: the held-round, moved-date race and gallery tests still use wallet buyers; run them for card buyers too (ALL-98 step 2 review).
+- A Zinc connect that finishes just after an account moves to card leaves a key the card screen can't disconnect; have the switch also require no saved Zinc key (ALL-98 step 2 review).
 - Let a buyer delete a capture's raw text and screenshot (D51, left by ALL-37).
 - Sensitive-trait filter refuses ordinary words ("expecting", "can't afford", "lent") and misses curly apostrophes (ALL-37).
 - Sensitive-trait word list misses HIV, epilepsy, asthma, PTSD, celiac and others (ALL-37).

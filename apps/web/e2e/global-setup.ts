@@ -38,8 +38,8 @@ const RUN_SETTINGS: Record<string, number> = {
   google_import_enabled: 1,
   idea_rounds_per_tick: 100,
   idea_round_runs_per_day: 100,
-  // Paying by card on, for card-payments.spec.ts: it only changes anything for card accounts,
-  // which no other spec has.
+  // Paying by card on, as on production: new accounts start on card, so every spec whose
+  // account isn't put on the wallet buys by card.
   connect_enabled: 1,
 };
 // suggest-ideas.spec.ts, round-engine.spec.ts and approval.spec.ts switch the engines on, and run

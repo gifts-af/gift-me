@@ -776,11 +776,11 @@ Step 1 of the launch (planning 66): the owner's account alone moves to card, the
    - Tracking events arrive on the app webhook (`zinc.order_settled`, then shipped and delivered), and no `zinc.unknown_order` or `zinc.card_event_on_buyer_webhook` alert fires.
    - For a shared address, no street shows to the buyer anywhere (T61).
    - The statement line reads `GIFTSAF` once it posts.
-10. **If anything is wrong, turn it off** (**Stop card payments** above): `connect_enabled` 0. Orders already sent settle as usual; nobody else is on card yet. To put the owner back on the wallet once no card order is open: `update concierge.accounts set funding_mode = 'zinc_wallet' where user_id = …`, then reconnect Zinc in Settings, which replaces the app webhook (card orders then rely on the sweep until it's set again). Step 2, everyone else, waits for the owner's go-ahead after this passes.
+10. **If anything is wrong, turn it off** (**Stop card payments** above): `connect_enabled` 0. Orders already sent settle as usual; nobody else is on card yet. To put the owner back on the wallet once no card order is open: `update concierge.accounts set funding_mode = 'zinc_wallet' where user_id = …`, then reconnect Zinc in Settings, which replaces the app webhook (card orders then rely on the sweep until it's set again). Step 2, everyone else, waits for the owner's go-ahead (given 2026-11-29 before this passed, planning 66).
 
 ### Launch day, step 2: everyone else
 
-Step 2 of the launch (planning 66): every other account, Jim's included, moves to card, and new accounts start on card. **Owner, 2026-11-29:** it may merge before the owner's first card order has finished. It's the `20261202120000_card_launch_everyone.sql` migration, which runs `concierge.switch_everyone_to_card()` once. That applies step 1's rule to each wallet account, so an account still on the wallet path keeps the wallet: connected to Zinc, or with a wallet order held, placing, unconfirmed, placed or shipped (a gift on its way still reports to its own webhook), or a wallet failure not yet dealt with.
+Step 2 of the launch (planning 66): every other account, Jim's included, moves to card, and new accounts start on card. **Owner, 2026-11-29 (planning 66, amended):** it may merge before the owner's first card order has finished. It's the `20261201120001_card_launch_everyone.sql` migration, which runs `concierge.switch_everyone_to_card()` once. That applies step 1's rule to each wallet account, so an account still on the wallet path keeps the wallet: connected to Zinc, or with a wallet order held, placing, unconfirmed, placed or shipped (a gift on its way still reports to its own webhook), or a wallet failure not yet dealt with.
 
 1. **Before merging,** see who will stay on the wallet and why (read-only):
    ```sql
@@ -794,12 +794,12 @@ Step 2 of the launch (planning 66): every other account, Jim's included, moves t
                else 'ready' end as why
      from concierge.accounts a order by 2, 3;
    ```
-   Before the merge, `ready` rows are the ones that will switch.
+   Before the merge, `ready` rows are the ones that will switch. On 2026-11-29 production had 9 accounts: the owner's on `connect` and 8 `ready`, none connected to Zinc.
 2. **Merge the step-2 PR.** The migration only reports its counts in CI's log (`card launch step 2: {"switched": …}`).
-3. **After CI's `migrate` job on main,** run the same query. Every `zinc_wallet` row must say `still_connected` or `wallet_order_open`; a `ready` row means it wasn't switched, so run `select concierge.switch_everyone_to_card();`. The column default is now `connect`: `select column_default from information_schema.columns where table_schema = 'concierge' and table_name = 'accounts' and column_name = 'funding_mode';` gives `'connect'::text`.
-4. **Later, the accounts that stayed behind:** once a skipped account's wallet gift is delivered, its failure is dealt with, or it disconnects Zinc in Settings, run `select concierge.switch_everyone_to_card();` again. It only touches wallet accounts that are now ready, and returns how many got each answer.
+3. **After CI's `migrate` job on main,** run the same query. Every `zinc_wallet` row must say `still_connected` or `wallet_order_open`. A `ready` row means it wasn't switched, or a wallet gift finished since; either way, run `select concierge.switch_everyone_to_card();`. The column default is now `connect`: `select column_default from information_schema.columns where table_schema = 'concierge' and table_name = 'accounts' and column_name = 'funding_mode';` gives `'connect'::text`.
+4. **Later, the accounts that stayed behind:** once a skipped account's wallet gift is delivered, its failure is dealt with, or it disconnects Zinc in Settings, run `select concierge.switch_everyone_to_card();` again. It only touches wallet accounts that are now ready, and returns how many got each answer. **A `still_connected` account connected to the owner's Zinc account (the one the app's key is on) must not disconnect without redoing Launch day step 3 straight after:** disconnecting deletes that account's one webhook, the app's included, and card orders then get no tracking, cancel or refund events.
 
-**Turning it off:** `connect_enabled` 0 (**Stop card payments**). Card accounts' held gifts then read "paused" and nobody is asked for a card. Putting an account back on the wallet means setting its `funding_mode` and the buyer connecting their own Zinc account, so the switch is the rollback; new accounts starting on the wallet again would need a migration setting the default back to `zinc_wallet`.
+**Turning it off:** `connect_enabled` 0 (**Stop card payments**). Card accounts' held gifts then read "paused" and nobody is asked for a card. Putting an account back on the wallet means setting its `funding_mode` and the buyer connecting their own Zinc account, so the switch is the rollback; to have new accounts start on the wallet again, run `alter table concierge.accounts alter column funding_mode set default 'zinc_wallet';` and record it in a follow-up migration.
 
 ### After a store cancel
 
