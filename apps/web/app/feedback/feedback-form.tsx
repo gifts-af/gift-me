@@ -3,6 +3,8 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { submitFeedback } from "./actions";
 import { useHumanCheck } from "@/components/human-check";
+import Link from "next/link";
+import { APP_NAME } from "@/lib/brand";
 import { Button } from "@/components/ui/button";
 
 const input =
@@ -15,8 +17,11 @@ export function FeedbackForm({
   sentNote,
   question,
   placeholder,
+  backHref,
 }: {
   onSent?: () => void;
+  /** On a page of its own, a way back once it's sent, so nobody is left stranded. */
+  backHref?: string;
   sentNote: string;
   question: string;
   placeholder: string;
@@ -48,6 +53,11 @@ export function FeedbackForm({
       <div ref={thanks} tabIndex={-1} role="status" className="flex flex-col gap-1 rounded-2xl bg-accent p-5 text-accent-foreground">
         <p className="text-[18px] font-bold">Thanks. Got it.</p>
         <p className="text-[15px]">{sentNote}</p>
+        {backHref && (
+          <Button asChild className="mt-3 self-start">
+            <Link href={backHref}>Back to {APP_NAME}</Link>
+          </Button>
+        )}
       </div>
     );
   }

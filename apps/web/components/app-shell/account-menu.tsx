@@ -4,6 +4,7 @@ import { Laptop, LogOut, MessageSquare, Moon, Puzzle, Settings, Sun, User } from
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useExtensionInstalled, useExtensionStoreUrl } from "@/components/extension-link";
+import { FeedbackDialog } from "@/components/home/feedback-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,6 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useSelfClosingDialog } from "@/components/ui/dialog";
 import { finishBeforeLeaving } from "@/lib/leaving-page";
 import { createClient } from "@/lib/supabase/client";
 
@@ -24,6 +26,7 @@ export function AccountMenu({ email }: { email?: string | null }) {
   const { theme, setTheme } = useTheme();
   const storeUrl = useExtensionStoreUrl();
   const installed = useExtensionInstalled(storeUrl !== null);
+  const feedback = useSelfClosingDialog();
 
   async function signOut() {
     // My list may still be sending a remove held for Undo (ALL-127).
@@ -34,6 +37,7 @@ export function AccountMenu({ email }: { email?: string | null }) {
   }
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" size="icon" aria-label="Account">
@@ -53,12 +57,12 @@ export function AccountMenu({ email }: { email?: string | null }) {
             Settings
           </Link>
         </DropdownMenuItem>
-        {/* The corner Feedback link is wide-screen only, so phones reach it here. */}
-        <DropdownMenuItem asChild className="min-h-11">
-          <Link href="/feedback">
-            <MessageSquare aria-hidden="true" />
-            Send feedback
-          </Link>
+        {/* The corner Feedback link is wide-screen only, so phones reach it here.
+            It opens the box over the page rather than the public feedback page,
+            so nobody is taken out of the app. */}
+        <DropdownMenuItem onSelect={() => feedback.onOpenChange(true)} className="min-h-11">
+          <MessageSquare aria-hidden="true" />
+          Send feedback
         </DropdownMenuItem>
         {/* Desktop Chrome only, until it's installed; opens a new tab, so the page isn't left. */}
         {storeUrl && installed === false && (
@@ -90,5 +94,7 @@ export function AccountMenu({ email }: { email?: string | null }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <FeedbackDialog open={feedback.open} onOpenChange={feedback.onOpenChange} onSent={feedback.closeSoon} />
+    </>
   );
 }
