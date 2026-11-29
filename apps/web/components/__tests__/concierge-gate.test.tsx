@@ -68,7 +68,6 @@ describe("ConciergeGate", () => {
     expect(screen.getByText("We couldn't load this. Refresh to try again.")).toBeInTheDocument();
     expect(child).not.toHaveBeenCalled();
     expect(screen.queryByText(/isn't taking new people/)).toBeNull();
-    expect(screen.queryByText(/isn't taking new people/)).toBeNull();
     expect(console.log).toHaveBeenCalledOnce();
     const logged = String(vi.mocked(console.log).mock.calls[0][0]);
     expect(JSON.parse(logged)).toMatchObject({ event: "concierge_access.check_failed", user_id: "u1" });

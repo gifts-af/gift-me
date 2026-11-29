@@ -18,9 +18,8 @@ describe("readConciergeOpen", () => {
     expect(await readConciergeOpen(db({ data: { value }, error: null }))).toBe(open);
   });
 
-  it("reads a missing row or an error as closed, and logs", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    expect(await readConciergeOpen(db({ data: null, error: null }))).toBe(false);
-    expect(await readConciergeOpen(db({ data: null, error: { message: "down" } }))).toBe(false);
+  it("throws on a missing row or an error, so nothing caches a blip as closed", async () => {
+    await expect(readConciergeOpen(db({ data: null, error: null }))).rejects.toThrow("missing");
+    await expect(readConciergeOpen(db({ data: null, error: { message: "down" } }))).rejects.toThrow("down");
   });
 });

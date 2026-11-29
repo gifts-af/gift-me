@@ -84,7 +84,7 @@ describe("guided tour", () => {
     goTo("end");
     expect(
       screen.getByText(
-        "It's free to set up, and your list and your people are free. Add a card when you want gift ideas; nothing is bought without your yes.",
+        "Free to set up. Add a card when you want gift ideas. Nothing is bought without your yes.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Get started free" })).toHaveAttribute("href", "/auth/sign-up?next=/give");

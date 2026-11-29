@@ -54,7 +54,7 @@ export function Tour() {
       {current.id === "list" && <ListScreen />}
       {current.id === "end" && (
         <EndScreen
-          line="It's free to set up, and your list and your people are free. Add a card when you want gift ideas; nothing is bought without your yes."
+          line="Free to set up. Add a card when you want gift ideas. Nothing is bought without your yes."
           primary={<StartLink open variant="default" />}
           below={<Pricing />}
           secondary={

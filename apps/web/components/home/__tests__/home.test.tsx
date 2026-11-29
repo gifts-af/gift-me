@@ -85,7 +85,7 @@ describe("home page", () => {
     conciergeOpenNow.mockResolvedValue(false);
     await show();
     expect(screen.queryByRole("link", { name: "Get started free" })).toBeNull();
-    expect(screen.getAllByRole("link", { name: "Start a list free" }).length).toBeGreaterThan(0);
+    for (const link of screen.getAllByRole("link", { name: "Start a list free" })) expect(link).toHaveAttribute("href", "/auth/sign-up");
     expect(screen.getByRole("heading", { name: "You pay the gift, plus what it costs us. That's it." })).toBeInTheDocument();
   });
 
