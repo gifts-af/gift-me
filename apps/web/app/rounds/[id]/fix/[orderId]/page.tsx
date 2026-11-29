@@ -60,6 +60,24 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
 
   const order = view.failedOrders.find((o) => o.id === orderId);
   const live = view.liveOrders.find((o) => o.id === orderId);
+  // Fixed or replaced, with a gift now being bought: say so as good news, and go back to the gift.
+  // A round is ordered as soon as its replacement is placed, so this comes before its closed text.
+  if (!order && view.liveOrders.length > 0) {
+    const titles = view.liveOrders.map((o) => o.title).join(", ");
+    const confirmed = view.liveOrders.every((o) => ["placed", "shipped", "delivered"].includes(o.status));
+    return (
+      <>
+        {back}
+        <PageTitle>{`Gift for ${name}`}</PageTitle>
+        <p role="status" className="rounded-xl bg-accent p-3 text-[15px] font-semibold text-accent-foreground">
+          {confirmed ? `Ordered: ${titles}.` : `We're ordering it: ${titles}. We'll email you when the store confirms.`}
+        </p>
+        <Button asChild>
+          <Link href={`/rounds/${id}`}>{view.round.personName ? `Back to ${view.round.personName}'s gift` : "Back to the gift"}</Link>
+        </Button>
+      </>
+    );
+  }
   // Fixed, replaced, or the round is over: say what happened, and nothing to buy (AC-18).
   const done = view.closedText ?? (live ? `Already ordered: ${live.title}` : order ? null : "This gift has already been sorted out");
   if (done !== null || !order) {
