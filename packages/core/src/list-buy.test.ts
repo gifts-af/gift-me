@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { capOrders, listBuyCapCents, listBuyOccasions } from "./list-buy";
+import { chargeCents, goodsCapCents } from "./card-fees";
 import type { ScheduleSettings } from "./schedule";
 
 const s: ScheduleSettings = {
@@ -34,7 +35,7 @@ describe("listBuyOccasions (AC-4)", () => {
   it("uses an existing round's ship-by for that occasion and year", () => {
     const [o] = listBuyOccasions({
       occasions: [birthday],
-      existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-26", status: "ordered", closedAt: null }],
+      existing: [{ occasionId: "bday", occasionYear: 2026, occasionDate: "2026-12-31", shipByDeadline: "2026-12-26", status: "ordered", closedAt: null }],
       delivery: d(3),
       today: "2026-11-29",
       s,
@@ -46,7 +47,7 @@ describe("listBuyOccasions (AC-4)", () => {
     expect(
       listBuyOccasions({
         occasions: [birthday],
-        existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-11-29", status: "awaiting_approval", closedAt: null }],
+        existing: [{ occasionId: "bday", occasionYear: 2026, occasionDate: "2026-12-31", shipByDeadline: "2026-11-29", status: "awaiting_approval", closedAt: null }],
         delivery: d(3),
         today: "2026-11-29",
         s,
@@ -57,7 +58,7 @@ describe("listBuyOccasions (AC-4)", () => {
   it("ignores an existing round from another year", () => {
     const [o] = listBuyOccasions({
       occasions: [birthday],
-      existing: [{ occasionId: "bday", occasionYear: 2025, shipByDeadline: "2025-12-22", status: "delivered", closedAt: "2025-12-30T00:00:00Z" }],
+      existing: [{ occasionId: "bday", occasionYear: 2025, occasionDate: "2025-12-31", shipByDeadline: "2025-12-22", status: "delivered", closedAt: "2025-12-30T00:00:00Z" }],
       delivery: d(3),
       today: "2026-11-29",
       s,
@@ -108,7 +109,7 @@ describe("listBuyOccasions (AC-4)", () => {
   it("drops a skipped birthday round, so Christmas becomes the default", () => {
     const offered = listBuyOccasions({
       occasions: [birthday, christmas],
-      existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-22", status: "skipped", closedAt: null }],
+      existing: [{ occasionId: "bday", occasionYear: 2026, occasionDate: "2026-12-31", shipByDeadline: "2026-12-22", status: "skipped", closedAt: null }],
       delivery: d(3),
       today: "2026-12-01",
       s,
@@ -120,7 +121,7 @@ describe("listBuyOccasions (AC-4)", () => {
     const march = { id: "march", kind: "birthday", month: 3, day: 31 } as const;
     const offered = listBuyOccasions({
       occasions: [march, birthday],
-      existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-22", status: "delivered", closedAt: null }],
+      existing: [{ occasionId: "bday", occasionYear: 2026, occasionDate: "2026-12-31", shipByDeadline: "2026-12-22", status: "delivered", closedAt: null }],
       delivery: d(3),
       today: "2026-11-29",
       s,
@@ -133,7 +134,7 @@ describe("listBuyOccasions (AC-4)", () => {
     const offered = (status: string, closedAt: string | null) =>
       listBuyOccasions({
         occasions: [birthday],
-        existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-22", status, closedAt }],
+        existing: [{ occasionId: "bday", occasionYear: 2026, occasionDate: "2026-12-31", shipByDeadline: "2026-12-22", status, closedAt }],
         delivery: d(3),
         today: "2026-11-29",
         s,
@@ -146,7 +147,7 @@ describe("listBuyOccasions (AC-4)", () => {
     for (const status of ["generating", "ordered", "needs_attention", "scheduled"]) {
       const offered = listBuyOccasions({
         occasions: [birthday],
-        existing: [{ occasionId: "bday", occasionYear: 2026, shipByDeadline: "2026-12-22", status, closedAt: null }],
+        existing: [{ occasionId: "bday", occasionYear: 2026, occasionDate: "2026-12-31", shipByDeadline: "2026-12-22", status, closedAt: null }],
         delivery: d(3),
         today: "2026-11-29",
         s,
@@ -196,9 +197,74 @@ describe("listBuyOccasions (AC-4)", () => {
       RangeError,
     );
   });
+
+  it("uses an existing round's own occasion date when the occasion has moved since", () => {
+    // The birthday now says Dec 31, but the round with a gift kept Dec 20 (rounds with a gift keep their date).
+    const moved = (deliveryDays: number) =>
+      listBuyOccasions({
+        occasions: [birthday],
+        existing: [{ occasionId: "bday", occasionYear: 2026, occasionDate: "2026-12-20", shipByDeadline: "2026-12-11", status: "ordered", closedAt: null }],
+        delivery: d(deliveryDays),
+        today: "2026-12-01",
+        s,
+      });
+    // Ordered Dec 1: 17 days arrives Dec 18, the buffer exactly before Dec 20.
+    expect(moved(17)).toEqual([
+      { occasionId: "bday", occasionDate: "2026-12-20", occasionYear: 2026, roundShipBy: "2026-12-11", startDate: "2026-12-01" },
+    ]);
+    // 18 days would reach Dec 31 in time, but not the round's Dec 20.
+    expect(moved(18)).toEqual([]);
+  });
+
+  it("never matches a round with no occasion year", () => {
+    const offered = listBuyOccasions({
+      occasions: [birthday],
+      existing: [{ occasionId: "bday", occasionYear: null, occasionDate: "2026-12-31", shipByDeadline: "2026-12-22", status: "delivered", closedAt: null }],
+      delivery: d(3),
+      today: "2026-11-29",
+      s,
+    });
+    expect(offered.map((o) => o.roundShipBy)).toEqual(["2026-12-22"]);
+  });
+
+  it("puts a Feb 29 birthday on Feb 28 in a year that isn't a leap year", () => {
+    const leap = { id: "leap", kind: "birthday", month: 2, day: 29 } as const;
+    const [o] = listBuyOccasions({ occasions: [leap], existing: [], delivery: d(3), today: "2026-11-29", s });
+    expect(o).toMatchObject({ occasionDate: "2027-02-28", occasionYear: 2027 });
+  });
+
+  it("gives a January birthday seen in November next year's occasion year, past last January's round", () => {
+    const jan = { id: "jan", kind: "birthday", month: 1, day: 10 } as const;
+    const [o] = listBuyOccasions({
+      occasions: [jan],
+      existing: [{ occasionId: "jan", occasionYear: 2026, occasionDate: "2026-01-10", shipByDeadline: "2026-01-01", status: "delivered", closedAt: null }],
+      delivery: d(3),
+      today: "2026-11-29",
+      s,
+    });
+    expect(o).toMatchObject({ occasionDate: "2027-01-10", occasionYear: 2027, roundShipBy: "2027-01-01" });
+  });
+
+  it("orders two occasions on the same day by id", () => {
+    const xmasBirthday = { id: "b-birthday", kind: "birthday", month: 12, day: 25 } as const;
+    const byId = (occasions: (typeof xmasBirthday | typeof christmas)[]) =>
+      listBuyOccasions({ occasions, existing: [], delivery: d(3), today: "2026-11-29", s }).map((o) => o.occasionId);
+    expect(byId([xmasBirthday, christmas])).toEqual(["b-birthday", "xmas"]);
+    expect(byId([christmas, xmasBirthday])).toEqual(["b-birthday", "xmas"]);
+  });
 });
 
 describe("listBuyCapCents (AC-21)", () => {
+  it("keeps a card order's charge within the shown M once the cap binds and goes through goodsCapCents", () => {
+    const fees = { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
+    const shown = 1364;
+    // The re-quoted charge (fee 0) plus the margin would allow 1430; the shown M binds.
+    const capCharge = listBuyCapCents({ totalCents: 1300, feeCents: 0, marginPct: 10, shownCapCents: shown });
+    expect(capCharge).toBe(shown);
+    const goods = goodsCapCents(capCharge, fees);
+    expect(chargeCents(goods, fees)).toBeLessThanOrEqual(shown);
+  });
+
   it("caps a 1240¢ charge at 10% to the 1364¢ shown", () => {
     expect(listBuyCapCents({ totalCents: 1240, feeCents: 0, marginPct: 10, shownCapCents: 1364 })).toBe(1364);
   });

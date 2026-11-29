@@ -8,11 +8,15 @@ import { planRoundStart, roundStartDate, type ScheduleSettings } from "./schedul
 
 export type ListBuyOccasion = {
   occasionId: string;
+  /** The existing round's own date (it keeps it when the occasion moves), else the rule's next date. */
   occasionDate: CalendarDate;
   occasionYear: number;
   /** The round's ship-by: the existing round's, or the one a new round would get. */
   roundShipBy: CalendarDate;
-  /** When a new round for it would start (today, if its normal start has passed). */
+  /**
+   * When a new round for it would start (today, if its normal start has passed). Only used when
+   * creating a round; an existing round keeps its own schedule.
+   */
   startDate: CalendarDate;
 };
 
@@ -24,13 +28,15 @@ const FINISHED: ReadonlySet<string> = new Set(["delivered", "complete", "skipped
  * makes: ordered today, the gift arrives in time as placing checks it (ideaArrivesInTime), and the
  * round's ship-by is after today. An occasion whose round this year is delivered, complete, skipped
  * or closed is left out. An occasion's next date is always within a year, so this never looks
- * further than 12 months.
+ * further than 12 months. Two occasions on the same day are ordered by id.
  */
 export function listBuyOccasions(p: {
   occasions: (OccasionRule & { id: string })[];
+  /** This person's rounds, matched by occasion and year; a round with no year never matches. */
   existing: {
     occasionId: string;
-    occasionYear: number;
+    occasionYear: number | null;
+    occasionDate: CalendarDate;
     shipByDeadline: CalendarDate;
     status: string;
     closedAt: string | null;
@@ -42,11 +48,12 @@ export function listBuyOccasions(p: {
 }): ListBuyOccasion[] {
   const offered: ListBuyOccasion[] = [];
   for (const occasion of p.occasions) {
-    const occasionDate = nextOccurrence(occasion, p.today);
-    const occasionYear = parseDate(occasionDate).year;
-    if (!ideaArrivesInTime({ occasionDate, orderDate: p.today, ...p.delivery }, p.s)) continue;
+    const next = nextOccurrence(occasion, p.today);
+    const occasionYear = parseDate(next).year;
     const round = p.existing.find((r) => r.occasionId === occasion.id && r.occasionYear === occasionYear);
     if (round && (round.closedAt !== null || FINISHED.has(round.status))) continue;
+    const occasionDate = round ? round.occasionDate : next;
+    if (!ideaArrivesInTime({ occasionDate, orderDate: p.today, ...p.delivery }, p.s)) continue;
     const roundShipBy = round ? round.shipByDeadline : planRoundStart(occasionDate, p.today, p.s)?.deadline;
     if (!roundShipBy || compareDates(roundShipBy, p.today) <= 0) continue;
     offered.push({
@@ -57,7 +64,9 @@ export function listBuyOccasions(p: {
       startDate: maxDate(p.today, roundStartDate(occasionDate, p.s)),
     });
   }
-  return offered.sort((a, b) => compareDates(a.occasionDate, b.occasionDate));
+  return offered.sort(
+    (a, b) => compareDates(a.occasionDate, b.occasionDate) || (a.occasionId < b.occasionId ? -1 : a.occasionId > b.occasionId ? 1 : 0),
+  );
 }
 
 function checkCents(value: number, what: string): void {
@@ -68,9 +77,14 @@ function checkCents(value: number, what: string): void {
 
 /**
  * A list-bought order's own cap: its estimate plus the price margin, rounded down, less the fee,
- * and never above the cap the buyer was shown. It counts no other order of the round. Units as
- * capsForPayer: a card order passes its whole charge with fee 0 and turns the result into a goods
- * cap with goodsCapCents; a wallet order passes its estimate and Zinc's fee.
+ * and never above the cap the buyer was shown. It counts no other order of the round.
+ *
+ * Units as capsForPayer, and `shownCapCents` is in the same units as `totalCents`. A card order
+ * passes its whole charge as `totalCents`, fee 0, and the "Most you'll pay" M as `shownCapCents`;
+ * the result is a cap on the whole charge, which the caller turns into the goods cap with
+ * goodsCapCents, so the charge stays within M. A wallet order would pass its estimate, Zinc's fee
+ * and M less that fee; that branch exists only to match capsForPayer, since list buying is
+ * card-only.
  */
 export function listBuyCapCents(p: { totalCents: number; feeCents: number; marginPct: number; shownCapCents: number }): number {
   checkCents(p.totalCents, "Total");
