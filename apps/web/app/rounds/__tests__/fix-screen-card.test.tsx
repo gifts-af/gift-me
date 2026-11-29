@@ -59,6 +59,7 @@ function order(o: Partial<RoundPageOrder> = {}): RoundPageOrder {
     totalCents: null,
     refundCents: null,
     maxPriceCents: 2485,
+    listBuy: false,
     feeCents: 312,
     estDeliveryDate: null,
     placedAt: null,

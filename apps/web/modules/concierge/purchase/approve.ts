@@ -365,6 +365,21 @@ function outcomeOfGift(o: GiftRow): GiftOutcome {
 }
 
 /**
+ * What one order came to, read after the buyer was told: a list-bought gift reports its own
+ * outcome, whatever the round's other gifts are doing (T104). Never throws: the order is saved,
+ * so a failed read must not look like a failed purchase; it reads as held, unconfirmed.
+ */
+export async function orderOutcome(deps: PurchaseDeps, roundId: string, orderId: string): Promise<GiftOutcome> {
+  try {
+    const gift = (await roundGifts(deps, roundId)).find((g) => g.id === orderId);
+    if (gift) return outcomeOfGift(gift);
+  } catch (e) {
+    logEvent("order.gift_outcomes_failed", { round_id: roundId, order_id: orderId, ...errorFields(e) });
+  }
+  return { orderId, title: "gift", status: "held", reason: "unconfirmed" };
+}
+
+/**
  * The result with what each gift came to, read after the buyer was told. Never throws: the
  * orders are saved, so a failed read must not look like a failed purchase.
  */

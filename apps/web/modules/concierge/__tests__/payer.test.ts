@@ -3,7 +3,7 @@
 // approval-db.test.ts and replace.test.ts.
 import { describe, expect, it } from "vitest";
 import { chargeCents, goodsCapCents, type FeeInputs } from "@gifts-af/core";
-import { capsForPayer, ideaTotalCents, type Payer } from "../purchase/payer";
+import { capsForPayer, ideaTotalCents, listBuyCapsForPayer, type Payer } from "../purchase/payer";
 import { recheckedCaps } from "../purchase/place";
 import type { OrderRow, RoundRow } from "../purchase/store";
 
@@ -99,6 +99,8 @@ describe("recheckedCaps for a card order", () => {
     card_fee_bps: F.cardFeeBps,
     card_fee_fixed_cents: F.cardFeeFixedCents,
     payment_method_id: "pm_1",
+    list_buy: false,
+    max_charge_cents: null,
     ...o,
   });
 
@@ -129,5 +131,80 @@ describe("recheckedCaps for a card order", () => {
     const held = order({ funding_mode: "zinc_wallet", fee_cents: 100, max_price_cents: 2900, margin_cents: null, zinc_fee_cents: null, card_fee_bps: null, card_fee_fixed_cents: null });
     const ideas = new Map([["i1", { goods_cents: 2259, est_total_cents: 2359 }]]);
     expect(recheckedCaps(round, [held], [held], ideas, 20, 10)).toEqual([Math.min(2900, Math.floor((2359 * 110) / 100) - 100)]);
+  });
+
+  // ─── list-bought orders (T104): their own cap, never the round's budget ───
+
+  /** A list buy approved at goods `goods`: its cap and the M it was shown. */
+  const listBought = (goods: number, o: Partial<OrderRow> = {}) => {
+    const fit = listBuyCapsForPayer(chargeCents(goods, F), card, 10, null);
+    if (typeof fit === "string") throw new Error(fit);
+    const cap = fit.caps[0];
+    return order({ list_buy: true, max_price_cents: cap, max_charge_cents: chargeCents(cap, F), fee_cents: chargeCents(cap, F) - cap, ...o });
+  };
+  const roundOrder = () => {
+    const cap = goodsCapCents(2900, F);
+    return order({ id: "o2", idea_id: "i2", max_price_cents: cap, fee_cents: chargeCents(cap, F) - cap });
+  };
+  const two = new Map([
+    ["i1", { goods_cents: 2500, est_total_cents: 2600 }],
+    ["i2", { goods_cents: 2200, est_total_cents: 2300 }],
+  ]);
+
+  it("a lone list buy over the round's budget, re-checked 1 cent higher inside M, keeps its cap", () => {
+    // $50 of goods on a $30 budget: the round's budget never caps it.
+    const held = listBought(5000);
+    const ideas = new Map([["i1", { goods_cents: 5001, est_total_cents: 5101 }]]);
+    expect(recheckedCaps(round, [held], [held], ideas, 0, 10)).toEqual([held.max_price_cents]);
+  });
+
+  it("never lets a list buy go above the M it was shown, whatever the re-quote", () => {
+    const held = listBought(1000);
+    const ideas = new Map([["i1", { goods_cents: 2000, est_total_cents: 2100 }]]);
+    const [cap] = recheckedCaps(round, [held], [held], ideas, 0, 10);
+    expect(cap).toBeLessThanOrEqual(held.max_price_cents);
+    expect(chargeCents(cap, F)).toBeLessThanOrEqual(held.max_charge_cents!);
+  });
+
+  it("a list buy and a round order held together don't squeeze each other", () => {
+    const r = roundOrder();
+    const list = listBought(2500);
+    const alone = recheckedCaps(round, [r], [r], two, 20, 10);
+    expect(recheckedCaps(round, [list, r], [list, r], two, 20, 10)).toEqual([list.max_price_cents, alone[0]]);
+  });
+
+  it("a placed list buy isn't counted against a held round order", () => {
+    const r = roundOrder();
+    const placed = listBought(2500, { status: "placed" });
+    expect(recheckedCaps(round, [r], [placed, r], two, 20, 10)).toEqual(recheckedCaps(round, [r], [r], two, 20, 10));
+  });
+});
+
+describe("listBuyCapsForPayer: a list-bought gift's own cap (T104)", () => {
+  it("is the charge plus the margin, and a re-quote never goes above the Most you'll pay shown (AC-7)", () => {
+    const charge = chargeCents(1000, F);
+    const free = listBuyCapsForPayer(charge, card, 10, null);
+    if (typeof free === "string") throw new Error(free);
+    expect(free.caps).toEqual([goodsCapCents(Math.floor((charge * 110) / 100), F)]);
+    expect(free.neverMoreThanCents).toBe(chargeCents(free.caps[0], F));
+    const later = listBuyCapsForPayer(Math.floor(charge * 1.02), card, 10, free.neverMoreThanCents);
+    if (typeof later === "string") throw new Error(later);
+    expect(later.neverMoreThanCents).toBeLessThanOrEqual(free.neverMoreThanCents);
+  });
+
+  it("knows no budget: a $300 gift gets its cap", () => {
+    expect(listBuyCapsForPayer(30000, card, 10, null)).toMatchObject({ caps: [goodsCapCents(33000, F)] });
+  });
+
+  it("is the cap less the fee for a wallet buyer", () => {
+    expect(listBuyCapsForPayer(4200, wallet, 10, null)).toEqual({
+      caps: [Math.floor((4200 * 110) / 100) - 100],
+      maxCharges: null,
+      neverMoreThanCents: Math.floor((4200 * 110) / 100),
+    });
+  });
+
+  it("is over_budget when the shown figure can't cover the fees", () => {
+    expect(listBuyCapsForPayer(1000, card, 10, 200)).toBe("over_budget");
   });
 });

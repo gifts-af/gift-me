@@ -1,0 +1,70 @@
+// What buy_list_gift's refusals mean to the buyer (T104): the code the app gets for each SQL
+// refusal, and what the page says. The money path itself is tested on the real database in
+// __tests__/list-buy-db.test.ts.
+import { describe, expect, it } from "vitest";
+import { listBuyRefusalText, refusalOfBuy } from "../list-buy";
+
+describe("refusalOfBuy", () => {
+  it.each([
+    ["buy_list_gift: off", "off"],
+    ["buy_list_gift: check", "check"],
+    ["buy_list_gift: changed", "changed"],
+    ["buy_list_gift: not_yours", "not_yours"],
+    ["buy_list_gift: not_shared", "not_shared"],
+    ["buy_list_gift: bad_dates", "bad_dates"],
+    ["buy_list_gift: busy", "busy"],
+    ["buy_list_gift: arrived", "arrived"],
+    ["buy_list_gift: closed", "closed"],
+    ["buy_list_gift: generating", "generating"],
+    ["buy_list_gift: wallet", "wallet"],
+    ["buy_list_gift: past_ship_by", "past_ship_by"],
+    ["buy_list_gift: replaced", "replaced"],
+    ["buy_list_gift: price_changed", "price_changed"],
+    ["buy_list_gift: claimed", "claimed"],
+    ["buy_list_gift: already_bought", "already_bought"],
+    ["buy_list_gift: address_changed", "address_changed"],
+    // A fee changed since the page: new figures, as a price change.
+    ["buy_list_gift: fees_changed", "price_changed"],
+    ["buy_list_gift: connect_off", "off"],
+    ["buy_list_gift: no_card", "no_card"],
+  ] as const)("%s is %s", (message, code) => {
+    expect(refusalOfBuy(message)).toBe(code);
+  });
+
+  it("anything else is not a refusal (a bug, thrown by the caller)", () => {
+    expect(refusalOfBuy("buy_list_gift: something_new")).toBeNull();
+    expect(refusalOfBuy("approve_round: claimed")).toBeNull();
+  });
+});
+
+describe("listBuyRefusalText", () => {
+  const who = { name: "Jennifer", occasion: "birthday" as const };
+  it.each([
+    ["needs_you", "Jennifer's other birthday gift needs you first."],
+    ["busy", "We're busy with Jennifer's birthday gift right now. Try again in a few minutes."],
+    ["generating", "We're busy with Jennifer's birthday gift right now. Try again in a few minutes."],
+    ["bad_dates", "Something changed. Reload the page."],
+    ["replaced", "Pick another occasion."],
+    ["already_bought", "You've already bought this."],
+    ["changed", "This gift changed on Jennifer's list. Here's the new one."],
+    ["arrived", "Jennifer's birthday gift has already arrived. Pick another occasion."],
+    ["wallet", "Jennifer's other birthday gift was paid another way. Pick another occasion."],
+    ["claimed", "Someone else just claimed this."],
+    ["not_shared", "This gift is no longer shared."],
+    ["limit_user", "You've checked a lot of prices today. Try again tomorrow."],
+    ["limit_total", "Price checks are busy today. Try again tomorrow."],
+    ["unsupported", "We can't buy from this store. Buy it on their site."],
+    ["no_address", "Add Jennifer's address to buy this."],
+  ] as const)("%s says %s", (error, text) => {
+    expect(listBuyRefusalText({ ok: false, error }, who)).toBe(text);
+  });
+
+  it("says why there's no occasion", () => {
+    expect(listBuyRefusalText({ ok: false, error: "no_occasion", noOccasion: "none" }, who)).toBe("Jennifer has no occasions yet. Add one to buy from this list.");
+    expect(listBuyRefusalText({ ok: false, error: "no_occasion", noOccasion: "too_late" }, who)).toBe("This can't arrive in time for any of Jennifer's occasions.");
+  });
+
+  it("names a holiday with its capitals", () => {
+    expect(listBuyRefusalText({ ok: false, error: "needs_you" }, { name: "Jennifer", occasion: "christmas" })).toBe("Jennifer's other Christmas gift needs you first.");
+  });
+});

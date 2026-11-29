@@ -411,6 +411,8 @@ export type RoundPageOrder = {
   /** A card gift the store couldn't take that may still be tried again (storeRetryLeft). */
   canRetry?: boolean;
   maxPriceCents: number;
+  /** Bought straight from the list: its cap is its own, outside the round budget (T104). */
+  listBuy: boolean;
   feeCents: number;
   estDeliveryDate: CalendarDate | null;
   /** When Zinc placed it, for the store's own range when there's no carrier estimate. */
@@ -671,7 +673,7 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
     db
       .from("orders")
       .select(
-        "id, idea_id, status, failure_type, resolved, funding_mode, ship_to, total_cents, refund_cents, max_price_cents, fee_cents, est_delivery_date, placed_at, delivered_at, packages, created_at",
+        "id, idea_id, status, failure_type, resolved, funding_mode, ship_to, total_cents, refund_cents, max_price_cents, fee_cents, list_buy, est_delivery_date, placed_at, delivered_at, packages, created_at",
       )
       .eq("round_id", roundId)
       .order("created_at")
@@ -730,6 +732,7 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
       refundCents: o.refund_cents,
       fundingMode: o.funding_mode,
       maxPriceCents: o.max_price_cents,
+      listBuy: o.list_buy,
       feeCents: o.fee_cents,
       estDeliveryDate: o.est_delivery_date,
       placedAt: o.placed_at,
