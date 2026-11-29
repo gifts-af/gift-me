@@ -127,7 +127,9 @@ const errorDetails = z.object({ code: z.unknown() });
 
 /**
  * Why Zinc failed an order, from its job_result: error_details.code, else error_type (Zinc's own
- * error_type is often null). Undefined when neither is a plain code.
+ * error_type is often null). Undefined when neither is a plain code. It's saved and shown only:
+ * what the failure becomes (failureTypeFor, isAccountCode) stays on error_type, the documented
+ * field, since nothing shows error_details.code uses the same words.
  */
 export function failureCode(job: { error_type?: unknown; error_details?: unknown } | null | undefined): string | undefined {
   const details = errorDetails.safeParse(job?.error_details);
@@ -145,8 +147,8 @@ const list = z.object({
       job_result: z
         .object({
           success: z.boolean().optional(),
-          // Read by failureCode, field by field.
-          error_type: z.unknown().optional(),
+          error_type: z.string().nullish(),
+          // Read by failureCode.
           error_details: z.unknown().optional(),
           price_components: z.unknown().optional(),
         })
@@ -174,7 +176,8 @@ export async function findOrderByReference(h: ZincHttp, key: string | ConnectKey
   const jr = o.job_result;
   if (o.status === "order_failed" || jr?.success === false) {
     const code = failureCode(jr);
-    return { providerOrderId: o.id, status: "failed", ...(code ? { errorType: code } : {}) };
+    const errorType = typeof jr?.error_type === "string" && jr.error_type ? jr.error_type : undefined;
+    return { providerOrderId: o.id, status: "failed", ...(errorType ? { errorType } : {}), ...(code ? { failureCode: code } : {}) };
   }
   if (o.status === "order_placed" || jr?.success === true) {
     const charge = cents.safeParse(o.connect?.final_charge);
@@ -218,7 +221,7 @@ export function placedPrice(found: FoundOrder): PlacedPrice {
     ...(p?.taxCents !== undefined ? { tax_cents: p.taxCents } : {}),
     ...(p?.totalCents !== undefined ? { total_cents: p.totalCents } : {}),
     ...(found.finalChargeCents !== undefined ? { final_charge_cents: found.finalChargeCents } : {}),
-    ...(found.status === "failed" && found.errorType ? { failure_code: found.errorType } : {}),
+    ...(found.status === "failed" && found.failureCode ? { failure_code: found.failureCode } : {}),
   };
 }
 

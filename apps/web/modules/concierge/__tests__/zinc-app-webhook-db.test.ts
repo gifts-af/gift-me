@@ -335,6 +335,22 @@ describe.skipIf(!stack)("the app's Zinc webhook (real local database, fake Zinc)
     expect(await failureCode(o.orderId)).toBe("payment_failed");
   });
 
+  it("AC-6: the saved code never changes what the failure becomes: error_type still decides card_needed and the account alert", async () => {
+    const u = await newUser(true);
+    const o = await newOrder(u, { connect: true });
+    zincFailed(o, { error_type: "payment_failed", error_details: { code: "card_declined" } });
+    expect(await sendApp(failedBody(o.zincId, { error_type: "payment_failed" }))).toEqual({ status: 200 });
+    expect(await orderRow(o.orderId)).toMatchObject({ status: "failed", failure_type: "card_needed" });
+    expect(await failureCode(o.orderId)).toBe("card_declined");
+    expect(await savedCard(u.userId)).toBeNull();
+    const v = await newUser(true);
+    const p = await newOrder(v, { connect: true });
+    zincFailed(p, { error_type: "stripe_error", error_details: { code: "something_else" } });
+    await sendApp(failedBody(p.zincId));
+    expect(await orderRow(p.orderId)).toMatchObject({ status: "failed", failure_type: "failed" });
+    expect(events("zinc.connect_unauthorized")).toEqual([expect.objectContaining({ order_id: p.orderId, code: "stripe_error", alert: true })]);
+  });
+
   it("AC-6: a code that isn't a plain code (the message, a number) is never saved or logged; the order still fails", async () => {
     const u = await newUser(true);
     const o = await newOrder(u, { connect: true });

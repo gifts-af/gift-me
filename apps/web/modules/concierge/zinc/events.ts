@@ -360,27 +360,26 @@ export async function placedPriceFor(
 }
 
 /**
- * A failed card order's code, read from Zinc's order with the app's key (Get Order, as the
- * metadata lookup uses). Zinc's failure event often carries no reason, while its order has one in
- * job_result. A read that fails is logged and the event's own reason is used, so the failure
- * still settles now: the code is for showing and diagnosing, and a Zinc retry would find the
- * order already failed.
+ * Why a card order failed, read from Zinc's order with the app's key (Get Order, as the metadata
+ * lookup uses): its error_type and its code (failureCode). Zinc's failure event often carries no
+ * reason, while its order has one in job_result. A read that fails is logged and the event's own
+ * reason is used, so the failure still settles now: a Zinc retry would find it already failed.
  */
-async function zincFailureCode(
+async function zincFailure(
   scope: WebhookScope,
   zincOrderId: string,
   order: WebhookOrder,
   deps: Pick<ZincDeps, "http">,
-): Promise<string | undefined> {
-  if (scope.mode !== "connect") return undefined;
+): Promise<{ errorType?: string; code?: string }> {
+  if (scope.mode !== "connect") return {};
   try {
     const key = await scope.key();
-    if (!key) return undefined;
-    const found = await getOrder(deps.http, key, zincOrderId, failedOrder);
-    return failureCode(found.job_result);
+    if (!key) return {};
+    const job = (await getOrder(deps.http, key, zincOrderId, failedOrder)).job_result;
+    return { errorType: typeof job?.error_type === "string" ? job.error_type : undefined, code: failureCode(job) };
   } catch (error) {
     logEvent("zinc.failure_code_unread", { user_id: order.user_id, order_id: order.id, ...errorFields(error) });
-    return undefined;
+    return {};
   }
 }
 
@@ -474,9 +473,12 @@ async function settle(scope: WebhookScope, event: ZincEvent, deps: OrderDeps): P
     // Settled as a plain failure: the order still failed, and a retry could never fix the reason.
     logEvent("zinc.webhook_bad_error_type", { user_id: userId, order_id: order.id });
   }
-  // Why it failed: Zinc's order says (the event often doesn't), else the event's own reason.
-  const errorType = placed ? undefined : ((await zincFailureCode(scope, zincOrderId, order, deps)) ?? failureCode({ error_type: event.errorType }));
-  if (errorType) price = { ...price, failure_code: errorType };
+  // What the failure becomes stays on error_type: the event's, else Zinc's order's. The code
+  // saved and shown is Zinc's order's error_details.code first (failureCode).
+  const read = placed ? {} : await zincFailure(scope, zincOrderId, order, deps);
+  const errorType = typeof event.errorType === "string" ? event.errorType : read.errorType;
+  const code = placed ? undefined : (read.code ?? failureCode({ error_type: event.errorType }));
+  if (code) price = { ...price, failure_code: code };
   const { data: roundStatus, error } = await concierge.rpc("settle_order", {
     p_user_id: userId,
     p_order_id: order.id,
@@ -490,7 +492,7 @@ async function settle(scope: WebhookScope, event: ZincEvent, deps: OrderDeps): P
     // Our Zinc account, not the buyer's card: the owner fixes it (design/operations.md > Alerts).
     logEvent("zinc.connect_unauthorized", { user_id: userId, order_id: order.id, round_id: order.round_id, reason: "account", code: errorType, alert: true });
   }
-  logEvent("zinc.order_settled", { user_id: userId, order_id: order.id, status: placed ? "placed" : "failed", ...(placed ? {} : { code: errorType ?? null }) });
+  logEvent("zinc.order_settled", { user_id: userId, order_id: order.id, status: placed ? "placed" : "failed", ...(placed ? {} : { code: code ?? null }) });
   // Tell the buyer now, not at the next tick: the gift is ordered, or a failure needs them. A
   // failure on a round that already closed (any status) gets its own email through tellOrdered.
   const tells = placed

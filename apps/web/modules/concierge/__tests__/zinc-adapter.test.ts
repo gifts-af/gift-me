@@ -183,7 +183,7 @@ describe("orders", () => {
     ]);
     expect(await findOrderByReference(h, KEY, "order-1")).toEqual({ providerOrderId: "zo_1", status: "pending" });
     expect(await findOrderByReference(h, KEY, "order-1")).toEqual({ providerOrderId: "zo_1", status: "placed" });
-    expect(await findOrderByReference(h, KEY, "order-1")).toEqual({ providerOrderId: "zo_1", status: "failed", errorType: "out_of_stock" });
+    expect(await findOrderByReference(h, KEY, "order-1")).toEqual({ providerOrderId: "zo_1", status: "failed", errorType: "out_of_stock", failureCode: "out_of_stock" });
     expect(await findOrderByReference(h, KEY, "order-1")).toBeNull();
     expect(calls[0].url).toBe("https://zinc.test/orders?metadata_key=order_id&metadata_value=order-1");
   });
@@ -217,7 +217,20 @@ describe("orders", () => {
       status: "placed",
       price: { subtotalCents: 4222, shippingCents: 599, taxCents: 369, totalCents: 5190 },
     });
-    expect(await findOrderByReference(h, KEY, "order-1")).toEqual({ providerOrderId: "zo_1", status: "failed", errorType: "max_price_exceeded" });
+    expect(await findOrderByReference(h, KEY, "order-1")).toEqual({ providerOrderId: "zo_1", status: "failed", errorType: "max_price_exceeded", failureCode: "max_price_exceeded" });
+  });
+
+  it("ALL-197 AC-6: a failed order's code is error_details.code, else error_type, only when it's a plain code; errorType stays error_type", async () => {
+    const list = (o: unknown[]) => ({ status: 200, body: { orders: o, total: o.length, limit: 10, offset: 0 } });
+    const failed = (jr: Record<string, unknown>) => list([{ id: "zo_1", status: "order_failed", job_result: { success: false, error: "This retailer is temporarily unavailable.", ...jr } }]);
+    const { h } = fake([
+      failed({ error_type: null, error_details: { code: "retailer_unavailable", message: "This retailer is temporarily unavailable." } }),
+      failed({ error_type: "payment_failed", error_details: { code: "card_declined" } }),
+      failed({ error_type: "Not A Code", error_details: { code: "This retailer is temporarily unavailable." } }),
+    ]);
+    expect(await findOrderByReference(h, KEY, "order-1")).toEqual({ providerOrderId: "zo_1", status: "failed", failureCode: "retailer_unavailable" });
+    expect(await findOrderByReference(h, KEY, "order-1")).toEqual({ providerOrderId: "zo_1", status: "failed", errorType: "payment_failed", failureCode: "card_declined" });
+    expect(await findOrderByReference(h, KEY, "order-1")).toEqual({ providerOrderId: "zo_1", status: "failed", errorType: "Not A Code" });
   });
 
   it("a lookup's unreadable 2xx is unavailable (we can't tell), not rejected", async () => {
