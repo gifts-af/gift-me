@@ -8,7 +8,16 @@ beforeEach(() => {
   log = vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());
-const logged = () => log.mock.calls.map((c) => String(c[0])).join("\n");
+// Each event without its `at` time: a clock like "21:59.522" would otherwise contain a size like "9.5".
+const withoutTime = (line: string) => {
+  try {
+    const { at: _at, ...rest } = JSON.parse(line) as Record<string, unknown>;
+    return JSON.stringify(rest);
+  } catch {
+    return line;
+  }
+};
+const logged = () => log.mock.calls.map((c) => withoutTime(String(c[0]))).join("\n");
 
 function db(result: { data?: unknown; error?: { code: string } | null }) {
   const answer = Promise.resolve({ data: result.data ?? null, error: result.error ?? null });
