@@ -180,11 +180,11 @@ Owner's answers, 2026-11-29, and the redesign they asked for. Recorded as T104.
   - `drop_failed_order`: with another order in play, resolve, release the claim unless another live order has it, `reconcile_round`; with no other idea and no other order, mark the list idea `rejected`, clear `attention_reason`, set `scheduled` with `next_action_at` = greatest(start date, now). Its "only gift" path unchanged.
   - `replace_failed_order`: the new order inherits `list_buy`; a `list_buy` failure can be replaced only by its own idea.
 
-- [ ] **Step 1: Write the failing pgTAP tests:** the grants (as `authenticated`, no select, insert, update or delete on `list_buy_checks`, no execute on the new functions); create-and-buy on an empty occasion; a `claimed` refusal leaving no round; `use_list_buy_check` refusing used, foreign, other-item and 31-minute-old ids; the unique-key race giving the buy on the existing round, and a held lease giving `busy`; an `ordered` round gaining a second order with the first untouched and `approved_at` unchanged; refusals `busy` (held, placing, unconfirmed), `generating`, `arrived`, `wallet`, `past_ship_by`, `not_yours` (another user's person, an occasion of another person), `bad_dates`, `off`; reusing a `rejected` idea with every quote field overwritten; a `selected` idea refused; the unmarked `approve_round` still refused on a round with a live order; `max_charge_cents` above `p_shown_max_cents` refused; the three drop branches (AC-20's `attention_reason`, AC-22's company case writing no `fail:` key yet sending nothing later because the failure is resolved); `replace_failed_order` inheriting the mark and refusing another idea; the take function at 20 and 200 and its pruning; AC-25's close with a `list_buy` order placed.
-- [ ] **Step 2: Run** `pnpm db:test`; they fail.
-- [ ] **Step 3: Write the migration.**
-- [ ] **Step 4: Run** the whole `pnpm db:test`, `pnpm test:db`, `pnpm db:types`, `pnpm db:map`, `pnpm round-page:check`.
-- [ ] **Step 5: Commit** `feat(db): buy a list gift in one transaction, as a second gift if need be (ALL-196)`.
+- [x] **Step 1: Write the failing pgTAP tests:** the grants (as `authenticated`, no select, insert, update or delete on `list_buy_checks`, no execute on the new functions); create-and-buy on an empty occasion; a `claimed` refusal leaving no round; `use_list_buy_check` refusing used, foreign, other-item and 31-minute-old ids; the unique-key race giving the buy on the existing round, and a held lease giving `busy`; an `ordered` round gaining a second order with the first untouched and `approved_at` unchanged; refusals `busy` (held, placing, unconfirmed), `generating`, `arrived`, `wallet`, `past_ship_by`, `not_yours` (another user's person, an occasion of another person), `bad_dates`, `off`; reusing a `rejected` idea with every quote field overwritten; a `selected` idea refused; the unmarked `approve_round` still refused on a round with a live order; `max_charge_cents` above `p_shown_max_cents` refused; the three drop branches (AC-20's `attention_reason`, AC-22's company case writing no `fail:` key yet sending nothing later because the failure is resolved); `replace_failed_order` inheriting the mark and refusing another idea; the take function at 20 and 200 and its pruning; AC-25's close with a `list_buy` order placed.
+- [x] **Step 2: Run** `pnpm db:test`; they fail.
+- [x] **Step 3: Write the migration.**
+- [x] **Step 4: Run** the whole `pnpm db:test`, `pnpm test:db`, `pnpm db:types`, `pnpm db:map`, `pnpm round-page:check`.
+- [x] **Step 5: Commit** `feat(db): buy a list gift in one transaction, as a second gift if need be (ALL-196)`.
 
 ### Task 2: The two rules in `packages/core` (AC-4, AC-21) [P]
 
@@ -197,11 +197,11 @@ Owner's answers, 2026-11-29, and the redesign they asked for. Recorded as T104.
   - `listBuyOccasions(p: { occasions: (OccasionRule & { id: string })[]; existing: { occasionId: string; occasionYear: number; shipByDeadline: CalendarDate }[]; slowestDays: number; today: CalendarDate; s: ScheduleSettings }): { occasionId: string; occasionDate: CalendarDate; occasionYear: number; roundShipBy: CalendarDate; startDate: CalendarDate }[]`, nearest first, within 12 months, each passing both AC-4 tests (a new round's deadline and start from `planRoundStart`, including its fast-shipping fallback).
   - `capOrders<T extends { id: string; list_buy: boolean }>(order: T, all: T[]): T[]`: the other orders a cap may count. For a `list_buy` order: none. For a round order: the round orders other than itself, never a `list_buy` one.
 
-- [ ] **Step 1: Write the failing tests:** Jennifer's case (today 2026-11-29, birthday Dec 31, 3-day delivery, buffer 2, planning 7) offers Dec 31 with round ship-by Dec 22; a 10-day gift isn't offered for an occasion 11 days out; on Dec 17 Christmas is still offered for a 2-day gift (the fast deadline, Dec 22) and dropped on Dec 21; a March birthday is offered with its February start date; `listBuyCapCents` with a 1240¢ charge, 10% and shown 1364 is 1364, and a 1300¢ re-quote is 1364 (not 1430); `capOrders` for two `list_buy` orders and two round orders on one round.
-- [ ] **Step 2: Run** `pnpm --filter @gifts-af/core test`; they fail.
-- [ ] **Step 3: Implement** them on `planRoundStart`, `shipByDeadline` and `nextOccurrence`.
-- [ ] **Step 4: Run** the tests; they pass.
-- [ ] **Step 5: Commit** `feat(core): list purchase caps and eligible occasions (ALL-196)`.
+- [x] **Step 1: Write the failing tests:** Jennifer's case (today 2026-11-29, birthday Dec 31, 3-day delivery, buffer 2, planning 7) offers Dec 31 with round ship-by Dec 22; a 10-day gift isn't offered for an occasion 11 days out; on Dec 17 Christmas is still offered for a 2-day gift (the fast deadline, Dec 22) and dropped on Dec 21; a March birthday is offered with its February start date; `listBuyCapCents` with a 1240¢ charge, 10% and shown 1364 is 1364, and a 1300¢ re-quote is 1364 (not 1430); `capOrders` for two `list_buy` orders and two round orders on one round.
+- [x] **Step 2: Run** `pnpm --filter @gifts-af/core test`; they fail.
+- [x] **Step 3: Implement** them on `planRoundStart`, `shipByDeadline` and `nextOccurrence`.
+- [x] **Step 4: Run** the tests; they pass.
+- [x] **Step 5: Commit** `feat(core): list purchase caps and eligible occasions (ALL-196)`.
 
 ### Task 3: Buy and Buy now (AC-3, AC-7 to AC-14d, AC-16, AC-18, AC-19, AC-21)
 
@@ -219,11 +219,11 @@ Depends on Tasks 1 and 2.
   - `buyFromList(input: { userId; personId; listItemId; occasionId; checkId; overBudgetConfirmed: boolean; shipTo; giftMessage }, deps): Promise<{ ok: true; roundId: string; outcome: GiftOutcome } | ListBuyRefusal>`.
   - `ListBuyRefusal = { ok: false; error: "off" | "not_allowed" | "check" | "limit_user" | "limit_total" | "unsupported" | "no_occasion" | "no_address" | "needs_confirmation" | "busy" | "generating" | "arrived" | "closed" | "wallet" | "past_ship_by" | "not_yours" | "claimed" | "not_shared" | "already_bought" | "price_changed" | "fees_changed" | CardRefusal; view?: ListBuyView }`; `lease not held` and `bad_dates` map to `busy`.
 
-- [ ] **Step 1: Write the failing local-db tests** (real database, Zinc and Stripe faked, E5): Jennifer's case end to end (a round with a placed card order; Buy then Buy now; two orders, the second `list_buy`, its cap ≤ M, the first's cap unchanged; one claim; the outcome is the new gift's, "ordered", even when the round's other gift has an unresolved failure; one `ordered:<id>` email for the new order only); a hand claim taken over (AC-12); the price rising inside M (bought, cap = shown) and above it (`price_changed`, nothing written, a new check id); a replayed check id with no Zinc call; the 21st check refused with no Zinc call; `list_buy_enabled` 0 refusing Buy now with nothing written (AC-18); the fix page and `replaceFailedOrder` re-buying the first gift without counting the `list_buy` order; one event per outcome with ids only (AC-19).
-- [ ] **Step 2: Run** `pnpm test:db`; they fail.
-- [ ] **Step 3: Implement** `list-buy.ts` (gating: `list_buy_enabled`, `has_paid_features`, `connect`, `connect_enabled`, `zinc_ordering_enabled`; Buy: take, look up, record the cost, show; Buy now: use the check, look up, record the cost, `buy_list_gift`, `saveDestination`, `placeRound` under the returned lease with `withLease`, then `giftOutcomes` for the returned order), and the three cap changes.
-- [ ] **Step 4: Run** `pnpm test:db`, `pnpm test`, `pnpm lint`, `pnpm typecheck`; the PR body carries the round-engine line (`place.ts` changes caps, not how a round moves).
-- [ ] **Step 5: Commit** `feat: buy a gift straight from a list (ALL-196)`.
+- [x] **Step 1: Write the failing local-db tests** (real database, Zinc and Stripe faked, E5): Jennifer's case end to end (a round with a placed card order; Buy then Buy now; two orders, the second `list_buy`, its cap ≤ M, the first's cap unchanged; one claim; the outcome is the new gift's, "ordered", even when the round's other gift has an unresolved failure; one `ordered:<id>` email for the new order only); a hand claim taken over (AC-12); the price rising inside M (bought, cap = shown) and above it (`price_changed`, nothing written, a new check id); a replayed check id with no Zinc call; the 21st check refused with no Zinc call; `list_buy_enabled` 0 refusing Buy now with nothing written (AC-18); the fix page and `replaceFailedOrder` re-buying the first gift without counting the `list_buy` order; one event per outcome with ids only (AC-19).
+- [x] **Step 2: Run** `pnpm test:db`; they fail.
+- [x] **Step 3: Implement** `list-buy.ts` (gating: `list_buy_enabled`, `has_paid_features`, `connect`, `connect_enabled`, `zinc_ordering_enabled`; Buy: take, look up, record the cost, show; Buy now: use the check, look up, record the cost, `buy_list_gift`, `saveDestination`, `placeRound` under the returned lease with `withLease`, then `giftOutcomes` for the returned order), and the three cap changes.
+- [x] **Step 4: Run** `pnpm test:db`, `pnpm test`, `pnpm lint`, `pnpm typecheck`; the PR body carries the round-engine line (`place.ts` changes caps, not how a round moves).
+- [x] **Step 5: Commit** `feat: buy a gift straight from a list (ALL-196)`.
 
 ### Task 4: Buy on the shared list, and the Buy view (AC-1 to AC-5, AC-13, AC-14a, AC-15, AC-17, AC-18)
 
@@ -235,11 +235,11 @@ Depends on Task 3.
 - Modify: `apps/web/modules/lists/components/shared-list.tsx` (props `buyable?: string[]` and `buyAction?: (itemId: string) => Promise<…>`, shown beside Claim, the way `addToMine` is passed), `apps/web/app/share/[token]/page.tsx` (passes them when AC-1 holds), `apps/web/lib/safe-next.ts` (`/share/<token>`, the token's own character set only)
 - Test: `apps/web/app/share/[token]/__tests__/list-buy.test.tsx`, `apps/web/lib/__tests__/safe-next.test.ts`, `apps/web/app/share/[token]/__tests__/buy-gating.test.ts` (AC-2: no Buy and no lookup for each failing condition), `apps/web/e2e/list-buy.spec.ts` (`@layout` for the Buy row and view)
 
-- [ ] **Step 1: Write the failing tests:** Buy shows only under AC-1, never for the owner; each AC-2 condition renders no Buy and calls no lookup; each refusal renders its AC copy; the For picker lists only offered occasions and re-renders the budget line without a lookup; the budget line and **Buy anyway**; `safe-next` accepts `/share/abc_D-1` and refuses `/share/../x`, `//evil` and `https://evil`; the journey buys Jennifer's cookie butter against the local stack with Zinc faked and sees "Claimed by you · Ordered".
-- [ ] **Step 2: Run** them; they fail.
-- [ ] **Step 3: Make them pass.** Run `pnpm gallery` and republish the screens and emails page.
-- [ ] **Step 4: Run** `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e -- list-buy`.
-- [ ] **Step 5: Commit** `feat: Buy on a shared list (ALL-196)`.
+- [x] **Step 1: Write the failing tests:** Buy shows only under AC-1, never for the owner; each AC-2 condition renders no Buy and calls no lookup; each refusal renders its AC copy; the For picker lists only offered occasions and re-renders the budget line without a lookup; the budget line and **Buy anyway**; `safe-next` accepts `/share/abc_D-1` and refuses `/share/../x`, `//evil` and `https://evil`; the journey buys Jennifer's cookie butter against the local stack with Zinc faked and sees "Claimed by you · Ordered".
+- [x] **Step 2: Run** them; they fail.
+- [x] **Step 3: Make them pass.** Run `pnpm gallery` and republish the screens and emails page.
+- [x] **Step 4: Run** `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e -- list-buy`.
+- [x] **Step 5: Commit** `feat: Buy on a shared list (ALL-196)`.
 
 ### Task 5: Remove this gift on the fix page (AC-20, AC-22, AC-23)
 
@@ -249,11 +249,11 @@ Depends on Task 3. Runs alongside Task 4.
 - Modify: `apps/web/modules/concierge/rounds/approval.ts` (`dropFailedOrder` returns which branch ran), `apps/web/app/rounds/ways-out.tsx` and `apps/web/app/rounds/[id]/fix/[orderId]/page.tsx` (Remove this gift with its helper line when another gift is in play, or when a list-made round has nothing else; a `list_buy` failure shows only same-gift fixes and **See Jennifer's list**)
 - Test: `apps/web/app/rounds/__tests__/ways-out.test.tsx`, a local-db test for the two branches through `dropFailedOrder` (no later failure email after Remove, AC-22)
 
-- [ ] **Step 1: Write the failing tests:** a failed gift next to a placed one shows Remove with "Nothing will be bought in its place. Jennifer's other birthday gift isn't affected."; after Remove the round reads `ordered`, the claim is gone and the next tick sends no failure email; a `list_buy` failure shows no next-best idea; a list-made round's Remove leaves it `scheduled` with no live order.
-- [ ] **Step 2: Run** them; they fail.
-- [ ] **Step 3: Make them pass.**
-- [ ] **Step 4: Run** `pnpm lint && pnpm typecheck && pnpm test && pnpm test:db`; the PR body carries the round-engine line or Task 1's page change covers it.
-- [ ] **Step 5: Commit** `feat: remove a failed gift that has company (ALL-196)`.
+- [x] **Step 1: Write the failing tests:** a failed gift next to a placed one shows Remove with "Nothing will be bought in its place. Jennifer's other birthday gift isn't affected."; after Remove the round reads `ordered`, the claim is gone and the next tick sends no failure email; a `list_buy` failure shows no next-best idea; a list-made round's Remove leaves it `scheduled` with no live order.
+- [x] **Step 2: Run** them; they fail.
+- [x] **Step 3: Make them pass.**
+- [x] **Step 4: Run** `pnpm lint && pnpm typecheck && pnpm test && pnpm test:db`; the PR body carries the round-engine line or Task 1's page change covers it.
+- [x] **Step 5: Commit** `feat: remove a failed gift that has company (ALL-196)`.
 
 ### Task 6: Docs, switch on, Jennifer's buy (E9)
 
@@ -362,3 +362,12 @@ Task 1's interface text above is superseded by what merged:
 - **The shared list's Buy** meets `SharedList` through a small context, `lib/list-buy-slot.tsx`, not plain props. Buy's state lives in the share page's client component, which can't render `SharedList` itself (the lists module's index exports server-only code, and deep imports are refused). Only data (`ordered`) is a plain prop.
 - **Copy:** people have no pronoun, so the page says "their list"; AC-5's link reads "Add an occasion" (mock-up). Share tokens are UUIDs, so `safe-next` accepts `/share/<uuid>` only.
 - **For Task 6's runbook (E8):** the alerting events `list_buy.place_failed`, `list_buy.bought_unreadable` and the `bad_dates` refusal need rows in `design/operations.md` > Alerts.
+
+### Before switch-on (Task 6)
+
+A fresh review of #235's last commit (phone at Buy, the not-paid route) found no blockers and two should-fixes on merged code. List buying is off, so they're fixed in Task 6 before `list_buy_enabled` goes to 1:
+
+- `buyFromListAction` saves the phone outside its try, so a database error there says "Check Gifts in progress" though nothing was bought. Move it inside and return `unavailable`.
+- A `no_phone` refusal on a page that opened with `needsPhone: false` (phone cleared in another tab) leaves no field to fill. Set `needsPhone: true` on that refusal.
+- Nits: `listBuyOpen` and `gate` comments still say "a card and a phone"; Add a card returns to the person's page, not the list (a `list` return target would be a follow-up).
+- The screens and emails page needs one fresh `pnpm gallery` from main (it has neither #233's `round-fix-remove` nor #235's `shared-list-buy` screens yet).
