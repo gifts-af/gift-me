@@ -123,6 +123,8 @@ Take a picture of a list, such as a kid's letter to Santa, a handwritten note, o
 
 One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 
+- Leave room for AI ideas in a round: a setting capping list gifts per round (e.g. 3), so a long list doesn't crowd out every AI idea (owner, 2026-11-29; T82 today stops at `idea_keep_max` list gifts).
+- Skip the Zinc photo lookup for a list gift that already has a photo: each one is a billed 1¢ Data API call (owner, 2026-11-29).
 - Let a buyer delete a capture's raw text and screenshot (D51, left by ALL-37).
 - Sensitive-trait filter refuses ordinary words ("expecting", "can't afford", "lent") and misses curly apostrophes (ALL-37).
 - Sensitive-trait word list misses HIV, epilepsy, asthma, PTSD, celiac and others (ALL-37).
