@@ -18,6 +18,7 @@ export function isPublicPath(pathname: string) {
     pathname.startsWith("/apple-icon") ||
     pathname.startsWith("/pwa-icon/") ||
     pathname === "/email-logo.png" ||
+    pathname === "/brand-icon.png" ||
     pathname === "/api/health" ||
     // The daily round tick checks its own cron secret (ALL-28).
     pathname === "/api/rounds/tick" ||

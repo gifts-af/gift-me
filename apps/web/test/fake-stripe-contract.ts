@@ -67,8 +67,19 @@ export function versionRefusal(header: string | null | undefined): StripeRefusal
   return { status: 400, body: { error: { type: "invalid_request_error", code: "api_version_unpinned" } } };
 }
 
-/** Why the fake refuses a Checkout Session body: a top-level parameter Stripe doesn't have. Null when fine. */
+// Stripe fetches the page's icon and logo itself and takes only a URL whose path ends in one of
+// these (its 400 on launch day: "The icon URL path must end with .png, .jpg, …").
+const BRANDING_IMAGE_PATH = /\.(png|jpe?g|jfif|pjpeg|pjp|svg)$/i;
+
+/** Why the fake refuses a Checkout Session body: a top-level parameter Stripe doesn't have, or a
+ * branding image URL whose path doesn't end in an image extension. Null when fine. */
 export function checkoutParamRefusal(body: URLSearchParams): StripeRefusal | null {
+  for (const param of ["branding_settings[icon][url]", "branding_settings[logo][url]"]) {
+    const url = body.get(param);
+    if (url !== null && !BRANDING_IMAGE_PATH.test(new URL(url).pathname)) {
+      return { status: 400, body: { error: { type: "invalid_request_error", code: "parameter_invalid_string", param } } };
+    }
+  }
   for (const key of body.keys()) {
     const top = key.split("[")[0];
     if (!CHECKOUT_SESSION_PARAMS.has(top)) {

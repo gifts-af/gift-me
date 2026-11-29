@@ -28,8 +28,8 @@ export const CARD_CONSENT_TEXT =
 
 /**
  * Stripe's card page in GiftsAF's look, per visit (the owner asked for it as on-brand as Stripe
- * allows). The icon and logo are the gift-tag art the site already serves as PNGs (/apple-icon and
- * the email logo), always from the production domain: Stripe fetches them, and it can't reach a
+ * allows). The icon and logo are the gift-tag art the site already serves as PNGs (/brand-icon.png
+ * and the email logo; Stripe takes only URLs ending in an image extension), always from the production domain: Stripe fetches them, and it can't reach a
  * local or protected preview URL. Teal is the light theme's --primary; Stripe's "default" font is
  * the system font stack, like ours.
  */
@@ -37,7 +37,7 @@ export const CARD_CONSENT_TEXT =
 // as lib/email-layout.ts's TEAL; page: `--background`, white): Stripe's page takes hex only.
 const BRANDING = {
   display_name: APP_NAME,
-  icon: { type: "url", url: `https://${APP_DOMAIN}/apple-icon` },
+  icon: { type: "url", url: `https://${APP_DOMAIN}/brand-icon.png` },
   logo: { type: "url", url: EMAIL_LOGO_URL },
   button_color: "#0f766e",
   background_color: "#ffffff",

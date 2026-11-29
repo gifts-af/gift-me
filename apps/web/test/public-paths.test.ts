@@ -38,6 +38,8 @@ describe("isPublicPath", () => {
     "/icon.png",
     "/apple-icon",
     "/pwa-icon/192",
+    // Stripe fetches the card page's icon here, signed out.
+    "/brand-icon.png",
     // The home page and tour (ALL-46).
     "/welcome",
     "/tour",
