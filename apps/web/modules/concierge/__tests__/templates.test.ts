@@ -512,6 +512,17 @@ describe("ordered (PRD A-8, owner)", () => {
     expect(mail.html.match(/<a[\s>]/g)).toHaveLength(1);
   });
 
+  it("says the fee is at cost under a card order's button, and nothing for a wallet buyer", () => {
+    const s = SAMPLE_DATA.ordered;
+    const wallet = TEMPLATES.ordered(s.data, s.links);
+    expect(wallet.text).not.toContain("At cost");
+    const card = TEMPLATES.ordered({ ...s.data, charge: { goodsText: "$25.00", feeText: "$2.00", totalText: "$27.00" } }, s.links);
+    expect(card.text).toContain(
+      "At cost, shared by everyone. Every penny of this fee pays for what your gift costs to run: placing the order, the AI ideas, the site and email, and the card company. We add nothing on top.",
+    );
+    expect(card.text.indexOf("See Mom's gift:")).toBeLessThan(card.text.indexOf("At cost, shared"));
+  });
+
   it("leaves the place out when the city isn't known", () => {
     const s = SAMPLE_DATA.ordered;
     expect(TEMPLATES.ordered({ ...s.data, cityText: undefined }, s.links).text).toContain("It's on its way.");

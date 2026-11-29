@@ -52,6 +52,8 @@ export function isPublicPath(pathname: string) {
     pathname === "/feedback" ||
     // The privacy policy the Chrome Web Store listing links to (ALL-65).
     pathname === "/privacy" ||
+    // The terms, linked from sign-up and Stripe's card page.
+    pathname === "/terms" ||
     // The link-preview image: crawlers like LinkedIn's are never signed in (ALL-55).
     pathname.startsWith("/opengraph-image") ||
     pathname.startsWith("/a/")

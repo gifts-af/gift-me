@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FEE_PAYS_FOR } from "@/lib/fee-wording";
 import { cn } from "@/lib/utils";
 import type { FeeSheet } from "@/modules/concierge";
 
@@ -201,8 +202,8 @@ export function FeeInfo(f: FeeFigures) {
       : null;
   const rows: { name: string; why: string; value: string }[] = [
     { name: "Ordering", why: "placing it with the store", value: times(f.fee.zincFeeCents) },
-    { name: "AI suggestions", why: "finding ideas, including ones nobody picked", value: times(f.fee.aiCents) },
-    { name: "Running GiftsAF", why: "website and email", value: times(f.fee.runningCents) },
+    { name: "AI suggestions", why: "finding ideas, including ones nobody picked, our estimate per gift", value: times(f.fee.aiCents) },
+    { name: "Running GiftsAF", why: "website and email, our estimate shared across gifts", value: times(f.fee.runningCents) },
     {
       name: "Card fee",
       why: `what the card company charges: ${topUpFeeLabel(f.fee.cardFeeBps, f.fee.cardFeeFixedCents)} of ${n === 1 ? cents(f.totalCents) : "each charge"}`,
@@ -258,7 +259,7 @@ export function FeeInfo(f: FeeFigures) {
               {` (up to ${cents(atCap.goods)}), the card fee goes up with it, to at most ${cents(atCap.cardFee)}. So the most you'll pay is ${cents(atCap.max)}.`}
             </p>
           )}
-          <p className="text-[13px] text-muted-foreground">We don&apos;t make money on the fee yet. It covers what each gift costs us.</p>
+          <p className="text-[13px] text-muted-foreground">{FEE_PAYS_FOR}</p>
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
             Done
           </Button>

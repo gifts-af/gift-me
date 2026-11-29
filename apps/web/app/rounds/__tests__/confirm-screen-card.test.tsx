@@ -166,7 +166,12 @@ describe("ConfirmScreen for a card buyer", () => {
     expect(row("Running GiftsAF")).toHaveTextContent("$0.35");
     expect(row("Card fee")).toHaveTextContent("what the card company charges: 2.9% + 30¢ of $25.64$1.05");
     expect(sheet).toHaveTextContent("If the price goes up (up to $24.85), the card fee goes up with it, to at most $1.12. So the most you'll pay is $27.97.");
-    expect(sheet).toHaveTextContent("We don't make money on the fee yet.");
+    expect(sheet).toHaveTextContent(
+      "Every penny of this fee pays for what your gift costs to run: placing the order, the AI ideas, the site and email, and the card company. We add nothing on top.",
+    );
+    expect(sheet).not.toHaveTextContent("We don't make money on the fee yet");
+    expect(row("AI suggestions")).toHaveTextContent("our estimate per gift");
+    expect(row("Running GiftsAF")).toHaveTextContent("our estimate shared across gifts");
     await userEvent.click(within(sheet).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

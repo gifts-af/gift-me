@@ -15,12 +15,20 @@ export default function Page(props: PageProps<"/auth/sign-up">) {
       <Suspense>
         <Form {...props} />
       </Suspense>
-      <Link
-        href="/privacy"
-        className="inline-flex min-h-11 items-center self-center text-[13px] text-muted-foreground underline underline-offset-[3px] hover:text-foreground"
-      >
-        Privacy
-      </Link>
+      <div className="flex items-center justify-center gap-x-5">
+        {[
+          ["/privacy", "Privacy"],
+          ["/terms", "Terms"],
+        ].map(([href, label]) => (
+          <Link
+            key={href}
+            href={href}
+            className="inline-flex min-h-11 items-center text-[13px] text-muted-foreground underline underline-offset-[3px] hover:text-foreground"
+          >
+            {label}
+          </Link>
+        ))}
+      </div>
     </AuthFrame>
   );
 }

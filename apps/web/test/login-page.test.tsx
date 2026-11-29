@@ -73,6 +73,7 @@ describe("sign-in and sign-up pages (AC-2)", () => {
     expect(screen.getByRole("heading", { name: "Create an account" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /GiftsAF/ })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
   });
 });
 

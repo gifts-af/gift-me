@@ -1,6 +1,7 @@
 import { RATING_LABELS, RATINGS, type Rating } from "@gifts-af/core";
 import { APP_NAME } from "@/lib/brand";
 import { renderEmail } from "@/lib/email-layout";
+import { FEE_AT_COST, FEE_PAYS_FOR } from "@/lib/fee-wording";
 import { RESTORED_LINE, type Restored } from "@/lib/restored-ideas";
 
 export type NotificationKind =
@@ -806,6 +807,8 @@ export const TEMPLATES: {
           }
         : {}),
       button: { label: `See ${d.personName}'s gift`, url: links.open },
+      // Only a card buyer pays our fee, so only they are told what it is.
+      ...(d.charge ? { tip: `${FEE_AT_COST} ${FEE_PAYS_FOR}` } : {}),
     }),
   }),
 
