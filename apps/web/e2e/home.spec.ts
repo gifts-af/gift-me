@@ -98,7 +98,7 @@ test("take the list tour from the home page", async ({ page }) => {
 });
 
 test("signed out, the list half leads to sign-up, and nothing says invite only (AC-1, AC-2)", async ({ page }) => {
-  for (const path of ["/", "/tour", "/tour/list", "/request-access", "/auth/login", "/auth/sign-up"]) {
+  for (const path of ["/", "/tour", "/tour/list", "/auth/login", "/auth/sign-up"]) {
     await page.goto(path);
     await expect(page.getByRole("main")).toBeVisible();
     await expect(page.locator("body")).not.toContainText(/invite only/i);
@@ -109,20 +109,19 @@ test("signed out, the list half leads to sign-up, and nothing says invite only (
   await expect(page).toHaveURL(/\/auth\/sign-up$/);
 });
 
-test("request concierge access opens over the page and checks its fields (AC-1)", async ({ page }) => {
+test("the concierge hero's start button goes to sign-up, and the old request page redirects there (AC-12, AC-13)", async ({ page }) => {
   await page.goto("/");
-  await conciergeHero(page).getByRole("button", { name: "Request concierge access" }).click();
-  const dialog = page.getByRole("dialog", { name: "Request concierge access" });
-  await expect(dialog).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
-  await dialog.getByRole("button", { name: "Request concierge access" }).click();
-  await expect(page.getByText("Tell us your name.")).toBeVisible();
-  await expect(page.getByText("Enter an email address like you@example.com.")).toBeVisible();
+  // Get started free while the concierge is open, Start a list free while it's closed.
+  const start = conciergeHero(page).getByRole("link", { name: /^(Get started free|Start a list free)$/ });
+  await expect(start).toHaveAttribute("href", /^\/auth\/sign-up/);
+  await expect(page.getByRole("button", { name: /request/i })).toHaveCount(0);
+  await page.goto("/request-access");
+  await expect(page).toHaveURL(/\/auth\/sign-up\?next=(%2F|\/)give$/);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-// The request and feedback boxes opening, and Esc closing them, are
+// The feedback box opening, and Esc closing it, are
 // component tests in components/home/__tests__/overlays.test.tsx (ALL-118).
 
 // ALL-54: the logo stays exactly where it is on the home page, at each
@@ -136,7 +135,6 @@ test("the logo stays put across pages", { tag: "@layout" }, async ({ page }) => 
   };
   const home = await spot("/");
   expect(await spot("/tour")).toEqual(home);
-  expect(await spot("/request-access")).toEqual(home);
 
   await signIn(page);
   await page.goto("/give");

@@ -4,8 +4,8 @@ import { phoneLayoutProblems } from "./phone-layout";
 import { personFor, rest, rpcAs } from "./rounds";
 import { session, signIn, type Credentials } from "./sign-in";
 
-// People are free. The concierge is by request: without access, its pages show
-// the pitch and nothing of their own, whatever is in the account.
+// People are free. Without access, the concierge's pages show the closed card
+// and nothing of their own, whatever is in the account.
 
 const NAME = "Zebulon";
 
@@ -17,14 +17,6 @@ async function seedPerson(user: Credentials): Promise<string> {
     body: { user_id: userId, name: NAME, relationship: "friend" },
   });
   return person.id;
-}
-
-async function markRequested(user: Credentials) {
-  await rest("accounts?on_conflict=user_id", {
-    method: "POST",
-    upsert: true,
-    body: { user_id: (await session(user)).user.id, access_requested_at: new Date().toISOString() },
-  });
 }
 
 // Each gated page, and its own title.
@@ -50,8 +42,8 @@ const open = (id: string, name: string): [path: string, title: string][] => [
   [`/people/${id}/saved-gifts`, "Saved gifts for"],
 ];
 
-const pitch = (page: Page) => page.getByRole("heading", { level: 1, name: "Gifting, handled AF." });
-const card = (page: Page) => page.getByRole("region", { name: "Want gifts found and shipped for you?" });
+const CLOSED = "The concierge isn't taking new people right now";
+const closed = (page: Page) => page.getByText(CLOSED);
 
 // "/" redirects from inside its loading state, so the browser navigates a second
 // time and Playwright can report the first as interrupted. The URL checks after wait for the landing.
@@ -61,7 +53,7 @@ async function openSite(page: Page) {
   });
 }
 
-test("without access, the concierge's pages show the pitch and none of their own content (AC-5)", async ({ page }) => {
+test("without access, the concierge's pages show the closed card and none of their own content (AC-19)", async ({ page }) => {
   const user = await createFreshUser(undefined, { access: false });
   const id = await seedPerson(user);
   const theirs = await seedPerson(await createFreshUser());
@@ -71,11 +63,11 @@ test("without access, the concierge's pages show the pitch and none of their own
   for (const [path, ownTitle] of [...gated(id), ...gated(theirs).slice(0, 1)]) {
     await test.step(path, async () => {
       await page.goto(path);
-      await expect(pitch(page)).toBeVisible();
+      await expect(closed(page)).toBeVisible();
       // In the page's frame, under the top bar.
       await expect(page.getByRole("main")).toHaveCount(1);
-      await expect(page.getByRole("main")).toContainText("Nothing is bought without your yes.");
-      await expect(page.getByRole("button", { name: "Request access" })).toBeVisible();
+      await expect(page.getByRole("main")).toContainText("Your people and lists are free as always.");
+      await expect(page.getByRole("button", { name: /request/i })).toHaveCount(0);
       await expect(page.getByRole("banner")).toBeVisible();
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       if (path.endsWith("/ideas")) {
@@ -85,7 +77,7 @@ test("without access, the concierge's pages show the pitch and none of their own
       // fetches: the page's own content isn't hidden in either.
       for (const headers of [{}, { rsc: "1" }] as Record<string, string>[]) {
         const body = await (await page.request.get(path, { headers })).text();
-        expect(body).toContain("Gifting, handled AF.");
+        expect(body).toContain(CLOSED);
         expect(body).not.toContain(NAME);
         expect(body).not.toContain(ownTitle);
       }
@@ -95,12 +87,6 @@ test("without access, the concierge's pages show the pitch and none of their own
   await page.getByRole("link", { name: "Back", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/people/${id}$`));
   await expect(page.getByRole("heading", { level: 1, name: NAME })).toBeVisible();
-
-  await markRequested(user);
-  await page.goto(`/people/${id}/ideas`);
-  await expect(page.getByRole("heading", { level: 1, name: "You asked for access" })).toBeVisible();
-  await expect(page.getByText("Request sent", { exact: true })).toBeVisible();
-  await expect(page.getByRole("main").getByRole("link", { name: "Go to my list" })).toBeVisible();
 
   // Let in, the same account sees every page, so "not shown" above means something.
   await giveAccess((await session(user)).user.id);
@@ -133,7 +119,7 @@ test("without access, you can add people, from scratch or a shared list, and use
     await test.step(path, async () => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
-      await expect(pitch(page)).toHaveCount(0);
+      await expect(closed(page)).toHaveCount(0);
     });
   }
 
@@ -180,31 +166,21 @@ test("with access, a person's page has the concierge's parts (AC-9)", async ({ p
   await expect(page.getByText("Reminders come with the concierge.")).toHaveCount(0);
 });
 
-test("the pitch and the request card fit the screen, before and after asking", { tag: "@layout" }, async ({ page }, testInfo) => {
+test("the closed card fits the screen, on the concierge's pages and on Give", { tag: "@layout" }, async ({ page }, testInfo) => {
   const user = await createFreshUser(undefined, { access: false });
   const ideas = `/people/${await seedPerson(user)}/ideas`;
   await signIn(page, user);
   await page.goto(ideas);
-  await expect(pitch(page)).toBeVisible();
+  await expect(closed(page)).toBeVisible();
   expect(await phoneLayoutProblems(page)).toEqual([]);
-  await page.screenshot({ path: testInfo.outputPath("pitch.png") });
+  await page.screenshot({ path: testInfo.outputPath("closed.png") });
   await page.goto("/give");
-  await expect(card(page)).toBeVisible();
+  await expect(closed(page)).toBeVisible();
   expect(await phoneLayoutProblems(page)).toEqual([]);
-  await page.screenshot({ path: testInfo.outputPath("card.png"), fullPage: true });
-
-  await markRequested(user);
-  await page.goto(ideas);
-  await expect(page.getByText("Request sent", { exact: true })).toBeVisible();
-  expect(await phoneLayoutProblems(page)).toEqual([]);
-  await page.screenshot({ path: testInfo.outputPath("pitch-requested.png") });
-  await page.goto("/give");
-  await expect(page.getByText("You asked for access. We'll email you when you're in.")).toBeVisible();
-  expect(await phoneLayoutProblems(page)).toEqual([]);
-  await page.screenshot({ path: testInfo.outputPath("card-requested.png"), fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath("closed-give.png"), fullPage: true });
 });
 
-test("without access, signing in and / land on My list, and Give shows People and the request card (AC-3, AC-4)", async ({ page }) => {
+test("without access, signing in and / land on My list, and Give shows People and the closed card (AC-3, AC-4, AC-19)", async ({ page }) => {
   const user = await createFreshUser(undefined, { access: false });
   await page.goto("/auth/login");
   await page.getByLabel("Email").fill(user.email);
@@ -218,8 +194,8 @@ test("without access, signing in and / land on My list, and Give shows People an
   await expect(page).toHaveURL(/\/give$/);
   await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
   await expect(page.getByText("Add the people you buy for, and keep their lists in one place.")).toBeVisible();
-  await expect(card(page)).toContainText("Gift ideas, reminders and buying come with the concierge.");
-  await expect(pitch(page)).toHaveCount(0);
+  await expect(closed(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: /request/i })).toHaveCount(0);
 });
 
 test("without access, Back after / sent you to My list leaves it", async ({ page }) => {
@@ -269,7 +245,7 @@ test("/ and the logo open My list, then Give once you've used it, with your peop
   await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Give", exact: true })).toHaveAttribute("aria-current", "page");
   // Once the page has finished, so the card has had its chance.
-  expect(await (await page.request.get("/give")).text()).not.toContain("Want gifts found and shipped for you?");
+  expect(await (await page.request.get("/give")).text()).not.toContain(CLOSED);
   await page.goto("/settings");
   // Its Get link prefetches /lists; only a page you open counts.
   await page.waitForLoadState("networkidle");
@@ -288,52 +264,6 @@ test("signed out, /give goes to sign-in and back", async ({ page }) => {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/give$/);
   await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
-});
-
-const account = async (userId: string) =>
-  (
-    await rest<{ concierge_access: boolean; access_requested_at: string | null }[]>(
-      `accounts?user_id=eq.${userId}&select=concierge_access,access_requested_at`,
-    )
-  )[0];
-
-test("one tap asks for access, and asking again changes nothing (AC-6)", async ({ page }) => {
-  const user = await createFreshUser("Jordan", { access: false });
-  const { id } = (await session(user)).user;
-  await signIn(page, user);
-  await page.goto("/give");
-  await expect(card(page)).toBeVisible();
-  // A second tab, still showing the button after the first one is used.
-  const other = await page.context().newPage();
-  await other.goto("/settings/paying");
-  await expect(other.getByRole("button", { name: "Request access" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Request access" }).click();
-  // No reload needed, and a screen reader is told.
-  const sent = page.getByRole("status").filter({ hasText: "You asked for access. We'll email you when you're in." });
-  await expect(sent).toBeVisible();
-  await expect(sent).toBeFocused();
-  await expect(card(page)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Request access" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
-  // Back on Give it still says so, and focus isn't taken again.
-  await page.getByRole("link", { name: "Get", exact: true }).click();
-  await expect(page.getByRole("region", { name: "My list" })).toBeVisible();
-  await page.getByRole("link", { name: "Give", exact: true }).click();
-  await expect(sent).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
-  await expect(sent).not.toBeFocused();
-  const asked = await account(id);
-  expect(asked.concierge_access).toBe(false);
-  expect(Math.abs(Date.now() - Date.parse(asked.access_requested_at!))).toBeLessThan(60_000);
-
-  await page.reload();
-  await expect(sent).toBeVisible();
-  await other.getByRole("button", { name: "Request access" }).click();
-  await expect(other.getByRole("heading", { level: 1, name: "You asked for access" })).toBeVisible();
-  await expect(other.getByText("Request sent", { exact: true })).toBeVisible();
-  await expect(other.getByRole("status").filter({ hasText: "Request sent" })).toBeFocused();
-  expect(await account(id)).toEqual(asked);
 });
 
 /** Saves a one-gift list. */

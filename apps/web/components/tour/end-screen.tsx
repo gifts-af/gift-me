@@ -5,12 +5,13 @@ export const END_LINK =
 
 // A tour's last step: a line, its way in, then sign in and back home. Each
 // tour passes its own line and buttons (ALL-71).
-export function EndScreen({ line, primary, secondary }: { line: string; primary: React.ReactNode; secondary?: React.ReactNode }) {
+export function EndScreen({ line, primary, secondary, below }: { line: string; primary: React.ReactNode; secondary?: React.ReactNode; below?: React.ReactNode }) {
   return (
     <div className="mx-auto flex w-full max-w-[375px] flex-col gap-4 text-center">
       <p className="text-[17px]">{line}</p>
       {primary}
       {secondary}
+      {below}
       <Link href="/auth/login" className={END_LINK}>
         Already have an account? Sign in
       </Link>

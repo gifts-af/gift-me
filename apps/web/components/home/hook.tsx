@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { HeroCallout } from "@/components/home/hero-callout";
-import { RequestAccessButton } from "@/components/home/request-access-dialog";
+import { StartLink } from "@/components/home/start-link";
 import { Button } from "@/components/ui/button";
 import { PickPreview } from "./pick-preview";
 
-export function Hook() {
+// `open` is whether the concierge is taking new people (app_settings
+// concierge_open). Closed, it doesn't promise a card or gift ideas.
+export function Hook({ open }: { open: boolean }) {
   return (
     <section className="mx-auto grid w-full max-w-5xl gap-8 px-4 pb-10 pt-4 md:grid-cols-[1.1fr_0.9fr] md:items-center md:px-8 md:py-16">
       <div data-testid="hook-text" className="flex flex-col gap-4">
@@ -12,13 +14,18 @@ export function Hook() {
         {/* An h2 since ALL-71: the list hero above has the page's h1. */}
         <h2 className="text-[34px] font-extrabold leading-[1.05] tracking-tight md:text-[52px]">Gifting, handled AF.</h2>
         <p className="max-w-prose text-[16px] text-muted-foreground md:text-[18px]">
-          Where we&apos;re heading: we remember the dates, find the gift, and ship it. You just tap yes.
+          We remember the dates, find the gift, and ship it. You just tap yes.
+        </p>
+        <p className="max-w-prose text-[15px] md:text-[16px]">
+          {open
+            ? "Free to set up. Add a card when you want gift ideas. Nothing is bought without your yes."
+            : "Your people and lists are free as always. The concierge isn't taking new people right now."}
         </p>
         <div className="flex flex-col gap-3 md:flex-row md:flex-wrap">
           <Button asChild>
             <Link href="/tour">Take the tour</Link>
           </Button>
-          <RequestAccessButton variant="secondary" />
+          <StartLink open={open} variant="secondary" />
         </div>
         <Link
           href="/auth/login"

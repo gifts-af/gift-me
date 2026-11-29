@@ -83,9 +83,13 @@ describe("guided tour", () => {
     expect(screen.getByRole("link", { name: "Skip tour" })).toHaveAttribute("href", "/");
     goTo("end");
     expect(
-      screen.getByText("We're letting people into the concierge a few at a time. Your list and your people are free."),
+      screen.getByText(
+        "Free to set up. Add a card when you want gift ideas. Nothing is bought without your yes.",
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Request concierge access" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Get started free" })).toHaveAttribute("href", "/auth/sign-up?next=/give");
+    expect(screen.getByRole("heading", { name: "You pay the gift, plus what it costs us. That's it." })).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/a few at a time|request/i);
     expect(screen.getByRole("link", { name: "Just want the list? Start it free" })).toHaveAttribute("href", "/auth/sign-up");
     expect(container).not.toHaveTextContent(/invite|waitlist/i);
     expect(screen.getByRole("link", { name: "Already have an account? Sign in" })).toHaveAttribute("href", "/auth/login");

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { RequestAccessButton } from "@/components/home/request-access-dialog";
+import { Pricing } from "@/components/home/pricing";
+import { StartLink } from "@/components/home/start-link";
 import { DoneScreen } from "./done-screen";
 import { END_LINK, EndScreen } from "./end-screen";
 import { ListScreen } from "./list-screen";
@@ -13,7 +14,8 @@ import { TourFrame } from "./tour-frame";
 import { DAD_IDEAS, MOM_GIFTS, TOUR_STEPS } from "./tour-data";
 
 // The guided tour (ALL-46): the app's screens with made-up people. Client-only;
-// nothing is saved, bought or sent anywhere.
+// nothing is saved, bought or sent anywhere, and it asks the server for nothing (T34), so its
+// button is always Get started free even while the concierge is closed.
 export function Tour() {
   const [step, setStep] = useState(0);
   const [momPicks, setMomPicks] = useState<string[]>([]);
@@ -52,8 +54,9 @@ export function Tour() {
       {current.id === "list" && <ListScreen />}
       {current.id === "end" && (
         <EndScreen
-          line="We're letting people into the concierge a few at a time. Your list and your people are free."
-          primary={<RequestAccessButton variant="default" />}
+          line="Free to set up. Add a card when you want gift ideas. Nothing is bought without your yes."
+          primary={<StartLink open variant="default" />}
+          below={<Pricing />}
           secondary={
             <Link href="/auth/sign-up" className={END_LINK}>
               Just want the list? Start it free

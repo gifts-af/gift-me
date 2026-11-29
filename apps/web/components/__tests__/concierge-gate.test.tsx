@@ -45,31 +45,20 @@ describe("ConciergeGate", () => {
     client("u1", row(true));
     await show();
     expect(screen.getByText("Page content")).toBeInTheDocument();
-    expect(screen.queryByText("Gifting, handled AF.")).toBeNull();
+    expect(screen.queryByText(/isn't taking new people/)).toBeNull();
   });
 
   it.each<[string, Reply]>([
     ["access off", row(false)],
     ["no account row", { data: null, error: null }],
-  ])("shows the pitch, and never runs the page, with %s (AC-5)", async (_, reply) => {
+    ["an old request", row(false, "2026-11-25T12:00:00Z")],
+  ])("shows the closed card, with no button, and never runs the page, with %s (AC-19)", async (_, reply) => {
     client("u1", reply);
     await show();
-    expect(screen.getByRole("heading", { level: 1, name: "Gifting, handled AF." })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Request access" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Take the tour" })).toHaveAttribute("href", "/tour");
-    expect(child).not.toHaveBeenCalled();
-  });
-
-  it("says the request was sent to someone who asked", async () => {
-    client("u1", row(false, "2026-11-25T12:00:00Z"));
-    await show();
-    expect(screen.getByRole("heading", { level: 1, name: "You asked for access" })).toBeInTheDocument();
-    expect(screen.getByText("Request sent")).toBeInTheDocument();
-    expect(screen.getByText("We're letting people in a few at a time. We'll email you when you're in.")).toBeInTheDocument();
-    expect(screen.getByText("Your list is ready to share in the meantime.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to my list" })).toHaveAttribute("href", "/lists");
-    expect(screen.queryByRole("link", { name: "Take the tour" })).toBeNull();
+    expect(screen.getByText("The concierge isn't taking new people right now")).toBeInTheDocument();
+    expect(screen.getByText("Your people and lists are free as always.")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText(/request/i)).toBeNull();
     expect(child).not.toHaveBeenCalled();
   });
 
@@ -78,8 +67,7 @@ describe("ConciergeGate", () => {
     await show();
     expect(screen.getByText("We couldn't load this. Refresh to try again.")).toBeInTheDocument();
     expect(child).not.toHaveBeenCalled();
-    expect(screen.queryByText("Gifting, handled AF.")).toBeNull();
-    expect(screen.queryByText("Request access")).toBeNull();
+    expect(screen.queryByText(/isn't taking new people/)).toBeNull();
     expect(console.log).toHaveBeenCalledOnce();
     const logged = String(vi.mocked(console.log).mock.calls[0][0]);
     expect(JSON.parse(logged)).toMatchObject({ event: "concierge_access.check_failed", user_id: "u1" });
@@ -91,7 +79,7 @@ describe("ConciergeGate", () => {
     await show();
     expect(screen.getByText("We couldn't load this. Refresh to try again.")).toBeInTheDocument();
     expect(child).not.toHaveBeenCalled();
-    expect(screen.queryByText("Request access")).toBeNull();
+    expect(screen.queryByText(/isn't taking new people/)).toBeNull();
     const logged = String(vi.mocked(console.log).mock.calls[0][0]);
     expect(JSON.parse(logged)).toMatchObject({ event: "concierge_access.check_failed" });
     expect(logged).not.toContain("auth service down");
@@ -100,7 +88,7 @@ describe("ConciergeGate", () => {
   it("puts the way back above the pitch and the retry line, but not above the page", async () => {
     const back = <p>Back</p>;
     client("u1", row(false));
-    expect(render(await ConciergeGate({ back, children: <Child /> })).container).toHaveTextContent(/^BackGifting, handled AF\./);
+    expect(render(await ConciergeGate({ back, children: <Child /> })).container).toHaveTextContent(/^BackThe concierge isn't taking new people right now/);
     cleanup();
     client("u1", { data: null, error: { message: "down" } });
     expect(render(await ConciergeGate({ back, children: <Child /> })).container).toHaveTextContent(/^BackWe couldn't load this\./);
