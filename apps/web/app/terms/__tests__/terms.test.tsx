@@ -33,6 +33,13 @@ describe("the terms page", () => {
     expect(section("Buying a gift")).toHaveTextContent("Most you'll pay");
   });
 
+  it("says the owner can't see claims, and the promise about the most you'll pay", () => {
+    render(<TermsPage />);
+    expect(section("Lists and claims")).toHaveTextContent("The person whose list it is can't");
+    expect(section("Buying a gift")).toHaveTextContent("if a charge ever comes out higher, we refund the difference");
+    expect(document.body).not.toHaveTextContent("We never charge more");
+  });
+
   it("gives the fee in the longer wording, with no commission", () => {
     render(<TermsPage />);
     const fee = section("The fee");
@@ -43,7 +50,7 @@ describe("the terms page", () => {
 
   it("says who sells the goods, and links privacy and the support address", () => {
     render(<TermsPage />);
-    expect(section("Buying a gift")).toHaveTextContent("The store, through our ordering partner, sells and ships");
+    expect(section("Buying a gift")).toHaveTextContent("charges your card and places the order with the store, which ships the gift");
     expect(screen.getAllByRole("link", { name: "Privacy policy" })[0]).toHaveAttribute("href", "/privacy");
     expect(screen.getByRole("link", { name: "allensforever711@gmail.com" })).toHaveAttribute(
       "href",

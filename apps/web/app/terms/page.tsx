@@ -37,8 +37,8 @@ export default function TermsPage() {
 
         <p>
           <strong>The short version:</strong> {APP_NAME} helps you keep gift lists and buy gifts for people you care
-          about. You approve every gift before we buy it, you pay the gift plus a small at-cost fee, and you&apos;ll never
-          be charged more than the most you agreed to.
+          about. You approve every gift before we buy it, you pay the gift plus a small at-cost fee, and you never pay
+          more than the <strong>Most you&apos;ll pay</strong> we showed you.
         </p>
 
         <Section title="What GiftsAF does">
@@ -63,7 +63,8 @@ export default function TermsPage() {
         <Section title="Lists and claims">
           <p>
             Anyone with a list&apos;s link can see it. Only share a link with people you want to see the list. When
-            someone claims a gift, the person whose list it is can see it&apos;s taken. A claim is a promise between
+            someone claims a gift, other people with the link can see it&apos;s taken, so nobody doubles up. The
+            person whose list it is can&apos;t, so their gifts stay a surprise. A claim is a promise between
             people; {APP_NAME} doesn&apos;t hold anyone to it unless you also ask us to buy the gift.
           </p>
         </Section>
@@ -71,17 +72,17 @@ export default function TermsPage() {
         <Section title="Buying a gift">
           <p>
             You approve every gift before we buy it. Before you do, we show what the gift costs, our fee, and the{" "}
-            <strong>Most you&apos;ll pay</strong>. We never charge more than that. If the price goes above it, we
-            don&apos;t buy the gift, and we tell you.
+            <strong>Most you&apos;ll pay</strong>. You never pay more than that: if the price goes above it, we
+            don&apos;t buy the gift and we tell you, and if a charge ever comes out higher, we refund the difference.
           </p>
           <p>
-            We charge your card when the gift is ordered, or place a hold on it first, and we email you when it happens.
-            If a gift can&apos;t be bought, we don&apos;t charge you, or we refund what we charged, fee included.
+            We charge your card when we order the gift, and we email you when it&apos;s ordered. If a gift can&apos;t be
+            bought, we don&apos;t charge you, or we refund the whole charge, fee included.
           </p>
-          {/* Placeholder: the owner confirms who the seller is before launch. */}
+          {/* Placeholder: the owner confirms the seller line before card payments are switched on. */}
           <p>
-            {APP_NAME} arranges the purchase for you. The store, through our ordering partner, sells and ships the
-            goods.
+            {APP_NAME} charges your card and places the order with the store, which ships the gift. Your card
+            statement shows {APP_NAME}.
           </p>
         </Section>
 
@@ -96,8 +97,8 @@ export default function TermsPage() {
 
         <Section title="Cancellations and returns">
           <p>
-            You can cancel a gift until it&apos;s ordered. Once it&apos;s ordered, the store&apos;s own cancellation and
-            return rules apply. If the store cancels, you&apos;re refunded, fee included. If you want to return a gift you
+            You can cancel a gift until we send the order. Once it&apos;s ordered, the store&apos;s own cancellation and
+            return rules apply. If the store cancels, we refund the whole charge, fee included. If you want to return a gift you
             bought, write to us and we&apos;ll help sort it out with the store.
           </p>
         </Section>

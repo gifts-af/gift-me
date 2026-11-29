@@ -515,6 +515,8 @@ describe("ordered (PRD A-8, owner)", () => {
   it("says the fee is at cost under a card order's button, and nothing for a wallet buyer", () => {
     const s = SAMPLE_DATA.ordered;
     const wallet = TEMPLATES.ordered(s.data, s.links);
+    // The snapshot was taken from main's rendering, so a wallet buyer's email stays byte for byte the same.
+    expect({ subject: wallet.subject, text: wallet.text, html: wallet.html }).toMatchSnapshot();
     expect(wallet.text).not.toContain("At cost");
     const card = TEMPLATES.ordered({ ...s.data, charge: { goodsText: "$25.00", feeText: "$2.00", totalText: "$27.00" } }, s.links);
     expect(card.text).toContain(
