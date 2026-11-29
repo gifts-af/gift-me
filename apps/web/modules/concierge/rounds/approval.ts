@@ -26,7 +26,7 @@ import { hasPaidFeatures } from "../paid-features";
 import { isId } from "../profile/rules";
 import { listGiftCandidates } from "../ideas/store";
 import { ideaTotalCents, readPayer } from "../purchase/payer";
-import { claimRoundNow, concierge, fail, withLease } from "../purchase/store";
+import { claimRoundNow, concierge, fail, setting, withLease } from "../purchase/store";
 import type { DbDeps } from "../zinc/types";
 import type { HoldGate } from "./hold-gate";
 import { aboutOrders, beforeIdeas, heldAddress, holdState, roundOutcome, waitingOn, type Closed, type HoldState } from "./outcome";
@@ -406,6 +406,10 @@ export type RoundPageOrder = {
   totalCents: number | null;
   /** What Zinc refunded when the store cancelled; null otherwise or when Zinc didn't say. */
   refundCents: number | null;
+  /** How it was paid for: "connect" by card, else the Zinc wallet. Left out reads as the wallet. */
+  fundingMode?: string;
+  /** A card gift the store couldn't take that may still be tried again (storeRetryLeft). */
+  canRetry?: boolean;
   maxPriceCents: number;
   feeCents: number;
   estDeliveryDate: CalendarDate | null;
@@ -619,6 +623,16 @@ const CLOSED_TEXT: Record<Exclude<Closed, "ordered">, string> = {
   stopped: "This gift round was stopped",
 };
 
+/** store_failure_retries_per_gift; null (no retry offered) when it can't be read, logged. */
+async function retryLimit(userDb: UserDb, now: Date, r: { id: string; user_id: string }): Promise<number | null> {
+  try {
+    return await setting({ db: userDb, now }, "store_failure_retries_per_gift");
+  } catch (err) {
+    logEvent("round_retry_limit_unreadable", { round_id: r.id, user_id: r.user_id, ...errorFields(err) });
+    return null;
+  }
+}
+
 /** RoundPageView.restored. Only words on the page, so a failed read is logged and says nothing, as waitingOn. */
 async function restoredIdeas(userDb: UserDb, r: { id: string; user_id: string }, ideaIds: string[]): Promise<Restored | null> {
   try {
@@ -657,7 +671,7 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
     db
       .from("orders")
       .select(
-        "id, idea_id, status, failure_type, resolved, ship_to, total_cents, refund_cents, max_price_cents, fee_cents, est_delivery_date, placed_at, delivered_at, packages, created_at",
+        "id, idea_id, status, failure_type, resolved, funding_mode, ship_to, total_cents, refund_cents, max_price_cents, fee_cents, est_delivery_date, placed_at, delivered_at, packages, created_at",
       )
       .eq("round_id", roundId)
       .order("created_at")
@@ -714,6 +728,7 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
       resolved: o.resolved,
       totalCents: o.total_cents,
       refundCents: o.refund_cents,
+      fundingMode: o.funding_mode,
       maxPriceCents: o.max_price_cents,
       feeCents: o.fee_cents,
       estDeliveryDate: o.est_delivery_date,
@@ -732,6 +747,16 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
     today,
   );
   const { live: liveOrders, failed: failedOrders, storeCancelled, closed } = outcome;
+  // A card gift the store couldn't take may be tried again, as often as store_failure_retries_per_gift
+  // allows: its failures before this one count. replace_failed_order checks the same under the lock.
+  const retryable = failedOrders.filter((o) => o.failureType === "failed" && o.fundingMode === "connect" && payer.mode === "connect");
+  if (retryable.length > 0) {
+    const limit = await retryLimit(userDb, now, r);
+    for (const o of retryable) {
+      const before = ordersRes.data.filter((x) => x.idea_id === o.ideaId && x.id !== o.id && x.status === "failed" && x.failure_type === "failed").length;
+      o.canRetry = limit !== null && before < limit;
+    }
+  }
   const closedByOutcome =
     closed === null ? null : closed === "ordered" ? `Already ordered: ${outcome.bought.map((o) => o.title).join(", ")}` : CLOSED_TEXT[closed];
 

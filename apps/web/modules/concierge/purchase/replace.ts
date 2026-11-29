@@ -70,6 +70,8 @@ export type QuoteResult =
   | "not_open"
   | "unavailable"
   | "once"
+  /** A card gift the store couldn't take was tried again as often as store_failure_retries_per_gift allows. */
+  | "retried"
   | "zinc_off";
 
 /** replaceFailedOrder's own refusals, on top of approveAndBuy's. */
@@ -80,6 +82,8 @@ export type ReplaceError =
   | "price_changed"
   /** This gift already had a price rise fixed (S2). */
   | "once"
+  /** A card gift the store couldn't take was tried again as often as the setting allows. */
+  | "retried"
   /** Today's price can't be looked up: gone, or priced from a list. */
   | "unavailable";
 
@@ -102,7 +106,28 @@ export type ReplaceInput = {
 
 const ADDRESS_FAILURES: readonly string[] = ["address_withdrawn", "address_rejected"];
 /** Failures whose own gift can be quoted again and bought at today's price. */
-const REQUOTED: readonly string[] = ["price_up", "card_needed"];
+const REQUOTED: readonly string[] = ["price_up", "card_needed", "failed"];
+
+/**
+ * Can this gift, whose card order the store couldn't take (failure_type 'failed'), be tried again?
+ * Its other plain failures, whatever became of them, are below store_failure_retries_per_gift.
+ * replace_failed_order checks the same under the round's lock; this is for the page and for
+ * refusing before a paid lookup.
+ */
+export async function storeRetryLeft(deps: DbDeps, input: { ideaId: string; failedOrderId: string }): Promise<boolean> {
+  const [limit, { count, error }] = await Promise.all([
+    setting(deps, "store_failure_retries_per_gift"),
+    concierge(deps)
+      .from("orders")
+      .select("id", { count: "exact", head: true })
+      .eq("idea_id", input.ideaId)
+      .neq("id", input.failedOrderId)
+      .eq("status", "failed")
+      .eq("failure_type", "failed"),
+  ]);
+  if (error) throw new Error(`Counting the gift's failed orders failed: ${error.message}`);
+  return (count ?? 0) < limit;
+}
 
 /** A failed order can still be replaced: the round needs attention, isn't closed, and today (UTC) is before its ship-by day. */
 function canReplace(round: { status: string; closed_at: string | null; ship_by_deadline: string }, now: Date): boolean {
@@ -259,9 +284,14 @@ export async function quoteFailedOrder(input: { userId: string; roundId: string;
   if ((await setting(deps, "zinc_ordering_enabled")) !== 1) return "zinc_off";
   // Once per gift for a price rise (S2); a card that couldn't be charged may be tried again.
   if (failed.failure_type === "price_up" && (await priceRiseFixed(deps, failed.idea_id, failed.id))) return "once";
+  const [payer, feeCents] = await Promise.all([readPayer(deps, userId), setting(deps, "zinc_order_fee_cents")]);
+  // A gift the store couldn't take is tried again only by card, and only so often.
+  if (failed.failure_type === "failed") {
+    if (payer.mode !== "connect") return "not_allowed";
+    if (!(await storeRetryLeft(deps, { ideaId: failed.idea_id, failedOrderId: failed.id }))) return "retried";
+  }
   const idea = (await readIdeas(deps, [failed.idea_id])).get(failed.idea_id);
   if (!idea) return "unavailable";
-  const [payer, feeCents] = await Promise.all([readPayer(deps, userId), setting(deps, "zinc_order_fee_cents")]);
   const today = await requote(deps, idea, feeCents, ids, { userId, orderId });
   if (today === null) return "unavailable";
   return { oldCents: ideaTotalCents(idea, payer), newCents: totalFor(today, payer), byCard: payer.mode === "connect" };
@@ -336,10 +366,13 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
     const addressFailure = ADDRESS_FAILURES.includes(failed.failure_type ?? "");
     const priceUp = same && failed.failure_type === "price_up";
     const cardNeeded = same && failed.failure_type === "card_needed";
-    if (same ? !(priceUp || addressFailure || cardNeeded) : idea.status !== "proposed") return { ok: false, error: "replaced" };
-
     // What the gift costs this buyer: a card buyer's whole charge at today's fees (AC-5).
     const payer = await readPayer(deps, userId);
+    // The store couldn't take a card order: the same gift may be tried again, so often.
+    const storeRetry = same && failed.failure_type === "failed" && payer.mode === "connect";
+    if (same ? !(priceUp || addressFailure || cardNeeded || storeRetry) : idea.status !== "proposed") return { ok: false, error: "replaced" };
+    if (storeRetry && !(await storeRetryLeft(deps, { ideaId: idea.id, failedOrderId: failed.id }))) return { ok: false, error: "retried" };
+
     let total = ideaTotalCents(idea, payer);
     let requoted: { totalCents: number; goodsCents: number } | null = null;
     // A price-rise re-buy: once per gift, at no more than the page showed (S1, S2).
@@ -352,9 +385,10 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
       total = totalFor(requoted, payer);
       if (total > input.shownTotalCents) return { ok: false, error: "price_changed" };
     }
-    // A card that couldn't be charged: the same gift again at today's price, any number of times.
-    // One that can't be quoted today keeps its saved estimate, capped as ever.
-    if (cardNeeded && deps.lookup) {
+    // A card that couldn't be charged (any number of times), or a gift the store couldn't take: the
+    // same gift again at today's price. One that can't be quoted today keeps its saved estimate,
+    // capped as ever.
+    if ((cardNeeded || storeRetry) && deps.lookup) {
       requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, ids, { userId, orderId: failed.id });
       if (requoted !== null) total = totalFor(requoted, payer);
     }
@@ -391,7 +425,7 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
         address: dest.address,
         // The idea's saved price follows a re-quote: the wallet total, and for a card the goods alone.
         ...(priceUp && requoted ? { new_total_cents: requoted.totalCents } : {}),
-        ...(cardNeeded && requoted ? { new_total_cents: requoted.totalCents, new_goods_cents: requoted.goodsCents } : {}),
+        ...((cardNeeded || storeRetry) && requoted ? { new_total_cents: requoted.totalCents, new_goods_cents: requoted.goodsCents } : {}),
       },
     });
     if (error) {
@@ -423,6 +457,7 @@ const REFUSALS: Record<string, ApproveError | ReplaceError> = {
   "not current": "not_current",
   replaced: "replaced",
   once: "once",
+  retried: "retried",
   "fixed address": "no_address",
   // The person was relinked after the address was read (T88); trying again reads it afresh.
   "address changed": "busy",

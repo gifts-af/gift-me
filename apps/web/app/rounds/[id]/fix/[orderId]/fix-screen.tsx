@@ -49,6 +49,7 @@ export type CheckResult =
         | "not_open"
         | "unavailable"
         | "once"
+        | "retried"
         | "zinc_off"
         | "session"
         | "bad_form";
@@ -152,11 +153,24 @@ const FAILED_OTHER = {
   body: "Something went wrong at the store, so we didn't buy it.",
 };
 
+/**
+ * What happened to a card order, never in Zinc wallet words: a store cancel was charged and is
+ * refunded in full; any other failure charged nothing, though the bank may show a hold for a
+ * while, as the failure emails say.
+ */
+function cardWords(failure: string): { title: string; body: string } {
+  if (failure === "card_needed") return WHAT_HAPPENED.card_needed;
+  if (failure === "store_cancelled") return { title: "The store cancelled it", body: "The whole charge is refunded to your card, fee included. Choose another gift." };
+  const words = WHAT_HAPPENED[failure] ?? FAILED_OTHER;
+  return { title: words.title, body: `${words.body} Nothing was charged. If you see a pending hold on your card, it will drop off.` };
+}
+
 const CHECK_WORDS: Record<
   Extract<CheckResult, { ok: false }>["error"],
   string
 > = {
   once: "The price went up again, so we won't try this one a third time.",
+  retried: "This gift was already tried again. Pick another gift.",
   unavailable: "We can't get today's price for this one.",
   not_allowed: "Checking prices isn't open on your account yet.",
   not_current: "This gift was already sorted out. Reload to see what happened.",
@@ -189,7 +203,7 @@ type Target = {
 export function FixScreen(p: FixScreenProps) {
   const { roundId, order, idea, budgetCents, personName } = p;
   const failure = order.failureType ?? "failed";
-  const words = WHAT_HAPPENED[failure] ?? FAILED_OTHER;
+  const words = order.fundingMode === "connect" ? cardWords(failure) : (WHAT_HAPPENED[failure] ?? FAILED_OTHER);
   const addressFailure = ADDRESS_FAILURES.has(failure);
 
   const [check, setCheck] = useState<CheckResult | null>(null);
@@ -294,8 +308,11 @@ export function FixScreen(p: FixScreenProps) {
     });
   }
 
-  /** A card that couldn't be charged, with a card saved now (3b, 3c): today's price, then Buy again. */
-  function cardNeededBuy(c: FixCard, i: RoundPageIdea) {
+  /**
+   * The same gift again by card, at today's price, then `label`: a card that couldn't be charged,
+   * with a card saved now (3b, 3c), or a gift the store couldn't take, while it may be tried again.
+   */
+  function sameAgainBuy(c: FixCard, i: RoundPageIdea, label: string) {
     const saved = <SavedCard start={() => c.startCard(null)} />;
     const askFirst = i.livePrice && (check === null || (!check.ok && (check.error === "session" || check.error === "bad_form")));
     if (askFirst) {
@@ -351,7 +368,7 @@ export function FixScreen(p: FixScreenProps) {
         </ul>
         {saved}
         <CardMoneyNotice feeLabel={c.fee.label} />
-        {buyButton(target, `Buy again · about ${money(total)}`)}
+        {buyButton(target, `${label} · about ${money(total)}`)}
       </div>
     );
   }
@@ -369,6 +386,9 @@ export function FixScreen(p: FixScreenProps) {
   // offers Add a card, or says buying is paused (AC-12).
   const canBuyHere = !card || (card.on && card.hasCard);
   const cardNeeded = failure === "card_needed";
+  // A card gift the store couldn't take, while store_failure_retries_per_gift allows another try.
+  const storeRetry = failure === "failed" && order.canRetry === true && card !== undefined;
+  const sameAgain = cardNeeded || storeRetry;
 
   return (
     <>
@@ -402,13 +422,13 @@ export function FixScreen(p: FixScreenProps) {
                   </span>
                   <span className="font-semibold">{`Now ${money(check.newCents)}`}</span>
                 </span>
-              ) : cardNeeded && canBuyHere ? (
+              ) : sameAgain && canBuyHere ? (
                 idea.arriveBy && <span className="text-[13px] text-muted-foreground">{`Arrives by ${shortDate(idea.arriveBy)}`}</span>
               ) : (
                 <span className="text-[13px] tabular-nums text-muted-foreground">{`You approved ${money(idea.totalCents)}`}</span>
               )}
             </span>
-            {card && cardNeeded && canBuyHere && (
+            {card && sameAgain && canBuyHere && (
               <span className="ml-auto flex-none text-[15px] font-semibold tabular-nums">{money(card.goodsFor[idea.id])}</span>
             )}
           </div>
@@ -416,7 +436,7 @@ export function FixScreen(p: FixScreenProps) {
       </section>
 
       {card ? (
-        canBuyHere && !cardNeeded && <CardMoneyNotice feeLabel={card.fee.label} />
+        canBuyHere && !sameAgain && <CardMoneyNotice feeLabel={card.fee.label} />
       ) : (
         <MoneyNotice feeCents={p.feeCents} />
       )}
@@ -430,7 +450,8 @@ export function FixScreen(p: FixScreenProps) {
           </p>
         </AddCard>
       )}
-      {card && canBuyHere && cardNeeded && idea && cardNeededBuy(card, idea)}
+      {card && canBuyHere && cardNeeded && idea && sameAgainBuy(card, idea, "Buy again")}
+      {card && canBuyHere && storeRetry && idea && sameAgainBuy(card, idea, "Try this gift again")}
 
       {canBuyHere && failure === "price_up" && idea && !idea.livePrice && (
         <p role="status" className="text-[15px]">
@@ -592,7 +613,7 @@ export function FixScreen(p: FixScreenProps) {
               maxCents: maxFor(p.nextBest.id),
             },
             "Buy this instead",
-            failure === "price_up" ? "outline" : undefined,
+            failure === "price_up" || storeRetry ? "outline" : undefined,
           )}
         </section>
       )}

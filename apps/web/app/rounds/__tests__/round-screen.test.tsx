@@ -728,6 +728,23 @@ describe("RoundScreen: your gifts", () => {
     expect(within(item).getByText(/The store cancelled it/)).not.toHaveTextContent("$");
   });
 
+  it("AC-1: a card gift the store cancelled says it's refunded to the card, never Zinc", () => {
+    const { i, o } = ordered({ status: "failed", failureType: "store_cancelled", refundCents: 4050, fundingMode: "connect" });
+    setup(view({ ideas: [i], failedOrders: [o], storeCancelled: [o] }, { status: "needs_attention" }));
+    const item = gifts().getByRole("listitem");
+    expect(within(item).getByText("The store cancelled it · refunded to your card")).toHaveClass("bg-warning-soft");
+    expect(document.body).not.toHaveTextContent(/Zinc/);
+  });
+
+  it("AC-1: a card gift the store couldn't take says nothing was charged, and links to its fix page", () => {
+    const { i, o } = ordered({ status: "failed", failureType: "failed", fundingMode: "connect", canRetry: true });
+    setup(view({ ideas: [i], failedOrders: [o] }, { status: "needs_attention" }));
+    const fix = within(screen.getByRole("region", { name: "Needs a fix" }));
+    expect(fix.getByText("The store couldn't take the order · nothing was charged")).toBeInTheDocument();
+    expect(fix.getByRole("link", { name: "Fix this" })).toHaveAttribute("href", `/rounds/r1/fix/${o.id}`);
+    expect(document.body).not.toHaveTextContent(/Zinc/);
+  });
+
   it("the Ideas list drops the gifts under Your gifts and keeps the rest (owner, 2026-11-23)", () => {
     // A store cancel before ship-by keeps the round open, so the ideas are still shown.
     const { i, o } = ordered({ status: "failed", failureType: "store_cancelled" });

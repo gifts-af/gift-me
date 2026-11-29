@@ -24,7 +24,7 @@ import { useHydrated } from "@/lib/use-hydrated";
 import { cn } from "@/lib/utils";
 import type { BuyYourself, RejectionOutlook, RoundPageIdea, RoundPageOrder, RoundPageView } from "@/modules/concierge";
 import { money } from "@/app/people/[id]/money";
-import { deliveredText, storeCancelledText } from "../gift-status";
+import { deliveredText, failedOrderText } from "../gift-status";
 import { OverBudgetSheet } from "../over-budget-sheet";
 import { personAddressHref } from "../ship-to";
 import { WaysOut, type PickAgainResult, type SkipResult } from "../ways-out";
@@ -236,7 +236,7 @@ function GiftStatus({
   if (order.status === "failed") {
     return (
       <>
-        <span className={CHIP}>{storeCancelledText(order.refundCents)}</span>
+        <span className={CHIP}>{failedOrderText(order)}</span>
         {fixHref && (
           <Link href={fixHref} className={cn(LINE_LINK, "self-start text-[13px]")}>
             Choose another gift
@@ -816,7 +816,11 @@ export function RoundScreen({
           <ul className="flex flex-col gap-2">
             {toFix.map((o) => (
               <li key={o.id} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3">
-                <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{o.title}</span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{o.title}</span>
+                  {/* A card buyer is told nothing was charged; a wallet buyer's row stays as it was. */}
+                  {o.fundingMode === "connect" && <span className="text-[13px] text-muted-foreground">{failedOrderText(o)}</span>}
+                </span>
                 <Button asChild variant="outline" size="sm" className="flex-none">
                   <Link href={`/rounds/${round.id}/fix/${o.id}`}>Fix this</Link>
                 </Button>
