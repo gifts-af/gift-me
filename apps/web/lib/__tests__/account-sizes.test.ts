@@ -165,7 +165,8 @@ describe("one size at a time (ALL-184)", () => {
     expect(t.calls.insert).not.toHaveBeenCalled();
     expect(logged()).toContain("account_sizes.saved");
     expect(logged()).toContain("my_list");
-    expect(logged()).not.toContain("9.5");
+    // Quoted: the log line's timestamp can hold 9.5 (59.522Z).
+    expect(logged()).not.toContain('"9.5"');
   });
 
   it("makes the row when there's none", async () => {
