@@ -55,11 +55,12 @@ async function ensureUser(): Promise<string> {
   return userId;
 }
 
+// These screens are the wallet's, and new accounts start on card, so the account is put on the wallet.
 async function setPaid(userId: string, paid: boolean) {
   await rest("accounts?on_conflict=user_id", {
     method: "POST",
     profile: "concierge",
-    body: JSON.stringify({ user_id: userId, paid_features: paid }),
+    body: JSON.stringify({ user_id: userId, paid_features: paid, funding_mode: "zinc_wallet" }),
   });
 }
 

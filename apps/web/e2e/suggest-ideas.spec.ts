@@ -36,7 +36,8 @@ async function seed(paid: boolean) {
     method: "POST",
     profile: "concierge",
     merge: true,
-    body: JSON.stringify({ user_id: userId, paid_features: paid }),
+    // A wallet buyer, so the estimates below leave out the card fee a card buyer's include.
+    body: JSON.stringify({ user_id: userId, paid_features: paid, funding_mode: "zinc_wallet" }),
   });
   const [person] = await rest("people", { method: "POST", body: JSON.stringify({ user_id: userId, name: "Ideas Ike", relationship: "father" }) });
   await rest("profile_facts", {
