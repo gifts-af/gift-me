@@ -1315,7 +1315,8 @@ describe("runIdeas: the list gift cap leaves room for AI ideas (T105)", () => {
 });
 
 describe("runIdeas: a list gift's own photo saves the lookup (T106)", () => {
-  const LIST_PHOTO = "https://list-photos.test/item-1.jpg";
+  // As the store passes it on: the gift's own file in our list-photos bucket (ownStoredPhoto).
+  const LIST_PHOTO = "https://abc.supabase.co/storage/v1/object/public/list-photos/0f8fad5b-d9cb-469f-a165-70867728950e.jpg";
 
   it("AC-1: a kept list gift with an https photo makes one Zinc call, the price check, and shows the list's photo", async () => {
     const [g] = listWorld(1, zinc);

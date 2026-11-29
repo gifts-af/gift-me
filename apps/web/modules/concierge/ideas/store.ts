@@ -5,6 +5,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import { hasPaidFeatures } from "../paid-features";
 import { activeFacts, type ActiveFact } from "../profile/profile";
 import { readPayer } from "../purchase/payer";
+import { storedPhotoId } from "@/modules/lists";
 
 // Everything one idea run needs from the database (ALL-27). runIdeas works on
 // this interface, so its tests use an in-memory store; this file is thin glue
@@ -196,20 +197,19 @@ const excludedOffer = z.object({ retailer: z.string().nullable(), product_id: z.
 type ExcludedOffer = z.infer<typeof excludedOffer>;
 const personList = z.object({ items: z.array(z.unknown()) }).nullable();
 
-// A photo the lists product stored itself (list-photos/<gift id>.jpg, as lists' share-photo.ts reads it).
-const STORED_PHOTO_PATH = /^\/storage\/v1\/object\/public\/list-photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/i;
-
 /**
- * The list item's photo when it's one the lists product stored in our own bucket (T106), else null.
- * Any other link (a retailer's, a guessed Amazon one that is often a blank pixel, or a server the
- * list owner picked, which could see the buyer open the round) isn't reused; Zinc's photo is fetched instead.
+ * The list item's photo when the lists product stored it in our own bucket for this very gift
+ * (T106), else null. Lists' storedPhotoId owns the file naming (T19). Any other link isn't reused,
+ * and Zinc's photo is fetched instead: a retailer's link, a guessed Amazon one (often a blank
+ * pixel), a server the list owner picked (which could see the buyer open the round), or another
+ * gift's file (deleted with that gift).
  */
-export function ownStoredPhoto(imageUrl: string | null, ourOrigin: string): string | null {
+export function ownStoredPhoto(imageUrl: string | null, itemId: string, ourOrigin: string): string | null {
   if (imageUrl === null) return null;
   try {
     const u = new URL(imageUrl);
     const exact = u.search === "" && u.hash === "";
-    return u.origin === ourOrigin && exact && STORED_PHOTO_PATH.test(u.pathname) ? imageUrl : null;
+    return u.origin === ourOrigin && exact && storedPhotoId(imageUrl) === itemId ? imageUrl : null;
   } catch {
     return null;
   }
@@ -266,7 +266,7 @@ async function offerableListGifts(db: AdminDb, personId: string, excluded: Exclu
       asin: i.asin,
       // The lists product saves 0 when it knows no price.
       listPriceCents: i.price_cents !== null && i.price_cents > 0 ? i.price_cents : null,
-      imageUrl: ownStoredPhoto(i.image_url, ourOrigin),
+      imageUrl: ownStoredPhoto(i.image_url, i.id, ourOrigin),
     });
   }
   return out;
