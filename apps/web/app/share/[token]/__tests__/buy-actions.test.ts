@@ -18,9 +18,10 @@ vi.mock("@/lib/supabase/admin", () => ({
     schema: () => ({ from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: occasionKind }) }) }) }) }),
   }),
 }));
+const lookupWiring = vi.fn(async (): Promise<unknown> => ({ http: {}, key: "k" }));
 vi.mock("@/lib/wiring", () => ({
   buyingWiring: async () => ({ purchase: { db: {}, settings: { feeCents: 100, marginPct: 10 } } }),
-  lookupWiring: async () => ({ http: {}, key: "k" }),
+  lookupWiring: () => lookupWiring(),
   settingInt: async () => 200,
 }));
 const getSharedList = vi.fn();
@@ -165,5 +166,11 @@ describe("buyFromListAction (Buy now)", () => {
   it("needs you first: links to the round", async () => {
     buyFromList.mockResolvedValue({ ok: false, error: "needs_you", roundId: "r9" });
     expect(await buyFromListAction(form())).toEqual({ ok: false, error: "needs_you", text: "needs_you:Jennifer:christmas", roundId: "r9" });
+  });
+
+  it("a failure before anything is bought says try again, not check your gifts", async () => {
+    lookupWiring.mockRejectedValueOnce(new Error("vault down"));
+    expect(await buyFromListAction(form())).toEqual({ ok: false, error: "unavailable", text: "unavailable:Jennifer:null" });
+    expect(buyFromList).not.toHaveBeenCalled();
   });
 });

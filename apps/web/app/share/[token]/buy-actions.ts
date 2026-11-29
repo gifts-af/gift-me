@@ -165,8 +165,16 @@ export async function buyFromListAction(form: FormData): Promise<BuyDone | BuyRe
   const f = input.data;
   const t = await target(f.token, f.itemId);
   if ("ok" in t) return t;
-  const occasion = await kindOf(t.userId, f.occasionId);
-  const d = await deps(t.userId);
+  let occasion: OccasionKind | null;
+  let d: ListBuyDeps | ListBuyError;
+  try {
+    occasion = await kindOf(t.userId, f.occasionId);
+    d = await deps(t.userId);
+  } catch (error) {
+    // Nothing is bought before buyFromList, so this one can say "try again".
+    logEvent("list_buy.buy_failed", { user_id: t.userId, list_item_id: f.itemId, ...errorFields(error) });
+    return words({ ok: false, error: "unavailable" }, t.name, null);
+  }
   if (typeof d === "string") return words({ ok: false, error: d }, t.name, occasion);
   const r = await buyFromList(
     {
