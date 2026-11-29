@@ -28,7 +28,7 @@ export function firstName(name: string): string {
 /** Remove this gift's helper line, also the confirm's body. */
 export function removeHelper(offer: RemoveOffer, personName: string | null, occasionKind: string | null): string {
   const word = occasionWord(occasionKind);
-  const whose = personName ? `${firstName(personName)}'s` : "their";
+  const whose = personName ? `${possessive(firstName(personName))}` : "their";
   if (offer.kind === "handed_back") {
     return `Nothing will be bought in its place. We'll look for ideas for ${whose} ${word ?? "gift"} as usual.`;
   }
@@ -160,7 +160,7 @@ export function WaysOut({
     <section className="flex flex-col gap-2" aria-label="Other choices">
       {listHref && (
         <Button asChild variant="outline" className="w-full">
-          <Link href={listHref}>{personName ? `See ${firstName(personName)}'s list` : "See their list"}</Link>
+          <Link href={listHref}>{personName ? `See ${possessive(firstName(personName))} list` : "See their list"}</Link>
         </Button>
       )}
       {remove && (

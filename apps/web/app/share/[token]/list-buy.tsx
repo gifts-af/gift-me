@@ -3,7 +3,7 @@
 import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { OccasionKind } from "@gifts-af/core";
+import { possessive, type OccasionKind } from "@gifts-af/core";
 import { PageTitle } from "@/components/app-shell/page-frame";
 import { IdeaPhoto } from "@/components/idea-photo";
 import { Button } from "@/components/ui/button";
@@ -84,7 +84,7 @@ export function ListBuy(p: ListBuyProps) {
 
   function done(gift: SharedGift, r: BuyDone) {
     setScreen(null);
-    const occasion = r.occasion ? `${name}'s ${word(r.occasion)}` : name;
+    const occasion = r.occasion ? `${possessive(name)} ${word(r.occasion)}` : name;
     if (r.outcome.status === "ordered") {
       setNotice(
         <p role="status" className="rounded-xl bg-success-soft p-3 text-[15px]">
@@ -116,7 +116,7 @@ export function ListBuy(p: ListBuyProps) {
   };
   const back = (
     <Button type="button" variant="link" className="self-start px-0" onClick={close}>
-      {`‹ ${name}'s list`}
+      {`‹ ${possessive(name)} list`}
     </Button>
   );
 
@@ -229,7 +229,7 @@ function BuyView({ back, name, token, personId, opened, wasCents, alert, buyActi
   const total = money(v.quote.totalCents);
   const label = over ? `Buy anyway · about ${total}` : wasCents !== null ? `Buy at about ${total}` : `Buy now · about ${total}`;
   const w = word(chosen.kind);
-  const inTimeFor = chosen.kind === "birthday" || chosen.kind === "anniversary" ? `${name}'s ${w}` : w;
+  const inTimeFor = chosen.kind === "birthday" || chosen.kind === "anniversary" ? `${possessive(name)} ${w}` : w;
 
   function buy() {
     const form = new FormData();
@@ -291,7 +291,7 @@ function BuyView({ back, name, token, personId, opened, wasCents, alert, buyActi
           {` · in time for ${inTimeFor}`}
         </span>
         <span className="text-[13px] text-muted-foreground">
-          {chosen.firstGift ? `This counts as ${name}'s ${w} gift. We'll stop ${w} reminders.` : `Joins ${name}'s other ${w} gift.`}
+          {chosen.firstGift ? `This counts as ${possessive(name)} ${w} gift. We'll stop ${w} reminders.` : `Joins ${possessive(name)} other ${w} gift.`}
         </span>
       </div>
 
@@ -427,7 +427,7 @@ function Refused({ back, name, gift, refused: r, personId, token, onClose, onCla
       )}
       {r.error === "no_address" && (
         <Button asChild variant="outline">
-          <Link href={personAddressHref(personId, `/share/${token}`)}>{`Add ${name}'s address`}</Link>
+          <Link href={personAddressHref(personId, `/share/${token}`)}>{`Add ${possessive(name)} address`}</Link>
         </Button>
       )}
       {r.error === "no_card" && (
@@ -464,7 +464,7 @@ function Refused({ back, name, gift, refused: r, personId, token, onClose, onCla
         </Button>
       )}
       <Button type="button" variant="link" className="self-center" onClick={onClose}>
-        {`Back to ${name}'s list`}
+        {`Back to ${possessive(name)} list`}
       </Button>
     </>
   );

@@ -408,7 +408,7 @@ export function FixScreen(p: FixScreenProps) {
   const nothingToBuy = order.listBuy && (fromListOnly || !(sameAgain || addressFailure || (failure === "price_up" && idea?.livePrice)));
   const body = [
     words.body,
-    p.onItsWay ? `${firstName(personName)}'s ${p.onItsWay} is still on its way.` : null,
+    p.onItsWay ? `${possessive(firstName(personName))} ${p.onItsWay} is still on its way.` : null,
     nothingToBuy ? null : `Choose by ${chooseBy(p.shipByDeadline)} to still arrive in time.`,
   ]
     .filter(Boolean)
