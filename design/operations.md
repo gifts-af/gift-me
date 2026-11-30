@@ -1470,3 +1470,4 @@ Set up 2026-11-30. Separate from the app's own mail: Resend sends from giftsaf.c
 - **Sending:** Gmail "Send mail as" through `smtp.resend.com:465`, user `resend`, with a Resend sending-only key for giftsaf.com (held in Gmail only). This counts against the same Resend quota as the app's mail.
 - **Keep the domain's reputation clean:** personal one-to-one mail only. Any bulk or marketing mail goes from its own subdomain, so complaints can't push round and order emails into spam.
 - **Stripe support email:** `support@giftsaf.com`.
+- **Sender pictures:** `hello@` and `support@` each have a Google account (created 2026-11-30, owner holds the passwords) whose profile photo is the GiftsAF logo (holiday version for now), so Gmail shows it next to our mail, including the app's emails from `hello@`. BIMI is the paid alternative for other mail apps; not worth it yet.
