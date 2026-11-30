@@ -498,7 +498,7 @@ describe("Buy and Ordered (ALL-196)", () => {
       priced("d", "Drone", 5000, true, { name: "Sam", mine: false }),
       priced("e", "Mug", 100),
     ];
-    const listFor = (viewer = member, isOwner = false, items = gifts()): SharedListData => ({
+    const listFor = (viewer: SharedListData["viewer"] = member, isOwner = false, items = gifts()): SharedListData => ({
       title: "t",
       ...unnamed,
       isOwner,

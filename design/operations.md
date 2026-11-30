@@ -1176,6 +1176,23 @@ My list saves each change as it's made, through `lists.save_list_checked`, which
 
 **Rules the database enforces (ALL-142):** however a gift is written (My list, the extension, or straight through Supabase's API), a list holds at most `list_max_items` (500) gifts, and a gift's photo address starts with `https://` (or `http://` on localhost, for local Supabase storage). A save past the limit fails with `23514`; My list and the extension check the same setting first and say so plainly. An https photo on someone else's server can still see who opens a shared list; ALL-143 serves them through our server.
 
+## Favorites and sorting a list (ALL-190)
+
+An owner stars up to `list_max_favorites` (3) gifts on My list; friends see them first on the shared list, can sort by price, and see claimed gifts last (planning decision 69, T107). Display only: no money moves and nothing else reads `list_items.favorite`.
+
+**Seeing it work on production (E9):** how many lists use favorites, in the Supabase SQL editor:
+
+```sql
+select count(distinct list_id) as lists_with_favorites,
+       count(*) as favorite_gifts
+  from lists.list_items
+ where favorite;
+```
+
+A failed read of the setting logs `lists.favorites_setting_failed` and hides the stars; My list still works.
+
+**Turning it off:** Vercel's instant rollback. Older code doesn't send `favorite`, and a save without it keeps each gift's star (T107), so rolling back and forward again loses nothing. There's no settings switch: the feature can't charge anyone or leak anything.
+
 ## Adding a list's owner from their link (ALL-123)
 
 A signed-in buyer who opens someone's share link sees whose list it is and a card to add the owner to their people or link someone they already have; a person with no list gets a prompt at the top of their page to paste one (T78). Spec: [design/plans/ALL-123-add-from-list-link.md](plans/ALL-123-add-from-list-link.md).
