@@ -31,11 +31,34 @@ export type AddGiftPanelProps = {
   onAdd: (gift: NewGift) => void;
   readStorePage?: ReadPage;
   lookUpAmazon?: (asin: string) => Promise<AmazonLookupResult>;
+  /** Expands a US Amazon short link (a.co, amzn.to) to its amazon.com address on the server (T108). */
+  expandShortLink?: (url: string) => Promise<{ ok: true; url: string } | { ok: false; reason: string }>;
 };
 
 type ImagePreviewProps = { src: string };
 
 type FieldErrorProps = { id: string; children: ReactNode };
+
+/**
+ * Looks up the full address a short link points to. Anything short of a
+ * product (the server couldn't expand it, or the address isn't one) keeps the
+ * short-link error, so the person sees the same message as before (Jim,
+ * 2026-11-30).
+ */
+async function expandedLookup(
+  shortResult: Lookup,
+  shortLink: string,
+  expand: NonNullable<AddGiftPanelProps["expandShortLink"]>,
+): Promise<Lookup> {
+  try {
+    const expanded = await expand(shortLink);
+    if (!expanded.ok) return shortResult;
+    const full = await lookupProductLink(expanded.url);
+    return full.status === "error" ? shortResult : full;
+  } catch {
+    return shortResult;
+  }
+}
 
 const EMPTY_DRAFT: Draft = { name: "", price: "", imageUrl: "" };
 const EMPTY_META: Meta = { productUrl: null, asin: null, source: "manual" };
@@ -133,9 +156,10 @@ function isAmazonSource(source: LookupProduct["source"] | null): boolean {
  * `readStorePage(url)` reads another store's page, and `lookUpAmazon(asin)`
  * looks an Amazon product up through Zinc (ALL-141; Amazon blocks our page
  * reads). Without them, or when either comes back empty, only what's in the
- * link is used.
+ * link is used. `expandShortLink(url)` turns an a.co or amzn.to link into its
+ * full address first; when it can't, the short-link message stays as it is.
  */
-export default function AddGiftPanel({ onAdd, readStorePage, lookUpAmazon }: AddGiftPanelProps) {
+export default function AddGiftPanel({ onAdd, readStorePage, lookUpAmazon, expandShortLink }: AddGiftPanelProps) {
   const hydrated = useHydrated();
   const [url, setUrl] = useState("");
   // Every field is seeded with '' and never undefined, so React never has to
@@ -183,6 +207,8 @@ export default function AddGiftPanel({ onAdd, readStorePage, lookUpAmazon }: Add
     let result: Lookup;
     try {
       result = await lookupProductLink(url);
+      const shortLink = result.error?.shortLink;
+      if (shortLink && expandShortLink) result = await expandedLookup(result, shortLink, expandShortLink);
     } catch {
       result = {
         status: "error",

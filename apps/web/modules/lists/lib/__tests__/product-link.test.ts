@@ -77,9 +77,9 @@ describe("short links", () => {
     expect(result.error?.shortLink).toBe(cleaned);
   });
 
-  it("says to paste the full address, without claiming the browser is the problem", async () => {
+  it("keeps today's message, which is also shown when expanding fails", async () => {
     const message = (await lookupProductLink("https://a.co/d/x")).error?.message;
-    expect(message).toBe("Couldn't open that short link. Open it in a new tab, then paste the full amazon.com/.../dp/... address.");
+    expect(message).toBe("Short links like a.co and amzn.to can't be followed from the browser. Open the link in a new tab, then paste the full amazon.com/.../dp/... address.");
   });
 
   it("gives other errors, and non-US short links, no shortLink", async () => {

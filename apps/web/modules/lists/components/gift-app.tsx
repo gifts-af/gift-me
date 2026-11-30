@@ -6,6 +6,7 @@ import { onBeforeLeaving } from "@/lib/leaving-page";
 import { saveList } from "@/modules/lists/actions/lists";
 import { lookUpAmazon } from "@/modules/lists/actions/amazon-lookup";
 import { readStorePage } from "@/modules/lists/actions/store-page";
+import { expandShortLink } from "@/modules/lists/actions/short-link";
 import {
   createListSaver,
   type CloseBody,
@@ -614,6 +615,7 @@ export default function GiftApp({
           onAdd={addGift}
           readStorePage={isGuest ? undefined : readStorePage}
           lookUpAmazon={isGuest ? undefined : lookUpAmazon}
+          expandShortLink={isGuest ? undefined : expandShortLink}
         />
 
         {sizeAsk && askingSize && !isGuest && (

@@ -86,7 +86,7 @@ Then implement it and commit.
 
 ### Task 3: `lookupProductLink` hands back the cleaned short link (AC-2)
 
-In `product-link.ts`, the `SHORT_LINK` error carries `shortLink: url.href` (after `normalizeUrl`). Tests: `a.co/d/x` with no scheme, `" https://a.co/d/x\n"` and a zero-width space all return `shortLink: "https://a.co/d/x"`. Also fix the stale comment that cites decision 49 and the "can't be followed from the browser" message: the new message reads "Couldn't open that short link. Open it in a new tab, then paste the full amazon.com/.../dp/... address."
+In `product-link.ts`, the `SHORT_LINK` error carries `shortLink: url.href` (after `normalizeUrl`). Tests: `a.co/d/x` with no scheme, `" https://a.co/d/x\n"` and a zero-width space all return `shortLink: "https://a.co/d/x"`. Also fix the stale comment that cites decision 49. The message stays word for word as today, including when expansion fails (Jim, 2026-11-30).
 
 ### Task 4: server action `expandShortLink`, tested on local Supabase (AC-4, AC-5, AC-6, AC-8)
 

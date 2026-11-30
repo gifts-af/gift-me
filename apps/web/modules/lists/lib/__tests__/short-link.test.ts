@@ -12,7 +12,7 @@ function redirect(location: string | null, status = 301) {
 }
 
 function deps(answer: (url: string) => Promise<Response>) {
-  const fetch = vi.fn(async (url: string, _init: RequestInit) => answer(url));
+  const fetch = vi.fn(async (...args: [url: string, init: RequestInit]) => answer(args[0]));
   const log = vi.fn();
   const d: ShortLinkDeps = { fetch, log, now: () => 1000 };
   return { d, fetch, log };
@@ -97,7 +97,7 @@ describe("expandAmazonShortLink", () => {
   it("AC-3: gives up with timeout when Amazon doesn't answer in time", async () => {
     vi.useFakeTimers();
     const { d } = deps(
-      (_url) =>
+      () =>
         new Promise<Response>((_resolve, reject) => {
           const signal = (d.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].signal as AbortSignal;
           signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));

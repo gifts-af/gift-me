@@ -59,7 +59,7 @@ const ERROR_MESSAGES = {
   EMPTY_INPUT: "Paste a product link first.",
   INVALID_URL: "That doesn't look like a web address. Check the link and try again.",
   SHORT_LINK:
-    "Couldn't open that short link. Open it in a new tab, then paste the full amazon.com/.../dp/... address.",
+    "Short links like a.co and amzn.to can't be followed from the browser. Open the link in a new tab, then paste the full amazon.com/.../dp/... address.",
   NO_ASIN: "Couldn't find a product ID in that link. Open the product's own page and copy the URL from the address bar.",
   NETWORK_ERROR: "That lookup failed. Check your connection and try again.",
 };
