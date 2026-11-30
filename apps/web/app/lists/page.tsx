@@ -19,12 +19,12 @@ import { GiftApp, GiftAppSkeleton, getMyList } from "@/modules/lists";
 
 // The favorites limit (list_max_favorites). A failed read hides the stars
 // rather than the list.
-async function maxFavorites(): Promise<number | null> {
+async function maxFavorites(userId: string): Promise<number | null> {
   try {
     return await appSettingInt("list_max_favorites");
   } catch (error) {
     unstable_rethrow(error);
-    logEvent("lists.favorites_setting_failed", errorFields(error));
+    logEvent("lists.favorites_setting_failed", { user_id: userId, ...errorFields(error) });
     return null;
   }
 }
@@ -45,7 +45,7 @@ async function ListLoader() {
     supabase.from("profiles").select("display_name").maybeSingle(),
     userId ? getMySizes(supabase, userId) : Promise.resolve<MySizes>({ status: "unavailable" }),
     userId ? sizesSharingOn(appSettingInt) : false,
-    userId ? maxFavorites() : null,
+    userId ? maxFavorites(userId) : null,
   ]);
   // Sizes not saved yet, which adding a gift may ask for. Unread sizes ask for none.
   const missingSizes =

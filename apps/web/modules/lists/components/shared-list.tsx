@@ -176,7 +176,19 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
     list.isOwner ? () => false : (gift) => gift.claim !== null || ordered.includes(gift.id),
   );
 
+  // A claim moves its gift to the other group, taking the button that had
+  // focus with it. Once no dialog is open, focus that gift's first button
+  // (Claim, or Unclaim) where it now is, so the keyboard doesn't fall back to
+  // the top of the page.
+  const [focusGiftId, setFocusGiftId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusGiftId || claiming) return;
+    document.getElementById(`gift-${focusGiftId}`)?.querySelector("button")?.focus();
+    setFocusGiftId(null);
+  }, [focusGiftId, claiming]);
+
   function setClaim(itemId: string, claim: GiftClaim | null) {
+    setFocusGiftId(itemId);
     setItems((prev) => prev.map((gift) => (gift.id === itemId ? { ...gift, claim } : gift)));
   }
 

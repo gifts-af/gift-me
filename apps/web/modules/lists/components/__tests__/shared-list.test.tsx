@@ -555,5 +555,16 @@ describe("Buy and Ordered (ALL-196)", () => {
       await vi.waitFor(() => expect(names()).toEqual(["Socks", "Kettle", "Lamp", "Mug", "Drone"]));
       expect(screen.getByText("You unclaimed Kettle. It's back with the unclaimed gifts.")).toBeInTheDocument();
     });
+
+    it("AC-9: keyboard focus follows the gift when claiming or un-claiming moves it", async () => {
+      vi.mocked(claimGift).mockResolvedValue({ ok: true, claim: { name: "Pat", mine: true } });
+      vi.mocked(unclaimGift).mockResolvedValue({ ok: true });
+      render(<SharedList token="t" list={listFor()} />);
+      await userEvent.click(screen.getByRole("button", { name: "Claim Kettle" }));
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Claim gift" }));
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: "Unclaim Kettle" })).toHaveFocus());
+      await userEvent.click(screen.getByRole("button", { name: "Unclaim Kettle" }));
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: "Claim Kettle" })).toHaveFocus());
+    });
   });
 });

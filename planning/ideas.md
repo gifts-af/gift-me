@@ -143,6 +143,7 @@ One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 - Tell the buyer when a note or capture was read but nothing was learned from it (ALL-144's live check).
 - On the fix page, "Yes, pick it" in the over-budget pop-up looks like it bought the gift; it only unlocks "Buy anyway" (ALL-29's real order).
 - List gifts from stores we can't price, and Amazon ones with no product code, assume free shipping, so an order can be refused on price (ALL-29's real order).
+- When two tabs edit the same gift, a refused save puts back this tab's whole copy, so starring in one tab can undo a rename made in the other (ALL-190's review; existing list-saver rule, hit more now that a star is one tap).
 - Check all Google contacts by email for who's on GiftsAF: undecided (would revise T45); exact-email search is ALL-122, friends' lists and share back are ALL-180.
 - "Buy it for them" on shared lists (owner, 2026-11-25; after launch, not MVP): we order, claim and ship the gift for a fee, while "I'll get it myself" and "I already got it" stay free. Needs card payments (ALL-98), an opt-in delivery address, and paying without concierge access; fee (lower than the concierge?), guest checkout and refunds undecided.
 - The proxy treats a failed sign-in check as signed out (ALL-179).

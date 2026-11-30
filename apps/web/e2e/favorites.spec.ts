@@ -4,7 +4,7 @@ import { localSupabase } from "./local-supabase";
 import { phoneLayoutProblems } from "./phone-layout";
 import { session, signIn } from "./sign-in";
 
-// Favorites and sorting (ALL-190, planning decision 69) against the real
+// Favorites and sorting (planning decision 69) against the real
 // server and database. The ordering rules in detail are sortForViewer's and
 // SharedList's component tests.
 
