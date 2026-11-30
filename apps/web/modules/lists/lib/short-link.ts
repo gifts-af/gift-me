@@ -4,8 +4,10 @@
 // header, never a page. Everything it uses arrives as an argument (E3).
 //
 // A person chooses the link, so only these two hosts are ever requested, and
-// only an https amazon.com answer is accepted: no other site can be reached
-// through it, and non-US stores are left out (the PRD is US only).
+// only an amazon.com store address is accepted as the answer: no other site
+// can be reached through it, and non-US stores are left out (the PRD is US
+// only). An http answer is upgraded to https: the host is still amazon.com,
+// and amzn.to is run by Bitly, whose answer we haven't seen.
 
 export type ShortLinkInput = { url: unknown; userId: string };
 export type ShortLinkSettings = { enabled: boolean; timeoutMs: number };
@@ -19,6 +21,7 @@ export type ShortLinkFailure = "bad_url" | "off" | "not_redirect" | "not_amazon"
 export type ShortLinkResult = { ok: true; url: string } | { ok: false; reason: ShortLinkFailure };
 
 const SHORT_HOSTS = new Set(["a.co", "amzn.to"]);
+const AMAZON_US_HOSTS = new Set(["amazon.com", "www.amazon.com", "smile.amazon.com"]);
 
 function shortLinkUrl(raw: unknown): URL | null {
   if (typeof raw !== "string") return null;
@@ -35,6 +38,12 @@ function shortLinkUrl(raw: unknown): URL | null {
   return url;
 }
 
+/** Which short-link host it was, a fixed word and never the link (E6). */
+export function shortHost(raw: unknown): string {
+  const url = shortLinkUrl(raw);
+  return url ? url.hostname : "other";
+}
+
 function amazonUsAddress(location: string | null): string | null {
   if (!location) return null;
   let url: URL;
@@ -43,9 +52,10 @@ function amazonUsAddress(location: string | null): string | null {
   } catch {
     return null;
   }
-  const host = url.hostname;
-  const isAmazonUs = host === "amazon.com" || host.endsWith(".amazon.com");
-  return url.protocol === "https:" && !url.port && isAmazonUs ? url.href : null;
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.port || url.username || url.password || !AMAZON_US_HOSTS.has(url.hostname)) return null;
+  url.protocol = "https:";
+  return url.href;
 }
 
 // A body that's never read keeps its connection open until garbage collection.
@@ -66,6 +76,7 @@ export async function expandAmazonShortLink(
   const result = await expand(input.url, settings, deps);
   deps.log("lists.short_link_expanded", {
     user_id: input.userId,
+    host: shortHost(input.url),
     outcome: result.ok ? "ok" : result.reason,
     ms: deps.now() - started,
   });

@@ -79,7 +79,8 @@ describe("expandAmazonShortLink", () => {
     ["another country's Amazon", "https://www.amazon.de/dp/B0FLDP8Y5W"],
     ["a look-alike host", "https://www.amazon.com.evil.com/dp/B0FLDP8Y5W"],
     ["another short link", "https://a.co/d/y"],
-    ["plain http", "http://www.amazon.com/dp/B0FLDP8Y5W"],
+    ["another Amazon service", "https://sellercentral.amazon.com/dp/B0FLDP8Y5W"],
+    ["plain http to another site", "http://evil.com/dp/B0FLDP8Y5W"],
     ["a relative address", "/d/elsewhere"],
     ["no address", null],
   ])("AC-3: a redirect to %s is not_amazon", async (_label, location) => {
@@ -87,11 +88,19 @@ describe("expandAmazonShortLink", () => {
     expect(await expandAmazonShortLink(input("https://a.co/d/x"), ON, d)).toEqual({ ok: false, reason: "not_amazon" });
   });
 
-  it("accepts amazon.com itself and its subdomains", async () => {
-    for (const location of ["https://amazon.com/dp/B0FLDP8Y5W", "https://smile.amazon.com/dp/B0FLDP8Y5W"]) {
+  it("accepts amazon.com, www.amazon.com and smile.amazon.com", async () => {
+    for (const location of ["https://amazon.com/dp/B0FLDP8Y5W", "https://www.amazon.com/dp/B0FLDP8Y5W", "https://smile.amazon.com/dp/B0FLDP8Y5W"]) {
       const { d } = deps(async () => redirect(location).response);
       expect(await expandAmazonShortLink(input("https://a.co/d/x"), ON, d)).toEqual({ ok: true, url: location });
     }
+  });
+
+  it("upgrades an http amazon.com answer to https, in case amzn.to (run by Bitly) answers with http", async () => {
+    const { d } = deps(async () => redirect("http://www.amazon.com/dp/B0FLDP8Y5W?tag=x").response);
+    expect(await expandAmazonShortLink(input("https://amzn.to/abc"), ON, d)).toEqual({
+      ok: true,
+      url: "https://www.amazon.com/dp/B0FLDP8Y5W?tag=x",
+    });
   });
 
   it("AC-3: gives up with timeout when Amazon doesn't answer in time", async () => {
@@ -115,6 +124,14 @@ describe("expandAmazonShortLink", () => {
     expect(await expandAmazonShortLink(input("https://a.co/d/x"), ON, d)).toEqual({ ok: false, reason: "network" });
   });
 
+  it("AC-6: names which short-link host it was, so amzn.to and a.co can be told apart", async () => {
+    for (const [url, host] of [["https://a.co/d/x", "a.co"], ["https://AMZN.TO/x", "amzn.to"], ["https://evil.com/x", "other"]] as const) {
+      const { d, log } = deps(async () => redirect(FULL).response);
+      await expandAmazonShortLink(input(url), ON, d);
+      expect(log.mock.calls[0][1].host).toBe(host);
+    }
+  });
+
   it("AC-6: logs one event with the outcome and ids only, never the link", async () => {
     for (const [url, answer] of [
       ["https://a.co/d/x", redirect(FULL).response],
@@ -126,7 +143,8 @@ describe("expandAmazonShortLink", () => {
       expect(log).toHaveBeenCalledTimes(1);
       const [event, fields] = log.mock.calls[0];
       expect(event).toBe("lists.short_link_expanded");
-      expect(Object.keys(fields).sort()).toEqual(["ms", "outcome", "user_id"]);
+      expect(Object.keys(fields).sort()).toEqual(["host", "ms", "outcome", "user_id"]);
+      expect(["a.co", "amzn.to", "other"]).toContain(fields.host);
       expect(JSON.stringify(fields)).not.toMatch(/a\.co\/|amazon\.com|evil\.com|B0FLDP8Y5W/);
     }
   });

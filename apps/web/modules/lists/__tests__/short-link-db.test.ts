@@ -101,6 +101,16 @@ describe.skipIf(!dbUp)("expanding Amazon short links on local Supabase", () => {
     }
   });
 
+  it("AC-6: a settings read that fails for another reason is logged as settings_error", async () => {
+    current = await signedInClient();
+    const broken = Object.create(current) as SupabaseClient;
+    broken.schema = (() => ({ rpc: async () => ({ data: null, error: { message: "connection refused" } }) })) as never;
+    current = broken;
+    expect(await expandShortLink("https://a.co/d/x")).toEqual({ ok: false, reason: "settings_error" });
+    expect(amazonCalls).toBe(0);
+    expect(events.find((e) => e.event === "lists.short_link_expanded")).toMatchObject({ outcome: "settings_error" });
+  });
+
   it("AC-5, AC-6: a missing setting row (code deployed before its migration) makes no request and logs settings_missing", async () => {
     current = await signedInClient();
     const row = await setting("amazon_short_link_timeout_ms");

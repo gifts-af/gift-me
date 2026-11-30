@@ -4,7 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { appSettingInt } from "@/lib/app-settings";
 import { errorFields, logEvent } from "@/lib/log";
 import { createClient } from "@/lib/supabase/server";
-import { expandAmazonShortLink, type ShortLinkResult } from "@/modules/lists/lib/short-link";
+import { expandAmazonShortLink, shortHost, type ShortLinkResult } from "@/modules/lists/lib/short-link";
 
 const MAX_URL_LENGTH = 2048;
 
@@ -18,7 +18,8 @@ const MAX_URL_LENGTH = 2048;
  */
 export async function expandShortLink(
   url: unknown,
-): Promise<ShortLinkResult | { ok: false; reason: "signed_out" | "settings_missing" }> {
+): Promise<ShortLinkResult | { ok: false; reason: "signed_out" | "settings_missing" | "settings_error" }> {
+  // Not logged: anything but a short string never came from Paste a link.
   if (typeof url !== "string" || url.length > MAX_URL_LENGTH) return { ok: false, reason: "bad_url" };
 
   const supabase = await createClient();
@@ -35,9 +36,12 @@ export async function expandShortLink(
     ]);
   } catch (error) {
     unstable_rethrow(error);
-    // A missing row (code deployed before its migration) acts as switched off.
-    logEvent("lists.short_link_expanded", { user_id: userId, outcome: "settings_missing", ...errorFields(error) });
-    return { ok: false, reason: "settings_missing" };
+    // Either way it acts as switched off. A missing row means the code
+    // deployed before its migration; anything else is the database failing.
+    const missing = error instanceof Error && error.message.endsWith(" is missing.");
+    const outcome = missing ? "settings_missing" : "settings_error";
+    logEvent("lists.short_link_expanded", { ...errorFields(error), user_id: userId, host: shortHost(url), outcome });
+    return { ok: false, reason: outcome };
   }
 
   return expandAmazonShortLink(

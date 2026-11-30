@@ -22,7 +22,7 @@
 | AC-4 | Any host other than `a.co` and `amzn.to` | The server action is called with it directly (by POST) | It is refused with no request made. |
 | AC-5 | `amazon_short_link_enabled` = 0, or the setting rows are missing | They paste a short link | Today's message, no request made. |
 | AC-6 | A signed-in person's expansion, from the settings read on | It runs | One event, `lists.short_link_expanded`, with `user_id`, `outcome` (`ok`, `off`, `bad_url`, `not_redirect`, `not_amazon`, `timeout`, `network`, or `settings_missing`) and `ms`, and nothing else: never the short link or the address. A signed-out call logs nothing. |
-| AC-7 | Production | Jim pastes a real `a.co` link on giftsaf.com | The right product is added. |
+| AC-7 | Production | A real `a.co` link, and a real `amzn.to` link, are pasted on giftsaf.com | The right product is added for each. |
 | AC-8 | A guest (no account) | They paste a short link | Today's message, as now: the action is signed-in only, like the other lookups. |
 
 ### Out of scope
@@ -122,6 +122,7 @@ Component tests in the `add-gift-panel` tests (the action is faked here, with th
 - [x] Every task traces back to a story or criterion.
 - [x] No open questions are left.
 - [x] Adversarial review of spec and plan, run together because the change is small: 2 blockers and 4 should-fix items, all taken (2026-11-30). The owner decision (US only) follows the PRD's US-only rule.
+- [x] PR review (#242): no blockers. Changes taken: an event `host` field, `settings_error` kept apart from `settings_missing`, only amazon.com/www/smile accepted with http upgraded to https, and an `amzn.to` paste added to the live check.
 
 ## Review focus
 

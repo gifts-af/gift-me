@@ -1259,7 +1259,7 @@ Many `over_limit` from one `user_id` means someone is pasting a lot; `over_limit
 
 Spec and plan: [design/plans/ALL-199-amazon-short-links.md](plans/ALL-199-amazon-short-links.md). Design T108.
 
-When a signed-in person pastes a US Amazon short link (`a.co/…` or `amzn.to/…`, what the Amazon app's Share button gives) on My list, the server action `expandShortLink` asks that host once, without following the redirect, and reads only the `Location` header (T108). If that is an `https` `amazon.com` address, Paste a link carries on as if the full address had been pasted, including the Zinc lookup above. Anything else (another host, `amzn.eu`, `amzn.asia`, a timeout, no redirect) leaves the person with the same "Short links like a.co and amzn.to can't be followed…" message as before. Guests always get that message.
+When a signed-in person pastes a US Amazon short link (`a.co/…` or `amzn.to/…`, what the Amazon app's Share button gives) on My list, the server action `expandShortLink` asks that host once, without following the redirect, and reads only the `Location` header (T108). If that is an `amazon.com`, `www.amazon.com` or `smile.amazon.com` address (upgraded to `https`), Paste a link carries on as if the full address had been pasted, including the Zinc lookup above. Anything else (another host, `amzn.eu`, `amzn.asia`, a timeout, no redirect) leaves the person with the same "Short links like a.co and amzn.to can't be followed…" message as before. Guests always get that message.
 
 **Turning it off (E7):** set `amazon_short_link_enabled` to `0` (SQL editor as allensforever711, no deploy). Short links then get the message, with no request made.
 
@@ -1268,7 +1268,7 @@ When a signed-in person pastes a US Amazon short link (`a.co/…` or `amzn.to/�
 | `amazon_short_link_enabled` | 1 | 1 on, 0 off |
 | `amazon_short_link_timeout_ms` | 3000 | How long the server waits for Amazon's redirect before giving up |
 
-**Seeing it work on production (E9):** event `lists.short_link_expanded`, with `user_id`, `outcome` (`ok`, `off`, `bad_url`, `not_redirect`, `not_amazon`, `timeout`, `network`, `settings_missing`) and `ms`. It never carries the link. A run of `not_redirect` or `not_amazon` means Amazon changed how short links answer.
+**Seeing it work on production (E9):** event `lists.short_link_expanded`, with `user_id`, `host` (`a.co`, `amzn.to` or `other`), `outcome` (`ok`, `off`, `bad_url`, `not_redirect`, `not_amazon`, `timeout`, `network`, `settings_missing` for a missing setting row, `settings_error` for a failed settings read) and `ms`. It never carries the link. A run of `not_redirect` or `not_amazon` for one `host` means that host changed how its short links answer. No automated test sees Amazon's real answer (we fake what we don't own, E5), so that event and the live check are how we'd notice.
 
 ## Inbound notes (ALL-31)
 
