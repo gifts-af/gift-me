@@ -751,7 +751,7 @@ Step 1 of the launch (planning 66): the owner's account alone moves to card, the
 **What gates it (and what doesn't).** Taking money needs us off **Vercel Hobby**, which is for non-commercial use only. **Done 2026-11-28:** the GiftsAF team is on Vercel Pro. **Making the repo private (ALL-75) does not gate it.** Nothing secret is in the repo; ALL-75 ties the two together only because a private org repo can't deploy on Hobby. The repo stays public as a showcase until the public launch (owner). Also needed first: the owner's live Stripe account (done, sole proprietorship in the owner's name) and a support inbox that receives mail (Public details, step 4).
 
 **Owner's calls for step 1 (2026-11-29):**
-- **Support email** on Stripe is `allensforever711@gmail.com`: `giftsaf.com` has no MX record, so no giftsaf.com address receives mail yet.
+- **Support email** on Stripe is `support@giftsaf.com` (2026-11-30). Mail to giftsaf.com addresses goes through ImprovMX (free plan, root MX); see Mail on giftsaf.com.
 - **No terms link** on Stripe: there's no terms page yet. Privacy is linked.
 - **The US-only Radar rule is off** (planning 67): it needs paid Radar (the account is on Radar Lite), and the owner wants it only once card fraud is a real problem.
 - **The Zinc wallet stays funded, with auto top-up on** (owner, 2026-11-29, ALL-193 decision 4): below $50 it adds $100, at most $500 a day. Every live Zinc Data API lookup costs 1¢ from it, so idea runs need it. Trade-off accepted: an order sent without a card would spend wallet money instead of failing, up to that daily maximum. Card orders always carry the card payment.
@@ -1279,7 +1279,7 @@ Users email a note to `notes@in.giftsaf.com` and it is filed on the right person
 **Setup**
 1. Resend dashboard > Webhooks > add endpoint `https://giftsaf.com/api/inbound/resend`, event `email.received`. The free plan has one webhook endpoint.
 2. Copy the endpoint's signing secret into Vercel as `RESEND_WEBHOOK_SECRET` (Production).
-3. Set `INBOUND_NOTES_ADDRESS=notes@in.giftsaf.com` in all environments.
+3. Set `INBOUND_NOTES_ADDRESS=notes@giftsaf.com` in all environments. ImprovMX forwards `notes@giftsaf.com` to `notes@in.giftsaf.com`, where Resend receives it; DMARC still passes (tested 2026-11-30). Mail sent straight to `notes@in.giftsaf.com` works too.
 4. `RESEND_API_KEY` must be full access (reading received mail needs it).
 
 **Settings** (`concierge.app_settings`)
@@ -1461,3 +1461,12 @@ You need the Supabase CLI signed in as allensforever711 (`pnpm supabase login`, 
 - [Go-to-market plan](https://claude.ai/artifact/XXghrwZVuTndZNBvnyhkxg): how scan-to-gift brings people in, gift lists keep them, and Gift Concierge earns. Use cases, handoffs between products, and launch phases.
 - [Linear project: Gift Concierge MVP](https://linear.app/allens-forever/project/gift-concierge-mvp-d065ee52b117) (tickets labeled Wave 1–6)
 - [Pitch deck](https://claude.ai/artifact/9aUauzPty1VKRSKgrZhmHT) (Claude artifact; ask the owner for access)
+
+## Mail on giftsaf.com
+
+Set up 2026-11-30. Separate from the app's own mail: Resend sends from giftsaf.com (bounces via `send.giftsaf.com`) and receives notes on `in.giftsaf.com`.
+
+- **Receiving:** ImprovMX (free plan, owner's account) is the root MX (`mx1`/`mx2.improvmx.com`; SPF `v=spf1 include:spf.improvmx.com ~all` on the root). Aliases: `hello@` and `support@` forward to the owner's Gmail, `notes@` forwards to `notes@in.giftsaf.com`, and a catch-all `*` forwards to the owner's Gmail. Delivery log: ImprovMX > giftsaf.com > Logs.
+- **Sending:** Gmail "Send mail as" through `smtp.resend.com:465`, user `resend`, with a Resend sending-only key for giftsaf.com (held in Gmail only). This counts against the same Resend quota as the app's mail.
+- **Keep the domain's reputation clean:** personal one-to-one mail only. Any bulk or marketing mail goes from its own subdomain, so complaints can't push round and order emails into spam.
+- **Stripe support email:** `support@giftsaf.com`.
