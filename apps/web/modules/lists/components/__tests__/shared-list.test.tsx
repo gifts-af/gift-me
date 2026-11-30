@@ -7,7 +7,7 @@ import { ListBuySlotContext, type ListBuySlot } from "@/lib/list-buy-slot";
 const router = { refresh: vi.fn(), replace: vi.fn(), push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/modules/lists/actions/claims", () => ({ claimGift: vi.fn(), unclaimGift: vi.fn() }));
-const { claimGift } = await import("@/modules/lists/actions/claims");
+const { claimGift, unclaimGift } = await import("@/modules/lists/actions/claims");
 const { default: SharedList } = await import("../shared-list");
 
 beforeAll(() => {
@@ -481,5 +481,79 @@ describe("Buy and Ordered (ALL-196)", () => {
     expect(screen.getByText("Buy this for Jennifer?")).toBeVisible();
     expect(screen.getByText("nav")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Claim Kettle" })).toBeNull();
+  });
+
+  describe("favorites and sorting (ALL-190)", () => {
+    const member = { signedIn: true, name: "Pat" };
+    const priced = (id: string, name: string, priceCents: number, favorite = false, claim: GiftClaim | null = null) => ({
+      ...item(id, name, claim),
+      priceCents,
+      favorite,
+    });
+    // In the list's own order: Kettle $20, Socks $5 ★, Lamp $20, Drone $50 ★ claimed by Sam, Mug $1.
+    const gifts = () => [
+      priced("a", "Kettle", 2000),
+      priced("b", "Socks", 500, true),
+      priced("c", "Lamp", 2000),
+      priced("d", "Drone", 5000, true, { name: "Sam", mine: false }),
+      priced("e", "Mug", 100),
+    ];
+    const listFor = (viewer = member, isOwner = false, items = gifts()): SharedListData => ({
+      title: "t",
+      ...unnamed,
+      isOwner,
+      viewer,
+      items,
+    });
+    const names = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    const sortBy = (label: string) => userEvent.selectOptions(screen.getByLabelText("Sort"), label);
+
+    it("AC-6, AC-8, AC-11: starts on Default, favorites first, claimed last, signed in or out", () => {
+      for (const viewer of [guest, member]) {
+        const view = render(<SharedList token="t" list={listFor(viewer)} />);
+        expect(screen.getByLabelText("Sort")).toHaveValue("default");
+        expect(names()).toEqual(["Socks", "Kettle", "Lamp", "Mug", "Drone"]);
+        expect(screen.getAllByRole("img", { name: "Favorite" })).toHaveLength(2);
+        expect(screen.queryByRole("button", { name: /favorite/i })).not.toBeInTheDocument();
+        view.unmount();
+      }
+    });
+
+    it("AC-7, AC-8: sorts by price both ways, claimed gifts still last", async () => {
+      render(<SharedList token="t" list={listFor()} />);
+      await sortBy("Price: low to high");
+      expect(names()).toEqual(["Mug", "Socks", "Kettle", "Lamp", "Drone"]);
+      await sortBy("Price: high to low");
+      expect(names()).toEqual(["Kettle", "Lamp", "Socks", "Mug", "Drone"]);
+      await sortBy("Default");
+      expect(names()).toEqual(["Socks", "Kettle", "Lamp", "Mug", "Drone"]);
+    });
+
+    it("AC-8: a gift just bought, before its claim arrives, sits with the claimed gifts", () => {
+      render(<SharedList token="t" list={listFor()} ordered={["a"]} />);
+      expect(names()).toEqual(["Socks", "Lamp", "Mug", "Drone", "Kettle"]);
+    });
+
+    it("AC-10: the owner's order is the same whatever is claimed", () => {
+      const unclaimed = gifts().map((g) => ({ ...g, claim: null }));
+      const view = render(<SharedList token="t" list={listFor(member, true, unclaimed)} />);
+      const before = names();
+      view.unmount();
+      render(<SharedList token="t" list={listFor(member, true, gifts())} />);
+      expect(names()).toEqual(before);
+      expect(before).toEqual(["Socks", "Drone", "Kettle", "Lamp", "Mug"]);
+    });
+
+    it("AC-9: claiming moves a gift to the claimed group, and un-claiming brings it back and says so", async () => {
+      vi.mocked(claimGift).mockResolvedValue({ ok: true, claim: { name: "Pat", mine: true } });
+      vi.mocked(unclaimGift).mockResolvedValue({ ok: true });
+      render(<SharedList token="t" list={listFor()} />);
+      await userEvent.click(screen.getByRole("button", { name: "Claim Kettle" }));
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Claim gift" }));
+      await vi.waitFor(() => expect(names()).toEqual(["Socks", "Lamp", "Mug", "Drone", "Kettle"]));
+      await userEvent.click(screen.getByRole("button", { name: "Unclaim Kettle" }));
+      await vi.waitFor(() => expect(names()).toEqual(["Socks", "Kettle", "Lamp", "Mug", "Drone"]));
+      expect(screen.getByText("You unclaimed Kettle. It's back with the unclaimed gifts.")).toBeInTheDocument();
+    });
   });
 });
