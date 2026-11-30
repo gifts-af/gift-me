@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { saveMyAddressAction, setSharingAction } from "@/app/settings/address-actions";
 import { saveDisplayName } from "@/app/settings/actions";
@@ -10,10 +11,23 @@ import { getSharing, type Sharing } from "@/lib/account-address";
 import { birthdaySharingOn, getMyBirthday, type MyBirthday } from "@/lib/account-birthday";
 import { getMySizes, sizesSharingOn, type MySizes } from "@/lib/account-sizes";
 import { appSettingInt } from "@/lib/app-settings";
+import { errorFields, logEvent } from "@/lib/log";
 import type { SizeKind } from "@/lib/size-kinds";
 import { createClient } from "@/lib/supabase/server";
 import { saveOneSizeAction } from "@/app/settings/sizes-actions";
 import { GiftApp, GiftAppSkeleton, getMyList } from "@/modules/lists";
+
+// The favorites limit (list_max_favorites). A failed read hides the stars
+// rather than the list.
+async function maxFavorites(): Promise<number | null> {
+  try {
+    return await appSettingInt("list_max_favorites");
+  } catch (error) {
+    unstable_rethrow(error);
+    logEvent("lists.favorites_setting_failed", errorFields(error));
+    return null;
+  }
+}
 
 // Reads the session cookie, so it has to render inside <Suspense> under
 // cacheComponents. Works signed in or out; a guest's list isn't saved.
@@ -23,7 +37,7 @@ async function ListLoader() {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
-  const [sharing, birthday, birthdayOn, profile, sizes, sizesOn] = await Promise.all([
+  const [sharing, birthday, birthdayOn, profile, sizes, sizesOn, favoritesLimit] = await Promise.all([
     userId ? getSharing(supabase, userId) : Promise.resolve<Sharing>({ kind: "unavailable" }),
     userId ? getMyBirthday(supabase, userId) : Promise.resolve<MyBirthday>({ kind: "unavailable" }),
     userId ? birthdaySharingOn(appSettingInt) : false,
@@ -31,6 +45,7 @@ async function ListLoader() {
     supabase.from("profiles").select("display_name").maybeSingle(),
     userId ? getMySizes(supabase, userId) : Promise.resolve<MySizes>({ status: "unavailable" }),
     userId ? sizesSharingOn(appSettingInt) : false,
+    userId ? maxFavorites() : null,
   ]);
   // Sizes not saved yet, which adding a gift may ask for. Unread sizes ask for none.
   const missingSizes =
@@ -46,6 +61,7 @@ async function ListLoader() {
       needsName={needsName}
       saveName={saveDisplayName}
       sizeAsk={missingSizes && userId ? { missing: missingSizes, save: saveOneSizeAction, userId } : null}
+      maxFavorites={favoritesLimit}
       shareHint={birthdayOn && birthday.kind === "none" ? <BirthdayHint /> : null}
       footer={<ShareAddressSwitch sharing={sharing} saveAction={saveMyAddressAction} setSharingAction={setSharingAction} />}
     />

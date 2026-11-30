@@ -1,4 +1,4 @@
-import { Pencil, X } from "lucide-react";
+import { Pencil, Star, X } from "lucide-react";
 import { useState, type ReactNode, type SyntheticEvent } from "react";
 import type { Gift } from "@/modules/lists/lib/lists";
 import { storeName } from "@/modules/lists/lib/product-link";
@@ -16,10 +16,24 @@ export type GiftCardProps<G extends Gift = Gift> = {
   onView?: (gift: G) => void;
   // My list only: tapping anywhere on the card opens the gift for editing.
   onEdit?: (gift: G) => void;
+  // My list only: the star toggles the gift as a favorite. Without it, a
+  // favorite shows a plain star, as on a shared list.
+  onFavorite?: (gift: G) => void;
+  // At the favorites limit: an unstarred gift can't be starred, but a
+  // favorite can always be un-starred.
+  favoriteDisabled?: boolean;
   actions?: ReactNode;
 };
 
-export default function GiftCard<G extends Gift>({ gift, onRemove, onView, onEdit, actions }: GiftCardProps<G>) {
+export default function GiftCard<G extends Gift>({
+  gift,
+  onRemove,
+  onView,
+  onEdit,
+  onFavorite,
+  favoriteDisabled = false,
+  actions,
+}: GiftCardProps<G>) {
   // Never reassign img.src inside onError: if the fallback also fails the
   // handler re-fires on the new src and loops. Track a flag instead.
   const [imageFailed, setImageFailed] = useState(false);
@@ -34,7 +48,10 @@ export default function GiftCard<G extends Gift>({ gift, onRemove, onView, onEdi
   }
 
   return (
-    <article className="relative flex h-full min-w-0 flex-col gap-1 rounded-lg border bg-card px-2 pb-3 pt-2">
+    <article
+      className={`relative flex h-full min-w-0 flex-col gap-1 rounded-lg border px-2 pb-3 pt-2 ${gift.favorite ? "bg-favorite" : "bg-card"}`}
+      data-favorite={gift.favorite || undefined}
+    >
       <div className="mb-1 grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-md bg-muted">
         {showImage ? (
           // Decorative: the name is visible text directly below, and alt={name}
@@ -94,6 +111,30 @@ export default function GiftCard<G extends Gift>({ gift, onRemove, onView, onEdi
         </button>
       )}
 
+      {/* Top left, opposite Remove, and above the Edit button's whole-card cover. */}
+      {onFavorite ? (
+        <button
+          type="button"
+          className="absolute left-1 top-1 z-10 grid size-11 place-items-center rounded-full bg-background/90 hover:bg-muted disabled:opacity-40 disabled:hover:bg-background/90"
+          onClick={() => onFavorite(gift)}
+          disabled={favoriteDisabled && !gift.favorite}
+          aria-pressed={gift.favorite}
+          aria-label={gift.favorite ? `Remove ${gift.name} from favorites` : `Mark ${gift.name} as a favorite`}
+        >
+          <FavoriteStar on={gift.favorite} />
+        </button>
+      ) : (
+        gift.favorite && (
+          <span
+            role="img"
+            aria-label="Favorite"
+            className="absolute left-1 top-1 grid size-11 place-items-center rounded-full bg-background/90"
+          >
+            <FavoriteStar on />
+          </span>
+        )
+      )}
+
       {/* Absent on a shared list, which is read-only. */}
       {onRemove && (
         <button
@@ -107,4 +148,10 @@ export default function GiftCard<G extends Gift>({ gift, onRemove, onView, onEdi
       )}
     </article>
   );
+}
+
+// Filled yellow with a dark outline when on, so it reads on any photo and in
+// both themes; an outline only when off.
+function FavoriteStar({ on }: { on: boolean }) {
+  return <Star className={`size-4 text-foreground ${on ? "fill-sticker" : ""}`} aria-hidden="true" />;
 }

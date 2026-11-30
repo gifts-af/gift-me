@@ -72,7 +72,12 @@ Light is the default for the mock-ups; the app follows the phone's light or dark
 | `--warning` on `--background` | 5.0 | 11.8 |
 | `--success` on `--success-soft` | 4.9 | 8.5 |
 | `--warning` on `--warning-soft` | 4.9 | 9.8 |
+| `--card-foreground` on `--favorite` | 16.9 | 14.5 |
+| `--muted-foreground` on `--favorite` | 4.6 | 5.9 |
+| `--primary` on `--favorite` | 5.3 | 8.1 |
+| `--success` on `--favorite` | 4.8 | 8.7 |
 
+- **A favorite gift's card** uses `--favorite` (`hsl(48 100% 95%)` light, `hsl(45 45% 12%)` dark) instead of `--card`: a faint yellow tint, with a filled `--sticker` star outlined in `--foreground` (planning decision 69, ALL-190).
 - **Grey text never sits on the grey fill.** `--muted-foreground` on `--muted` is 4.4:1 in light, just under AA, so text on `--muted` (banners, image placeholders) uses `--foreground`. Icons there may stay grey (3:1 is enough for icons).
 
 ### Type

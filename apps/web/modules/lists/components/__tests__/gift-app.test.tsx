@@ -439,6 +439,62 @@ describe("GiftApp", () => {
     });
   });
 
+  describe("favorites", () => {
+    const four: MyList = {
+      ...member,
+      items: [gift("a", "Kettle"), gift("b", "Novel"), gift("c", "Lamp"), gift("d", "Scarf"), gift("e", "Mug")],
+    };
+    const names = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    const star = (name: string) => user.click(screen.getByRole("button", { name: `Mark ${name} as a favorite` }));
+
+    it("AC-2: starring a gift saves it as a favorite and doesn't move it", async () => {
+      render(<GiftApp initial={four} maxFavorites={3} />);
+      await star("Lamp");
+      expect(names()).toEqual(["Kettle", "Novel", "Lamp", "Scarf", "Mug"]);
+      const sent = vi.mocked(saveList).mock.calls.at(-1)![0].items;
+      expect(sent.map((g) => g.favorite)).toEqual([false, false, true, false, false]);
+      expect(screen.getByRole("button", { name: "Remove Lamp from favorites" })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("AC-3: un-starring clears it, still in place", async () => {
+      render(<GiftApp initial={four} maxFavorites={3} />);
+      await star("Lamp");
+      await user.click(screen.getByRole("button", { name: "Remove Lamp from favorites" }));
+      expect(names()).toEqual(["Kettle", "Novel", "Lamp", "Scarf", "Mug"]);
+      expect(vi.mocked(saveList).mock.calls.at(-1)![0].items.every((g) => !g.favorite)).toBe(true);
+    });
+
+    it("AC-4: at the limit the other stars are disabled with a note, and un-starring one enables them", async () => {
+      render(<GiftApp initial={four} maxFavorites={3} />);
+      expect(screen.queryByText("You can star up to 3.")).not.toBeInTheDocument();
+      await star("Kettle");
+      await star("Novel");
+      await star("Lamp");
+      expect(screen.getByText("You can star up to 3.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Mark Scarf as a favorite" })).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Remove Novel from favorites" }));
+      expect(screen.getByRole("button", { name: "Mark Scarf as a favorite" })).toBeEnabled();
+      expect(screen.queryByText("You can star up to 3.")).not.toBeInTheDocument();
+    });
+
+    it("shows every favorite when a list already holds more than the limit, and still saves", async () => {
+      const over: MyList = { ...four, items: four.items.map((g, i) => ({ ...g, favorite: i < 4 })) };
+      render(<GiftApp initial={over} maxFavorites={3} />);
+      expect(screen.getAllByRole("button", { name: /from favorites/ })).toHaveLength(4);
+      expect(screen.getByRole("button", { name: "Mark Mug as a favorite" })).toBeDisabled();
+      await addByHand("Socks");
+      expect(sentNames().at(-1)).toContain("Socks");
+    });
+
+    it("shows no star to a guest, or when no limit is given", () => {
+      const { unmount } = render(<GiftApp initial={null} />);
+      expect(screen.queryByRole("button", { name: /favorite/ })).not.toBeInTheDocument();
+      unmount();
+      render(<GiftApp initial={four} />);
+      expect(screen.queryByRole("button", { name: /favorite/ })).not.toBeInTheDocument();
+    });
+  });
+
   describe("saving as you go (ALL-127)", () => {
     it("saves an add straight away, with the list's version, and says Saved", async () => {
       render(<GiftApp initial={member} />);
