@@ -13,6 +13,7 @@ const baseGift: Gift = {
   source: "amazon-fixture",
   addedAt: 0,
   note: null,
+  favorite: false,
 };
 
 // jsdom never fetches the image, so naturalWidth is always 0 by default.

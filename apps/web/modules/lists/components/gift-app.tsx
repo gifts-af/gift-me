@@ -312,7 +312,7 @@ export default function GiftApp({
 
   function addGift(draft: NewGift) {
     setNotice("");
-    saver.add({ ...draft, id: newId(), addedAt: Date.now(), note: null });
+    saver.add({ ...draft, id: newId(), addedAt: Date.now(), note: null, favorite: false });
     if (!sizeAsk) return;
     const dismissed = dismissedSizes(sizeAsk.userId);
     const kind = sizeKindsFor(draft.name).find((k) => k !== "color" && missingSizes.has(k) && !dismissed.has(k));

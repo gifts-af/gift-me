@@ -106,6 +106,8 @@ export function toRow(input: Partial<Gift>) {
     added_at: addedAt,
     // Always sent, null to clear: a save without the key keeps the note as it was.
     note: cleanNote(input.note),
+    // Always sent: a save without the key keeps each gift's favorite as it was (T107).
+    favorite: input.favorite === true,
   };
 }
 

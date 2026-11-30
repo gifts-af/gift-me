@@ -24,6 +24,7 @@ const item = (id: string, name: string, claim: GiftClaim | null = null): SharedG
   source: "manual",
   addedAt: 0,
   note: null,
+  favorite: false,
   claim,
 });
 

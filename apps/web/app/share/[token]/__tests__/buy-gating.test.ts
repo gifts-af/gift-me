@@ -17,6 +17,7 @@ const gift = (id: string, o: { url?: string | null; claim?: { name: string; mine
   source: "manual",
   addedAt: 0,
   note: null,
+  favorite: false,
   claim: o.claim ?? null,
 });
 

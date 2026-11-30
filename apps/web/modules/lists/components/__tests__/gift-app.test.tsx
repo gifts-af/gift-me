@@ -28,6 +28,7 @@ const gift = (id: string, name: string): Gift => ({
   source: "manual",
   addedAt: 0,
   note: null,
+  favorite: false,
 });
 
 const member: MyList = {
