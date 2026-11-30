@@ -161,6 +161,7 @@ One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 - A Vercel log drain to keep app events longer than runtime-log retention; wait until real card orders are flowing (owner, 2026-11-29).
 - **Fewer AI candidates when only a few slots are open (ALL-194 review, 2026-11-29):** with the list cap, a long-list round brainstorms 8 candidates (up to 16 Zinc lookups) to fill 2 slots; asking for fewer when fewer slots are open would cut that cost.
 - **Keep a copy of a reused list photo (ALL-195 review, 2026-11-29):** an idea that reuses a list gift's bucket photo loses it when the list owner later removes the gift (cleanup deletes the file); copying the file for ideas would keep it on orders, saved gifts and reactions.
+- **New gifts on a list shared with you (owner, 2026-11-30):** tell a buyer when someone whose list they've linked (`lists.person_links`) adds a gift. Send at most one email a day per buyer, covering every list that changed, so a burst of adds doesn't flood their inbox. Let them turn it off for each list, and say whose list it is and what was added. Brings people back before the holidays; pairs with friends' lists (ALL-180).
 
 ## A common thread
 
