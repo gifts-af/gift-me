@@ -34,6 +34,7 @@ const gift = (id: string, name: string, claim: SharedGift["claim"] = null): Shar
   source: "manual",
   addedAt: 0,
   note: null,
+  favorite: false,
   claim,
 });
 const LIST: SharedListData = {

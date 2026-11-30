@@ -24,8 +24,8 @@ type Announcement = { text: string; tone: "done" | "hold" };
 type FoundLookup = Exclude<Lookup, { status: "error" }>;
 
 /** What a confirmed gift hands up: a Gift before it gets an id and a date. */
-// A new gift has no note yet; one is added by editing it.
-export type NewGift = Omit<Gift, "id" | "addedAt" | "note">;
+// A new gift has no note yet and isn't a favorite; both are set on My list afterwards.
+export type NewGift = Omit<Gift, "id" | "addedAt" | "note" | "favorite">;
 
 export type AddGiftPanelProps = {
   onAdd: (gift: NewGift) => void;

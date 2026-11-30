@@ -111,6 +111,23 @@ describe.skipIf(!dbUp)("saving My list with its version", () => {
     expect(cleared.items[0].note).toBeNull();
   });
 
+  it("saves a gift's favorite, reads it back, and un-stars it", async () => {
+    const me = await signedInClient();
+    current = me.db;
+    const first = await saveList({ listId: null, version: null, items: [{ ...gift("Socks"), favorite: true }] });
+    if (!first.ok) throw new Error("first save failed");
+    expect(first.items[0].favorite).toBe(true);
+    expect((await getMyList())?.items[0].favorite).toBe(true);
+
+    const unstarred = await saveList({
+      listId: first.listId,
+      version: first.version,
+      items: [{ ...first.items[0], favorite: false }],
+    });
+    if (!unstarred.ok) throw new Error("second save failed");
+    expect(unstarred.items[0].favorite).toBe(false);
+  });
+
   it("refuses a stale save with the latest gifts and version, and logs it by id", async () => {
     const me = await signedInClient();
     current = me.db;

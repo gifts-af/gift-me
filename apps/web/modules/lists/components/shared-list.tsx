@@ -15,6 +15,8 @@ import { DEFAULT_LIST_TITLE } from "@/modules/lists/lib/list-title";
 import type { GiftClaim, SharedGift, SharedList as SharedListData } from "@/modules/lists/lib/lists";
 import AddToMineDialog, { addToMineExplained, rememberAddToMineExplained } from "./add-to-mine-dialog";
 import ClaimDialog from "./claim-dialog";
+import { NativeSelect } from "@/components/ui/native-select";
+import { LIST_SORTS, sortForViewer, type ListSort } from "@/modules/lists/lib/sort";
 import GiftList from "./gift-list";
 import GiftSummary from "./gift-summary";
 import { Banner } from "./ui";
@@ -164,7 +166,29 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
   const heading = list.isOwner ? list.title : name ? `${possessive(name)} list` : "Their list";
   const showTitle = !list.isOwner && list.title !== DEFAULT_LIST_TITLE;
 
+  // A friend's order (planning decision 69): unclaimed first, then by the
+  // chosen sort. The owner never sees claims (39), so nothing they see moves
+  // when a gift is claimed. Starts on Default every visit.
+  const [sort, setSort] = useState<ListSort>("default");
+  const shownItems = sortForViewer(
+    items,
+    sort,
+    list.isOwner ? () => false : (gift) => gift.claim !== null || ordered.includes(gift.id),
+  );
+
+  // A claim moves its gift to the other group, taking the button that had
+  // focus with it. Once no dialog is open, focus that gift's first button
+  // (Claim, or Unclaim) where it now is, so the keyboard doesn't fall back to
+  // the top of the page.
+  const [focusGiftId, setFocusGiftId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusGiftId || claiming) return;
+    document.getElementById(`gift-${focusGiftId}`)?.querySelector("button")?.focus();
+    setFocusGiftId(null);
+  }, [focusGiftId, claiming]);
+
   function setClaim(itemId: string, claim: GiftClaim | null) {
+    setFocusGiftId(itemId);
     setItems((prev) => prev.map((gift) => (gift.id === itemId ? { ...gift, claim } : gift)));
   }
 
@@ -198,7 +222,8 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
       return;
     }
     setClaim(gift.id, null);
-    setAnnouncement(`You unclaimed ${gift.name}.`);
+    // The gift moves up to the unclaimed ones, out from under the button.
+    setAnnouncement(`You unclaimed ${gift.name}. It's back with the unclaimed gifts.`);
   }
 
   // Quieter than Claim on purpose: Claim is what this page is for, adding to your own list is a side door.
@@ -380,9 +405,25 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
           )}
           {/* No onRemove: shared lists are read-only. Only unclaimed gifts ask
             "are you going to buy?"; the owner can't claim, so isn't asked. */}
+          {items.length > 1 && (
+            <div className="flex items-center gap-2 self-end">
+              <label htmlFor="list-sort" className="text-[13px] text-muted-foreground">
+                Sort
+              </label>
+              <div className="w-52">
+                <NativeSelect id="list-sort" value={sort} onChange={(event) => setSort(event.target.value as ListSort)}>
+                  {LIST_SORTS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+            </div>
+          )}
           <section aria-labelledby="list-heading">
             <GiftList
-              gifts={items}
+              gifts={shownItems}
               emptyMessage="This list is empty."
               renderActions={renderActions}
               onView={

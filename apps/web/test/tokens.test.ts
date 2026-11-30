@@ -39,6 +39,7 @@ const expected = {
     // The home page's sticker and the logo's tag (ALL-46, ALL-48): the same yellow in both themes.
     sticker: "48 96% 53%",
     "sticker-foreground": "240 6% 10%",
+    favorite: "48 100% 95%",
   },
   dark: {
     background: "240 10% 4%",
@@ -59,6 +60,7 @@ const expected = {
     warning: "43 96% 56%",
     sticker: "48 96% 53%",
     "sticker-foreground": "240 6% 10%",
+    favorite: "45 45% 12%",
   },
 };
 
@@ -97,6 +99,11 @@ const pairs = [
   ["success", "success-soft"],
   ["warning", "warning-soft"],
   ["sticker-foreground", "sticker"],
+  // A favorite gift's card (planning decision 69): every text a card can show.
+  ["card-foreground", "favorite"],
+  ["muted-foreground", "favorite"],
+  ["primary", "favorite"],
+  ["success", "favorite"],
 ] as const;
 
 describe.each(Object.keys(themes) as (keyof typeof themes)[])("%s theme", (theme) => {

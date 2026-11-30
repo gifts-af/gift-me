@@ -162,6 +162,7 @@ type GiftAppProps = {
   needsName?: boolean;
   saveName?: SaveName | null;
   sizeAsk?: { missing: SizeKind[]; save: SaveSize; userId: string } | null;
+  maxFavorites?: number | null;
 };
 
 /**
@@ -170,6 +171,8 @@ type GiftAppProps = {
  * `needsName` (no display name yet) makes Share ask for one, saved with `saveName` (ALL-136).
  * `sizeAsk` (signed in, sizes sharing on) asks for a missing size when a gift
  * that needs one is added: `missing` is every size not saved yet.
+ * `maxFavorites` (list_max_favorites, signed in only) shows each gift's star;
+ * without it, as for a guest whose list can't be shared yet, there's none.
  * The list is built from `initial` once: a later render with new data (a
  * router refresh) doesn't replace what's on screen.
  */
@@ -180,6 +183,7 @@ export default function GiftApp({
   needsName = false,
   saveName = null,
   sizeAsk = null,
+  maxFavorites = null,
 }: GiftAppProps) {
   const isGuest = initial === null;
   const loadError = initial?.loadError ?? null;
@@ -312,7 +316,7 @@ export default function GiftApp({
 
   function addGift(draft: NewGift) {
     setNotice("");
-    saver.add({ ...draft, id: newId(), addedAt: Date.now(), note: null });
+    saver.add({ ...draft, id: newId(), addedAt: Date.now(), note: null, favorite: false });
     if (!sizeAsk) return;
     const dismissed = dismissedSizes(sizeAsk.userId);
     const kind = sizeKindsFor(draft.name).find((k) => k !== "color" && missingSizes.has(k) && !dismissed.has(k));
@@ -346,6 +350,16 @@ export default function GiftApp({
   const editing = editingId ? (gifts.find((g) => g.id === editingId) ?? null) : null;
   // Next keeps this page's state when it's left: the dialog doesn't wait for the return.
   useLayoutEffect(() => () => setEditingId(null), []);
+
+  // Favorites stay where they are on My list; only friends see them first
+  // (planning decision 69). Over the limit (two tabs), every star still shows.
+  const canStar = !isGuest && maxFavorites !== null;
+  const favoriteCount = gifts.filter((g) => g.favorite).length;
+  const atFavoriteLimit = canStar && favoriteCount >= maxFavorites;
+
+  function toggleFavorite(gift: Gift) {
+    saver.edit({ ...gift, favorite: !gift.favorite });
+  }
 
   function saveEdit(gift: Gift) {
     saver.edit(gift);
@@ -619,7 +633,14 @@ export default function GiftApp({
         )}
 
         <section aria-labelledby="list-heading" className="pt-2">
-          <GiftList gifts={gifts} onRemove={removeGift} onEdit={(gift) => setEditingId(gift.id)} />
+          {atFavoriteLimit && <p className="mb-2 text-[13px] text-muted-foreground">You can star up to {maxFavorites}.</p>}
+          <GiftList
+            gifts={gifts}
+            onRemove={removeGift}
+            onEdit={(gift) => setEditingId(gift.id)}
+            onFavorite={canStar ? toggleFavorite : undefined}
+            favoriteDisabled={atFavoriteLimit}
+          />
         </section>
         {editing && <EditGiftDialog gift={editing} onSave={saveEdit} onClose={() => setEditingId(null)} />}
 

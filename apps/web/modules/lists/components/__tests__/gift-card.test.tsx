@@ -13,6 +13,7 @@ const baseGift: Gift = {
   source: "amazon-fixture",
   addedAt: 0,
   note: null,
+  favorite: false,
 };
 
 // jsdom never fetches the image, so naturalWidth is always 0 by default.
@@ -111,5 +112,48 @@ describe("GiftCard store link (ALL-10)", () => {
       render(<GiftCard gift={baseGift} />);
       expect(screen.queryByRole("button", { name: /Edit/ })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("GiftCard favorites", () => {
+  it("AC-1, AC-2: on My list, a star toggle names the gift and says whether it's on", () => {
+    const onFavorite = vi.fn();
+    const { rerender } = render(<GiftCard gift={baseGift} onRemove={() => {}} onFavorite={onFavorite} />);
+    const star = screen.getByRole("button", { name: "Mark Sony WH-1000XM4 as a favorite" });
+    expect(star).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(star);
+    expect(onFavorite).toHaveBeenCalledWith(baseGift);
+
+    rerender(<GiftCard gift={{ ...baseGift, favorite: true }} onRemove={() => {}} onFavorite={onFavorite} />);
+    expect(screen.getByRole("button", { name: "Remove Sony WH-1000XM4 from favorites" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("AC-4: at the limit, an unstarred gift's star is disabled, but a favorite can always be un-starred", () => {
+    const { rerender } = render(<GiftCard gift={baseGift} onFavorite={() => {}} favoriteDisabled />);
+    expect(screen.getByRole("button", { name: "Mark Sony WH-1000XM4 as a favorite" })).toBeDisabled();
+    rerender(<GiftCard gift={{ ...baseGift, favorite: true }} onFavorite={() => {}} favoriteDisabled />);
+    expect(screen.getByRole("button", { name: "Remove Sony WH-1000XM4 from favorites" })).toBeEnabled();
+  });
+
+  it("AC-2, AC-3: a favorite's card is tinted; a plain one isn't", () => {
+    const { container, rerender } = render(<GiftCard gift={{ ...baseGift, favorite: true }} />);
+    const card = container.querySelector("article")!;
+    expect(card).toHaveAttribute("data-favorite", "true");
+    expect(card).toHaveClass("bg-favorite");
+    expect(card).not.toHaveClass("bg-card");
+    rerender(<GiftCard gift={baseGift} />);
+    expect(container.querySelector("article")).toHaveClass("bg-card");
+    expect(container.querySelector("article")).not.toHaveAttribute("data-favorite");
+  });
+
+  it("AC-6: read-only, a favorite shows a star that isn't a button, and a plain gift shows none", () => {
+    const { rerender } = render(<GiftCard gift={{ ...baseGift, favorite: true }} />);
+    expect(screen.getByRole("img", { name: "Favorite" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /favorite/i })).not.toBeInTheDocument();
+    rerender(<GiftCard gift={baseGift} />);
+    expect(screen.queryByRole("img", { name: "Favorite" })).not.toBeInTheDocument();
   });
 });

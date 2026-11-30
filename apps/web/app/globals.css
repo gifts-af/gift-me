@@ -29,6 +29,8 @@
     /* The home page's sticker and the logo's tag (ALL-46, ALL-48), the same in both themes. */
     --sticker: 48 96% 53%;
     --sticker-foreground: 240 6% 10%;
+    /* A favorite gift's card: a faint yellow tint (planning decision 69). */
+    --favorite: 48 100% 95%;
     --border: 240 6% 90%;
     --input: 240 6% 90%;
     --ring: 175 77% 26%;
@@ -62,6 +64,7 @@
     --warning-soft: 39 79% 9%;
     --sticker: 48 96% 53%;
     --sticker-foreground: 240 6% 10%;
+    --favorite: 45 45% 12%;
     --border: 240 4% 16%;
     --input: 240 4% 16%;
     --ring: 172 66% 50%;

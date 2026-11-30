@@ -106,6 +106,10 @@ export function toRow(input: Partial<Gift>) {
     added_at: addedAt,
     // Always sent, null to clear: a save without the key keeps the note as it was.
     note: cleanNote(input.note),
+    // Sent only when it's really true or false. A gift from a tab running
+    // code from before favorites has no field, and leaving the key out lets
+    // the database keep the star rather than clear it (T107).
+    ...(typeof input.favorite === "boolean" ? { favorite: input.favorite } : {}),
   };
 }
 

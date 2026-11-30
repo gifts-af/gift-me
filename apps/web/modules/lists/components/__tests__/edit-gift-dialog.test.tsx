@@ -22,6 +22,7 @@ const socks: Gift = {
   source: "amazon-url",
   addedAt: 0,
   note: null,
+  favorite: false,
 };
 
 function open(gift: Gift = socks) {

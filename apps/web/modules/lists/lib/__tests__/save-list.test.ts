@@ -87,3 +87,12 @@ describe("toRow source", () => {
     expect(toRow({ name: "Reel", priceCents: 100, source: "made-up" as never })?.source).toBe("manual");
   });
 });
+
+describe("toRow favorite", () => {
+  it("sends a real true or false, and leaves the key out otherwise, so an older tab keeps the star (T107)", () => {
+    expect(toRow({ name: "Reel", priceCents: 100, favorite: true })).toHaveProperty("favorite", true);
+    expect(toRow({ name: "Reel", priceCents: 100, favorite: false })).toHaveProperty("favorite", false);
+    expect(toRow({ name: "Reel", priceCents: 100 })).not.toHaveProperty("favorite");
+    expect(toRow({ name: "Reel", priceCents: 100, favorite: "yes" as never })).not.toHaveProperty("favorite");
+  });
+});

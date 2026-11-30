@@ -2745,6 +2745,7 @@ export type Database = {
           asin: string | null;
           copied_from_item_id: string | null;
           copied_from_list_id: string | null;
+          favorite: boolean;
           has_photo: boolean;
           id: string;
           image_url: string | null;
@@ -2765,6 +2766,7 @@ export type Database = {
           asin?: string | null;
           copied_from_item_id?: string | null;
           copied_from_list_id?: string | null;
+          favorite?: boolean;
           has_photo?: boolean;
           id?: string;
           image_url?: string | null;
@@ -2784,6 +2786,7 @@ export type Database = {
           asin?: string | null;
           copied_from_item_id?: string | null;
           copied_from_list_id?: string | null;
+          favorite?: boolean;
           has_photo?: boolean;
           id?: string;
           image_url?: string | null;

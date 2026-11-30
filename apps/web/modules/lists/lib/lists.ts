@@ -18,6 +18,8 @@ export type Gift = {
   addedAt: number;
   // The owner's note, shown on the shared list; null when there's none.
   note: string | null;
+  // One of the owner's favorites (T107): tinted everywhere, first on a friend's view.
+  favorite: boolean;
 };
 
 // `version` is the list's updated_at as Postgres prints it. It stays a string
@@ -44,10 +46,11 @@ export type ListItemRow = {
   source: string;
   added_at: string;
   note: string | null;
+  favorite?: boolean | null;
 };
 
 export const LIST_ITEM_COLUMNS =
-  "id, name, price_cents, image_url, product_url, asin, source, added_at, note";
+  "id, name, price_cents, image_url, product_url, asin, source, added_at, note, favorite";
 
 export function rowToGift(row: ListItemRow): Gift {
   return {
@@ -60,6 +63,7 @@ export function rowToGift(row: ListItemRow): Gift {
     source: row.source,
     addedAt: Date.parse(row.added_at),
     note: row.note ?? null,
+    favorite: row.favorite === true,
   };
 }
 
