@@ -153,5 +153,5 @@ export default function GiftCard<G extends Gift>({
 // Filled yellow with a dark outline when on, so it reads on any photo and in
 // both themes; an outline only when off.
 function FavoriteStar({ on }: { on: boolean }) {
-  return <Star className={`size-4 text-foreground ${on ? "fill-sticker" : ""}`} aria-hidden="true" />;
+  return <Star className={`size-5 text-foreground ${on ? "fill-sticker" : ""}`} aria-hidden="true" />;
 }
