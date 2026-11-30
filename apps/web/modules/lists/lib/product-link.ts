@@ -7,8 +7,9 @@ import { AMAZON_FIXTURES } from "./fixtures";
 // ─── SWAP POINT ──────────────────────────────────────────────────────────────
 // Store pages (Amazon, Walmart, Target...) serve a captcha to any automated
 // fetch, often with HTTP 200, so a status check will not detect the block.
-// The PRICE therefore can't be read from a URL alone, and we don't scrape
-// store pages from our server (planning decision 49).
+// The PRICE therefore can't be read from a URL alone. Server-side reads now
+// run as separate steps after this one (planning decision 50, T52), and a
+// short link is expanded on the server first (T108).
 //
 // What works with no server at all:
 //   * Amazon: the image, via the ASIN image CDN pattern in buildImageUrl();
@@ -42,13 +43,17 @@ export type MissingField = "name" | "priceCents";
 
 export type LookupErrorCode = keyof typeof ERROR_MESSAGES;
 
-export type LookupError = { code: LookupErrorCode; message: string };
+/** `shortLink` is set on a US Amazon short link only: the cleaned link, for the server to expand (T108). */
+export type LookupError = { code: LookupErrorCode; message: string; shortLink?: string };
 
 export type LookupResult =
   | { status: "complete" | "partial"; product: LinkedProduct; missing: MissingField[]; error: null }
   | { status: "error"; product: null; missing: MissingField[]; error: LookupError };
 
 const SHORT_LINK_HOST_RE = /^(a\.co|amzn\.to|amzn\.eu|amzn\.asia)$/i;
+// The ones our server expands (T108). amzn.eu and amzn.asia lead to non-US
+// Amazon stores, and the PRD is US only.
+const US_SHORT_LINK_HOST_RE = /^(a\.co|amzn\.to)$/i;
 
 const ERROR_MESSAGES = {
   EMPTY_INPUT: "Paste a product link first.",
@@ -192,7 +197,11 @@ export async function lookupProductLink(rawUrl: unknown): Promise<LookupResult> 
   const { url, error } = normalizeUrl(rawUrl);
   if (error) return fail(error);
 
-  if (SHORT_LINK_HOST_RE.test(url.hostname)) return fail("SHORT_LINK");
+  if (SHORT_LINK_HOST_RE.test(url.hostname)) {
+    const result = fail("SHORT_LINK");
+    if (result.error && US_SHORT_LINK_HOST_RE.test(url.hostname)) result.error.shortLink = url.href;
+    return result;
+  }
   if (!isAmazonHost(url.hostname)) return storeLinkResult(url);
 
   // Match against the path only, so #fragments and &query params can't confuse

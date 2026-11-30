@@ -56,6 +56,7 @@ const LOCAL_DB_TESTS = [
   "modules/concierge/__tests__/zinc-tracking-events.test.ts",
   "modules/lists/__tests__/add-item-db.test.ts",
   "modules/lists/__tests__/amazon-lookup-db.test.ts",
+  "modules/lists/__tests__/short-link-db.test.ts",
   "modules/lists/__tests__/person-link.test.ts",
   "modules/lists/__tests__/photo-repair-db.test.ts",
   "modules/lists/__tests__/save-list.test.ts",

@@ -65,6 +65,33 @@ describe("lookupProductLink: links from stores other than Amazon (ALL-10)", () =
   });
 });
 
+describe("short links", () => {
+  it.each([
+    ["a.co/d/04EK2Bw1", "https://a.co/d/04EK2Bw1"],
+    [" https://a.co/d/04EK2Bw1\n", "https://a.co/d/04EK2Bw1"],
+    ["https://a.co/d/04EK2Bw1\u200b", "https://a.co/d/04EK2Bw1"],
+    ["https://amzn.to/abc", "https://amzn.to/abc"],
+  ])("AC-2: hands back %j cleaned, for the server to expand", async (raw, cleaned) => {
+    const result = await lookupProductLink(raw);
+    expect(result.error?.code).toBe("SHORT_LINK");
+    expect(result.error?.shortLink).toBe(cleaned);
+  });
+
+  it("keeps today's message, which is also shown when expanding fails", async () => {
+    const message = (await lookupProductLink("https://a.co/d/x")).error?.message;
+    expect(message).toBe("Short links like a.co and amzn.to can't be followed from the browser. Open the link in a new tab, then paste the full amazon.com/.../dp/... address.");
+  });
+
+  it("gives other errors, and non-US short links, no shortLink", async () => {
+    expect((await lookupProductLink("not a link")).error?.shortLink).toBeUndefined();
+    for (const link of ["https://amzn.eu/d/x", "https://amzn.asia/d/x"]) {
+      const result = await lookupProductLink(link);
+      expect(result.error?.code).toBe("SHORT_LINK");
+      expect(result.error?.shortLink).toBeUndefined();
+    }
+  });
+});
+
 describe("storeName", () => {
   it("says Amazon for any Amazon site and the bare domain for other stores", async () => {
     const { storeName } = await import("../product-link");

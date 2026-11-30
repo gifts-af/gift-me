@@ -405,3 +405,74 @@ describe("pasting a new link starts a fresh draft (ALL-91)", () => {
     expect(screen.getByLabelText("Price")).toHaveValue("80");
   });
 });
+
+describe("an Amazon short link (ALL-199)", () => {
+  type Expand = NonNullable<AddGiftPanelProps["expandShortLink"]>;
+
+  async function pasteWith(props: Partial<AddGiftPanelProps>, url: string) {
+    const onAdd = vi.fn();
+    render(<AddGiftPanel onAdd={onAdd} {...props} />);
+    await userEvent.click(screen.getByLabelText("Paste a link"));
+    await userEvent.paste(url);
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    return onAdd;
+  }
+
+  // Today's message, kept word for word when expanding fails (Jim, 2026-11-30).
+  const MESSAGE =
+    "Short links like a.co and amzn.to can't be followed from the browser. Open the link in a new tab, then paste the full amazon.com/.../dp/... address.";
+
+  it("AC-1: is expanded on the server, then added exactly like its full address", async () => {
+    const expandShortLink = vi.fn<Expand>(async () => ({ ok: true, url: "https://www.amazon.com/dp/B07FZ8S74R?ref=cm_sw_r&social_share=x" }));
+    const onAdd = await pasteWith({ expandShortLink }, "https://a.co/d/04EK2Bw1");
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
+    expect(expandShortLink).toHaveBeenCalledWith("https://a.co/d/04EK2Bw1");
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ asin: "B07FZ8S74R", productUrl: "https://www.amazon.com/dp/B07FZ8S74R", priceCents: 3999 }),
+    );
+  });
+
+  it("AC-1, AC-2: sends the cleaned link, and a partial match gets the Zinc lookup like any Amazon link", async () => {
+    const expandShortLink = vi.fn<Expand>(async () => ({ ok: true, url: "https://www.amazon.com/Wool-Hiking-Socks/dp/B0EXAMPLE1?ref=z" }));
+    const lookUpAmazon = vi.fn<LookUpAmazon>(async () => ({ ok: false, reason: "off" }) as Awaited<ReturnType<LookUpAmazon>>);
+    await pasteWith({ expandShortLink, lookUpAmazon }, "a.co/d/04EK2Bw1");
+    await waitFor(() => expect(screen.getByLabelText("Price")).toHaveFocus());
+    expect(expandShortLink).toHaveBeenCalledWith("https://a.co/d/04EK2Bw1");
+    expect(lookUpAmazon).toHaveBeenCalledWith("B0EXAMPLE1");
+    expect(screen.getByLabelText("Gift name")).toHaveValue("Wool Hiking Socks");
+  });
+
+  it.each([
+    ["can't expand it", async () => ({ ok: false, reason: "not_amazon" }) as const],
+    ["throws", async () => { throw new Error("Setting amazon_short_link_enabled is missing."); }],
+  ])("AC-3, AC-5: when the server %s, shows today's message and keeps the link", async (_label, answer) => {
+    const expandShortLink = vi.fn(answer) as unknown as Expand;
+    const onAdd = await pasteWith({ expandShortLink }, "https://a.co/d/04EK2Bw1");
+    expect(await screen.findByText(MESSAGE)).toBeVisible();
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Paste a link")).toHaveValue("https://a.co/d/04EK2Bw1");
+  });
+
+  it("AC-3: an expanded address that still isn't a product shows today's message, not a different error", async () => {
+    const expandShortLink = vi.fn<Expand>(async () => ({ ok: true, url: "https://www.amazon.com/gp/help" }));
+    await pasteWith({ expandShortLink }, "https://a.co/d/04EK2Bw1");
+    expect(await screen.findByText(MESSAGE)).toBeVisible();
+  });
+
+  it("AC-8: a guest (no expandShortLink) gets the message, with nothing sent", async () => {
+    const onAdd = await pasteWith({}, "https://a.co/d/04EK2Bw1");
+    expect(await screen.findByText(MESSAGE)).toBeVisible();
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it("holds the Add button as Looking… while the server expands, so a second link can't start a lookup", async () => {
+    let finish: (value: Awaited<ReturnType<Expand>>) => void = () => {};
+    const expandShortLink = vi.fn<Expand>(() => new Promise((resolve) => (finish = resolve)));
+    const onAdd = await pasteWith({ expandShortLink }, "https://a.co/d/slow");
+    const looking = await screen.findByRole("button", { name: "Looking…" });
+    expect(looking).toBeDisabled();
+    finish({ ok: true, url: "https://www.amazon.com/dp/B07FZ8S74R" });
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+  });
+});

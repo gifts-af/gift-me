@@ -8,6 +8,7 @@ import type { Gift, MyList } from "@/modules/lists/lib/lists";
 vi.mock("@/modules/lists/actions/lists", () => ({ saveList: vi.fn() }));
 vi.mock("@/modules/lists/actions/store-page", () => ({ readStorePage: vi.fn() }));
 vi.mock("@/modules/lists/actions/amazon-lookup", () => ({ lookUpAmazon: vi.fn() }));
+vi.mock("@/modules/lists/actions/short-link", () => ({ expandShortLink: vi.fn() }));
 const { saveList } = await import("@/modules/lists/actions/lists");
 const { lookUpAmazon } = await import("@/modules/lists/actions/amazon-lookup");
 const { default: GiftApp } = await import("../gift-app");

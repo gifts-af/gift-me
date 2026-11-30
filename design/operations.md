@@ -1255,6 +1255,21 @@ Many `over_limit` from one `user_id` means someone is pasting a lot; `over_limit
 
 **Shares the idea engine's Zinc key and rate limit.** Paste lookups use the same app key but aren't paced by `zinc_requests_per_second` (that pacing lives inside an idea run). A burst of pastes can push the key over Zinc's limit, so Zinc answers 429: those pastes log `unavailable` with `status: 429`, and an idea run at the same moment can hit 429s too. If that shows up, lower `amazon_paste_lookups_per_user_per_day` or switch paste lookups off.
 
+## Amazon short links (ALL-199)
+
+Spec and plan: [design/plans/ALL-199-amazon-short-links.md](plans/ALL-199-amazon-short-links.md). Design T108.
+
+When a signed-in person pastes a US Amazon short link (`a.co/…` or `amzn.to/…`, what the Amazon app's Share button gives) on My list, the server action `expandShortLink` asks that host once, without following the redirect, and reads only the `Location` header (T108). If that is an `amazon.com`, `www.amazon.com` or `smile.amazon.com` address (upgraded to `https`), Paste a link carries on as if the full address had been pasted, including the Zinc lookup above. Anything else (another host, `amzn.eu`, `amzn.asia`, a timeout, no redirect) leaves the person with the same "Short links like a.co and amzn.to can't be followed…" message as before. Guests always get that message.
+
+**Turning it off (E7):** set `amazon_short_link_enabled` to `0` (SQL editor as allensforever711, no deploy). Short links then get the message, with no request made.
+
+| Key | Default | What it does |
+|---|---|---|
+| `amazon_short_link_enabled` | 1 | 1 on, 0 off |
+| `amazon_short_link_timeout_ms` | 3000 | How long the server waits for Amazon's redirect before giving up |
+
+**Seeing it work on production (E9):** event `lists.short_link_expanded`, with `user_id`, `host` (`a.co`, `amzn.to` or `other`), `outcome` (`ok`, `off`, `bad_url`, `not_redirect`, `not_amazon`, `timeout`, `network`, `settings_missing` for a missing setting row, `settings_error` for a failed settings read) and `ms`. It never carries the link. A run of `not_redirect` or `not_amazon` for one `host` means that host changed how its short links answer. No automated test sees Amazon's real answer (we fake what we don't own, E5), so that event and the live check are how we'd notice.
+
 ## Inbound notes (ALL-31)
 
 Users email a note to `notes@in.giftsaf.com` and it is filed on the right person (T70). Spec: [design/plans/ALL-31-email-capture.md](plans/ALL-31-email-capture.md).
