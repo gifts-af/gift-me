@@ -321,6 +321,8 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     expect(
       await replaceFailedOrder({ userId, roundId: r.roundId, failedOrderId: second.id, ideaId: r.ideaIds[0], shownTotalCents: totalAt(5000) }, deps()),
     ).toEqual({ ok: false, error: "once" });
+    // With no total shown it's still "once" (see all ideas), not "check again".
+    expect(await replaceFailedOrder({ userId, roundId: r.roundId, failedOrderId: second.id, ideaId: r.ideaIds[0] }, deps())).toEqual({ ok: false, error: "once" });
     expect(zinc.calls).toEqual([]);
     expect(await orders(r.roundId)).toHaveLength(2);
   });

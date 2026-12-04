@@ -221,6 +221,15 @@ describe("FixScreen for a card gift the store couldn't take", () => {
     expect(form.get("shownMaxCents")).toBe("3420");
   });
 
+  it("a Buy refused because the price moved since the check says so, and offers Check today's price again", async () => {
+    const { checkPriceAction } = setup({}, failed(), { check: { ok: true, oldCents: 2564, newCents: 3139, maxCents: 3420 }, fix: { ok: false, error: "price_changed" } });
+    await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try this gift again · $31.39" }));
+    expect(await screen.findByText("Nothing was bought. Check today's price again.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
+    expect(checkPriceAction).toHaveBeenCalledTimes(2);
+  });
+
   it("a gift that can't be priced today sends its saved total as the total shown", async () => {
     const { replaceAction } = setup({}, failed(), { check: { ok: false, error: "unavailable" } });
     await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));

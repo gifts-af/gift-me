@@ -389,10 +389,11 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
     // saved estimate when today's can't be had) is a quote the buyer never saw, so it's refused and
     // the page checks again. The cap then follows from the very total shown.
     const atToday = priceUp || cardNeeded || storeRetry;
+    // A price-rise re-buy: once per gift (S2), whatever the page sent.
+    if (priceUp && (await priceRiseFixed(deps, idea.id, failed.id))) return { ok: false, error: "once" };
     if (atToday && input.shownTotalCents === undefined) return { ok: false, error: "price_changed" };
-    // A price-rise re-buy: once per gift, and only at a price looked up today (S1, S2).
+    // ...and only at a price looked up today (S1).
     if (priceUp) {
-      if (await priceRiseFixed(deps, idea.id, failed.id)) return { ok: false, error: "once" };
       if (!deps.lookup) return { ok: false, error: "unavailable" };
       requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, ids, { userId, orderId: failed.id });
       if (requoted === null) return { ok: false, error: "unavailable" };
