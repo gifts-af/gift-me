@@ -2,7 +2,7 @@
 -- the settings doesn't change what its receipt says. Unknown parts stay null, never guessed.
 begin;
 \ir _helpers.psql
-select plan(9);
+select plan(10);
 
 update concierge.app_settings set value = '65' where key = 'fee_part_ai_cents';
 update concierge.app_settings set value = '35' where key = 'fee_part_running_cents';
@@ -76,6 +76,18 @@ select throws_ok(format('update concierge.orders set fee_part_ai_cents = 70 wher
   'the parts must add up to the margin');
 select throws_ok(format('update concierge.orders set fee_part_running_cents = null where id = %L', :'o'), '23514', null,
   'both parts are known, or neither');
+
+-- An order made again after a rejected address keeps its own parts, even when today's split differs
+-- with the same total.
+update concierge.app_settings set value = '50' where key in ('fee_part_ai_cents', 'fee_part_running_cents');
+select tests.fp_round(:'u') as r4 \gset
+select id as o4 from tests.fp_approve(:'r4') \gset
+update concierge.app_settings set value = '30' where key = 'fee_part_ai_cents';
+update concierge.app_settings set value = '70' where key = 'fee_part_running_cents';
+select concierge.fail_order_row((select o from concierge.orders o where id = :'o4'), 'invalid_shipping_address');
+select is((select (fee_part_ai_cents, fee_part_running_cents)::text from concierge.orders
+            where round_id = :'r4' and status = 'held'), '(50,50)',
+  'the order made again after a rejected address keeps the parts it was charged');
 
 select tests.act_as(:'u');
 select throws_ok('select fee_part_ai_cents from concierge.orders', '42501', null, 'a buyer can''t read the AI part');
