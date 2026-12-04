@@ -204,7 +204,9 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
       }
       if (!r.ok && r.error === "needs_confirmation") setOverNow(true);
       if (!r.ok && r.error === "price_changed" && r.neverMoreThanCents !== undefined) setMaxNow(r.neverMoreThanCents);
-      if (!r.ok && r.error === "no_address") openShip(choice.kind, true);
+      // A list owner's shared address can't be replaced from here (T61, T88), so the person's
+      // form would only be refused again: point to Another address instead.
+      if (!r.ok && r.error === "no_address") openShip(choice.kind === "recipient" && p.recipient.kind === "shared" ? "other" : choice.kind, true);
       if (!r.ok && STAY.has(r.error)) setError(r);
       else setResult(r);
     });
@@ -367,7 +369,11 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
         startKind={ship.kind}
         ask={ship.ask}
         choice={choice}
-        onChoose={setChoice}
+        onChoose={(c) => {
+          setChoice(c);
+          // A "We need an address" left from the last Buy no longer applies.
+          setError(null);
+        }}
         personName={personName}
         recipient={p.recipient}
         buyerAddress={p.buyerAddress}
@@ -414,8 +420,12 @@ function ShipToDialog({
   const typed = (k: ShipChoice["kind"]) => (choice.kind === k ? choice.address : undefined);
   // Whether a choice shows an address form: "Another address" always; the person's or mine
   // when none is on file, one was typed already, or the server just found none.
+  // Never the person's form while a list owner shares their address: the server refuses it.
   const asks = (k: ShipChoice["kind"]) =>
-    k === "other" || typed(k) !== undefined || (ask && startKind === k) || (k === "recipient" ? recipient.kind === "none" : buyerAddress === null);
+    k === "other" ||
+    (k === "recipient" && recipient.kind === "shared"
+      ? false
+      : typed(k) !== undefined || (ask && startKind === k) || (k === "recipient" ? recipient.kind === "none" : buyerAddress === null));
   // Settings unread: it may hold an address, so nothing here may say it's missing or will be saved.
   const buyerNone = buyerAddress === null && !buyerAddressUnread;
 
@@ -440,7 +450,9 @@ function ShipToDialog({
             : `We'll save this as ${name} address when you buy`
           : buyerNone
             ? "We'll save this as your address in Settings when you buy"
-            : null
+            : buyerAddressUnread
+              ? "We'll save this to Settings if you don't have an address there"
+              : null
       }
       submitLabel="Ship here"
       onUse={(address) => {

@@ -186,6 +186,23 @@ describe("ConfirmScreen", () => {
     expect(screen.getByRole("textbox", { name: /Gift note/ })).toHaveValue("For the new kitchen");
   });
 
+  it("after a no_address refusal, choosing where it goes clears the error", async () => {
+    setup({ personName: "Sam", recipient: { kind: "own", city: "Austin", state: "TX" } }, { ok: false, error: "no_address" });
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $54.20" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+    await fillAddress(dialog, { first: "Sam", last: "Rivera", line1: "1204 Elm St", city: "Austin", state: "TX", zip: "78704" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a no_address refusal while a list owner shares the address points to Another address, never the person's form", async () => {
+    setup({}, { ok: false, error: "no_address" });
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $54.20" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+    expect(within(dialog).getByRole("radio", { name: "Another address" })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Mom's address" }));
+    expect(within(dialog).queryByLabelText("Street address")).toBeNull();
+  });
+
   it("with no address the Ships to row reads Add Sam's address, and nothing is sent (AC-6)", () => {
     const { buyAction } = setup({ personName: "Sam", recipient: { kind: "none" } });
     expect(screen.getByRole("button", { name: /Ships to.*Add Sam's address/ })).toBeInTheDocument();
@@ -250,12 +267,13 @@ describe("ConfirmScreen", () => {
     expect(form.get("city")).toBe("Denver");
   });
 
-  it("when Settings couldn't be read, My address's form makes no promise to save", async () => {
+  it("when Settings couldn't be read, My address's form says it's saved only if Settings has none", async () => {
     setup({ personName: "Sam", recipient: { kind: "none" }, buyerAddress: null, buyerAddressUnread: true });
     await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("radio", { name: "My address" }));
     expect(within(dialog).getByLabelText("Street address")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("We'll save this to Settings if you don't have an address there");
     expect(dialog).not.toHaveTextContent("We'll save this as your address in Settings when you buy");
     expect(dialog).not.toHaveTextContent("You don't have an address saved yet");
   });
