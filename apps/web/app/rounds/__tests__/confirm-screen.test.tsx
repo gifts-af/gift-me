@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RoundPageIdea } from "@/modules/concierge";
 import { ConfirmScreen, type BuyResult, type ConfirmScreenProps } from "../[id]/buy/confirm-screen";
+import type { QuoteActionResult } from "../actions";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -39,6 +40,7 @@ function idea(o: Partial<RoundPageIdea> = {}): RoundPageIdea {
 
 function setup(o: Partial<ConfirmScreenProps> = {}, result: BuyResult = { ok: true, status: "ordered", reason: null }) {
   const buyAction = vi.fn(async (...a: [string, FormData]): Promise<BuyResult> => (void a, result));
+  const quoteAction = vi.fn(async (...a: [string, FormData]): Promise<QuoteActionResult> => (void a, { ok: false, error: "not_card" }));
   const props: ConfirmScreenProps = {
     roundId: "r1",
     personName: "Mom",
@@ -54,10 +56,11 @@ function setup(o: Partial<ConfirmScreenProps> = {}, result: BuyResult = { ok: tr
     buyerAddress: { city: "Columbus", state: "OH" },
     buyerAddressUnread: false,
     buyAction,
+    quoteAction,
     ...o,
   };
   render(<ConfirmScreen {...props} />);
-  return { buyAction };
+  return { buyAction, quoteAction };
 }
 
 async function typeNote(text: string) {
@@ -308,5 +311,18 @@ describe("ConfirmScreen", () => {
     expect(screen.getByText("You · Columbus, OH")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Buy now · about $54.20" }));
     expect(buyAction.mock.calls[0][1].get("shipTo")).toBe("buyer");
+  });
+
+  it("AC-9w: a wallet buyer's switch of ship-to asks for no quote, and the figures and the form stay as saved", async () => {
+    const { buyAction, quoteAction } = setup({ personName: "Sam", recipient: { kind: "none" } });
+    await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+    await fillAddress(await screen.findByRole("dialog"), { first: "Sam", last: "Rivera", line1: "1 Main St", city: "Albany", state: "NY", zip: "12207" });
+    await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("radio", { name: "My address" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(quoteAction).not.toHaveBeenCalled();
+    expect(within(screen.getByRole("list", { name: "What it costs" })).getByText("About $54.20")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $54.20" }));
+    expect(buyAction.mock.calls[0][1].get("shownMaxCents")).toBeNull();
   });
 });
