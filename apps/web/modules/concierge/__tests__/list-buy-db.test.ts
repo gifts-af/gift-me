@@ -493,6 +493,15 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     expect(await checkListGift({ userId: buyer.id, personId: j.personId, listItemId: itemIds[0] }, deps())).toEqual({ ok: false, error: "unsupported" });
   });
 
+  it("an Amazon gift Zinc finds with nothing new in stock: out_of_stock from Amazon, not unsupported", async () => {
+    const buyer = await newUser();
+    zinc.catalog.set(`amazon:${ASIN}`, { priceCents: 1148, offers: [] });
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    expect(await checkListGift({ userId: buyer.id, personId: j.personId, listItemId: itemIds[0] }, deps())).toEqual({ ok: false, error: "out_of_stock", store: "Amazon" });
+    expect(allEvents()).toEqual(expect.arrayContaining([expect.objectContaining({ event: "list_buy.lookup", reason: "no_offer" })]));
+  });
+
   // ─── checks and limits ────────────────────────────────────────────────────
 
   it("a replayed check id is refused before any lookup (AC-7)", async () => {

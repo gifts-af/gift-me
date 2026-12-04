@@ -259,6 +259,9 @@ describe("RoundScreen: picking", () => {
       }),
     );
     expect(screen.getByRole("heading", { name: "From their list" })).toBeInTheDocument();
+    // These are the list gifts not picked as ideas, not gifts we can't buy.
+    expect(screen.getByText("Also on their list. Buy one on the store's site, then claim it so nobody doubles up.")).toBeInTheDocument();
+    expect(screen.queryByText(/We can't buy these/)).toBeNull();
     const row = screen.getByText("Pottery class").closest("li")!;
     const link = within(row).getByRole("link", { name: "Buy it yourself" });
     expect(link).toHaveAttribute("href", "https://pottery.example/class");

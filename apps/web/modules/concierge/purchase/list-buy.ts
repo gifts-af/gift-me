@@ -114,6 +114,7 @@ export type ListBuyError =
   | "limit_user"
   | "limit_total"
   | "unsupported"
+  | "out_of_stock"
   | "unavailable"
   | "no_occasion"
   | "no_address"
@@ -139,7 +140,15 @@ export type ListBuyError =
  * A refusal. `view`: fresh figures on a fresh check, for changed, price_changed and
  * needs_confirmation. `roundId`: the round that needs the buyer first (needs_you).
  */
-export type ListBuyRefusal = { ok: false; error: ListBuyError; view?: ListBuyView; roundId?: string; noOccasion?: "none" | "too_late" };
+export type ListBuyRefusal = {
+  ok: false;
+  error: ListBuyError;
+  view?: ListBuyView;
+  roundId?: string;
+  noOccasion?: "none" | "too_late";
+  /** The store with nothing new in stock (out_of_stock), as the buyer knows it: "Amazon" or "Walmart". */
+  store?: string;
+};
 
 export type ListBuyInput = {
   userId: string;
@@ -154,6 +163,9 @@ export type ListBuyInput = {
 };
 
 const ON_THEIR_LIST = "On their list";
+
+/** The offers stores as a buyer names them, for out_of_stock. */
+const STORE_WORD = { amazon: "Amazon", walmart: "Walmart" } as const;
 
 // ─── Buy ────────────────────────────────────────────────────────────────────
 
@@ -182,7 +194,7 @@ export async function checkListGift(
   if (!taken.ok) return refuse({ ok: false, error: taken.reason === "user_limit" ? "limit_user" : "limit_total" });
 
   const quote = await priceGift(deps, ctx.item, input.userId, taken.check_id);
-  if (typeof quote === "string") return refuse({ ok: false, error: quote });
+  if ("ok" in quote) return refuse(quote);
   const view = await showView(deps, ctx, g, quote, taken.check_id, input.occasionId);
   if ("ok" in view) return refuse(view);
   logEvent("list_buy.checked", { ...ids, check_id: view.checkId, cents: view.neverMoreThanCents });
@@ -227,7 +239,7 @@ export async function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promi
 
   // A store Zinc can only check isn't looked up again: its price is the list's (AC-15).
   const quote = await priceGift(deps, ctx.item, input.userId, input.checkId, { recheck: true });
-  if (typeof quote === "string") return refuse({ ok: false, error: quote });
+  if ("ok" in quote) return refuse(quote);
   const fresh = async (error: "changed" | "price_changed" | "needs_confirmation"): Promise<ListBuyRefusal> => {
     // The fees may have changed too (fees_changed): the fresh view is worked out at today's.
     const today = error === "needs_confirmation" ? g : await gate(deps, input.userId);
@@ -381,6 +393,8 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
       return "Price checks are busy today. Try again tomorrow.";
     case "unsupported":
       return "We can't buy from this store. Buy it on their site.";
+    case "out_of_stock":
+      return `${r.store ?? "The store"} doesn't have this in stock to send right now. Buy it on their site, then claim it here.`;
     case "unavailable":
       return "We couldn't check the price just now. Tap Buy again in a few minutes.";
     case "no_occasion":
@@ -629,9 +643,10 @@ async function priceGift(
   userId: string,
   checkId: string,
   o: { recheck?: boolean } = {},
-): Promise<Quote | "unsupported" | "unavailable" | "limit_user" | "limit_total"> {
+): Promise<Quote | ListBuyRefusal> {
+  const no = (error: "unsupported" | "unavailable" | "limit_user" | "limit_total"): ListBuyRefusal => ({ ok: false, error });
   const retailer = storeName(item.url);
-  if (retailer === null) return "unsupported";
+  if (retailer === null) return no("unsupported");
   const [taxPct, lookupCents, amazonFreeShippingFromCents, amazonShippingCents, planned] = await Promise.all([
     setting(deps, "idea_tax_estimate_pct"),
     setting(deps, "zinc_lookup_cents"),
@@ -646,7 +661,7 @@ async function priceGift(
   const listed = (priceCents: number) =>
     build({ priced: "list", productId: null, offerId: null, sellerName: null, firstParty: false, priceCents, shippingCents: 0, handlingDaysMax: 0, deliveryDaysMin: planned, deliveryDaysMax: planned, imageUrl: item.imageUrl });
   if (o.recheck && listGiftRoute(item.url, item.asin).kind === "check") {
-    return item.listPriceCents === null ? "unsupported" : listed(item.listPriceCents);
+    return item.listPriceCents === null ? no("unsupported") : listed(item.listPriceCents);
   }
 
   let calls = 0;
@@ -678,11 +693,16 @@ async function priceGift(
     if (q.kind === "listed") return listed(q.priceCents);
     if (q.kind === "stopped" && stop.limit !== null) {
       outcome = stop.limit;
-      return stop.limit;
+      return no(stop.limit);
+    }
+    // Found, but nothing new and in stock: the store sells it, just not right now (not "can't buy from this store").
+    if (q.kind === "no_offer") {
+      outcome = q.kind;
+      return { ok: false, error: "out_of_stock", store: STORE_WORD[q.retailer] };
     }
     if (q.kind !== "offer" || !pickOffer([q.offer])) {
-      outcome = q.kind;
-      return "unsupported";
+      outcome = q.kind === "offer" ? "no_offer" : q.kind;
+      return q.kind === "offer" ? { ok: false, error: "out_of_stock", store: retailer } : no("unsupported");
     }
     const known = q.deliveryKnown;
     return build({
@@ -702,7 +722,7 @@ async function priceGift(
     if (!(e instanceof ZincError)) throw e;
     // The kind only: a Shopify path holds the product handle (E6).
     outcome = `zinc_${e.kind}`;
-    return "unavailable";
+    return no("unavailable");
   } finally {
     // Zinc reports no price per lookup, so the setting's is an estimate, as quoteFailedOrder records it.
     if (calls > 0) {

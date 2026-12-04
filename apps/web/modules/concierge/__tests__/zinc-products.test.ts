@@ -591,9 +591,9 @@ describe("listGiftQuote (ALL-29)", () => {
     expect(q).toMatchObject({ kind: "offer", imageUrl: null });
   });
 
-  it("no usable offer is unsupported", async () => {
+  it("no usable offer is no_offer, naming the store (found, but nothing new in stock)", async () => {
     const { h } = fake([offersReply([offer({ available: false })])]);
-    expect(await listGiftQuote(h, KEY, item(), run, SHIP, signal())).toEqual({ kind: "unsupported" });
+    expect(await listGiftQuote(h, KEY, item(), run, SHIP, signal())).toEqual({ kind: "no_offer", retailer: "amazon" });
   });
 
   it("details Zinc rejects fall back to the check", async () => {

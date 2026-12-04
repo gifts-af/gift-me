@@ -268,6 +268,16 @@ describe("refusals: each says why, with the one thing to do next", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
   });
 
+  it("a gift the store has nothing new in stock for offers the store's page and Claim, without blaming the store", async () => {
+    const text = "Amazon doesn't have this in stock to send right now. Buy it on their site, then claim it here.";
+    setup({ check: refused({ error: "out_of_stock", text }) });
+    await openBuy();
+    expect(screen.getByText(text)).toBeVisible();
+    expect(screen.queryByText(/We can't buy from this store/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Open the store's page" })).toHaveAttribute("href", "https://www.amazon.com/dp/item-1");
+    expect(screen.getByRole("button", { name: "Claim it" })).toBeVisible();
+  });
+
   it("AC-7: the price rose past the cap: the new figures, Buy at $new on the fresh check", async () => {
     const fresh = view({ checkId: "check-2", quote: { priceCents: 1699, shippingCents: 0, taxCents: 136, goodsCents: 1835, feeCents: 292, totalCents: 2127 }, neverMoreThanCents: 2316 });
     const { buy } = setup({ buy: refused({ error: "price_changed", text: "The price changed. Here's today's.", opened: opened(fresh) }) });
