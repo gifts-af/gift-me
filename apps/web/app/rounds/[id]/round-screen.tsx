@@ -193,9 +193,9 @@ function BuyYourselfRow({ item, buy }: { item: BuyYourself; buy: ListBuySlot | n
       </div>
       {canBuy && buy && (
         <div className="flex w-full gap-2">
+          {/* The primary button, so it reads as tappable beside the outlined store link. */}
           <Button
             type="button"
-            variant="secondary"
             size="sm"
             className="flex-1"
             onClick={() => buy.onBuy(item.itemId)}
