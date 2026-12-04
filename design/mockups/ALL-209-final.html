@@ -183,10 +183,10 @@ footer.f .links{display:flex;gap:18px;align-items:start}
 <h1 class="doc">ALL-209 final: the new home page, for approval</h1>
 <p class="lede">The whole signed-out home page with first screen C, as it will ship. The agent message leads with one button (Get started free; Take the tour is gone to save space), Jenn's real shared list sits beside it, the four promises appear in full, then "See it at work": the 45-second launch video beside the four promises (poster first, plays muted on a tap, loads nothing until then) and six real screens from the owner's account. Shown on a computer and a phone, light and dark. The dashed red line marks the fold only.</p>
 
-<div class="ask"><h2>For the owner: approve the copy below</h2><ol>
+<div class="ask"><h2>For the owner: final look before merge</h2><ol>
 <li><b>Settled (owner, 2026-12-04):</b> layout 2, the video beside the four full promise cards; both builders' names bold; Jenn's real screens stay; the email footer goes on customer emails only.</li>
-<li><b>Open: "What we know" (screen 3).</b> New title and caption: <i>"It fills this in for you. It learns from a quick question now and then, how each gift went over and the ideas you skip. Snap their page with the Chrome extension or email it a note. Add anything yourself if you like."</i> And which picture: <b>A</b>, the What we know summary (as now), or <b>B</b>, the Interests page showing where each fact came from ("You answered", "From a capture", "AI suggestion from Instagram"). See "Screen 3: two pictures" below.</li>
-<li><b>Open: the fee (screen 5).</b> The screen is a real Dec 3 payment's cost lines, as before. The caption adds <b>today's</b> fee split for the same gift, worked out live from today's settings by the app's own fee code, so it never goes stale: <i>"Price, shipping, tax and the GiftsAF fee, each on its own line. Today the fee on this gift is $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee."</i></li>
+<li><b>Settled (owner, 2026-12-04): "What we know" (screen 3)</b> reads "It fills this in for you. It learns as you go. Snap a page or email a note, and add anything yourself.", shown with Jenn's Interests page (each fact says where it came from).</li>
+<li><b>Settled (owner, 2026-12-04): the fee (screen 5).</b> The picture is a real Dec 3 payment; the caption names its fee and today's, worked out live from the settings: "It was $2.69 then; today it's $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee."</li>
 <li><b>Changed for accuracy:</b> "Real costs only" now names hosting too (the fee pays for it), and "Honest, always" no longer promises a shipped email (there isn't one).</li>
 </ol></div>
 <h2 class="part">The page: computer and phone, light and dark</h2>
@@ -199,14 +199,6 @@ footer.f .links{display:flex;gap:18px;align-items:start}
   <div><p class="vlabel">Phone, light</p><div class="mobile fold"><div class="page" data-page data-layout="beside"></div></div></div>
   <div><p class="vlabel">Phone, dark</p><div class="mobile fold"><div class="page dk" data-page data-layout="beside"></div></div></div>
 </div>
-
-<h2 class="part">Screen 3: two pictures (pick one)</h2>
-<p class="part-note">Same new caption either way. Light shown; each has a dark twin.</p>
-<div class="views">
-  <div><p class="vlabel">A. What we know summary (as now)</p><div class="mobile" style="width:300px"><img style="width:100%;display:block" src="../../apps/web/public/home/screens/s3-know-light.webp" alt="What we know summary"></div></div>
-  <div><p class="vlabel">B. Interests, with where each fact came from</p><div class="mobile" style="width:300px"><img style="width:100%;display:block" src="file:///C:/Users/aaron/AppData/Local/Temp/claude/768057e0e3f4d576/6e36e629-f0c1-4ab1-bdaf-96e9d9ee3e9e/scratchpad/home-shots/s3-interests-light.webp" alt="Interests with sources"></div></div>
-</div>
-<p class="part-note" style="margin-top:8px">B's last row reads "civic activism, protest-sign humor", a real fact about Jenn. Fine to show?</p>
 
 <h2 class="part">Terms and Privacy, where someone commits</h2>
 <p class="part-note">One quiet line in each place. Sketches of the real wording.</p>
@@ -270,9 +262,9 @@ const D = "../../apps/web/public/home/screens/";
 const shots = [
   ["s1-give", "It remembers your people", "Every birthday and holiday, and who keeps their own list.", "It does the work"],
   ["s2-person", "Everything about one person", "Their list, their dates, and every gift: delivered, ordered, or still to choose.", "It does the work"],
-  ["s3-know", "It fills this in for you", "It learns from a quick question now and then, how each gift went over and the ideas you skip. Snap their page with the Chrome extension or email it a note. Add anything yourself if you like.", "It does the work"],
+  ["s3-know", "It fills this in for you", "It learns as you go. Snap a page or email a note, and add anything yourself.", "It does the work"],
   ["s4-list", "Their list, with photos", "Claim a gift so nobody doubles up, or buy it right here.", "Free for everyone"],
-  ["s5-costs", "Every cost, line by line", "Price, shipping, tax and the GiftsAF fee, each on its own line. Today the fee on this gift is $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.", "Real costs only"],
+  ["s5-costs", "Every cost, line by line", "Price, shipping, tax and the GiftsAF fee, each on its own line. It was $2.69 then; today it's $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.", "Real costs only"],
   ["s6-progress", "Always know where it is", "Ideas ready, ordered, delivered. You hear at every step.", "Honest, always"],
 ];
 document.querySelectorAll("[data-page]").forEach(page => {

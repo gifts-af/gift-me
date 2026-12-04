@@ -185,7 +185,7 @@ describe("home page", () => {
     feeExampleNow.mockResolvedValue({ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68 });
     await show();
     expect(feeExampleNow).toHaveBeenCalledWith(1064);
-    expect(screens()).toHaveTextContent("Today the fee on this gift is $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.");
+    expect(screens()).toHaveTextContent("It was $2.69 then; today it's $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.");
   });
 
   it("How it works leads to the concierge tour (ALL-209)", async () => {

@@ -49,7 +49,7 @@ describe("the real app screens", () => {
     render(<AppScreens fee={{ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68 }} />);
     const costs = screen.getAllByRole("figure")[4];
     expect(costs).toHaveTextContent(
-      "Today the fee on this gift is $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.",
+      "It was $2.69 then; today it's $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.",
     );
   });
 
@@ -61,7 +61,7 @@ describe("the real app screens", () => {
   it("What we know says it fills itself in, from the sources it really has (ALL-209)", () => {
     render(<AppScreens />);
     expect(screen.getAllByRole("figure")[2]).toHaveTextContent(
-      "It learns from a quick question now and then, how each gift went over and the ideas you skip. Snap their page with the Chrome extension or email it a note. Add anything yourself if you like.",
+      "It learns as you go. Snap a page or email a note, and add anything yourself.",
     );
   });
 

@@ -11,11 +11,12 @@ import type { FeeExample } from "@/lib/fee-example";
 export const SCREENS = [
   { file: "s1-give", title: "It remembers your people", text: "Every birthday and holiday, and who keeps their own list.", tag: "It does the work" },
   { file: "s2-person", title: "Everything about one person", text: "Their list, their dates, and every gift: delivered, ordered, or still to choose.", tag: "It does the work" },
-  // Only sources it really has: guided questions, reactions, skipped ideas, captures (the extension, or an emailed note) and your own notes.
+  // The picture is one kind's page, showing where each fact came from. Only sources it really has:
+  // guided questions, reactions, skipped ideas, captures (the extension, or an emailed note) and your own notes.
   {
     file: "s3-know",
     title: "It fills this in for you",
-    text: "It learns from a quick question now and then, how each gift went over and the ideas you skip. Snap their page with the Chrome extension or email it a note. Add anything yourself if you like.",
+    text: "It learns as you go. Snap a page or email a note, and add anything yourself.",
     tag: "It does the work",
   },
   { file: "s4-list", title: "Their list, with photos", text: "Claim a gift so nobody doubles up, or buy it right here.", tag: "Free for everyone" },
@@ -29,9 +30,12 @@ const HEIGHT = 1688;
 
 const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
 
+// The fee the cost screen's payment shows; its caption names it next to today's, so the two never look like a mismatch (owner).
+const PICTURED_FEE_CENTS = 269;
+
 // Today's fee on the cost screen's own gift, worked out from the settings (lib/fee-example.ts).
 function feeLine(f: FeeExample): string {
-  return `Today the fee on this gift is ${dollars(f.totalCents)}: ${dollars(f.orderingCents)} ordering, ${dollars(f.aiCents)} AI suggestions, ${dollars(f.hostingCents)} hosting, ${dollars(f.cardCents)} card fee.`;
+  return `It was ${dollars(PICTURED_FEE_CENTS)} then; today it's ${dollars(f.totalCents)}: ${dollars(f.orderingCents)} ordering, ${dollars(f.aiCents)} AI suggestions, ${dollars(f.hostingCents)} hosting, ${dollars(f.cardCents)} card fee.`;
 }
 
 function Screen({ s, extra }: { s: (typeof SCREENS)[number]; extra?: string }) {
