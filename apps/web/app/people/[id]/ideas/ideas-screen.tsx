@@ -159,84 +159,84 @@ export function IdeasScreen({
       {overlay}
       {/* Kept mounted under the Buy page, so the screen comes back as it was. */}
       <div hidden={!!overlay} className={overlay ? undefined : "contents"}>
-      {header}
-      {buy?.notice}
-      {offer.kind === "ready" ? (
-        <div className="flex flex-col gap-2">
-          <Button type="button" className="self-start" disabled={pending} onClick={suggest}>
-            {`Suggest ideas for ${personName}`}
-          </Button>
-          <p role="note" className="rounded-md bg-warning-soft px-2.5 py-1.5 text-[13px] text-warning">
-            {ideaRunNotice(offer.estimateCents, offer.maxCents)}
-          </p>
-          {pending && (
-            <p role="status" className="text-[13px] text-muted-foreground">
-              Looking. This takes about a minute.
+        {header}
+        {buy?.notice}
+        {offer.kind === "ready" ? (
+          <div className="flex flex-col gap-2">
+            <Button type="button" className="self-start" disabled={pending} onClick={suggest}>
+              {`Suggest ideas for ${personName}`}
+            </Button>
+            <p role="note" className="rounded-md bg-warning-soft px-2.5 py-1.5 text-[13px] text-warning">
+              {ideaRunNotice(offer.estimateCents, offer.maxCents)}
             </p>
-          )}
-        </div>
-      ) : offer.kind === "not_paid" && addCard ? (
-        addCard
-      ) : (
-        <p className="text-[13px] text-muted-foreground">{offer.kind === "off" ? IDEA_MESSAGES.off : IDEA_RUN_OFF}</p>
-      )}
+            {pending && (
+              <p role="status" className="text-[13px] text-muted-foreground">
+                Looking. This takes about a minute.
+              </p>
+            )}
+          </div>
+        ) : offer.kind === "not_paid" && addCard ? (
+          addCard
+        ) : (
+          <p className="text-[13px] text-muted-foreground">{offer.kind === "off" ? IDEA_MESSAGES.off : IDEA_RUN_OFF}</p>
+        )}
 
-      {error && (
-        <p role="alert" className="text-[13px] text-destructive">
-          {error}
-          {error === NO_FACTS && (
-            <>
-              {" "}
-              <Link href={`/people/${personId}/know`} className="font-semibold underline">
-                Add something
-              </Link>
-            </>
-          )}
-        </p>
-      )}
+        {error && (
+          <p role="alert" className="text-[13px] text-destructive">
+            {error}
+            {error === NO_FACTS && (
+              <>
+                {" "}
+                <Link href={`/people/${personId}/know`} className="font-semibold underline">
+                  Add something
+                </Link>
+              </>
+            )}
+          </p>
+        )}
 
-      {ideas.length > 0 ? (
-        <ul className="divide-y divide-border rounded-xl border border-border" aria-label="Gift ideas">
-          {ideas.map((idea) => {
-            const store = storeLabel(idea.retailer);
-            return (
-              <li key={idea.id} className="flex items-start gap-3 px-4 py-3" data-retailer-product-id={idea.retailerProductId ?? undefined}>
-                <IdeaPhoto url={idea.imageUrl} title={idea.title} />
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex items-start justify-between gap-3">
-                  {idea.productUrl ? (
-                    <a href={idea.productUrl} target="_blank" rel="noreferrer" className="text-[15px] font-semibold [overflow-wrap:anywhere]">
-                      {idea.title}
-                    </a>
-                  ) : (
-                    <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{idea.title}</span>
-                  )}
-                  <div className="flex flex-none flex-col items-end gap-1.5">
-                    <BuyIdea idea={idea} buy={buy} />
-                    {idea.retailerProductId && (
-                      <SaveIdea personId={personId} idea={idea} saved={saved.has(idea.retailerProductId)} saveAction={saveAction} />
+        {ideas.length > 0 ? (
+          <ul className="divide-y divide-border rounded-xl border border-border" aria-label="Gift ideas">
+            {ideas.map((idea) => {
+              const store = storeLabel(idea.retailer);
+              return (
+                <li key={idea.id} className="flex items-start gap-3 px-4 py-3" data-retailer-product-id={idea.retailerProductId ?? undefined}>
+                  <IdeaPhoto url={idea.imageUrl} title={idea.title} />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex items-start justify-between gap-3">
+                    {idea.productUrl ? (
+                      <a href={idea.productUrl} target="_blank" rel="noreferrer" className="text-[15px] font-semibold [overflow-wrap:anywhere]">
+                        {idea.title}
+                      </a>
+                    ) : (
+                      <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{idea.title}</span>
                     )}
+                    <div className="flex flex-none flex-col items-end gap-1.5">
+                      <BuyIdea idea={idea} buy={buy} />
+                      {idea.retailerProductId && (
+                        <SaveIdea personId={personId} idea={idea} saved={saved.has(idea.retailerProductId)} saveAction={saveAction} />
+                      )}
+                    </div>
                   </div>
-                </div>
-                {idea.overBudget && (
-                  <span className="self-start rounded-md bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">Over budget</span>
-                )}
-                <p className="text-[13px] text-muted-foreground">
-                  {store ? `${money(idea.priceCents)} · ${store}` : money(idea.priceCents)}
-                </p>
-                <p className="text-[13px] text-muted-foreground">{`About ${money(idea.totalCents)} with shipping, tax and fee`}</p>
-                {idea.arriveBy && (
-                  <p className="text-[13px] text-muted-foreground">Arrives by {shortDate(idea.arriveBy)} if ordered today</p>
-                )}
-                {idea.reason && <p className="text-[15px]">{idea.reason}</p>}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="text-[15px] text-muted-foreground">No ideas yet.</p>
-      )}
+                  {idea.overBudget && (
+                    <span className="self-start rounded-md bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">Over budget</span>
+                  )}
+                  <p className="text-[13px] text-muted-foreground">
+                    {store ? `${money(idea.priceCents)} · ${store}` : money(idea.priceCents)}
+                  </p>
+                  <p className="text-[13px] text-muted-foreground">{`About ${money(idea.totalCents)} with shipping, tax and fee`}</p>
+                  {idea.arriveBy && (
+                    <p className="text-[13px] text-muted-foreground">Arrives by {shortDate(idea.arriveBy)} if ordered today</p>
+                  )}
+                  {idea.reason && <p className="text-[15px]">{idea.reason}</p>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-[15px] text-muted-foreground">No ideas yet.</p>
+        )}
       </div>
     </>
   );

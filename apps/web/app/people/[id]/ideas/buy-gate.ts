@@ -42,14 +42,16 @@ export async function ideasBuyFor(ideas: ShownIdea[], personId: string, userId: 
 
 async function read(fromList: ShownIdea[], personId: string, userId: string, reads: IdeasBuyReads): Promise<IdeasBuy | null> {
   if (!(await reads.open(userId))) return null;
-  const itemIds = [...new Set(fromList.map((i) => i.listItemId as string))];
+  // One idea per list gift: the first, as the screen lists them.
+  const ideaOf = new Map<string, ShownIdea>();
+  for (const i of fromList) if (!ideaOf.has(i.listItemId as string)) ideaOf.set(i.listItemId as string, i);
+  const itemIds = [...ideaOf.keys()];
   const [ordered, list] = await Promise.all([reads.ordered(userId, itemIds), reads.list(personId)]);
   const onList = new Map((list ?? []).map((g) => [g.id, g]));
   const gifts: BuyGift[] = [];
-  for (const id of itemIds) {
+  for (const [id, idea] of ideaOf) {
     const g = onList.get(id);
     if (!g?.product_url || (g.claimed && !g.claimed_by_me) || ordered.includes(id)) continue;
-    const idea = fromList.find((i) => i.listItemId === id) as ShownIdea;
     gifts.push({ id, name: idea.title, imageUrl: idea.imageUrl, productUrl: g.product_url });
   }
   if (gifts.length === 0 && ordered.length === 0) return null;
