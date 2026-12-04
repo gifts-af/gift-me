@@ -147,7 +147,7 @@ async function kindOf(userId: string, occasionId: string): Promise<OccasionKind 
 }
 
 /**
- * Buy now (AC-7 to AC-13): buys under the "Most you'll pay" saved with the check. Every failure
+ * Buy now (AC-7 to AC-13): buys under the cap ("never charge more than") saved with the check. Every failure
  * before buyFromList answers "try again", since nothing was bought. A throw from inside
  * buyFromList is left to the page on purpose, which says to check Gifts in progress first: this
  * action can't tell where it failed, and a purchase may have gone through.

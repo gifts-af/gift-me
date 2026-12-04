@@ -235,3 +235,36 @@ describe("FixScreen for a card gift the store couldn't take", () => {
     expect(document.body).not.toHaveTextContent(/Zinc/);
   });
 });
+
+describe("FixScreen: a card buyer always sees the cap a buy button agrees to", () => {
+  const shows = (text: string) => screen.getAllByRole("list", { name: /What it costs|If the price changes/ }).some((l) => l.textContent?.includes(text));
+
+  it("a price rise: after the check, Total and the cap line above Buy at, which sends that cap", async () => {
+    const { replaceAction } = setup({}, { order: order({ failureType: "price_up", fundingMode: "connect" }) }, { check: { ok: true, oldCents: 2564, newCents: 2801, maxCents: 3050 } });
+    await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
+    expect(await screen.findByText("Total $28.01")).toBeInTheDocument();
+    expect(screen.queryByText(/^Now /)).toBeNull();
+    expect(shows("we'll never charge more than $30.50.")).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Buy at $28.01" }));
+    expect(replaceAction.mock.calls[0][2].get("shownMaxCents")).toBe("3050");
+  });
+
+  it("an address failure: the cap line above the buy-for buttons, which send that cap", async () => {
+    const { replaceAction } = setup({}, { order: order({ failureType: "address_rejected", fundingMode: "connect" }), buyerAddress: { city: "Dayton", state: "OH" } });
+    expect(shows("we'll never charge more than $27.97.")).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Ship it to me · buy for $25.64" }));
+    expect(replaceAction.mock.calls[0][2].get("shownMaxCents")).toBe("2797");
+  });
+
+  it("the next-best idea: its own cap line above Buy this instead", () => {
+    setup({}, { order: order({ failureType: "out_of_stock" }) });
+    expect(shows("we'll never charge more than $33.80.")).toBe(true);
+  });
+
+  it("no cap line when the cap is the Total itself (no budget, or a confirmed over-budget round)", async () => {
+    setup({}, { budgetCents: null }, { check: { ok: true, oldCents: 2564, newCents: 2564, maxCents: 2564 } });
+    await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
+    expect(await screen.findByText("Total")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("never charge more than");
+  });
+});

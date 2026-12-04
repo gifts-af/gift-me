@@ -3,7 +3,7 @@
 // fee). A card buyer's is the whole charge: the goods plus the GiftsAF fee at today's
 // settings (planning 59, 61), which counts toward the person's budget (planning 66). Nothing
 // card-shaped is saved on the idea, so a fee change or a switch of payer never goes stale.
-import { chargeCents, goodsCapCents, listBuyCapCents, type FeeInputs } from "@gifts-af/core";
+import { cardPickCapCents, chargeCents, goodsCapCents, listBuyCapCents, type FeeInputs } from "@gifts-af/core";
 import type { DbDeps } from "../zinc/types";
 import { capsFor, type ApproveError } from "./approve";
 import { concierge, fail, setting, type Account, type RoundRow } from "./store";
@@ -47,21 +47,11 @@ export function savedFees(o: { margin_cents: number | null; zinc_fee_cents: numb
 }
 
 /**
- * A card buyer's own cap on one gift's whole charge: its goods (price, shipping and tax) plus the
- * price margin, rounded down, plus the fee at that price. `totalCents` is the charge at today's
- * goods; goodsCapCents turns it back into those goods exactly, since chargeCents rounds up by less
- * than a cent of goods. Throws RangeError when the charge can't cover the fees.
- */
-function cardPickCap(totalCents: number, fees: FeeInputs, marginPct: number): number {
-  const goods = goodsCapCents(totalCents, fees);
-  return chargeCents(Math.floor((goods * (100 + marginPct)) / 100), fees);
-}
-
-/**
  * Each pick's goods cap (max_price) and the most the buyer can be charged. `totals` are
  * ideaTotalCents for this payer. A card buyer runs the same budget math on whole charges with
  * no separate fee, each capped at its price plus the margin plus the fee at that price
- * (cardPickCap), so the budget is room, never the cap; then each charge becomes a goods cap.
+ * (cardPickCapCents); within a budget, the budget only lowers that. With no budget, or a confirmed
+ * over-budget round, each stays at its own total (maxPriceCents). Then each charge becomes a goods cap.
  * `maxCharges` is what approve_round saves for each (card_charge_cents of the cap), so the
  * figure shown is the one saved.
  */
@@ -80,7 +70,7 @@ export function capsForPayer(
   }
   let pickCaps: number[];
   try {
-    pickCaps = totals.map((t) => cardPickCap(t, p.fees, marginPct));
+    pickCaps = totals.map((t) => cardPickCapCents(t, p.fees, marginPct));
   } catch (e) {
     if (e instanceof RangeError) return "over_budget";
     throw e;
@@ -100,10 +90,10 @@ export function capsForPayer(
 
 /**
  * A list-bought gift's goods cap and most it can cost, on its own budget (T104): its total plus
- * the price margin, never above `shownMaxCents`, the "Most you'll pay" the buyer saw (null when
+ * the price margin, never above `shownMaxCents`, the cap ("never charge more than") the buyer saw (null when
  * nothing was shown yet). No round budget and no other order counts. Units as capsForPayer: a card
  * buyer's cap is worked on the whole charge with fee 0, no more than its price plus the margin plus
- * the fee at that price (cardPickCap), then turned into a goods cap.
+ * the fee at that price (cardPickCapCents), then turned into a goods cap.
  */
 export function listBuyCapsForPayer(
   totalCents: number,
@@ -121,7 +111,7 @@ export function listBuyCapsForPayer(
       return { caps: [cap], maxCharges: null, neverMoreThanCents: cap + p.feeCents };
     }
     const shown = shownMaxCents ?? Number.MAX_SAFE_INTEGER;
-    const charge = Math.min(listBuyCapCents({ totalCents, feeCents: 0, marginPct, shownCapCents: shown }), cardPickCap(totalCents, p.fees, marginPct));
+    const charge = Math.min(listBuyCapCents({ totalCents, feeCents: 0, marginPct, shownCapCents: shown }), cardPickCapCents(totalCents, p.fees, marginPct));
     const cap = goodsCapCents(charge, p.fees);
     const maxCharge = chargeCents(cap, p.fees);
     return { caps: [cap], maxCharges: [maxCharge], neverMoreThanCents: maxCharge };

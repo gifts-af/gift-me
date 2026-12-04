@@ -37,7 +37,7 @@ type PersonFrom = Extract<CardFrom, { personId: string }>;
  */
 export const CARD_CONSENT_TEXT =
   "GiftsAF keeps this card to buy gifts you approve. We charge it only when you tap Buy now or Buy again, or on an auto-buy date we emailed you about. " +
-  "Each charge is for one gift: its price, shipping and tax, plus the GiftsAF fee. It's never more than the most we showed you we’d charge. " +
+  "Each charge is for one gift: its price, shipping and tax, plus the GiftsAF fee. It's never more than the most we told you we’d charge. " +
   "Saving a card doesn’t buy anything. You can remove it anytime in Settings. Charges show as GIFTSAF.";
 
 /**

@@ -119,9 +119,9 @@ export function capsFor(
   const fit = classifyTotal(spend, round.budget_cents, account.over_budget_pct);
   if (fit === "dropped") return "over_budget";
   if (fit === "over" && !confirmed) return "needs_confirmation";
-  // The budget is room, not the cap: within it, each pick is still capped at its own total plus
-  // the margin (maxPriceCents), or tighter by `pickCaps`. Confirmed over it (or no budget), the
-  // ceiling is the spend itself.
+  // Within the budget, the budget is room, not the cap: each pick is still capped at its own total
+  // plus the margin (maxPriceCents), or tighter by `pickCaps`. Confirmed over it (or no budget), the
+  // ceiling is the spend itself, so each pick stays at its own total.
   const ceilingCents = fit === "within" ? (round.budget_cents ?? spend) : spend;
   try {
     const caps = sequentialCaps(

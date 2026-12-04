@@ -61,7 +61,7 @@ Hosting           the website's servers (Vercel),      $0.20
 Card fee          what the card company charges        $0.68
 ```
 
-Example: a $10.64 gift, Total $12.77. Under it: "If Amazon's price changes before we order, we'll never charge more than $13.86" ($10.64 + 10% = $11.70, plus the fee at that price; T109). Fee parts from 2026-12-04 (owner): AI 65 → 25 cents, running 35 → 20 cents, now called hosting.
+Example: a $10.64 gift, Total $12.77. Under it: "If Amazon's price changes before we order, we'll never charge more than $13.86" ($10.64 + 10% = $11.70, plus the fee at that price; T109. With no budget, or a confirmed over-budget round, the cap is the Total and the line isn't shown). Fee parts from 2026-12-04 (owner): AI 65 → 25 cents, running 35 → 20 cents, now called hosting.
 
 ## Not covered by the fee
 

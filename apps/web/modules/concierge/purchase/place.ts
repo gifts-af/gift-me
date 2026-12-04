@@ -12,6 +12,7 @@
 // Everything arrives through `deps` (E3). Events carry ids and cents only (E6).
 import {
   approvalCeilingCents,
+  cardPickCapCents,
   chargeCents,
   committedSpendCents,
   goodsCapCents,
@@ -144,7 +145,8 @@ function listBuyRecheckedCap(r: RoundRow, o: OrderRow, ideas: CapIdeas, marginPc
     }
     if (idea.goods_cents === null || o.max_charge_cents === null) throw new RangeError("No goods total or charge cap");
     const fees = savedFees(o);
-    const charge = listBuyCapCents({ totalCents: chargeCents(idea.goods_cents, fees), feeCents: 0, marginPct, shownCapCents: o.max_charge_cents });
+    const total = chargeCents(idea.goods_cents, fees);
+    const charge = Math.min(listBuyCapCents({ totalCents: total, feeCents: 0, marginPct, shownCapCents: o.max_charge_cents }), cardPickCapCents(total, fees, marginPct));
     return Math.min(saved, goodsCapCents(charge, fees));
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
@@ -178,8 +180,14 @@ function roundRecheckedCaps(
     const ceiling = approvalCeilingCents(all.map(totalOf), r.budget_cents, overBudgetPct, true);
     if (ceiling === null) throw new RangeError("No ceiling");
     const fresh = sequentialCaps(
-      // A card order's fee_cents is its whole fee at the cap, so committed spend counts whole charges.
-      held.map((o) => ({ totalCents: totalOf(o), feeCents: card(o) ? 0 : o.fee_cents })),
+      // A card order's fee_cents is its whole fee at the cap, so committed spend counts whole charges,
+      // and each card order keeps its own cap (price plus margin, fee at that price, T109), as at
+      // approval, so an earlier pick never takes room a later one was approved with.
+      held.map((o) => {
+        const totalCents = totalOf(o);
+        if (!card(o)) return { totalCents, feeCents: o.fee_cents };
+        return { totalCents, feeCents: 0, capCents: cardPickCapCents(totalCents, savedFees(o), marginPct) };
+      }),
       {
         ceilingCents: ceiling,
         budgetCents: r.budget_cents,

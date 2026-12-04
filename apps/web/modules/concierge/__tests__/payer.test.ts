@@ -147,16 +147,38 @@ describe("recheckedCaps for a card order", () => {
     const ideas = new Map([["i1", { goods_cents: 2259, est_total_cents: 2359 }]]);
     const [cap] = recheckedCaps(round, [held], [held], ideas, 20, 10);
     const charge = chargeCents(2259, F);
-    // Within the $30 budget: the ceiling is the budget, capped at the charge plus 10%.
-    expect(cap).toBe(Math.min(savedCap, goodsCapCents(Math.min(3000, Math.floor((charge * 110) / 100)), F)));
+    // Within the $30 budget: the price plus 10%, plus the fee at that price, fits.
+    expect(charge).toBeLessThanOrEqual(3000);
+    expect(cap).toBe(Math.min(savedCap, Math.floor((2259 * 110) / 100)));
     expect(chargeCents(cap, F)).toBeLessThanOrEqual(3000);
 
-    // Saved with lower fees than today's: the recheck still uses the saved ones.
+    // A $26 budget binds: the goods cap comes from the budget at the fees the order was saved
+    // with, never today's.
+    const tight = { ...round, budget_cents: 2600 };
     const cheap = { ...F, marginCents: 0 };
-    const old = order({ margin_cents: 0, max_price_cents: goodsCapCents(3000, cheap) });
-    const [oldCap] = recheckedCaps(round, [old], [old], ideas, 20, 10);
-    expect(oldCap).toBe(Math.min(old.max_price_cents, goodsCapCents(Math.min(3000, Math.floor((chargeCents(2259, cheap) * 110) / 100)), cheap)));
-    expect(oldCap).not.toBe(cap);
+    const old = order({ margin_cents: 0, max_price_cents: goodsCapCents(2600, cheap) });
+    const [oldCap] = recheckedCaps(tight, [old], [old], ideas, 20, 10);
+    expect(oldCap).toBe(goodsCapCents(2600, cheap));
+    const now = order({ max_price_cents: goodsCapCents(2600, F) });
+    const [nowCap] = recheckedCaps(tight, [now], [now], ideas, 20, 10);
+    expect(nowCap).toBe(goodsCapCents(2600, F));
+    expect(oldCap).not.toBe(nowCap);
+  });
+
+  it("re-checks two picks at placing to the caps they were approved at, not lower (prod fees, $32 budget)", () => {
+    const now: FeeInputs = { marginCents: 45, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
+    const tight = { ...round, budget_cents: 3200 };
+    const totals = [chargeCents(1300, now), chargeCents(1300, now)];
+    const fit = capsForPayer(tight, totals, { over_budget_pct: 20 }, false, { mode: "connect", fees: now }, 10, 0);
+    if (typeof fit === "string") throw new Error(fit);
+    const saved = (id: string, ideaId: string, cap: number) =>
+      order({ id, idea_id: ideaId, max_price_cents: cap, fee_cents: chargeCents(cap, now) - cap, margin_cents: 45, max_charge_cents: chargeCents(cap, now) });
+    const held = [saved("o1", "i1", fit.caps[0]), saved("o2", "i2", fit.caps[1])];
+    const ideas = new Map([
+      ["i1", { goods_cents: 1300, est_total_cents: 1400 }],
+      ["i2", { goods_cents: 1300, est_total_cents: 1400 }],
+    ]);
+    expect(recheckedCaps(tight, held, held, ideas, 20, 10)).toEqual(fit.caps);
   });
 
   it("keeps the saved cap when the idea has no goods saved", () => {

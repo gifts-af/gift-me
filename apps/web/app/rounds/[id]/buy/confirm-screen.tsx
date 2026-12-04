@@ -3,11 +3,10 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { classifyTotal, overBudgetLimitCents, possessive } from "@gifts-af/core";
-import { storeName } from "@gifts-af/core/store-page/link";
 import { PageTitle } from "@/components/app-shell/page-frame";
 import { IdeaPhoto } from "@/components/idea-photo";
 import { shortDate } from "@/lib/occasion-format";
-import { storeLabel } from "@/lib/store-label";
+import { oneStore, storeOf } from "@/lib/store-label";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -88,21 +87,6 @@ export type ConfirmScreenProps = {
 /** Errors that leave the page as it was, with the button, so the buyer can act and try again. */
 const STAY = new Set(["busy", "needs_confirmation", "gift_message_too_long", "no_address", "session", "price_changed", "no_card", "bad_phone", "try_again"]);
 
-/** The store a gift comes from, as people read it ("Amazon"); null when unknown. */
-export function storeOf(i: Pick<RoundPageIdea, "productUrl" | "retailer">): string | null {
-  if (i.productUrl) {
-    const name = storeName(i.productUrl);
-    if (name) return storeLabel(name);
-  }
-  return storeLabel(i.retailer);
-}
-
-/** The store every pick comes from, or null when they differ or it's unknown. */
-export function oneStore(ideas: Pick<RoundPageIdea, "productUrl" | "retailer">[]): string | null {
-  const stores = new Set(ideas.map(storeOf));
-  return stores.size === 1 ? [...stores][0] : null;
-}
-
 function Line({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
     <li className="flex justify-between gap-2">
@@ -128,7 +112,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
   // The action threw: a purchase may have gone through, so the page says to check first.
   const [thrown, setThrown] = useState(false);
   const [pending, startTransition] = useTransition();
-  // A card buyer's "Most you'll pay": the server's newer, higher figure once it said so (AC-4).
+  // A card buyer's cap ("never charge more than"): the server's newer, higher figure once it said so (AC-4).
   const [maxNow, setMaxNow] = useState<number | null>(null);
   const card = p.card;
   const neverMoreThan = maxNow ?? p.neverMoreThanCents;
@@ -243,7 +227,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
             }
           />
           <CostLine label="Total" value={money(total)} strong />
-          {neverMoreThan !== null && <CapLine store={oneStore(ideas)} maxCents={neverMoreThan} />}
+          {neverMoreThan !== null && <CapLine store={oneStore(ideas)} maxCents={neverMoreThan} totalCents={total} />}
         </ul>
       ) : (
         <ul aria-label="What it costs" className="flex flex-col gap-1.5 rounded-xl border border-border p-3 text-[15px]">

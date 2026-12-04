@@ -45,7 +45,7 @@ function idea(o: Partial<RoundPageIdea> = {}): RoundPageIdea {
   };
 }
 
-function setup(card: Partial<ConfirmCard> = {}, result: BuyResult = { ok: true, status: "ordered", reason: null }, start: StartCardResult = { ok: true, url: "https://checkout.stripe.test/c/cs_1" }) {
+function setup(card: Partial<ConfirmCard> = {}, result: BuyResult = { ok: true, status: "ordered", reason: null }, start: StartCardResult = { ok: true, url: "https://checkout.stripe.test/c/cs_1" }, neverMoreThanCents = 2797) {
   const buyAction = vi.fn(async (...a: [string, FormData]): Promise<BuyResult> => (void a, result));
   const startCard = vi.fn(async (): Promise<StartCardResult> => start);
   const props: ConfirmScreenProps = {
@@ -57,7 +57,7 @@ function setup(card: Partial<ConfirmCard> = {}, result: BuyResult = { ok: true, 
     budgetCents: 3000,
     overBudgetPct: 10,
     feeCents: 100,
-    neverMoreThanCents: 2797,
+    neverMoreThanCents,
     giftMessageMax: 240,
     balanceCents: null,
     recipient: { kind: "own", city: "Austin", state: "TX" },
@@ -71,6 +71,13 @@ function setup(card: Partial<ConfirmCard> = {}, result: BuyResult = { ok: true, 
 }
 
 describe("ConfirmScreen for a card buyer", () => {
+  it("no cap line when the cap is the Total itself (no budget, or a confirmed over-budget round)", () => {
+    setup({}, undefined, undefined, 2564);
+    const lines = screen.getByRole("list", { name: "What it costs" });
+    expect(within(lines).getByText("Total").nextSibling).toHaveTextContent("$25.64");
+    expect(lines).not.toHaveTextContent("never charge more than");
+  });
+
   it("AC-4, AC-5: the gift, one GiftsAF fee line, one Total and the cap line; no Zinc, no estimate", () => {
     setup();
     const lines = screen.getByRole("list", { name: "What it costs" });

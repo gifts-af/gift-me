@@ -312,7 +312,7 @@ function BuyView({ back, name, token, personId, opened, wasCents, alert, buyActi
             <CostLine label="Total" value={total} strong />
           </>
         )}
-        <CapLine store={v.gift.store} maxCents={v.neverMoreThanCents} />
+        <CapLine store={v.gift.store} maxCents={v.neverMoreThanCents} totalCents={v.quote.totalCents} />
       </ul>
       {wasCents !== null && <p className="text-[15px] text-muted-foreground">Nothing was bought and your card wasn&apos;t charged.</p>}
 

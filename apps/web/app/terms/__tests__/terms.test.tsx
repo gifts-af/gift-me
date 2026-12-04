@@ -30,7 +30,7 @@ describe("the terms page", () => {
   it("says you approve every gift and never pay more than the most you'll pay", () => {
     render(<TermsPage />);
     expect(section("Buying a gift")).toHaveTextContent("You approve every gift before we buy it");
-    expect(section("Buying a gift")).toHaveTextContent("most we'll charge");
+    expect(section("Buying a gift")).toHaveTextContent("most we'd charge");
   });
 
   it("says the owner can't see claims, and the promise about the most you'll pay", () => {

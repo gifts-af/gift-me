@@ -127,7 +127,7 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
   ]);
   let card: FixCard | undefined;
   if (buyer.mode === "connect") {
-    // "Most you'll pay" for each gift that can be bought here at its total on the page; Buy sends it back.
+    // The cap ("never charge more than") for each gift that can be bought here at its total on the page; Buy sends it back.
     const targets = [idea, nextBest].filter((i) => i !== null);
     const maxes = await Promise.all(
       targets.map((i) => replacementMaxCents(deps, { userId, roundId: id, failedOrderId: order.id, totalCents: i.totalCents })),

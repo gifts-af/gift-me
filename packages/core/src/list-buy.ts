@@ -80,7 +80,7 @@ function checkCents(value: number, what: string): void {
  * and never above the cap the buyer was shown. It counts no other order of the round.
  *
  * Units as capsForPayer, and `shownCapCents` is in the same units as `totalCents`. A card order
- * passes its whole charge as `totalCents`, fee 0, and the "Most you'll pay" M as `shownCapCents`;
+ * passes its whole charge as `totalCents`, fee 0, and the cap M ("never charge more than") as `shownCapCents`;
  * the result is a cap on the whole charge, which the caller turns into the goods cap with
  * goodsCapCents, so the charge stays within M. A wallet order would pass its estimate, Zinc's fee
  * and M less that fee; that branch exists only to match capsForPayer, since list buying is

@@ -239,10 +239,13 @@ export function FeeInfo(f: FeeFigures) {
 }
 
 /**
- * The one small line under a card buyer's Total, in the cost list: the most we'll charge if the store's price moves
- * before we order (the cap, capsForPayer). `store` is the store's name when every gift is from one.
+ * The one small line under a card buyer's Total, in the cost list: the most we'll charge if the
+ * store's price moves before we order (the cap, capsForPayer). `store` is the store's name when
+ * every gift is from one. Nothing when the cap is the Total itself (no budget, or a confirmed
+ * over-budget round, where a gift may not cost more than shown): the Total already says it.
  */
-export function CapLine({ store, maxCents }: { store: string | null; maxCents: number }) {
+export function CapLine({ store, maxCents, totalCents }: { store: string | null; maxCents: number; totalCents: number }) {
+  if (maxCents <= totalCents) return null;
   return (
     <li className="text-[13px] text-muted-foreground">
       {`If ${store ? `${store}'s` : "the store's"} price changes before we order, we'll never charge more than ${cents(maxCents)}.`}

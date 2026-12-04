@@ -419,6 +419,21 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
   await expect(page.getByText(/Zinc|retailer_unavailable/)).toHaveCount(0);
   await fitsAndShoot(page, "5e-fix-retailer-unavailable");
 
+  // A card buyer agrees to the cap a buy button sends, so every one shows it (ALL-202):
+  // a price rise after the check, and an address the store wouldn't take.
+  await rest(`orders?id=eq.${storeFailed}`, { method: "PATCH", body: { failure_type: "price_up", failure_code: null } });
+  await page.goto(`/rounds/${plain.roundId}/fix/${storeFailed}`);
+  await page.getByRole("button", { name: "Check today's price" }).click();
+  await expect(page.getByRole("button", { name: /^Buy at \$/ })).toBeVisible();
+  await expect(page.getByText(/^Total \$/)).toBeVisible();
+  await expect(page.getByText(/we'll never charge more than/).first()).toBeVisible();
+  await fitsAndShoot(page, "6a-fix-price-rise-checked");
+  await rest(`orders?id=eq.${storeFailed}`, { method: "PATCH", body: { failure_type: "address_rejected" } });
+  await page.goto(`/rounds/${plain.roundId}/fix/${storeFailed}`);
+  await expect(page.getByRole("heading", { name: "Send it somewhere else" })).toBeVisible();
+  await expect(page.getByText(/we'll never charge more than/)).toBeVisible();
+  await fitsAndShoot(page, "6b-fix-address-rejected");
+
   // 3a: no card.
   await page.goto("/settings/paying");
   await page.getByRole("button", { name: "Remove card" }).click();

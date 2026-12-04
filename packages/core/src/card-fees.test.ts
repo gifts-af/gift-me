@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chargeCents, feeParts, goodsCapCents, type FeeInputs } from "./card-fees";
+import { cardPickCapCents, chargeCents, feeParts, goodsCapCents, type FeeInputs } from "./card-fees";
 
 const F: FeeInputs = { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
 
@@ -45,5 +45,18 @@ describe("goodsCapCents", () => {
 
   it("refuses a maximum too small to cover the fees", () => {
     expect(() => goodsCapCents(230, F)).toThrow(RangeError);
+  });
+});
+
+describe("cardPickCapCents (T109)", () => {
+  const prod: FeeInputs = { marginCents: 45, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
+  it("is the price plus 10%, plus the fee at that price: $10.64 goods, $12.77 total, at most $13.86", () => {
+    expect(chargeCents(1064, prod)).toBe(1277);
+    expect(cardPickCapCents(1277, prod, 10)).toBe(chargeCents(Math.floor(1064 * 1.1), prod));
+    expect(cardPickCapCents(1277, prod, 10)).toBe(1386);
+  });
+  it("is the total itself at a 0% margin, and refuses a negative one", () => {
+    expect(cardPickCapCents(1277, prod, 0)).toBe(1277);
+    expect(() => cardPickCapCents(1277, prod, -1)).toThrow(RangeError);
   });
 });
