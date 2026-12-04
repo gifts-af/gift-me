@@ -5,7 +5,7 @@
 -- way it was bought. buy_list_gift gains the same product check.
 begin;
 \ir _helpers.psql
-select plan(100);
+select plan(109);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -506,6 +506,128 @@ select lives_ok(format('select * from concierge.approve_round(%L, %L, %L, %L)', 
 -- AI ideas still never suggest a product once given (excluded_offers is unchanged).
 select ok(exists (select 1 from concierge.excluded_offers(:'eo_person_id', null) x where x.product_id = 'B0EV2'),
   'a delivered product is still kept out of AI ideas');
+
+-- ─── the same product however its id and store are written ─────────────────────────
+-- A product id is case-blind (an ASIN saved in lower case is the same ASIN), and a store is
+-- the same with or without ".com" (an AI idea may save "walmart.com", a round idea "walmart",
+-- a direct buy "Walmart"), as the app compares them.
+-- buy_direct_gift for a Walmart product: today's quote and the check both say "Walmart".
+create function tests.db_wm_call(p_user uuid, p_person uuid, p_occasion uuid, p_source text, p_source_id uuid, p_product text)
+returns jsonb language plpgsql as $$
+declare
+  v_url text := 'https://www.walmart.com/ip/' || p_product;
+  v_check uuid := (concierge.take_direct_buy_check(p_user, p_source, p_source_id) ->> 'check_id')::uuid;
+begin
+  perform concierge.show_list_buy_check(p_user, v_check, tests.db_charge(), 'Walmart', p_product, v_url);
+  perform concierge.use_direct_buy_check(p_user, p_source, p_source_id, v_check);
+  return concierge.buy_direct_gift(p_user, p_person, p_occasion, p_source, p_source_id, v_check,
+                                   tests.db_idea(p_product) || jsonb_build_object('retailer', 'Walmart', 'product_url', v_url),
+                                   tests.db_order(), tests.db_dates(40), now());
+end $$;
+grant execute on function tests.db_wm_call(uuid, uuid, uuid, text, uuid, text) to service_role;
+
+-- Given in upper case, bought in lower case: the same product.
+select * from tests.db_person(:'u') \gset ca_
+select tests.db_occasion(:'u', :'ca_person_id', 60) as ca_occ2 \gset
+select tests.db_given(:'u', :'ca_person_id', :'ca_occ2', 0, 'B0CASE', 'shipped', 'ordered', 60);
+select tests.db_saved(:'u', :'ca_person_id', 'b0case') as ca_s \gset
+select throws_ok(tests.db_sql(:'u', :'ca_person_id', :'ca_occasion_id', 'saved', :'ca_s', 'b0case'),
+  'P0001', 'buy_direct_gift: already_bought', 'a product given as B0CASE is already bought as b0case');
+-- A saved gift whose ASIN was saved in lower case is bought from today's upper-case quote.
+select * from tests.db_person(:'u') \gset cl_
+select tests.db_saved(:'u', :'cl_person_id', 'b0low') as cl_s \gset
+select lives_ok(tests.db_sql(:'u', :'cl_person_id', :'cl_occasion_id', 'saved', :'cl_s', 'B0LOW'),
+  'a saved gift with a lower-case ASIN is bought as that ASIN, not refused as changed');
+-- An AI idea saved its store as "walmart.com"; a "walmart" order of it is still live: refused.
+select * from tests.db_person(:'u') \gset wm_
+select tests.db_occasion(:'u', :'wm_person_id', 60) as wm_occ2 \gset
+select tests.db_given(:'u', :'wm_person_id', :'wm_occ2', 0, 'WM123', 'shipped', 'ordered', 60) as wm_round \gset
+update concierge.gift_ideas set retailer = 'walmart' where round_id = :'wm_round';
+insert into concierge.gift_ideas (user_id, person_id, title, retailer, product_url, retailer_product_id, price_cents,
+                                  est_total_cents, rank, source, status, reason)
+values (:'u', :'wm_person_id', 'Stand mixer', 'walmart.com', 'https://www.walmart.com/ip/WM123', 'WM123', 1000, 1180, 1,
+        'generated', 'proposed', 'She bakes')
+returning id as wm_ai \gset
+select throws_ok(format('select tests.db_wm_call(%L, %L, %L, ''idea'', %L, ''WM123'')', :'u', :'wm_person_id',
+                        :'wm_occasion_id', :'wm_ai'),
+  'P0001', 'buy_direct_gift: already_bought', 'a walmart.com AI idea on a live walmart order is already bought');
+-- And the order saved "walmart.com": a Walmart buy of the same product is refused too.
+select * from tests.db_person(:'u') \gset wd_
+select tests.db_occasion(:'u', :'wd_person_id', 60) as wd_occ2 \gset
+select tests.db_given(:'u', :'wd_person_id', :'wd_occ2', 0, 'WM456', 'shipped', 'ordered', 60) as wd_round \gset
+update concierge.gift_ideas set retailer = 'walmart.com' where round_id = :'wd_round';
+select tests.db_saved(:'u', :'wd_person_id', 'WM456') as wd_s \gset
+select throws_ok(format('select tests.db_wm_call(%L, %L, %L, ''saved'', %L, ''WM456'')', :'u', :'wd_person_id',
+                        :'wd_occasion_id', :'wd_s'),
+  'P0001', 'buy_direct_gift: already_bought', 'a Walmart buy of a product on a live walmart.com order is already bought');
+-- An AI idea saved as "walmart", on a live "www.walmart.com" order: refused.
+select * from tests.db_person(:'u') \gset ww_
+select tests.db_occasion(:'u', :'ww_person_id', 60) as ww_occ2 \gset
+select tests.db_given(:'u', :'ww_person_id', :'ww_occ2', 0, 'WM321', 'shipped', 'ordered', 60) as ww_round \gset
+update concierge.gift_ideas set retailer = 'www.walmart.com' where round_id = :'ww_round';
+insert into concierge.gift_ideas (user_id, person_id, title, retailer, product_url, retailer_product_id, price_cents,
+                                  est_total_cents, rank, source, status, reason)
+values (:'u', :'ww_person_id', 'Stand mixer', 'walmart', 'https://www.walmart.com/ip/WM321', 'WM321', 1000, 1180, 1,
+        'generated', 'proposed', 'She bakes')
+returning id as ww_ai \gset
+select throws_ok(format('select tests.db_wm_call(%L, %L, %L, ''idea'', %L, ''WM321'')', :'u', :'ww_person_id',
+                        :'ww_occasion_id', :'ww_ai'),
+  'P0001', 'buy_direct_gift: already_bought', 'a walmart AI idea on a live www.walmart.com order is already bought');
+-- The round approval reads the store the same way: a walmart round idea of a product on a
+-- live walmart.com order is refused.
+select * from tests.db_person(:'u') \gset ap_
+select tests.db_occasion(:'u', :'ap_person_id', 60) as ap_occ2 \gset
+select tests.db_given(:'u', :'ap_person_id', :'ap_occ2', 0, 'WM789', 'shipped', 'ordered', 60) as ap_given \gset
+update concierge.gift_ideas set retailer = 'walmart.com' where round_id = :'ap_given';
+select tests.db_round(:'u', :'ap_person_id', :'ap_occasion_id', 'awaiting_approval') as ap_round \gset
+update concierge.gift_rounds set locked_until = now() + interval '10 minutes' where id = :'ap_round';
+insert into concierge.gift_ideas (user_id, round_id, person_id, title, retailer, retailer_product_id, price_cents, est_total_cents,
+                                  goods_cents, rank, source, status)
+values (:'u', :'ap_round', :'ap_person_id', 'Stand mixer', 'walmart', 'wm789', 1000, 1180, 1080, 1, 'generated', 'proposed')
+returning id as ap_idea \gset
+select throws_ok(format('select * from concierge.approve_round(%L, %L, %L, %L)', :'ap_round', :'u',
+                        (select locked_until from concierge.gift_rounds where id = :'ap_round'),
+                        jsonb_build_array(tests.db_order() || jsonb_build_object('idea_id', :'ap_idea'))),
+  'P0001', 'approve_round: already_bought', 'the round approval refuses a walmart wm789 already on a walmart.com WM789 order');
+-- A Walmart AI idea is bought from its walmart.com/ip link, its store saved any of these ways.
+select * from tests.db_person(:'u') \gset wa_
+insert into concierge.gift_ideas (user_id, person_id, title, retailer, product_url, retailer_product_id, price_cents,
+                                  est_total_cents, rank, source, status, reason)
+values (:'u', :'wa_person_id', 'Stand mixer', 'walmart', 'https://www.walmart.com/ip/123', '123', 1000, 1180, 1,
+        'generated', 'proposed', 'She bakes')
+returning id as wa_ai \gset
+select lives_ok(format('select tests.db_wm_call(%L, %L, %L, ''idea'', %L, ''123'')', :'u', :'wa_person_id',
+                       :'wa_occasion_id', :'wa_ai'),
+  'a walmart AI idea with a walmart.com/ip link is bought as the Walmart product');
+select * from tests.db_person(:'u') \gset wb_
+insert into concierge.gift_ideas (user_id, person_id, title, retailer, product_url, retailer_product_id, price_cents,
+                                  est_total_cents, rank, source, status, reason)
+values (:'u', :'wb_person_id', 'Stand mixer', 'www.walmart.com', 'https://www.walmart.com/ip/124', '124', 1000, 1180, 1,
+        'generated', 'proposed', 'She bakes')
+returning id as wb_ai \gset
+select lives_ok(format('select tests.db_wm_call(%L, %L, %L, ''idea'', %L, ''124'')', :'u', :'wb_person_id',
+                       :'wb_occasion_id', :'wb_ai'),
+  'a www.walmart.com AI idea is bought as the Walmart product');
+-- The on_list backstop reads an "amazon.com" quote as Amazon: its ASIN finds the list gift
+-- even when its link (a search link) names no ASIN.
+create function tests.db_store_call(p_user uuid, p_person uuid, p_occasion uuid, p_source uuid, p_product text,
+                                    p_store text, p_url text)
+returns jsonb language plpgsql as $$
+declare v_check uuid := (concierge.take_direct_buy_check(p_user, 'saved', p_source) ->> 'check_id')::uuid;
+begin
+  perform concierge.show_list_buy_check(p_user, v_check, tests.db_charge(), p_store, p_product, p_url);
+  perform concierge.use_direct_buy_check(p_user, 'saved', p_source, v_check);
+  return concierge.buy_direct_gift(p_user, p_person, p_occasion, 'saved', p_source, v_check,
+                                   tests.db_idea(p_product) || jsonb_build_object('retailer', p_store, 'product_url', p_url),
+                                   tests.db_order(), tests.db_dates(40), now());
+end $$;
+grant execute on function tests.db_store_call(uuid, uuid, uuid, uuid, text, text, text) to service_role;
+insert into lists.list_items (list_id, position, name, price_cents, product_url)
+values (:'list_id', 3, 'Kettle', 1000, 'https://www.amazon.com/dp/B0ONLIST01');
+select tests.db_saved(:'u', :'l_person', 'B0ONLIST01') as ol_s \gset
+select throws_ok(format('select tests.db_store_call(%L, %L, %L, %L, ''B0ONLIST01'', ''amazon.com'', ''https://www.amazon.com/s?k=kettle'')',
+                        :'u', :'l_person', :'l_occ', :'ol_s'),
+  'P0001', 'buy_direct_gift: on_list', 'an amazon.com quote of a product on the person''s list is refused as on_list');
 
 -- ─── refusals: nothing bought, nothing written ─────────────────────────────────────
 -- Not the buyer's, or gone.

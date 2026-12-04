@@ -2637,6 +2637,7 @@ export type Database = {
           was_placed: boolean;
         }[];
       };
+      store_key: { Args: { p_retailer: string }; Returns: string };
       switch_account_to_card: { Args: { p_email: string }; Returns: string };
       switch_everyone_to_card: {
         Args: Record<PropertyKey, never>;
