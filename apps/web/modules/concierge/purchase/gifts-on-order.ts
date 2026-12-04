@@ -1,6 +1,7 @@
 import { extractAsin, isAmazonHost, storeName } from "@gifts-af/core/store-page/link";
 import type { DbDeps } from "../zinc/types";
 import { listGiftRoute } from "../zinc/products";
+import { isGiven } from "./list-buy";
 import { concierge, fail } from "./store";
 
 // Which AI ideas and saved gifts read "Ordered" in place of Buy (T111, AC-10): the gift's store and
@@ -31,9 +32,8 @@ function keyOf(g: GiftOnPage): { stores: Set<string>; productId: string } | null
   return null;
 }
 
-/** order_is_given, and not delivered yet. */
-const onItsWay = (o: { status: string; resolved: boolean }) =>
-  o.status !== "delivered" && (!["failed", "cancelled", "refunded"].includes(o.status) || (o.status === "failed" && !o.resolved));
+/** order_is_given, and not delivered yet: the list buy's own rule (isGiven), so the two can't drift. */
+const onItsWay = (o: { status: string; resolved: boolean }) => o.status !== "delivered" && isGiven(o);
 
 /** The ids of the gifts whose product is on one of the buyer's orders for this person, still on its way. */
 export async function giftsOnOrder(deps: DbDeps, userId: string, personId: string, gifts: GiftOnPage[]): Promise<string[]> {

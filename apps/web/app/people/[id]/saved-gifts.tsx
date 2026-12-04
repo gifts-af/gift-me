@@ -281,7 +281,8 @@ function Saved({ personId, name, gifts, readAction, saveAction, removeAction, bu
                 size="icon"
                 className="size-11 shrink-0"
                 aria-label={`Remove ${gift.name}`}
-                disabled={busy}
+                // Not while Buy checks a price: the Buy page would only say the gift is gone.
+                disabled={busy || (buy?.pendingId ?? null) !== null}
                 onClick={() => {
                   const form = new FormData();
                   form.set("id", personId);

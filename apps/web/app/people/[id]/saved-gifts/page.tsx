@@ -79,7 +79,6 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
       checkAction={checkGiftAction}
       buyAction={buyGiftAction}
       entry="saved"
-      kind="saved"
       backLabel="Saved gifts"
       returnPath={`/people/${person.id}/saved-gifts`}
     >

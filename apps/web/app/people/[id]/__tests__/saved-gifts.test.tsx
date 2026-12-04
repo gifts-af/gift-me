@@ -234,6 +234,8 @@ describe("SavedGifts Buy", () => {
     expect(buy("Fly-fishing reel")).toHaveTextContent("Checking…");
     expect(buy("Fly-fishing reel")).toBeDisabled();
     expect(buy("Waders")).toBeDisabled();
+    // A gift removed mid-check would open a Buy page that can only say it's gone.
+    expect(screen.getByRole("button", { name: "Remove Fly-fishing reel" })).toBeDisabled();
   });
 
   it("AC-10: a saved gift on one of the buyer's orders reads Ordered, with no Buy, and stays saved", () => {
