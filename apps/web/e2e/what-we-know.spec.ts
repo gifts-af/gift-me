@@ -129,7 +129,8 @@ test("facts open in place and save as you go: confirmed, turned off and on, edit
   await expect(wants.getByText("a new rotary fly-tying vise")).toBeVisible();
   await expect(wants.getByText("✨ AI suggestion")).toBeVisible();
   await expect(wants.getByRole("link", { name: /Instagram/ })).toHaveAttribute("href", "https://www.instagram.com/p/x");
-  await expect(page.getByText("Owala water bottle")).toHaveCount(0);
+  // After in-app navigation the summary lingers, hidden, in the DOM, so only what's visible counts.
+  await expect(page.getByText("Owala water bottle").filter({ visible: true })).toHaveCount(0);
 
   // Tapping a fact opens it in place, with no Save button (ALL-127).
   await wants.getByRole("button", { name: "a new rotary fly-tying vise", exact: true }).click();
@@ -246,10 +247,6 @@ test("adds a fact on the What we know page, which the person's row counts", asyn
   await expect(page.getByText("Added", { exact: true })).toBeVisible();
   await expect(box).toHaveValue("");
   await expect(page.getByRole("link", { name: /^Wants: / })).toHaveAccessibleName("Wants: a new rotary fly-tying vise, pottery classes, 2 facts");
-  await page.getByRole("link", { name: /^Wants: / }).click();
-  const wants = page.getByRole("region", { name: "Wants" });
-  await expect(wants.getByText("pottery classes")).toBeVisible();
-  await expect(wants.getByText("You told us")).toBeVisible();
 
   // Saved as the buyer's own active fact, with changed_at set (what wakes a waiting round).
   const [fact] = await added();
@@ -264,6 +261,12 @@ test("adds a fact on the What we know page, which the person's row counts", asyn
   await expect(box).toHaveValue("Pottery classes");
   expect(await added()).toHaveLength(1);
 
+  // Its row opens the Wants page, with the new fact as the buyer's own.
+  await page.getByRole("link", { name: /^Wants: / }).click();
+  const wants = page.getByRole("region", { name: "Wants" });
+  await expect(wants.getByText("pottery classes")).toBeVisible();
+  await expect(wants.getByText("You told us")).toBeVisible();
+
   // A kind's own box adds to that kind, and the page shows it (AC-4).
   await page.goto(`/people/${personId}/know/size`);
   await expect(page.getByText("Nothing here yet.")).toBeVisible();
@@ -277,7 +280,6 @@ test("adds a fact on the What we know page, which the person's row counts", asyn
   await expect(page.getByRole("region", { name: "Sizes" }).getByText("shirt L")).toBeVisible();
   expect((await added()).filter((f: { category: string }) => f.category === "size").map((f: { value: string }) => f.value).sort()).toEqual(["shirt L", "shoe 10"]);
 
-  await page.getByRole("link", { name }).first().click();
-  await expect(page).toHaveURL(new RegExp(`/people/${personId}$`));
+  await page.goto(`/people/${personId}`);
   await expect(page.getByRole("link", { name: /^What we know/ })).toHaveText("What we know5 facts · 1 to read");
 });

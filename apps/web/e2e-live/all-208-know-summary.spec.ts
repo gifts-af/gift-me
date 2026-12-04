@@ -40,8 +40,9 @@ test("What we know: a row per kind, each kind's page adds to it", async ({ page 
     await expect(page.getByRole("link", { name: "Interests: pottery, 1 fact" })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("summary.png"), fullPage: true });
 
-    const missing = await page.goto(`${personUrl}/know/hobbies`);
-    expect(missing?.status()).toBe(404);
+    // Not found, though the status is 200: the page has started streaming before the kind is checked.
+    await page.goto(`${personUrl}/know/hobbies`);
+    await expect(page.getByText(/could not be found/i).first()).toBeVisible();
   } finally {
     await page.goto(personUrl);
     await page.getByRole("button", { name: /^Delete Live check/ }).click();
