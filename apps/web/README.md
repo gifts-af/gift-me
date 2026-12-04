@@ -12,7 +12,7 @@ template, which provides cookie-based auth via [`@supabase/ssr`](https://supabas
 
 Run these from `apps/web` unless noted. Install dependencies once from the repo root with `pnpm install`.
 
-1. **Link the Vercel project** (once; `.vercel/` is gitignored). Sign in to the Vercel CLI as **allensforever711** (`npx vercel login`), since the GiftsAF team (`gift-me3`) is on Hobby and has no other members (T25). This also writes a short-lived token to `.env.local` and adds a line to `.gitignore`; discard the `.gitignore` change with `git checkout -- .gitignore`:
+1. **Link the Vercel project** (once; `.vercel/` is gitignored). Sign in to the Vercel CLI as **the admin account** (`npx vercel login`), since the GiftsAF team (`gift-me3`) is on Hobby and has no other members (T25). This also writes a short-lived token to `.env.local` and adds a line to `.gitignore`; discard the `.gitignore` change with `git checkout -- .gitignore`:
 
    ```bash
    npx vercel link --yes --project gift-me --scope gift-me3

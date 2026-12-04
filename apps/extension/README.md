@@ -40,7 +40,7 @@ People install it from the unlisted Chrome Web Store listing: <https://chromeweb
 
 ## Release a new version
 
-Done as allensforever711 (admin, T7) in the [developer dashboard](https://chrome.google.com/webstore/devconsole).
+Done as the admin account (admin, T7) in the [developer dashboard](https://chrome.google.com/webstore/devconsole).
 
 1. Raise `version` in `src/manifest.ts`. The store refuses a version it has already seen.
 2. `pnpm extension:package` from the repo root. This builds prod and writes `apps/extension/giftsaf-extension-<version>.zip`, with the manifest `key` removed because the store rejects it.

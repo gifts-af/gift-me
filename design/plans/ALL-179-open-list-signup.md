@@ -91,7 +91,7 @@ Nothing on the public pages opens until steps 1 to 4 are done.
 4. **Google sign-in for everyone.** Publish the Google app. Proof: a Google account that isn't a test user signs in with no warning, with import off.
 5. **Home page, sign-in and tour wording** (third PR): AC-1 and AC-2.
 
-Steps 3 and 4 are admin work, done as allensforever711.
+Steps 3 and 4 are admin work, done as the admin account.
 
 **Accepted risk (no paid Resend plan yet, owner, 2026-11-25):** a busy day can still use up the 100, and purchase emails would fail along with sign-ups. A burst of family email sign-ups can hit the 3 an hour and be told to try later. Watch Resend's daily count after opening.
 
@@ -102,7 +102,7 @@ Import ships off, and the approval starts now so it can come back (owner). Nothi
 | Needed | State |
 |---|---|
 | App published | Step 4; Google's "Prepare for verification" comes after it |
-| Verified domain, home page | `giftsaf.com` is an authorized domain. **[Verify]** it's verified in Search Console as allensforever711 |
+| Verified domain, home page | `giftsaf.com` is an authorized domain. **[Verify]** it's verified in Search Console as the admin account |
 | Privacy page covering contacts | Missing: it says nothing about Google Contacts. Add: read in the browser, only ticked contacts saved, access revoked straight away (T45) |
 | Why `contacts.readonly`, and nothing narrower | To draft |
 | Unlisted YouTube video of the whole import, showing Google's consent screen and our client ID | The owner records it before import is turned off |
@@ -301,7 +301,7 @@ Facts to check during the admin steps. The first doesn't change the code.
 - [ ] **Step 4b: Backfill again.** A data-only migration repeats Task 1's backfill, for accounts created since PR 1 only (a date in the migration), so nobody turned off since gets access back. It changes no tables, so no `db:map`. List the accounts it adds.
 - [ ] **Step 5:** `pnpm gallery`; commit `feat: Google import behind a setting (ALL-179)`; adversarial review; open PR 2. Before merging, the owner has recorded the import video. After: live check with the QA account: check it has no paid features, Zinc key or open round, turn access off, check, then turn it on again; republish the screens page.
 
-### Between PR 2 and PR 3: admin steps (owner, as allensforever711)
+### Between PR 2 and PR 3: admin steps (owner, as the admin account)
 
 - [ ] **Sign-up email:** Supabase production > Auth: sender (Resend SMTP), confirmation required, 3 emails an hour. The confirm and reset templates use `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=<email or recovery>&next={{ .RedirectTo }}`, which works in any browser; the default link needs the one that signed up. Proof: AC-3 on a phone outside the team, and a password reset.
 - [ ] **Existing accounts (before opening):** list them, so a stray one is seen.

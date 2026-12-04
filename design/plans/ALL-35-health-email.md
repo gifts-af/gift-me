@@ -15,7 +15,7 @@
 3. **Out of AI credit:** as a buyer, when the app runs out of AI credit my round just waits; it doesn't use up my idea runs or tell me "no ideas". As the owner, I'm told at once.
 4. **Weekly summary:** as the owner, every Monday I get a short summary: counts of rounds waiting on buyers, failed captures this week, and "all clear" if nothing needs me, so silence never hides a dead checker.
 
-AI spend alerts come from Vercel, not the app: a monthly **$100 team budget** on AI Gateway with emails at 50%, 75% and 100% to the team owner (allensforever711), and requests refused at 100% (owner, 2026-11-23). Auto top-up is off for now (owner, 2026-11-23): when the prepaid balance runs out, idea runs pause uncounted (AC-10) and the health email says so; the owner tops up by hand.
+AI spend alerts come from Vercel, not the app: a monthly **$100 team budget** on AI Gateway with emails at 50%, 75% and 100% to the team owner (the admin account), and requests refused at 100% (owner, 2026-11-23). Auto top-up is off for now (owner, 2026-11-23): when the prepaid balance runs out, idea runs pause uncounted (AC-10) and the health email says so; the owner tops up by hand.
 
 ### What gets checked
 

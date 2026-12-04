@@ -116,4 +116,4 @@ Every row below is **[Claude's call]**.
 - [ ] Docs, straight to `main` (CLAUDE.md > Git): `planning/decisions.md` #41 and #42 (owner); `design/decisions.md` T31 (the rulings above); design §2.2 ("Money and sensitive data" row), §3 (new tables and columns, plus "As built in schema v1.1"), §4.2 (no budget) and §6.5 step 3 (ships to the chosen destination). Add this plan to `README.md`'s doc table.
 - [ ] Linear: comment on ALL-44 with the answers and rulings. Comment on ALL-30 (claim the list item on order; use `order_addresses` and `shared_address_for_person`) and ALL-21 (null means no budget).
 - [ ] Full verification, then one fresh reviewer (`superpowers:requesting-code-review`), then a PR `feat(db): schema v1.1 for optional budgets, ship-to addresses and list picks (ALL-44)` with `Closes ALL-44`.
-- [ ] After merge, apply to `dev`, then `prod` (admin, as allensforever711), and verify with `migration list --linked`.
+- [ ] After merge, apply to `dev`, then `prod` (admin, as the admin account), and verify with `migration list --linked`.

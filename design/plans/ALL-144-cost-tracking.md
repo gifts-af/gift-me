@@ -13,7 +13,7 @@ The GiftsAF fee is a fixed part plus the actual card fee (decision 59). The fixe
 ### Who it's for and what they can do
 
 1. **Cost records (system):** whenever the concierge pays a vendor (AI, Zinc lookups), a cost record is written: what kind, how many cents, and whether that's an estimate.
-2. **Monthly bills (owner):** the owner gives each month's vendor bills (hosting, email, Zinc's plan, the domain) to Claude, or types them into the Supabase editor as allensforever711. No page is built (owner, 2026-11-24). Running costs are then spread across that month's completed gifts.
+2. **Monthly bills (owner):** the owner gives each month's vendor bills (hosting, email, Zinc's plan, the domain) to Claude, or types them into the Supabase editor as the admin account. No page is built (owner, 2026-11-24). Running costs are then spread across that month's completed gifts.
 3. **Weekly numbers (owner):** the Monday health email shows the average cost per completed gift for each fee part over the window in settings, so the owner can propose the fee's fixed part (ALL-76).
 
 ### What's recorded

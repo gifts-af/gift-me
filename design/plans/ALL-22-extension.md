@@ -192,7 +192,7 @@ None open. The answers are below.
 **Interfaces:**
 - Produces: `buildManifest(env: { appOrigin: string; key: string; name: string }): chrome.runtime.ManifestV3`. `externally_connectable.matches` is `[`${appOrigin}/*`]`. The background is a module service worker, and `action.default_popup` is the popup.
 - Env (committed, all public): `VITE_APP_ORIGIN`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_EXTENSION_KEY`, `VITE_CAPTURE_JPEG_QUALITY=70`. Dev uses `http://localhost:3000` with `gift-me-dev`. Prod uses `https://giftsaf.com` with `gift-me`.
-- Key: run `openssl genrsa 2048` once and commit the public key as `VITE_EXTENSION_KEY`. The private key isn't needed for unpacked installs, so it isn't kept. Put the derived ID in the README and in Vercel env `NEXT_PUBLIC_EXTENSION_ID` for all environments. Admin step: allensforever711 does this through the Vercel CLI.
+- Key: run `openssl genrsa 2048` once and commit the public key as `VITE_EXTENSION_KEY`. The private key isn't needed for unpacked installs, so it isn't kept. Put the derived ID in the README and in Vercel env `NEXT_PUBLIC_EXTENSION_ID` for all environments. Admin step: the admin account does this through the Vercel CLI.
 
 - [ ] **Write the failing tests:**
   - `permissions are exactly activeTab, scripting, storage`

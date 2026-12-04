@@ -23,7 +23,7 @@ If a tool isn't found right after installing it, Claude Code's PATH is out of da
    - **Git:** ask which email their GitHub account uses for commits, and set `git config user.name` and `user.email` in this clone to match.
    - **GitHub CLI:** install it (`winget install -e --id GitHub.cli`, or `brew install gh`), then have them run `! gh auth login`.
    - **Linear:** if Linear's tools aren't available, run `claude mcp add --transport http linear https://mcp.linear.app/mcp`, then have them sign in through `/mcp` with their own account.
-7. **Get the app's settings.** The Vercel sign-in uses the shared **allensforever711** account (T25), and they sign in themselves: suggest `! npx vercel login`. If they don't have that account's login, ask them to get it from the owner. Never ask them to paste a password or key into the chat. Then, from `apps/web`:
+7. **Get the app's settings.** The Vercel sign-in uses the shared **admin account** (T25), and they sign in themselves: suggest `! npx vercel login`. If they don't have that account's login, ask them to get it from the owner. Never ask them to paste a password or key into the chat. Then, from `apps/web`:
 
    ```bash
    npx vercel link --yes --project gift-me --scope gift-me3
@@ -103,7 +103,7 @@ Write new migrations with `pnpm supabase migration new <name>` and test them loc
 
 So leftovers from a killed run, a switch a test left flipped, or another session's browser tests no longer break your run, and nobody needs `db reset` for test data (only for new migrations). Don't sign up locally with an `example.com` or `example.test` address you want to keep: the next test run deletes it. CI runs the same scripts; with one run per job, the lock is never contended.
 
-**Before the first migration push to a hosted project (`dev` or `prod`):** `config.toml` only exposes the `concierge` and `lists` schemas locally. On each hosted project, add both under Project Settings > Data API > Exposed schemas (admin, as allensforever711), or the app's queries fail with `PGRST106`. Do it **right after** pushing the migration that creates the schema, never before. Exposing a schema that doesn't exist yet takes the whole Data API down (every request gets a 503; tested locally on 2026-10-25). That project also needs Postgres 15 or later; the migrations use `on delete set null (column)`.
+**Before the first migration push to a hosted project (`dev` or `prod`):** `config.toml` only exposes the `concierge` and `lists` schemas locally. On each hosted project, add both under Project Settings > Data API > Exposed schemas (admin, as the admin account), or the app's queries fail with `PGRST106`. Do it **right after** pushing the migration that creates the schema, never before. Exposing a schema that doesn't exist yet takes the whole Data API down (every request gets a 503; tested locally on 2026-10-25). That project also needs Postgres 15 or later; the migrations use `on delete set null (column)`.
 
 **Browser tests (Playwright):** with the local database running, `pnpm e2e`. They sign in as a throwaway local account (created for you, email and password, since local Supabase has no Google) at phone width (375 px). They build the app first (about 30 seconds, and type errors stop the run) and test that production build. CI's `e2e` job runs the same command, so its build is the same as yours. They need port 3100 free: the run waits for its own server to start, so if anything else holds the port, even one taken during the build, the run fails rather than testing someone else's code (ALL-108). Set `E2E_PORT` to use another port, so a worktree's run doesn't clash with another's dev server (runs themselves take turns; see Sharing the local database). To test a server that's already running, set `E2E_BASE_URL`. CI keeps the downloaded browsers in a cache until `pnpm-lock.yaml` changes, so most runs install only the system packages the browsers need; both install steps time out after 15 minutes (the system packages come from Ubuntu's mirror, which can take 7 minutes or more), so a stuck download fails well short of the hour-long hangs we used to see and can be re-run (ALL-100).
 
@@ -137,17 +137,17 @@ So leftovers from a killed run, a switch a test left flipped, or another session
 
 - **Docs-only pushes don't deploy (2026-11-20).** Each Vercel build stores a full copy of the app, and the free plan's 10 GB of Function Storage filled up, so Vercel began deleting old deployments. `apps/web/vercel.json`'s `ignoreCommand` runs `scripts/vercel-ignore-build.mjs`, which skips the build when every file changed since the last deployed commit never reaches the app: it's in `design/`, `planning/`, `.claude/`, `.superpowers/` or `.github/`, or is Markdown outside `apps/` and `packages/`. Anything else builds, including a file moved out of the app and a previous commit it can't find. It's deploy-time only, so it has no `pnpm` script (E10); its tests are in `apps/web/test/vercel-ignore-build.test.ts`. To turn it off, remove `ignoreCommand`. The skipped deploy shows as "Canceled" in Vercel, and production stays on the last build. To force a deploy, use Redeploy in the Vercel dashboard.
 - **How Vercel picks the database:** the Supabase integration provides `NEXT_PUBLIC_GIFT_SUPABASE_*` (prod) to every environment. Development and Preview also have `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` set to `dev`, and `apps/web/lib/supabase/env.ts` reads those first. The integration store (Vercel → Storage → gift-me) is connected to Production only, so `vercel env pull` keeps prod's server-side keys off developer machines. `pnpm live-check` reads prod's admin key through the Supabase CLI, in memory only, for the length of a run (T60).
-- **Migrations go local → `dev` → `prod`, automatically on merge (T50).** After every push to `main`, CI's `migrate` job runs `pnpm db:push:dev`, then `pnpm db:push:prod` only if `dev` succeeded. It uses the GitHub secret `SUPABASE_ACCESS_TOKEN` (a Supabase access token of allensforever711), and no database password. Both scripts run `scripts/db-push.mjs`, which links a scratch copy of `supabase/` and pushes through Supabase's IPv4 pooler, because GitHub's runners can't reach a project's direct (IPv6) address (2026-11-16). Your own checkout's link is never touched. **A paused project fails the push:** Supabase's free plan pauses an idle project, and an admin unpauses it in the Supabase dashboard. Because Vercel deploys the same merge at the same time, **every migration must be expand-then-contract** (E7): add the new thing first, and remove the old thing in a later migration once no live code uses it.
+- **Migrations go local → `dev` → `prod`, automatically on merge (T50).** After every push to `main`, CI's `migrate` job runs `pnpm db:push:dev`, then `pnpm db:push:prod` only if `dev` succeeded. It uses the GitHub secret `SUPABASE_ACCESS_TOKEN` (a Supabase access token of the admin account), and no database password. Both scripts run `scripts/db-push.mjs`, which links a scratch copy of `supabase/` and pushes through Supabase's IPv4 pooler, because GitHub's runners can't reach a project's direct (IPv6) address (2026-11-16). Your own checkout's link is never touched. **A paused project fails the push:** Supabase's free plan pauses an idle project, and an admin unpauses it in the Supabase dashboard. Because Vercel deploys the same merge at the same time, **every migration must be expand-then-contract** (E7): add the new thing first, and remove the old thing in a later migration once no live code uses it.
   - **New schemas** still need adding under Exposed schemas in each project's dashboard *after* the migration lands, never before. The job doesn't do this.
   - **Don't push a branch's migrations to `dev` before it merges.** `dev` would then have migrations `main` doesn't, so every merge in between fails the `migrate` job with "Remote migration versions not found in local migrations directory" (ALL-32, 2026-11-06: two unrelated merges went red). To test a migration on hosted Supabase before merging, do it inside a transaction you roll back (Supabase MCP `execute_sql` or the SQL editor), or merge first. If it happens anyway, it clears itself once the branch merges; nothing needs repairing.
   - **Turning it off:** set the repo variable `MIGRATE_ON_MERGE` to `off` (GitHub → Settings → Secrets and variables → Actions → Variables). Delete the variable to turn it back on.
-  - **By hand (recovery, or while it's off):** sign in once with `pnpm supabase login` (in a real terminal; it opens a browser, sign in as allensforever711). Then `pnpm db:push:dev --dry-run` shows what would run and `pnpm db:push:dev` applies it; the same for `prod`. Check with `pnpm supabase migration list --project-ref <ref>`. No link and no database password are needed. Both `dev` and `prod` record the four lists migrations as applied (`prod`'s were pasted in by hand and marked applied with `migration repair` on 2026-10-25).
-- **Google sign-in** is on in `dev` and `prod` (2026-10-25). Since ALL-14 (2026-11-01) the consent screen shows **GiftsAF** with `giftsaf.com` as an authorized domain, and `prod`'s Auth Site URL is `https://giftsaf.com` (redirect URLs: `https://giftsaf.com/**` plus the old `gift-me-beige.vercel.app`). One OAuth client, "Supabase (dev + prod)", in the Google Cloud project **gift-me** (allensforever711), redirects to both projects' `/auth/v1/callback`. Since 2026-11-25 the app is **in production** (ALL-179), so any Google account can sign in, and the branding is verified. Contacts import's `contacts.readonly` was approved by Google on 2026-11-27, so importers no longer see the "unverified app" screen or count toward the 100-user cap (see Google verification below). The secret lives only in Google Cloud and the Supabase dashboards. Local Docker Supabase stays email-only, so nobody needs the secret; test Google sign-in on `dev` or a PR preview. `dev`'s redirect URLs allow `http://localhost:3000/**` and every preview (`https://*-gift-me3.vercel.app/**`).
+  - **By hand (recovery, or while it's off):** sign in once with `pnpm supabase login` (in a real terminal; it opens a browser, sign in as the admin account). Then `pnpm db:push:dev --dry-run` shows what would run and `pnpm db:push:dev` applies it; the same for `prod`. Check with `pnpm supabase migration list --project-ref <ref>`. No link and no database password are needed. Both `dev` and `prod` record the four lists migrations as applied (`prod`'s were pasted in by hand and marked applied with `migration repair` on 2026-10-25).
+- **Google sign-in** is on in `dev` and `prod` (2026-10-25). Since ALL-14 (2026-11-01) the consent screen shows **GiftsAF** with `giftsaf.com` as an authorized domain, and `prod`'s Auth Site URL is `https://giftsaf.com` (redirect URLs: `https://giftsaf.com/**` plus the old `gift-me-beige.vercel.app`). One OAuth client, "Supabase (dev + prod)", in the Google Cloud project **gift-me** (the admin account), redirects to both projects' `/auth/v1/callback`. Since 2026-11-25 the app is **in production** (ALL-179), so any Google account can sign in, and the branding is verified. Contacts import's `contacts.readonly` was approved by Google on 2026-11-27, so importers no longer see the "unverified app" screen or count toward the 100-user cap (see Google verification below). The secret lives only in Google Cloud and the Supabase dashboards. Local Docker Supabase stays email-only, so nobody needs the secret; test Google sign-in on `dev` or a PR preview. `dev`'s redirect URLs allow `http://localhost:3000/**` and every preview (`https://*-gift-me3.vercel.app/**`).
 - **Calling previews from the database:** previews sit behind Vercel's login. A Vercel "protection bypass for automation" secret is stored in `dev`'s Vault as `vercel_preview_bypass`. Send it as the `x-vercel-protection-bypass` header, e.g. from `pg_net`, which was tested on 2026-10-25. It never opens production.
-- **Keys and secrets live in Vercel's environment variables, nowhere else.** Every app key (Resend, Zinc, cron secrets…) is a variable on the `gift-me` project, set per environment (Development, Preview, Production). Anyone signed in as allensforever711 (T25) gets them with `vercel env pull` (see [apps/web/README.md](../apps/web/README.md)), and each one is listed, without its value, in `apps/web/.env.example`. **Development values (dev or test keys) stay normal** so `vercel env pull` works for everyone; normal variables are still encrypted. **Production secrets are marked "Sensitive"**: nobody can read them back, only the running app uses them, and if one is needed it's reissued from the vendor. Today the pull gives you the dev Supabase URL and key, the AI Gateway token, `RESEND_API_KEY`, `HOLIDAY_LOGO_DATES` (when the logo wears its Christmas hat, T35), the Turnstile bot-check keys `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` (Cloudflare's always-pass test keys outside production, T43), `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (the Google client for the Contacts import, T45), and `ZINC_API_KEY` (Zinc's test-mode key in development, live key in production). `EMAIL_OUTBOX` is not on Vercel: set it to `log` in your local `.env.local` to log emails instead of sending them (Playwright sets it itself; ignored in production, ALL-28). `SUPABASE_SECRET_KEY` is the server-only Supabase key that lets server code write tables users can't (action links, notifications, later the round engine): the `dev` project's key in Development and Preview, while production uses the integration's `GIFT_SUPABASE_SECRET_KEY`. It is never sent to the browser (ALL-23, T38). GitHub secrets are only for CI, since nobody can read them back. **Set keys up once, properly:** when a ticket needs a new vendor, create its dev and prod keys and add them here first, then build against the pulled dev key. Spikes use the same keys; there are no throwaway spike keys (owner, 2026-11-01: we work in a full-trust team, so a key seen in a session isn't rotated). Never commit a key to git.
+- **Keys and secrets live in Vercel's environment variables, nowhere else.** Every app key (Resend, Zinc, cron secrets…) is a variable on the `gift-me` project, set per environment (Development, Preview, Production). Anyone signed in as the admin account (T25) gets them with `vercel env pull` (see [apps/web/README.md](../apps/web/README.md)), and each one is listed, without its value, in `apps/web/.env.example`. **Development values (dev or test keys) stay normal** so `vercel env pull` works for everyone; normal variables are still encrypted. **Production secrets are marked "Sensitive"**: nobody can read them back, only the running app uses them, and if one is needed it's reissued from the vendor. Today the pull gives you the dev Supabase URL and key, the AI Gateway token, `RESEND_API_KEY`, `HOLIDAY_LOGO_DATES` (when the logo wears its Christmas hat, T35), the Turnstile bot-check keys `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` (Cloudflare's always-pass test keys outside production, T43), `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (the Google client for the Contacts import, T45), and `ZINC_API_KEY` (Zinc's test-mode key in development, live key in production). `EMAIL_OUTBOX` is not on Vercel: set it to `log` in your local `.env.local` to log emails instead of sending them (Playwright sets it itself; ignored in production, ALL-28). `SUPABASE_SECRET_KEY` is the server-only Supabase key that lets server code write tables users can't (action links, notifications, later the round engine): the `dev` project's key in Development and Preview, while production uses the integration's `GIFT_SUPABASE_SECRET_KEY`. It is never sent to the browser (ALL-23, T38). GitHub secrets are only for CI, since nobody can read them back. **Set keys up once, properly:** when a ticket needs a new vendor, create its dev and prod keys and add them here first, then build against the pulled dev key. Spikes use the same keys; there are no throwaway spike keys (owner, 2026-11-01: we work in a full-trust team, so a key seen in a session isn't rotated). Never commit a key to git.
 - **Round engine on/off:** `round_engine_enabled` in `concierge.app_settings` (0 = off, 1 = on). It ships off everywhere; ALL-29 turns it on in production (decision 53). Vercel Cron calls `GET /api/rounds/tick` daily at 12:00 UTC (T49); with the switch off the tick creates no rounds and sends no ideas or approval reminders, but the money path still runs, so a customer is always told what is happening with a purchase (owner): it settles orders left placing, retries "ordered" emails, and moves on rounds that need attention (holds, failures, the deadline), logging `round_tick {enabled:false}` with what it did. To stop a misbehaving engine, set the row to 0, no deploy needed. **Moved dates (T92):** `moved_dates_close_rounds` = 0 stops a changed birthday or anniversary from ending its open round. After a code rollback the database rule stays on, so set it to 0; until then old code logs `round_failed` for a round a move ended mid-step, can send the email in flight, and says "This gift round was stopped". `round_ended_by_move` is a normal log line: the engine stopped work on a round whose date changed. To stop buying, use `zinc_ordering_enabled` (**Stop all ordering** below). A round that keeps failing logs `round_stuck` at claim time on each retry, visible in the Vercel logs.
 - **Round fan-out on/off (ALL-125, T76):** `round_fanout_enabled` (0 = the tick does the rounds itself, 1 = it sends each due round to a queue and one function call runs each). It ships 0 everywhere. See **Round fan-out** below for turning it on and what to do when it misbehaves.
-- **Paid features on/off for a user (ALL-94, decision 53):** anything that spends money runs only for users with `concierge.accounts.paid_features` on. Until premium is scoped, that means test and admin users. Users can't set it themselves. An admin sets it in the Supabase SQL editor (signed in as allensforever711), using the person's email from `auth.users`:
+- **Paid features on/off for a user (ALL-94, decision 53):** anything that spends money runs only for users with `concierge.accounts.paid_features` on. Until premium is scoped, that means test and admin users. Users can't set it themselves. An admin sets it in the Supabase SQL editor (signed in as the admin account), using the person's email from `auth.users`:
 
   ```sql
   insert into concierge.accounts (user_id, paid_features, concierge_access)
@@ -175,7 +175,7 @@ So leftovers from a killed run, a switch a test left flipped, or another session
 
 **It's open (ALL-193, T103).** While `concierge_open` is 1, anyone who signs up has the concierge straight away: Give, their people, Gift ideas and the concierge settings, with nothing to request. That spends nothing by itself. What costs money (gift ideas, rounds, buying, price checks) also needs paid features, and **saving a card is what turns them on**: `concierge.has_paid_features` says yes to an account on card payments (`funding_mode` `connect`) with a saved card, or with the admin flag `paid_features` (the owner's, QA and Jim's). Removing the card, or a decline that clears it, turns them off at that moment; the next daily tick starts or stops rounds to match. Nothing is copied or kept in step with Stripe: both checks are worked out each time from the setting, the account's own `concierge_access` flag and its saved card.
 
-**On production:** `concierge_open` stays 0 until launch day (**Launch day: opening the concierge (ALL-193)** under Card payments). Everything here is run in the prod Supabase SQL editor, signed in as allensforever711.
+**On production:** `concierge_open` stays 0 until launch day (**Launch day: opening the concierge (ALL-193)** under Card payments). Everything here is run in the prod Supabase SQL editor, signed in as the admin account.
 
 ### The settings
 
@@ -321,7 +321,7 @@ How to do what the privacy page promises (`apps/web/app/privacy/page.tsx`): eras
 
 **Tried on a local stack, 2026-11-25,** on made-up rows. The search for someone with no account failed (an ambiguous column) and is fixed. Every SQL block below is now run as written, in a transaction that's rolled back, by `apps/web/test/erase-runbook-db.test.ts` (`pnpm test:db`); a new block fails that test until it's tested too.
 
-Run SQL in the project's Supabase SQL editor and delete files in its dashboard, signed in as allensforever711. **Nothing here can be undone.** Keep away from 12:00 UTC, when the tick runs.
+Run SQL in the project's Supabase SQL editor and delete files in its dashboard, signed in as the admin account. **Nothing here can be undone.** Keep away from 12:00 UTC, when the tick runs.
 
 ### Before erasing anything
 
@@ -467,7 +467,7 @@ select id, email, email_confirmed_at from auth.users where email = lower('ACCOUN
           (select count(*) from admin.deletion_log where target_id = 'ACCOUNT_ID') as logged;
    ```
 
-7. **Mail.** In the allensforever711 inbox, delete their requests and feedback (search their address). Reply that it's done, with the list of what we can't erase (below), then delete that thread too.
+7. **Mail.** In the admin account's inbox, delete their requests and feedback (search their address). Reply that it's done, with the list of what we can't erase (below), then delete that thread too.
 
 **What `admin.hard_delete_account` removes.** Deleting the `auth.users` row cascades to their sign-ins, profile, own address, lists (gifts, the claims on them, links to them), people (hidden ones too), and everything the concierge keeps: settings, budgets, occasions, captures, facts, questions, saved gifts, ideas, rounds, orders and their addresses, reactions, messages and emailed buttons. Their Zinc secrets leave Vault with their settings row. `admin.deletion_log` keeps ids, who asked and why. Step 4 clears what doesn't cascade: names on claims, shared addresses on other people's finished orders, and Supabase's sign-in records.
 
@@ -616,7 +616,7 @@ It can't look inside pictures (photos, screenshots), and doesn't look at product
 
 ## Google verification
 
-**Why we ask for `https://www.googleapis.com/auth/contacts.readonly`** (**submitted for Google's review on 2026-11-25**, a trimmed version of this, with the demo video https://youtu.be/0SwsB4HAJnE, unlisted on the GiftsAF YouTube channel of allensforever711; **approved on 2026-11-27**: Google's email came at 2:18 PM ET, and the owner confirmed the import ran without the warning that evening. Any new scope or consent-screen change needs a new review):
+**Why we ask for `https://www.googleapis.com/auth/contacts.readonly`** (**submitted for Google's review on 2026-11-25**, a trimmed version of this, with the demo video https://youtu.be/0SwsB4HAJnE, unlisted on the GiftsAF YouTube channel of the admin account; **approved on 2026-11-27**: Google's email came at 2:18 PM ET, and the owner confirmed the import ran without the warning that evening. Any new scope or consent-screen change needs a new review):
 
 > GiftsAF reminds people of birthdays and helps them choose and ship gifts. "Import from Google Contacts" lets a signed-in user pick the people they buy for instead of typing them in. It needs the names, nicknames, birthdays, postal addresses and photos of the user's own saved contacts, to list them for the user to tick, set up birthday reminders, and have an address for a gift.
 >
@@ -638,7 +638,7 @@ Users connect their own Zinc account in Settings, and approved gifts are bought 
 | `ZINC_API_BASE` | Zinc's API address. No fallback. |
 | `ZINC_WALLET_URL` | Where the Settings guide sends a user to add a card and turn on auto top-up. **[Verify]** the address with a real Zinc login. |
 
-**Settings** (rows in `concierge.app_settings`; change them in the Supabase SQL editor as allensforever711, no deploy needed):
+**Settings** (rows in `concierge.app_settings`; change them in the Supabase SQL editor as the admin account, no deploy needed):
 
 | Key | Default | What it does |
 |---|---|---|
@@ -665,7 +665,7 @@ Users connect their own Zinc account in Settings, and approved gifts are bought 
 
 ### Stop all ordering
 
-**You see:** something is buying wrongly, or Zinc is having a bad day. **Do this** in the Supabase SQL editor (as allensforever711):
+**You see:** something is buying wrongly, or Zinc is having a bad day. **Do this** in the Supabase SQL editor (as the admin account):
 
 ```sql
 update concierge.app_settings set value = '0' where key = 'zinc_ordering_enabled';
@@ -1063,7 +1063,7 @@ None of these is an alert. Rejected-then-regenerated rounds show up as `ideas.ru
 
 The engine finds gift ideas for a round and on demand (a person's Gift ideas screen). Spec and plan: [design/plans/ALL-27-idea-engine.md](plans/ALL-27-idea-engine.md). **It ships off on every environment** (`idea_engine_enabled` = 0) until Jim allows spending, because every run costs real money.
 
-**Turning it off:** set `idea_engine_enabled` to `0` in `concierge.app_settings` (Supabase SQL editor as allensforever711, no deploy), or roll back in Vercel. Off means no AI or Zinc call, no run counted, and no email; a round waits and tries again on the next tick, and the Gift ideas screen shows no button, just "Suggestions are switched off right now." (a buyer without paid features sees "Gift ideas aren't available on your account yet." instead). Rounds themselves are off in production anyway (`round_engine_enabled` = 0).
+**Turning it off:** set `idea_engine_enabled` to `0` in `concierge.app_settings` (Supabase SQL editor as the admin account, no deploy), or roll back in Vercel. Off means no AI or Zinc call, no run counted, and no email; a round waits and tries again on the next tick, and the Gift ideas screen shows no button, just "Suggestions are switched off right now." (a buyer without paid features sees "Gift ideas aren't available on your account yet." instead). Rounds themselves are off in production anyway (`round_engine_enabled` = 0).
 
 **Environment variables** (listed in `apps/web/.env.example`):
 
@@ -1165,7 +1165,7 @@ It also reads `round_max_attempts`, `placing_stale_minutes`, `hold_final_days`, 
 
 The ping failed twice. Nothing else was read, so this is the only line.
 
-1. Open the Supabase dashboard for the environment (as allensforever711). A paused project shows a **Restore** button: restore it. If Supabase shows an incident, wait for it to clear.
+1. Open the Supabase dashboard for the environment (as the admin account). A paused project shows a **Restore** button: restore it. If Supabase shows an incident, wait for it to clear.
 2. If the project is up, check the deployment's Supabase env vars in Vercel (`SUPABASE_SECRET_KEY`, or `GIFT_SUPABASE_SECRET_KEY` on production).
 3. Call the route again with the cron secret, or wait for tomorrow's check, to confirm.
 
@@ -1243,7 +1243,7 @@ Both balance lines only appear while `idea_engine_enabled` or `capture_extractio
 
 Auto top-up is off for now, so the owner tops up by hand:
 
-1. Vercel dashboard (as allensforever711) > AI Gateway > Credits: add credit.
+1. Vercel dashboard (as the admin account) > AI Gateway > Credits: add credit.
 2. If the Gateway refuses because the $100 monthly team budget is used up, raise the budget there or wait for the new month.
 3. The next tick runs the waiting rounds. To stop spending instead, set `idea_engine_enabled` to 0.
 
@@ -1315,7 +1315,7 @@ A signed-in buyer who opens someone's share link sees whose list it is and a car
 
 **What off looks like:** no add/link card on a shared list, no "Does … have a GiftsAF list?" prompt or "See their list" card on a person's page, and no owner name anywhere: the shared list's heading reads "Their list" (even for a buyer whose own person is linked to it; the owner still sees their own title), and link previews show the generic card. A person's **Their list** row opens the old screen instead of the share page, for linked and unlinked people alike: paste a link when there isn't one, **Unlink** when there is.
 
-**Turn it off:** `update concierge.app_settings set value = '0' where key = 'list_link_card_enabled';` (Supabase SQL editor as allensforever711, no deploy). Links already made stay.
+**Turn it off:** `update concierge.app_settings set value = '0' where key = 'list_link_card_enabled';` (Supabase SQL editor as the admin account, no deploy). Links already made stay.
 
 **Turn it back on:** `update concierge.app_settings set value = '1' where key = 'list_link_card_enabled';` Pages pick it up on the next load.
 
@@ -1341,7 +1341,7 @@ The extension adds the product on the open tab to My list through `POST /api/lis
 
 When a signed-in person pastes an Amazon link on My list, the server asks Zinc for that product's real name, price and photo (`GET /products/{asin}`), because Amazon answers our own page reads with a bot check. It runs on the **app's Zinc key** (`ZINC_API_BASE`, `ZINC_API_KEY`, as for the idea engine), so every lookup costs `zinc_lookup_cents`. It's open to everyone signed in, not just paid accounts (owner decision 2026-11-21), but only for pasting a link: nothing else calls it. Guests, and every other store, are unchanged (other stores still read the page, ALL-10).
 
-**Turning it off (E7):** set `amazon_paste_lookup_enabled` to `0` in `concierge.app_settings` (Supabase SQL editor as allensforever711, no deploy). Pasted Amazon links then give only what the link itself has: the name from its path and a guessed photo, and the person types the price. Set it back to `1` to turn it on.
+**Turning it off (E7):** set `amazon_paste_lookup_enabled` to `0` in `concierge.app_settings` (Supabase SQL editor as the admin account, no deploy). Pasted Amazon links then give only what the link itself has: the name from its path and a guessed photo, and the person types the price. Set it back to `1` to turn it on.
 
 **Settings** (rows in `concierge.app_settings`; change them in the SQL editor, no deploy):
 
@@ -1370,7 +1370,7 @@ Spec and plan: [design/plans/ALL-199-amazon-short-links.md](plans/ALL-199-amazon
 
 When a signed-in person pastes a US Amazon short link (`a.co/…` or `amzn.to/…`, what the Amazon app's Share button gives) on My list, the server action `expandShortLink` asks that host once, without following the redirect, and reads only the `Location` header (T108). If that is an `amazon.com`, `www.amazon.com` or `smile.amazon.com` address (upgraded to `https`), Paste a link carries on as if the full address had been pasted, including the Zinc lookup above. Anything else (another host, `amzn.eu`, `amzn.asia`, a timeout, no redirect) leaves the person with the same "Short links like a.co and amzn.to can't be followed…" message as before. Guests always get that message.
 
-**Turning it off (E7):** set `amazon_short_link_enabled` to `0` (SQL editor as allensforever711, no deploy). Short links then get the message, with no request made.
+**Turning it off (E7):** set `amazon_short_link_enabled` to `0` (SQL editor as the admin account, no deploy). Short links then get the message, with no request made.
 
 | Key | Default | What it does |
 |---|---|---|
@@ -1454,7 +1454,7 @@ update concierge.app_settings
 update concierge.app_settings set value = '1' where key = 'cost_tracking_enabled';
 ```
 
-**Marking the QA account.** Its costs are recorded but kept out of the averages (shown as "QA account"), and its orders aren't counted as gifts. Find its id in the Supabase dashboard (Authentication > Users, `allensforever711+qa@gmail.com`), then:
+**Marking the QA account.** Its costs are recorded but kept out of the averages (shown as "QA account"), and its orders aren't counted as gifts. Find its id in the Supabase dashboard (Authentication > Users, the QA account's address (`TEST_ACCOUNT` in `apps/web/scripts/live-check.mjs`)), then:
 
 ```sql
 insert into concierge.accounts (user_id, costs_excluded) values ('<user id>', true)
@@ -1548,7 +1548,7 @@ The signed-out home page shows six real screens from the owner's account (`compo
 
 **To refresh them** after the app's look changes:
 
-1. `pnpm supabase login` as allensforever711, if you haven't (T25).
+1. `pnpm supabase login` as the admin account, if you haven't (T25).
 2. `pnpm home:shots`. It signs in as the account in `apps/web/scripts/home-shots.json` the same way `pnpm live-check` does (keys in memory only, the session ended after), opens each page there, and overwrites the twelve pictures. It only opens pages. A screen may name one explainer's (i) button to open (`open`, a name starting "What's in the"); the script refuses any other button, so nothing is ever saved or bought. Signing in to the owner's own account is an exception to T60 (T113).
 3. **Look at every picture before committing.** The script cuts each person's full name to their first name, but nothing else. No street address, phone number, card digits or order number may show. Each screen's `why` in `home-shots.json` says why it's safe; if a page changed and that's no longer true, pick a different page or scroll position.
 4. Commit the pictures in a normal PR.
@@ -1566,7 +1566,7 @@ The page loads nothing from it until someone taps play.
 
 ## Production test account
 
-To check a change on giftsaf.com while signed in, use **`allensforever711+qa@gmail.com`** (T60). Don't create another account for this, and don't use a real person's.
+To check a change on giftsaf.com while signed in, use **the QA account's address (`TEST_ACCOUNT` in `apps/web/scripts/live-check.mjs`)** (T60). Don't create another account for this, and don't use a real person's.
 
 **To run a check**, from the repo root:
 
@@ -1581,7 +1581,7 @@ A spec that spends money (an AI read, for example) skips itself unless `LIVE_CHE
 
 It signs in, runs the Playwright specs in `apps/web/e2e-live/` against giftsaf.com, then ends the session and deletes its file. Run one at a time, because everyone shares the account. For a ticket's own check, add a spec to that folder, with a line saying what it checks. CI doesn't run these.
 
-You need the Supabase CLI signed in as allensforever711 (`pnpm supabase login`, T25) and Playwright's Chromium (`pnpm --filter @gifts-af/web exec playwright install chromium`). The account has no known password, and the sign-in form won't work for a script, because the Turnstile bot check keeps its button disabled. The command gets a one-time login through the admin API instead, so don't try to get around Turnstile.
+You need the Supabase CLI signed in as the admin account (`pnpm supabase login`, T25) and Playwright's Chromium (`pnpm --filter @gifts-af/web exec playwright install chromium`). The account has no known password, and the sign-in form won't work for a script, because the Turnstile bot check keeps its button disabled. The command gets a one-time login through the admin API instead, so don't try to get around Turnstile.
 
 **Rules:**
 

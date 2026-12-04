@@ -97,7 +97,7 @@ Go through CLAUDE.md > Principles. Note anything this plan bends, and why. Write
 - [ ] Screenshots of the checklist (phone, desktop, light and dark) with fake contacts, and the result on Home, posted to ALL-24.
 - [ ] Live import on giftsaf.com by the owner, after the Google Cloud setup below. Listed as **Still open** until then.
 
-### Setup (owner, as allensforever711)
+### Setup (owner, as the admin account)
 1. Google Cloud: enable the People API.
 2. Google Auth Platform > Data Access: add `contacts.readonly`.
 3. Google Auth Platform > Clients > the Web client: add JavaScript origins `https://giftsaf.com` and `http://localhost:3000`.
