@@ -7,7 +7,7 @@ import { ConciergeGate } from "@/components/concierge-gate";
 import { errorFields, logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { cardBuyer, cardPayment, type CardPayment, type FeeSheet } from "@/modules/concierge";
+import { cardBuyer, cardPayment, isId, type CardPayment, type FeeSheet } from "@/modules/concierge";
 import { paymentDate } from "../../payment-line";
 import { buyerTimeZone } from "../../payments-load";
 import { ReceiptView } from "../../receipt-view";
@@ -35,6 +35,21 @@ export default function ReceiptPage({ params }: { params: Params }) {
   );
 }
 
+/**
+ * Today's fee words and parts for the (i) breakdown; null for a buyer who no longer pays by card
+ * or when they can't be read, so the receipt's own figures still show.
+ */
+async function feeWords(db: ReturnType<typeof createAdminClient>, now: Date, userId: string): Promise<FeeSheet | null> {
+  try {
+    const buyer = await cardBuyer({ db, now }, userId);
+    return buyer.mode === "connect" ? buyer.fee : null;
+  } catch (error) {
+    unstable_rethrow(error);
+    logEvent("card.receipt_fee_load_failed", { user_id: userId, ...errorFields(error) });
+    return null;
+  }
+}
+
 async function Loaded({ params }: { params: Params }) {
   const { orderId } = await params;
   let userId: string | undefined;
@@ -45,11 +60,11 @@ async function Loaded({ params }: { params: Params }) {
     if (!userId) notFound();
     const db = createAdminClient();
     const now = new Date();
-    const [payment, zone, buyer] = await Promise.all([cardPayment(db, userId, orderId), buyerTimeZone(supabase), cardBuyer({ db, now }, userId)]);
-    loaded = payment ? { payment, date: paymentDate(payment.placedAt ?? payment.createdAt, zone, now), fee: buyer.mode === "connect" ? buyer.fee : null } : null;
+    const [payment, zone, fee] = await Promise.all([cardPayment(db, userId, orderId), buyerTimeZone(supabase, userId), feeWords(db, now, userId)]);
+    loaded = payment ? { payment, date: paymentDate(payment.placedAt ?? payment.createdAt, zone, now), fee } : null;
   } catch (error) {
     unstable_rethrow(error);
-    logEvent("card.receipt_load_failed", { user_id: userId ?? null, order_id: orderId, ...errorFields(error) });
+    logEvent("card.receipt_load_failed", { user_id: userId ?? null, order_id: isId(orderId) ? orderId : null, ...errorFields(error) });
     return (
       <>
         <PageTitle>Receipt</PageTitle>

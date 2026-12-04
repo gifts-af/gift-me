@@ -20,6 +20,7 @@ const m = vi.hoisted(() => ({
   savedCard: vi.fn(),
   zincConnection: vi.fn(),
   paymentStatus: vi.fn(),
+  rows: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/components/concierge-gate", () => ({ readAccess: m.readAccess, AccessCheckFailed: () => <p>Refresh to try again.</p> }));
@@ -31,7 +32,7 @@ vi.mock("@/lib/wiring", () => ({ zincWiring: m.zincWiring, stripeWiring: m.strip
 vi.mock("@/lib/site-url", () => ({ siteUrl: () => "https://giftsaf.test" }));
 vi.mock("@/app/rounds/actions", () => ({ startCardAction: vi.fn() }));
 // The Payments list under the card: payments-list.test.tsx and card-payments-history-db.test.ts.
-vi.mock("../payments-load", () => ({ paymentRows: async () => [] }));
+vi.mock("../payments-load", () => ({ paymentRows: m.rows }));
 vi.mock("../actions", () => ({
   cancelZincConnect: vi.fn(),
   disconnectZincAccount: vi.fn(),
@@ -69,6 +70,7 @@ beforeEach(() => {
   m.paid.mockResolvedValue(false);
   m.zincConnection.mockResolvedValue(false);
   m.waiting.mockResolvedValue(0);
+  m.rows.mockResolvedValue([]);
   // A fresh account with no account row: cardBuyer reads it as a card buyer with no card.
   m.buyer.mockResolvedValue({ mode: "connect", on: true, hasCard: false, phone: null });
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -149,10 +151,18 @@ describe("Settings > Paying for gifts (AC-14)", () => {
     expect(screen.queryByRole("button", { name: "Replace card" })).toBeNull();
   });
 
-  it("while a card visit isn't allowed, it's today's screen: no Add a card", async () => {
+  it("while a card visit isn't allowed, it's today's screen: no Add a card, and no empty Payments", async () => {
     m.allowed.mockResolvedValue(false);
     render((await PayingForGiftsSection())!);
     expect(screen.queryByRole("button", { name: "Add a card" })).toBeNull();
+    expect(screen.queryByText("Payments")).toBeNull();
+  });
+
+  it("someone who paid by card before still sees those payments off the card screens", async () => {
+    m.allowed.mockResolvedValue(false);
+    m.rows.mockResolvedValue([{ id: "o1", date: "Dec 3", title: "Cake tester", personName: "Jenn", amount: "$13.33", status: "Charged · Ordered", charged: true }]);
+    render((await PayingForGiftsSection())!);
+    expect(screen.getByRole("link", { name: /Cake tester/ })).toHaveAttribute("href", "/settings/paying/o1");
   });
 });
 

@@ -4,7 +4,7 @@ import { money } from "@/app/people/[id]/money";
 import { CostLine, FeeInfo } from "@/app/rounds/card-ui";
 import { Button } from "@/components/ui/button";
 import type { CardPayment, FeeSheet } from "@/modules/concierge";
-import { paymentLine, receiptFee } from "./payment-line";
+import { chargedText, paymentLine, receiptFee, refundedInFull } from "./payment-line";
 
 /** "$13.33": a receipt always shows cents, so its lines line up. */
 const cents = (c: number) => `$${(c / 100).toFixed(2)}`;
@@ -17,7 +17,9 @@ const cents = (c: number) => `$${(c / 100).toFixed(2)}`;
 export function ReceiptView({ payment: p, date, fee }: { payment: CardPayment; date: string; fee: FeeSheet | null }) {
   const line = paymentLine(p);
   const placing = p.status === "placing" || p.status === "unconfirmed";
-  const feeCents = line.charged && p.chargedCents !== null && p.goodsCents !== null ? p.chargedCents - p.goodsCents : null;
+  // As settle_order works it out: never below zero.
+  const feeCents = line.charged && p.chargedCents !== null && p.goodsCents !== null ? Math.max(0, p.chargedCents - p.goodsCents) : null;
+  const refunded = refundedInFull(p);
   const sheet = fee && p.fees ? receiptFee(fee, p.fees) : null;
   return (
     <div className="flex flex-col gap-4">
@@ -42,8 +44,17 @@ export function ReceiptView({ payment: p, date, fee }: { payment: CardPayment; d
                 }
               />
             )}
-            <CostLine label="Total charged" value={cents(p.chargedCents ?? 0)} strong />
-            {p.refundCents !== null && p.refundCents > 0 && <CostLine label="Refunded to your card" value={`−${cents(p.refundCents)}`} strong />}
+            {p.chargedCents !== null ? (
+              <CostLine label="Total charged" value={cents(p.chargedCents)} strong />
+            ) : refunded ? null : (
+              <>
+                <CostLine label="Total charged" value={chargedText(p).replace("Up to", "up to")} strong />
+                <li className="text-[13px] text-muted-foreground">The store hasn&apos;t confirmed the exact amount yet. It&apos;s never more than this.</li>
+              </>
+            )}
+            {refunded && (
+              <CostLine label="Refunded to your card" value={p.chargedCents !== null ? `−${cents(p.chargedCents)}` : "In full"} strong />
+            )}
           </>
         ) : placing ? (
           <>

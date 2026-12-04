@@ -95,6 +95,12 @@ export async function PayingForGiftsSection({ cardReturn = null }: { cardReturn?
       walletUrl = wiring.walletUrl;
       initial = await getPaymentStatus(userId, wiring.deps);
     }
+    // Someone who paid by card before (since moved to the wallet, or the card screens are off)
+    // still sees those payments, but no empty list.
+    if (!card) {
+      const past = await payments(db, supabase, userId, new Date());
+      rows = past && past.length > 0 ? past : null;
+    }
   } catch (error) {
     unstable_rethrow(error); // Next's end-of-prerender signal isn't a failure (ALL-87).
     logEvent("zinc.settings_load_failed", { user_id: userId ?? null, ...errorFields(error) });
@@ -108,5 +114,12 @@ export async function PayingForGiftsSection({ cardReturn = null }: { cardReturn?
       </div>
     );
   }
-  return <PayingForGifts initial={initial} actions={actions} walletUrl={walletUrl} />;
+  const wallet = <PayingForGifts initial={initial} actions={actions} walletUrl={walletUrl} />;
+  if (!rows) return wallet;
+  return (
+    <div className="flex flex-col gap-8">
+      {wallet}
+      <PaymentsList rows={rows} />
+    </div>
+  );
 }

@@ -53,11 +53,17 @@ describe("paymentLine", () => {
     expect(line({ status: "held", chargedCents: null })).toEqual({ amount: "$0", status: "Not charged yet · Waiting to order", charged: false });
   });
 
-  it("a charged order the store cancelled shows the refund", () => {
+  it("placed without the exact charge yet is still charged, up to the most it could be", () => {
+    expect(line({ chargedCents: null })).toEqual({ amount: "Up to $15", status: "Charged · Ordered", charged: true });
+    expect(line({ status: "delivered", chargedCents: null }).status).toBe("Charged · Delivered");
+  });
+
+  it("an order the store cancelled is refunded to the card in full, never Zinc's wallet figure", () => {
     const cancelled = { status: "failed", failureType: "store_cancelled" };
-    expect(line({ ...cancelled, refundCents: 1333 })).toEqual({ amount: "$13.33", status: "Refunded $13.33 · Store cancelled", charged: true });
-    expect(line({ ...cancelled, refundCents: null }).status).toBe("Refunded · Store cancelled");
-    expect(line({ status: "refunded", refundCents: 500 }).status).toBe("Refunded $5");
+    expect(line({ ...cancelled, refundCents: 1100 })).toEqual({ amount: "$13.33", status: "Refunded in full · Store cancelled", charged: true });
+    // Cancelled while still placing: no charge figure saved, still refunded.
+    expect(line({ ...cancelled, chargedCents: null })).toEqual({ amount: "Refunded", status: "Refunded in full · Store cancelled", charged: true });
+    expect(line({ status: "refunded", refundCents: 500 }).status).toBe("Refunded in full");
   });
 });
 

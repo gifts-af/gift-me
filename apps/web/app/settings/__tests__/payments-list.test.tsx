@@ -73,9 +73,15 @@ describe("ReceiptView", () => {
     expect(screen.queryByRole("button", { name: /What's in/ })).toBeNull();
   });
 
-  it("a refund shows", () => {
-    render(<ReceiptView payment={{ ...PAID, status: "failed", failureType: "store_cancelled", refundCents: 1333 }} date="Dec 1" fee={FEE} />);
-    expect(screen.getByRole("list", { name: "What it cost" })).toHaveTextContent("Refunded to your card−$13.33");
+  it("a store cancel shows the whole charge refunded to the card, not Zinc's wallet figure", () => {
+    render(<ReceiptView payment={{ ...PAID, status: "failed", failureType: "store_cancelled", refundCents: 1060 }} date="Dec 1" fee={FEE} />);
+    expect(screen.getByRole("list", { name: "What it cost" })).toHaveTextContent("Total charged$13.33Refunded to your card−$13.33");
+  });
+
+  it("placed before the exact charge is known: charged up to the most it could be", () => {
+    render(<ReceiptView payment={{ ...PAID, status: "placed", chargedCents: null }} date="Dec 1" fee={FEE} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Charged · Ordered");
+    expect(screen.getByRole("list", { name: "What it cost" })).toHaveTextContent("Total chargedup to $15The store hasn't confirmed the exact amount yet.");
   });
 
   it("while it's being ordered, the hold", () => {

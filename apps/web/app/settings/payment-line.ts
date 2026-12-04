@@ -34,21 +34,33 @@ const CHARGED_STATUS: Record<string, string> = {
   delivered: "Delivered",
 };
 
+/**
+ * A card order the store cancelled after it was placed is refunded to the card in full, fee
+ * included (as the cancel email says). refund_cents is Zinc's wallet figure, never the card's,
+ * so it isn't shown for a card order.
+ */
+export function refundedInFull(p: CardPayment): boolean {
+  return p.status === "refunded" || (p.status === "failed" && p.failureType === "store_cancelled");
+}
+
+/** What the card was charged, or the most it could be when the store hasn't said the exact figure. */
+export function chargedText(p: CardPayment): string {
+  if (p.chargedCents !== null) return money(p.chargedCents);
+  return p.maxChargeCents !== null ? `Up to ${money(p.maxChargeCents)}` : "Charged";
+}
+
 export function paymentLine(p: CardPayment): PaymentLine {
   if (p.status === "held") return { amount: "$0", status: "Not charged yet · Waiting to order", charged: false };
   if (p.status === "placing" || p.status === "unconfirmed") {
     return { amount: p.maxChargeCents !== null ? `Held up to ${money(p.maxChargeCents)}` : "$0", status: "Being ordered", charged: false };
   }
-  if (p.chargedCents !== null && CHARGED_STATUS[p.status]) {
-    return { amount: money(p.chargedCents), status: `Charged · ${CHARGED_STATUS[p.status]}`, charged: true };
+  // Placed is charged, even before the exact figure is known (settle_order needs Zinc's total).
+  if (CHARGED_STATUS[p.status]) return { amount: chargedText(p), status: `Charged · ${CHARGED_STATUS[p.status]}`, charged: true };
+  if (refundedInFull(p)) {
+    return { amount: p.chargedCents !== null ? money(p.chargedCents) : "Refunded", status: p.failureType === "store_cancelled" ? "Refunded in full · Store cancelled" : "Refunded in full", charged: true };
   }
-  const why = p.status === "failed" ? reason(p) : p.status === "cancelled" ? "Cancelled" : null;
-  if (p.chargedCents !== null) {
-    // Charged, then given back: Zinc's own refund amount, or no amount when it didn't say.
-    const refunded = p.refundCents !== null && p.refundCents > 0 ? `Refunded ${money(p.refundCents)}` : "Refunded";
-    return { amount: money(p.chargedCents), status: why ? `${refunded} · ${why}` : refunded, charged: true };
-  }
-  return { amount: "$0", status: `Not charged · ${why ?? "Not ordered"}`, charged: false };
+  const why = p.status === "failed" ? reason(p) : p.status === "cancelled" ? "Cancelled" : "Not ordered";
+  return { amount: "$0", status: `Not charged · ${why}`, charged: false };
 }
 
 function reason(p: CardPayment): string {
