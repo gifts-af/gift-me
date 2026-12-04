@@ -21,7 +21,7 @@ Every plan is checked against these (`design/plans/TEMPLATE.md` > Principles che
 
 ### Scope freeze (owner, 2026-11-25)
 
-In force until the Gift Concierge MVP is finished; the owner lifts it. Where it conflicts with another rule here, this wins.
+In force until the Gift Concierge MVP is finished; the owner lifts it. Where it conflicts with another rule here, this wins. **Polishing what's live is outside the freeze (owner, 2026-12-04, planning decision 70):** improving a feature already on production takes a normal ticket, no exception needed.
 
 1. **New tickets** only for a wrong charge or gift, a late or lost gift, or a privacy leak. Everything else, including review suggestions and follow-ups, gets one line in `planning/ideas.md` > Parked during the scope freeze.
 2. **Rare cases:** don't build, test or hold a ticket open for them. If the blast radius would be big, raise it with the owner in a sentence or two first.

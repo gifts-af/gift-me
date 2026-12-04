@@ -137,7 +137,7 @@ Priority: **M** = must have for the MVP, **S** = should have, **L** = later.
 | C-5 | Notes by email, filed to the right person. | M |
 | C-6 | Readiness meter per person, with a suggested next step. | S |
 | C-7 | The user can view, edit, turn off, and delete anything in a profile (D51). Deleting a person deletes all of their data. | M |
-| C-8 | The app doesn't infer or store sensitive traits (health, religion, sexuality, politics), including in what a buyer types (D51). | M |
+| C-8 | The app doesn't infer or store sensitive traits (health, religion, sexuality, politics), including in what a buyer types (D51). Exception (decision 70): a cause or civic activity the person shows, worded neutrally ("civic activism", "civil liberties"), never a party, candidate or political label. | M |
 | C-9 | Extensions for other browsers (Firefox, Safari). | L |
 
 ### 7.4 Gift ideas
