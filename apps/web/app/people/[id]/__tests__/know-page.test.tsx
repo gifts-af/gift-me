@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 // What we know on its own page (ALL-186): back to the person, the add box, the questions
-// link whenever questions are open, then the list as it was. The list and the box have their
+// link whenever questions are open, then a row per kind and the unread-captures line (ALL-208). The list and the box have their
 // own tests; here they're stand-ins.
 
 vi.mock("server-only", () => ({}));
@@ -32,12 +32,15 @@ vi.mock("@/components/app-shell/back-history", () => ({
   BackLink: ({ href, label }: { href: string; label: string }) => <a href={href}>‹ {label}</a>,
 }));
 vi.mock("../know/add-fact", () => ({ AddFact: ({ personId }: { personId: string }) => <p>Add box for {personId}</p> }));
-vi.mock("../what-we-know", () => ({
-  WhatWeKnow: ({ knowledge, hasAccess }: { knowledge: { groups: unknown[] }; hasAccess: boolean }) => (
+vi.mock("../know/know-summary", () => ({
+  KnowSummary: ({ knowledge, hasAccess }: { knowledge: { groups: unknown[] }; hasAccess: boolean }) => (
     <p>
-      List of {knowledge.groups.length} groups, access {String(hasAccess)}
+      Rows for {knowledge.groups.length} groups, access {String(hasAccess)}
     </p>
   ),
+}));
+vi.mock("../know/read-captures", () => ({
+  ReadCaptures: ({ unread }: { unread: number }) => <p>{unread} to read</p>,
 }));
 
 const knowPage = await import("../know/page");
@@ -82,9 +85,16 @@ describe("What we know page", () => {
     expect(screen.getByRole("link", { name: "‹ Dad" })).toHaveAttribute("href", "/people/p1");
     expect(screen.getByRole("heading", { level: 1, name: "What we know" })).toBeInTheDocument();
     const box = screen.getByText("Add box for p1");
-    const list = screen.getByText("List of 1 groups, access true");
+    const list = screen.getByText("Rows for 1 groups, access true");
     expect(box.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(getProfile.mock.calls[0].slice(1)).toEqual(["p1", true]);
+  });
+
+  it("keeps the unread-captures line below the rows (AC-5)", async () => {
+    getProfile.mockResolvedValue(profile({ unread: 2 }));
+    await show();
+    const rows = screen.getByText("Rows for 1 groups, access true");
+    expect(rows.compareDocumentPosition(screen.getByText("2 to read")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("offers more questions whenever some are open, not only when nothing is known", async () => {
@@ -107,7 +117,7 @@ describe("What we know page", () => {
   it("hides the concierge's parts when the access check fails", async () => {
     readAccess.mockResolvedValueOnce(null);
     await show();
-    expect(screen.getByText("List of 1 groups, access false")).toBeInTheDocument();
+    expect(screen.getByText("Rows for 1 groups, access false")).toBeInTheDocument();
   });
 
   it("is a 404 for a person who isn't found", async () => {

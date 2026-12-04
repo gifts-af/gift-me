@@ -1,9 +1,8 @@
 "use client";
 
 import { useId, useState } from "react";
-import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import { CAPTURE_READ_OFF, CATEGORY_GROUPS, captureReadNotice, type FactCategory } from "@gifts-af/core";
-import { ExtensionLink } from "@/components/extension-link";
+import { ChevronDown, ExternalLink } from "lucide-react";
+import { CATEGORY_GROUPS, type FactCategory } from "@gifts-af/core";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -14,14 +13,15 @@ import { useAutosave } from "@/lib/use-autosave";
 import { useHydrated } from "@/lib/use-hydrated";
 import { cn } from "@/lib/utils";
 import type { Profile, ProfileFact, SaveResult } from "@/modules/concierge";
+import { kindLabel, type Kind } from "./know/kinds";
 import { confirmFactAction } from "../actions";
 
-// "What we know" (ALL-26, C-7, D51), on its own page (/people/[id]/know): one list by category,
-// each fact with its source. Tapping a fact opens it in place, and it saves as
-// you go (ALL-127, T71): the text on leaving the field or Enter, the kind when
-// picked, "Use for gift ideas" when flipped. A ✨ fact gets "Looks right".
+// One kind's page of What we know (ALL-26, C-7, D51; /people/[id]/know/[kind]): that kind's facts,
+// each with its source, or the turned-off ones. Tapping a fact opens it in place, and it saves as
+// you go (ALL-127, T71): the text on leaving the field or Enter, the kind when picked, "Use for
+// gift ideas" when flipped. A ✨ fact gets "Looks right".
 
-export type Knowledge = Pick<Profile, "groups" | "off" | "unread" | "captureRead">;
+export type Knowledge = Pick<Profile, "groups" | "off">;
 
 type Action = (previous: null, formData: FormData) => Promise<SaveResult>;
 
@@ -36,57 +36,40 @@ type Actions = {
   setActiveAction: Action;
   /** `deleteFactAction` */
   deleteAction: Action;
-  /** `readCapturesAction` */
-  readAction: Action;
 };
 
-/** The open fact, and the group and place it was opened in. */
-type Open = { id: string; category: FactCategory; index: number };
+/** The open fact, and the place it was opened in. */
+type Open = { id: string; index: number };
 
 const EMPTY = "Type something first.";
 
 /**
- * The groups to show. An open fact stays where it was opened until it's closed,
+ * This kind's facts. An open fact stays where it was opened until it's closed,
  * even after a save moves it to another kind or turns it off, so the editor
- * (and its "Saved") doesn't jump away mid-edit.
+ * (and its "Saved") doesn't jump away mid-edit. That's why it takes every fact,
+ * not only this kind's.
  */
-function arrange(knowledge: Knowledge, open: Open | null) {
+function arrange(knowledge: Knowledge, category: FactCategory, open: Open | null) {
   const active = knowledge.groups.flatMap((g) => g.facts);
   const pinned = open ? [...active, ...knowledge.off].find((f) => f.id === open.id) : undefined;
   const offIds = new Set(knowledge.off.map((f) => f.id));
-  const groups = CATEGORY_GROUPS.map((g) => {
-    const facts = active.filter((f) => f.category === g.category && f.id !== pinned?.id);
-    if (pinned && open?.category === g.category) facts.splice(Math.min(open.index, facts.length), 0, pinned);
-    return { ...g, facts };
-  }).filter((g) => g.facts.length > 0);
-  return {
-    groups,
-    off: knowledge.off.filter((f) => f.id !== pinned?.id),
-    isOff: (id: string) => offIds.has(id),
-  };
+  const facts = active.filter((f) => f.category === category && f.id !== pinned?.id);
+  if (pinned && open) facts.splice(Math.min(open.index, facts.length), 0, pinned);
+  return { facts, isOff: (id: string) => offIds.has(id) };
 }
 
-export function WhatWeKnow({
+export function KindFacts({
   personId,
-  name,
+  kind,
   knowledge,
-  hasAccess,
-  editAction,
-  setActiveAction,
-  deleteAction,
-  readAction,
+  ...actions
 }: {
   personId: string;
-  name: string;
+  kind: Kind;
   knowledge: Knowledge;
-  /** To the concierge, which is what learns from captures. */
-  hasAccess: boolean;
 } & Actions) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<Open | null>(null);
-  const { unread, captureRead } = knowledge;
-  const { groups, off, isOff } = arrange(knowledge, open);
 
   const send: Send = async (action, fields) => {
     const form = new FormData();
@@ -110,83 +93,80 @@ export function WhatWeKnow({
     return result.ok;
   };
 
+  const label = kindLabel(kind) ?? undefined;
+
   return (
-    // The page's title says What we know, so the list is named by it rather than headed again.
-    <section className="flex flex-col gap-4" aria-label="What we know">
-      {groups.length === 0 && (
-        <p className="text-[15px] text-muted-foreground">
-          Nothing yet. Add something above, or capture a page about {name} with <ExtensionLink>the extension</ExtensionLink>
-          {hasAccess && " and we'll learn from it"}.
-        </p>
+    // The page's title names the kind, so the list is named by it rather than headed again.
+    <section className="flex flex-col gap-2" aria-label={label}>
+      {kind === "off" ? (
+        <OffList facts={knowledge.off} busy={busy} run={run} {...actions} />
+      ) : (
+        <KindList category={kind} knowledge={knowledge} busy={busy} send={send} run={run} {...actions} />
       )}
-
-      {groups.map((g) => (
-        <section key={g.category} className="flex flex-col gap-1" aria-labelledby={`facts-${g.category}`}>
-          <h2 id={`facts-${g.category}`} className="text-[15px] font-semibold">
-            {g.label}
-          </h2>
-          <ul className="flex flex-col divide-y divide-border">
-            {g.facts.map((f, index) => (
-              <FactRow
-                key={f.id}
-                fact={f}
-                active={!isOff(f.id)}
-                open={open?.id === f.id}
-                onToggle={() => setOpen(open?.id === f.id ? null : { id: f.id, category: g.category, index })}
-                onClose={() => setOpen(null)}
-                busy={busy}
-                send={send}
-                run={run}
-                editAction={editAction}
-                setActiveAction={setActiveAction}
-                deleteAction={deleteAction}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
-
-      {off.length > 0 && (
-        <details className="group">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-[15px] font-semibold [&::-webkit-details-marker]:hidden">
-            <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden="true" />
-            Turned off ({off.length})
-          </summary>
-          <p className="text-[13px] text-muted-foreground">These don&apos;t shape ideas, and we won&apos;t suggest them again.</p>
-          <ul className="flex flex-col divide-y divide-border">
-            {off.map((f) => (
-              <OffRow key={f.id} fact={f} busy={busy} run={run} setActiveAction={setActiveAction} deleteAction={deleteAction} />
-            ))}
-          </ul>
-        </details>
-      )}
-
-      {unread > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-[13px] text-muted-foreground">
-            {unread === 1 ? "1 capture hasn't been read." : `${unread} captures haven't been read.`}
-          </p>
-          {captureRead ? (
-            <>
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void run(readAction, {})}>
-                {unread === 1 ? "Read it now" : "Read them now"}
-              </Button>
-              <p role="note" className="w-full rounded-md bg-warning-soft px-2.5 py-1.5 text-[13px] text-warning">
-                {captureReadNotice(captureRead.estimateCents)}
-              </p>
-            </>
-          ) : (
-            <p className="w-full text-[13px] text-muted-foreground">{CAPTURE_READ_OFF}</p>
-          )}
-        </div>
-      )}
-
       {error && (
         <p role="alert" className="text-[13px] text-destructive">
           {error}
         </p>
       )}
     </section>
+  );
+}
+
+function Nothing() {
+  return <p className="text-[15px] text-muted-foreground">Nothing here yet.</p>;
+}
+
+function KindList({
+  category,
+  knowledge,
+  busy,
+  send,
+  run,
+  ...actions
+}: { category: FactCategory; knowledge: Knowledge; busy: boolean; send: Send; run: Run } & Actions) {
+  const [open, setOpen] = useState<Open | null>(null);
+  const { facts, isOff } = arrange(knowledge, category, open);
+  if (facts.length === 0) return <Nothing />;
+  return (
+    <ul className="flex flex-col divide-y divide-border">
+      {facts.map((f, index) => (
+        <FactRow
+          key={f.id}
+          fact={f}
+          active={!isOff(f.id)}
+          open={open?.id === f.id}
+          onToggle={() => setOpen(open?.id === f.id ? null : { id: f.id, index })}
+          onClose={() => setOpen(null)}
+          busy={busy}
+          send={send}
+          run={run}
+          {...actions}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function OffList({
+  facts,
+  busy,
+  run,
+  setActiveAction,
+  deleteAction,
+}: { facts: ProfileFact[]; busy: boolean; run: Run } & Pick<Actions, "setActiveAction" | "deleteAction">) {
+  return (
+    <>
+      <p className="text-[13px] text-muted-foreground">These don&apos;t shape ideas, and we won&apos;t suggest them again.</p>
+      {facts.length === 0 ? (
+        <Nothing />
+      ) : (
+        <ul className="flex flex-col divide-y divide-border">
+          {facts.map((f) => (
+            <OffRow key={f.id} fact={f} busy={busy} run={run} setActiveAction={setActiveAction} deleteAction={deleteAction} />
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -278,7 +258,7 @@ type RowProps = {
   send: Send;
   run: Run;
   onClose: () => void;
-} & Omit<Actions, "readAction">;
+} & Actions;
 
 function FactRow({ open, onToggle, ...props }: RowProps & { open: boolean; onToggle: () => void }) {
   const { fact } = props;

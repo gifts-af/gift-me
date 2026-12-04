@@ -8,15 +8,10 @@ import { readAccess } from "@/components/concierge-gate";
 import { createClient } from "@/lib/supabase/server";
 import { todayForRequest } from "@/lib/today";
 import { getPerson, getProfile, type Db } from "@/modules/concierge";
-import {
-  addFactAction,
-  deleteFactAction,
-  editFactAction,
-  readCapturesAction,
-  setFactActiveAction,
-} from "../../actions";
-import { WhatWeKnow } from "../what-we-know";
+import { addFactAction, readCapturesAction } from "../../actions";
 import { AddFact } from "./add-fact";
+import { KnowSummary } from "./know-summary";
+import { ReadCaptures } from "./read-captures";
 
 // For "Read them now" (readCapturesAction), which reads unread captures with AI one after
 // another and can run long. 300 s is the most Vercel's Fluid compute allows on our plan.
@@ -24,8 +19,8 @@ import { AddFact } from "./add-fact";
 export const maxDuration = 300;
 
 // What we know about a person (T71): a box to add something, the questions while any are
-// open, then every fact by kind, each opening in place. Opened from the What we know row on
-// their page. Signed-out visitors are sent to sign in by proxy.ts.
+// open, then a row per kind, each opening that kind's page (know/[kind]), and the captures still
+// to read. Opened from the What we know row on their page. Signed-out visitors are sent to sign in by proxy.ts.
 export default function KnowPage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
@@ -70,16 +65,8 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
           </Link>
         </p>
       )}
-      <WhatWeKnow
-        personId={person.id}
-        name={person.name}
-        knowledge={profile}
-        hasAccess={access?.access ?? false}
-        editAction={editFactAction}
-        setActiveAction={setFactActiveAction}
-        deleteAction={deleteFactAction}
-        readAction={readCapturesAction}
-      />
+      <KnowSummary base={base} name={person.name} knowledge={profile} hasAccess={access?.access ?? false} />
+      <ReadCaptures personId={person.id} unread={profile.unread} captureRead={profile.captureRead} action={readCapturesAction} />
     </>
   );
 }
