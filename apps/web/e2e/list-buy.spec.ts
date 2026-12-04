@@ -140,6 +140,7 @@ test("the box's Buy opens the Buy page; an unlinked list's Buy says to add them,
   await expect(box.getByRole("heading", { name: "Going to buy it?" })).toBeVisible();
   await expect(box.getByRole("button", { name: `Buy ${COOKIE_BUTTER.title}` })).toBeVisible();
   await expect(box.getByRole("link", { name: /Open on Amazon, and I’ll claim it/ })).toBeVisible();
+  await expect(box.getByText("Buy it through GiftsAF, or on Amazon and claim it here so nobody else buys it too.")).toBeVisible();
   // The box: no sideways scroll, and Buy as easy to tap as the store link. (The list's own small
   // links behind the box predate it and aren't checked here.)
   expect(await scrollsSideways(page)).toBe(0);

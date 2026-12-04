@@ -62,7 +62,9 @@ export default function ViewDialog({ gift, sizes = null, ownerName = null, claim
         Going to buy it?
       </h2>
       <p id="view-dialog-desc" className="text-[15px] text-muted-foreground">
-        If you buy {gift.name}, come back and claim it, so nobody else buys it too.
+        {buy
+          ? `Buy it through GiftsAF, or on ${store} and claim it here so nobody else buys it too.`
+          : `If you buy ${gift.name}, come back and claim it, so nobody else buys it too.`}
       </p>
       <SizesPanel sizes={opened} name={ownerName} giftName={gift.name} />
       {buy && (
