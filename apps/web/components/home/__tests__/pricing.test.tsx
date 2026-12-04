@@ -12,7 +12,7 @@ describe("Pricing (AC-23)", () => {
     for (const cost of [
       "the store order",
       "the AI that finds ideas, including the ones nobody picks",
-      "keeping the site and emails running",
+      "the infrastructure that runs the app",
       "the card company's cut",
     ]) {
       expect(screen.getByText(cost)).toBeInTheDocument();
