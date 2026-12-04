@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
-import { FACT_VALUE_MAX, RATINGS, type Database } from "@gifts-af/core";
+import { FACT_VALUE_MAX, RATINGS, type BudgetFit, type Database } from "@gifts-af/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -18,6 +18,8 @@ import {
   MAX_BUDGET_CENTS,
   parseBudget,
   quoteFailedOrder,
+  quoteRound,
+  type QuoteError,
   rejectionOutlook,
   type RejectionOutlook,
   rejectRoundIdeas,
@@ -241,6 +243,41 @@ export async function buyAction(roundId: string, form: FormData): Promise<BuyRes
   );
   if (result.ok) revalidatePath(`/rounds/${id.data}`);
   return result;
+}
+
+export type QuoteActionResult =
+  | { ok: true; goodsFor: Record<string, number>; totalCents: number; fit: BudgetFit; capGoodsCents: number | null; neverMoreThanCents: number | null }
+  | { ok: false; error: QuoteError | "bad_form" | "session" };
+
+/**
+ * A card buyer's figures for where the picks would ship, on every "Ship here" and change of
+ * ship-to. The same form as buyAction's ideas and ship-to. Only reads: nothing is saved, no
+ * vendor is called, and only totals go back, never the rate or where it came from (T61, D38).
+ */
+export async function quoteAction(roundId: string, form: FormData): Promise<QuoteActionResult> {
+  const id = RoundId.safeParse(roundId);
+  // The same input bounds as buyAction.
+  const ideas = z.array(z.uuid()).min(1).max(50).safeParse((field(form, "ideas") ?? "").split(","));
+  const shipTo = shipToOf(form);
+  if (!id.success || !ideas.success || shipTo === null) return { ok: false, error: "bad_form" };
+  const user = await signedIn();
+  if (!user) return { ok: false, error: "session" };
+
+  const quote = await quoteRound(roundDbDeps(new Date()), {
+    userId: user.userId,
+    roundId: id.data,
+    ideaIds: [...new Set(ideas.data)],
+    shipTo: shipTo ?? { kind: "recipient" },
+  });
+  if (typeof quote === "string") return { ok: false, error: quote };
+  return {
+    ok: true,
+    goodsFor: Object.fromEntries(quote.picks.map((p) => [p.ideaId, p.goodsCents])),
+    totalCents: quote.totalCents,
+    fit: quote.fit,
+    capGoodsCents: quote.capGoodsCents,
+    neverMoreThanCents: quote.neverMoreThanCents,
+  };
 }
 
 /** The fix page's "Check today's price" (AC-14): one paid lookup, only on the tap. */

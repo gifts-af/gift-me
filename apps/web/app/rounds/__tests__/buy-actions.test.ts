@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // buyAction's input checks (ALL-29 Task 12): malformed input is refused before the session or
 // any money path is touched. The real action runs in the round journeys (Task 13).
-const { createClient, approveAndBuy, quoteFailedOrder, replaceFailedOrder, costRecorder, createAdminClient, recorder, buyingWiring, lookupWiring, replacementMaxCents, saveCardPhone } = vi.hoisted(() => ({
+const { createClient, approveAndBuy, quoteFailedOrder, replaceFailedOrder, costRecorder, createAdminClient, recorder, buyingWiring, lookupWiring, replacementMaxCents, saveCardPhone, quoteRound, roundDbDeps } = vi.hoisted(() => ({
+  quoteRound: vi.fn(),
+  roundDbDeps: vi.fn(),
   saveCardPhone: vi.fn(),
   createClient: vi.fn(),
   approveAndBuy: vi.fn(),
@@ -18,10 +20,10 @@ const { createClient, approveAndBuy, quoteFailedOrder, replaceFailedOrder, costR
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
-vi.mock("@/lib/wiring", () => ({ buyingWiring, lookupWiring, roundDbDeps: vi.fn() }));
-vi.mock("@/modules/concierge", () => ({ approveAndBuy, quoteFailedOrder, replaceFailedOrder, replacementMaxCents, costRecorder, saveCardPhone, MAX_BUDGET_CENTS: 1 }));
+vi.mock("@/lib/wiring", () => ({ buyingWiring, lookupWiring, roundDbDeps }));
+vi.mock("@/modules/concierge", () => ({ approveAndBuy, quoteFailedOrder, quoteRound, replaceFailedOrder, replacementMaxCents, costRecorder, saveCardPhone, MAX_BUDGET_CENTS: 1 }));
 
-import { buyAction, checkPriceAction, replaceAction } from "../actions";
+import { buyAction, checkPriceAction, quoteAction, replaceAction } from "../actions";
 
 const ROUND = "00000000-0000-4000-8000-000000000001";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -94,6 +96,65 @@ describe("an address typed on the buy screen (ALL-213 AC-6c, AC-6d)", () => {
       { kind: "recipient" },
       { kind: "other", address: TYPED, saveToPerson: true },
     ]);
+  });
+});
+
+// The quote itself is tested on the real database (quote-db.test.ts); this checks the action's
+// input checks and what it hands on and gives back.
+describe("quoteAction: a card buyer's figures for a ship-to", () => {
+  const signedIn = () => createClient.mockResolvedValue({ auth: { getClaims: async () => ({ data: { claims: { sub: "u1" } } }) } });
+  const TYPED = { firstName: "Sam", lastName: "Rivera", line1: "44 Elm St", line2: "", city: "Albany", state: "NY", zip: "12207" };
+  const QUOTE = {
+    picks: [{ ideaId: id(2), taxCents: 477, goodsCents: 5477, estTotalCents: 5577, chargeCents: 5821 }],
+    totalCents: 5821,
+    capGoodsCents: 5477,
+    neverMoreThanCents: 5821,
+    fit: "within",
+    taxSource: "state",
+  };
+
+  it("refuses a malformed form before reading the session", async () => {
+    for (const bad of [
+      form({ ideas: "not-an-id" }),
+      form({ ideas: "" }),
+      form({ ideas: Array.from({ length: 51 }, (_, i) => id(i + 2)).join(",") }),
+      form({ ideas: id(2), shipTo: "elsewhere" }),
+      form({ ideas: id(2), shipTo: "other", line1: "1 Main St" }),
+    ]) {
+      expect(await quoteAction(ROUND, bad)).toEqual({ ok: false, error: "bad_form" });
+    }
+    expect(await quoteAction("not-a-round", form({ ideas: id(2) }))).toEqual({ ok: false, error: "bad_form" });
+    expect(createClient).not.toHaveBeenCalled();
+    expect(quoteRound).not.toHaveBeenCalled();
+  });
+
+  it("signed out, it says so and quotes nothing", async () => {
+    createClient.mockResolvedValue({ auth: { getClaims: async () => ({ data: null }) } });
+    expect(await quoteAction(ROUND, form({ ideas: id(2) }))).toEqual({ ok: false, error: "session" });
+    expect(quoteRound).not.toHaveBeenCalled();
+  });
+
+  it("passes the user, the ideas (once each) and the ship-to as buyAction reads it, and returns only the figures", async () => {
+    signedIn();
+    roundDbDeps.mockReturnValue({ db: "admin" });
+    quoteRound.mockResolvedValue(QUOTE);
+    const result = await quoteAction(ROUND, form({ ideas: `${id(2)},${id(2)}`, shipTo: "recipient", ...TYPED }));
+    expect(quoteRound).toHaveBeenCalledWith({ db: "admin" }, { userId: "u1", roundId: ROUND, ideaIds: [id(2)], shipTo: { kind: "recipient", address: TYPED } });
+    expect(result).toEqual({ ok: true, goodsFor: { [id(2)]: 5477 }, totalCents: 5821, fit: "within", capGoodsCents: 5477, neverMoreThanCents: 5821 });
+
+    // Another address, and with no ship-to the person's own.
+    quoteRound.mockClear();
+    await quoteAction(ROUND, form({ ideas: id(2), shipTo: "other", ...TYPED, saveToPerson: "1" }));
+    await quoteAction(ROUND, form({ ideas: id(2) }));
+    expect(quoteRound.mock.calls.map((c) => c[1].shipTo)).toEqual([{ kind: "other", address: TYPED, saveToPerson: true }, { kind: "recipient" }]);
+  });
+
+  it("gives back the module's refusal", async () => {
+    signedIn();
+    for (const error of ["not_found", "bad_ideas", "no_address", "not_card"]) {
+      quoteRound.mockResolvedValue(error);
+      expect(await quoteAction(ROUND, form({ ideas: id(2) }))).toEqual({ ok: false, error });
+    }
   });
 });
 
