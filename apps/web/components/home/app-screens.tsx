@@ -112,7 +112,8 @@ export function AppScreens({ fee = null, promises }: { fee?: FeeExample | null; 
           See it at work.
         </h2>
         <p className="mb-6 text-center text-[16px] text-muted-foreground">These are screens from our own account, the way they look today.</p>
-        <div className="mb-10 grid gap-6 md:grid-cols-[380px_1fr] md:items-center md:gap-7">
+        {/* Side by side only from lg: at tablet width the promises would be squeezed. */}
+        <div className="mb-10 grid gap-6 lg:grid-cols-[380px_1fr] lg:items-center lg:gap-7">
           <DemoVideo />
           {promises}
         </div>
@@ -122,7 +123,7 @@ export function AppScreens({ fee = null, promises }: { fee?: FeeExample | null; 
           aria-label="App screens"
           // Focusable, so a keyboard can scroll the row sideways on a phone.
           tabIndex={0}
-          className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:gap-x-7 md:gap-y-9 md:overflow-visible md:px-0">
+          className="-mx-4 flex snap-x focus-visible:outline-2 focus-visible:outline-ring snap-mandatory gap-4 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:gap-x-7 md:gap-y-9 md:overflow-visible md:px-0">
           {SCREENS.map((s) => (
             <Screen key={s.file} s={s} extra={s.file === "s5-costs" && fee ? feeLine(fee) : undefined} />
           ))}

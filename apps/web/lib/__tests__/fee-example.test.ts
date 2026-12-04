@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
-import { feeExample } from "@/lib/fee-example";
+import { feeExample, readFeeExample } from "@/lib/fee-example";
 
 describe("feeExample", () => {
   const settings = { fee_part_ai_cents: 25, fee_part_running_cents: 20, zinc_fee_cents: 100, card_fee_bps: 290, card_fee_fixed_cents: 30 };
@@ -23,8 +23,22 @@ describe("feeExample", () => {
     });
   });
 
-  it("a missing setting gives no example rather than a guess", () => {
-    const { card_fee_bps: _, ...missing } = settings;
+  it("a missing, null or empty setting gives no example rather than a guess", () => {
+    const missing: Record<string, unknown> = { ...settings };
+    delete missing.card_fee_bps;
     expect(feeExample(1064, missing)).toBeNull();
+    expect(feeExample(1064, { ...settings, card_fee_bps: null })).toBeNull();
+    expect(feeExample(1064, { ...settings, card_fee_bps: "" })).toBeNull();
+    expect(feeExample(1064, { ...settings, card_fee_bps: "290" })).not.toBeNull();
+  });
+
+  const db = (reply: { data: { key: string; value: unknown }[] | null; error: { message: string } | null }) =>
+    ({ schema: () => ({ from: () => ({ select: () => ({ in: async () => reply }) }) }) }) as never;
+
+  it("readFeeExample throws on a failed read or a missing setting, so the caller logs it", async () => {
+    await expect(readFeeExample(db({ data: null, error: { message: "down" } }), 1064)).rejects.toThrow(/down/);
+    const rows = Object.entries(settings).map(([key, value]) => ({ key, value }));
+    await expect(readFeeExample(db({ data: rows.slice(1), error: null }), 1064)).rejects.toThrow(/missing/);
+    await expect(readFeeExample(db({ data: rows, error: null }), 1064)).resolves.toMatchObject({ totalCents: 213 });
   });
 });

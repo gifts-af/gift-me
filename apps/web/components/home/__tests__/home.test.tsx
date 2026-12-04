@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const conciergeOpenNow = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/concierge-open", () => ({ conciergeOpenNow }));
-vi.mock("@/lib/fee-example", () => ({ COST_SCREEN_GOODS_CENTS: 1064, feeExampleNow: vi.fn(async () => null) }));
+const feeExampleNow = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/fee-example", () => ({ COST_SCREEN_GOODS_CENTS: 1064, feeExampleNow }));
 
 import WelcomePage, { metadata } from "@/app/welcome/page";
 import { APP_NAME } from "@/lib/brand";
@@ -14,7 +15,10 @@ function link(name: string | RegExp) {
 
 const show = async () => render(await WelcomePage());
 
-beforeEach(() => conciergeOpenNow.mockResolvedValue(true));
+beforeEach(() => {
+  conciergeOpenNow.mockResolvedValue(true);
+  feeExampleNow.mockResolvedValue(null);
+});
 
 describe("home page", () => {
   // The message leads (planning decision 71); the real screens are the proof, then the list pitch.
@@ -175,6 +179,13 @@ describe("home page", () => {
       const card = screen.getByRole("heading", { name: title }).closest("article")!;
       expect(within(card).getByText(status)).toBeInTheDocument();
     }
+  });
+
+  it("the cost screen's caption carries today's fee from the settings, priced for its own gift (ALL-209)", async () => {
+    feeExampleNow.mockResolvedValue({ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68 });
+    await show();
+    expect(feeExampleNow).toHaveBeenCalledWith(1064);
+    expect(screens()).toHaveTextContent("Today the fee on this gift is $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.");
   });
 
   it("How it works leads to the concierge tour (ALL-209)", async () => {

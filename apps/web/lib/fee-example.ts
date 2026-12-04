@@ -16,19 +16,21 @@ const KEYS = ["fee_part_ai_cents", "fee_part_running_cents", "zinc_fee_cents", "
 
 /** The GiftsAF fee on `goodsCents`, split like the (i) sheet, from the settings; null if one is missing. */
 export function feeExample(goodsCents: number, settings: Record<string, unknown>): FeeExample | null {
-  const n = Object.fromEntries(KEYS.map((k) => [k, Number(settings[k])]));
-  if (KEYS.some((k) => settings[k] === undefined || !Number.isInteger(n[k]))) return null;
+  // Only a whole number, or a string of digits, counts: null or "" must not read as 0.
+  const whole = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : null);
+  const n = Object.fromEntries(KEYS.map((k) => [k, whole(settings[k])])) as Record<(typeof KEYS)[number], number | null>;
+  if (KEYS.some((k) => n[k] === null)) return null;
   const parts = feeParts(goodsCents, {
-    marginCents: n.fee_part_ai_cents + n.fee_part_running_cents,
-    zincFeeCents: n.zinc_fee_cents,
-    cardFeeBps: n.card_fee_bps,
-    cardFeeFixedCents: n.card_fee_fixed_cents,
+    marginCents: n.fee_part_ai_cents! + n.fee_part_running_cents!,
+    zincFeeCents: n.zinc_fee_cents!,
+    cardFeeBps: n.card_fee_bps!,
+    cardFeeFixedCents: n.card_fee_fixed_cents!,
   });
   return {
     totalCents: parts.totalFeeCents,
     orderingCents: parts.zincFeeCents,
-    aiCents: n.fee_part_ai_cents,
-    hostingCents: n.fee_part_running_cents,
+    aiCents: n.fee_part_ai_cents!,
+    hostingCents: n.fee_part_running_cents!,
     cardCents: parts.cardFeeCents,
   };
 }
@@ -37,7 +39,10 @@ export function feeExample(goodsCents: number, settings: Record<string, unknown>
 export async function readFeeExample(db: SupabaseClient<Database>, goodsCents: number): Promise<FeeExample | null> {
   const { data, error } = await db.schema("concierge").from("app_settings").select("key,value").in("key", [...KEYS]);
   if (error) throw new Error(`Reading the fee settings failed: ${error.message}`);
-  return feeExample(goodsCents, Object.fromEntries((data ?? []).map((r) => [r.key, r.value])));
+  const example = feeExample(goodsCents, Object.fromEntries((data ?? []).map((r) => [r.key, r.value])));
+  // Like concierge_open: a missing setting throws, so it's logged rather than quietly hiding the split.
+  if (!example) throw new Error("A fee setting is missing or not whole cents.");
+  return example;
 }
 
 // Like conciergeOpenNow: cached for minutes, and a failed read is logged and returned as null,
