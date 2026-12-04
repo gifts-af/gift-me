@@ -84,7 +84,7 @@ async function sessionCookies(session, anon) {
 
 // Each of the account's people with a full name, cut to the first name ("Sam Lee" -> "Sam").
 async function shortNames(userId, admin) {
-  const rows = await call(`${SUPABASE_URL}/rest/v1/people?select=name&user_id=eq.${userId}`, admin, { headers: { "Accept-Profile": "concierge" } });
+  const rows = await call(`${SUPABASE_URL}/rest/v1/people?select=name&user_id=eq.${userId}`, admin);
   return rows
     .map((r) => r.name.trim())
     .filter((name) => name.includes(" "))
