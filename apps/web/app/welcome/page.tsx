@@ -7,7 +7,6 @@ import { AppScreens } from "@/components/home/app-screens";
 import { Hook, Promises } from "@/components/home/hook";
 import { Pricing } from "@/components/home/pricing";
 import { StartLink } from "@/components/home/start-link";
-import { Reviews } from "@/components/home/reviews";
 import { Steps } from "@/components/home/steps";
 import { APP_NAME } from "@/lib/brand";
 import { conciergeOpenNow } from "@/lib/concierge-open";
@@ -41,7 +40,6 @@ export default async function WelcomePage() {
           </div>
         </section>
         <Features />
-        <Reviews />
         <Steps />
         <Feedback />
       </main>

@@ -118,13 +118,13 @@ describe("home page", () => {
     expect(screen.getByRole("heading", { name: "You pay the gift, plus what it costs us. That's it." })).toBeInTheDocument();
   });
 
-  it("the footer links Terms and Privacy, and gives hello@ and support@ (ALL-209)", async () => {
+  it("the footer links Terms and Privacy, and Contact and Help mail hello@ and support@", async () => {
     await show();
     const footer = within(screen.getByRole("contentinfo"));
     expect(footer.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
     expect(footer.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
-    expect(footer.getByRole("link", { name: "hello@giftsaf.com" })).toHaveAttribute("href", "mailto:hello@giftsaf.com");
-    expect(footer.getByRole("link", { name: "support@giftsaf.com" })).toHaveAttribute("href", "mailto:support@giftsaf.com");
+    expect(footer.getByRole("link", { name: "Contact" })).toHaveAttribute("href", "mailto:hello@giftsaf.com");
+    expect(footer.getByRole("link", { name: "Help" })).toHaveAttribute("href", "mailto:support@giftsaf.com");
   });
 
   it("the bar has Sign in and How it works, and nothing says invite only (AC-1, AC-2)", async () => {
@@ -181,7 +181,7 @@ describe("home page", () => {
   it("asks for feedback and credits the builders", async () => {
     await show();
     expect(screen.getByRole("button", { name: "Send feedback" })).not.toHaveAttribute("href");
-    expect(screen.getByRole("contentinfo")).toHaveTextContent("GiftsAF · made by James Allen & Aaron Allen");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("GiftsAF · Made by James Allen & Aaron Allen");
   });
 
   it("sets a title and description for sharing, saying ordered and delivered rather than shipped", async () => {
