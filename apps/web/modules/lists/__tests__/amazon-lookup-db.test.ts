@@ -1,7 +1,8 @@
 // The Amazon paste lookup's daily allowance against the real local database (E5, money,
 // ALL-141): the server action takes lists.take_amazon_lookup through the signed-in
 // person's own client, the first `limit` lookups reach Zinc, the next is over_limit and
-// Zinc is never called for it. Zinc itself is faked (we don't own it). Skipped when the
+// Zinc is never called for it. Each lookup that reaches Zinc records one lookup_paste cost
+// through the concierge's recorder; a refused one records nothing. Zinc itself is faked (we don't own it). Skipped when the
 // local stack isn't running.
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -11,6 +12,8 @@ import { localStack } from "../../../test/local-db";
 vi.mock("server-only", () => ({}));
 let current: SupabaseClient | null = null;
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => current }));
+let service: SupabaseClient | null = null;
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => service }));
 
 const { lookUpAmazon } = await import("../actions/amazon-lookup");
 
@@ -25,6 +28,8 @@ describe.skipIf(!dbUp)("Amazon paste lookups on local Supabase", () => {
   const admin = s
     ? createClient(s.url, s.serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } })
     : null;
+  service = admin;
+  const suiteStart = new Date().toISOString();
   const users: string[] = [];
   const realFetch = globalThis.fetch;
   let zincCalls = 0;
@@ -69,6 +74,7 @@ describe.skipIf(!dbUp)("Amazon paste lookups on local Supabase", () => {
     vi.restoreAllMocks();
   });
   afterAll(async () => {
+    await admin!.schema("concierge").from("cost_events").delete().eq("kind", "lookup_paste").gte("created_at", suiteStart);
     for (const id of users) await admin!.auth.admin.deleteUser(id);
   });
 
@@ -89,11 +95,31 @@ describe.skipIf(!dbUp)("Amazon paste lookups on local Supabase", () => {
     expect(zincCalls).toBe(limit);
   });
 
-  it("writes no cost record for a lookup (decision 57: gift lists stay free and never write concierge tables)", async () => {
+  it("records one lookup_paste cost per lookup that reaches Zinc, and none for a refused one", async () => {
     current = await signedInClient();
+    const since = new Date().toISOString();
+    const pasteCosts = async () => {
+      const { data, error } = await admin!
+        .schema("concierge")
+        .from("cost_events")
+        .select("id, cents, estimated")
+        .eq("kind", "lookup_paste")
+        .gte("created_at", since);
+      expect(error).toBeNull();
+      return data!;
+    };
+    const { data: cents } = await admin!.schema("concierge").rpc("setting_int", { p_key: "zinc_lookup_cents" });
+    const { data: limit } = await admin!.schema("concierge").rpc("setting_int", { p_key: "amazon_paste_lookups_per_user_per_day" });
+
     expect(await lookUpAmazon(ASIN)).toMatchObject({ ok: true });
-    expect(zincCalls).toBe(1);
-    expect(apiUrls.filter((u) => /cost_events|record_cost/.test(u))).toEqual([]);
+    const one = await pasteCosts();
+    expect(one).toEqual([{ id: expect.anything(), cents: cents, estimated: true }]);
+
+    for (let i = 1; i < (limit as number); i++) await lookUpAmazon(ASIN);
+    expect(await lookUpAmazon(ASIN)).toEqual({ ok: false, reason: "over_limit" });
+    const all = await pasteCosts();
+    expect(all).toHaveLength(limit as number);
+    await admin!.schema("concierge").from("cost_events").delete().in("id", all.map((r) => r.id));
   });
 
   it("counts each person separately", async () => {

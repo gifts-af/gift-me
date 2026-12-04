@@ -79,9 +79,10 @@ describe("buildHealthEmail", () => {
 
     const withCosts = rows({ ...report, costs: costs() });
     expect(withCosts[0]).toEqual(without[0]);
-    expect(withCosts).toHaveLength(7);
+    expect(withCosts).toHaveLength(8);
     expect(withCosts[1]).toBe("- Cost per completed gift (Counted since Nov 25, 2026. 12 completed gifts)");
-    expect(withCosts[6]).toBe("- QA account: $0.42 (Not counted above)");
+    expect(withCosts[6]).toBe("- Amazon lookups for lists: $0.37 (Pasted links and photo repair. Not in the fixed part above.)");
+    expect(withCosts[7]).toBe("- QA account: $0.42 (Not counted above)");
   });
 
   it("AC-11: unreadable costs are one row, and nothing else changes", () => {

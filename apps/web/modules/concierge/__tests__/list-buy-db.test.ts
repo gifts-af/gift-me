@@ -43,7 +43,7 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
   let log: MockInstance<typeof console.log>;
   let fees: FeeInputs;
   let today: string;
-  const costs: { userId: string; kind: string; cents: number }[] = [];
+  const costs: { userId: string | null; kind: string; cents: number }[] = [];
   const mail: { to: string; subject: string }[] = [];
   const advanceRound = vi.fn(async () => "advanced");
 
