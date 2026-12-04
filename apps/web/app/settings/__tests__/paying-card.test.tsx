@@ -30,6 +30,8 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/wiring", () => ({ zincWiring: m.zincWiring, stripeWiring: m.stripeWiring }));
 vi.mock("@/lib/site-url", () => ({ siteUrl: () => "https://giftsaf.test" }));
 vi.mock("@/app/rounds/actions", () => ({ startCardAction: vi.fn() }));
+// The Payments list under the card: payments-list.test.tsx and card-payments-history-db.test.ts.
+vi.mock("../payments-load", () => ({ paymentRows: async () => [] }));
 vi.mock("../actions", () => ({
   cancelZincConnect: vi.fn(),
   disconnectZincAccount: vi.fn(),

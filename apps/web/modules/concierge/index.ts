@@ -178,6 +178,8 @@ export {
   waitingCardGifts,
 } from "./stripe/card";
 export type { CardBuyer, CardDeps, CardFrom, FeeSheet } from "./stripe/card";
+// Settings > Paying for gifts > Payments: the buyer's card orders and their receipts.
+export { cardPayment, cardPayments, type CardPayment } from "./stripe/payments";
 export { capsForPayer, readPayer, type Payer } from "./purchase/payer";
 export type { StripeHttp } from "./stripe/client";
 // A wallet's balance at Zinc; the health check reads the app's own (T17).

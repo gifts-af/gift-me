@@ -1,0 +1,69 @@
+import { notFound, unstable_rethrow } from "next/navigation";
+import { Suspense } from "react";
+import { AppNav } from "@/components/app-shell/app-nav";
+import { BackLink, PageFrame, PageTitle } from "@/components/app-shell/page-frame";
+import { TopBar } from "@/components/app-shell/top-bar";
+import { ConciergeGate } from "@/components/concierge-gate";
+import { errorFields, logEvent } from "@/lib/log";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+import { cardBuyer, cardPayment, type CardPayment, type FeeSheet } from "@/modules/concierge";
+import { paymentDate } from "../../payment-line";
+import { buyerTimeZone } from "../../payments-load";
+import { ReceiptView } from "../../receipt-view";
+
+type Params = Promise<{ orderId: string }>;
+
+/** A card order's receipt, from Settings > Paying for gifts > Payments. Only the buyer's own. */
+export default function ReceiptPage({ params }: { params: Params }) {
+  return (
+    <>
+      <TopBar>
+        <AppNav />
+      </TopBar>
+      <PageFrame>
+        <Suspense fallback={<p className="text-[15px] text-muted-foreground">Loading…</p>}>
+          <ConciergeGate>
+            <BackLink href="/settings/paying" label="Paying for gifts" />
+            <Suspense fallback={<p className="text-[15px] text-muted-foreground">Loading your receipt…</p>}>
+              <Loaded params={params} />
+            </Suspense>
+          </ConciergeGate>
+        </Suspense>
+      </PageFrame>
+    </>
+  );
+}
+
+async function Loaded({ params }: { params: Params }) {
+  const { orderId } = await params;
+  let userId: string | undefined;
+  let loaded: { payment: CardPayment; date: string; fee: FeeSheet | null } | null;
+  try {
+    const supabase = await createClient();
+    userId = (await supabase.auth.getClaims()).data?.claims?.sub;
+    if (!userId) notFound();
+    const db = createAdminClient();
+    const now = new Date();
+    const [payment, zone, buyer] = await Promise.all([cardPayment(db, userId, orderId), buyerTimeZone(supabase), cardBuyer({ db, now }, userId)]);
+    loaded = payment ? { payment, date: paymentDate(payment.placedAt ?? payment.createdAt, zone, now), fee: buyer.mode === "connect" ? buyer.fee : null } : null;
+  } catch (error) {
+    unstable_rethrow(error);
+    logEvent("card.receipt_load_failed", { user_id: userId ?? null, order_id: orderId, ...errorFields(error) });
+    return (
+      <>
+        <PageTitle>Receipt</PageTitle>
+        <p role="status" className="text-[15px]">
+          We couldn&apos;t load this receipt. Reload the page to try again.
+        </p>
+      </>
+    );
+  }
+  if (!loaded) notFound();
+  return (
+    <>
+      <PageTitle>{loaded.payment.title}</PageTitle>
+      <ReceiptView {...loaded} />
+    </>
+  );
+}
