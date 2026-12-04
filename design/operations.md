@@ -1053,7 +1053,8 @@ The engine finds gift ideas for a round and on demand (a person's Gift ideas scr
 | `idea_round_runs_max` | 2 | Runs a round may use before it stops and emails the buyer. A new fact allows one more. A run that found nothing (`none`) is never repeated without a newer fact, even with runs left |
 | `restore_rejected_ideas_enabled` | 1 | 1 = when "None of these" brings nothing new and no search is left, the rejected ideas come back. 0 = the no-ideas email goes instead. Set it with SQL on that environment's database, no deploy needed |
 | `idea_rounds_per_tick` | 1 | Most rounds that make ideas in one tick. Raise it only with timings from `ideas.run` events (AC-28) |
-| `idea_run_lease_ms` | 600000 | How long an unfinished on-demand run blocks another for the same person |
+| `idea_run_lease_ms` | 600000 | How long an unfinished on-demand run blocks another for the same person. Also how long the Gift ideas screen says "Finding ideas" for a run whose function died before it finished |
+| `idea_run_poll_ms` | 5000 | While an on-demand run goes on in the background, how often the Gift ideas screen checks whether it has ended (ALL-212) |
 | `tick_deadline_ms` | 270000 | The idea pass starts no run after this, and runs are cut off at it, leaving 30 s of Vercel's 300 s. It never holds up placing orders or any other step |
 | `zinc_lookup_cents` | 1 | Cost of one Zinc lookup, for the cost figure and cap |
 | `zinc_requests_per_second` | 10 | Zinc's limit per key; a run never calls faster |
