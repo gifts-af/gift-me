@@ -5,7 +5,7 @@
 -- way it was bought. buy_list_gift gains the same product check.
 begin;
 \ir _helpers.psql
-select plan(104);
+select plan(108);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -560,6 +560,54 @@ select tests.db_saved(:'u', :'wd_person_id', 'WM456') as wd_s \gset
 select throws_ok(format('select tests.db_wm_call(%L, %L, %L, ''saved'', %L, ''WM456'')', :'u', :'wd_person_id',
                         :'wd_occasion_id', :'wd_s'),
   'P0001', 'buy_direct_gift: already_bought', 'a Walmart buy of a product on a live walmart.com order is already bought');
+-- An AI idea saved as "walmart", on a live "www.walmart.com" order: refused.
+select * from tests.db_person(:'u') \gset ww_
+select tests.db_occasion(:'u', :'ww_person_id', 60) as ww_occ2 \gset
+select tests.db_given(:'u', :'ww_person_id', :'ww_occ2', 0, 'WM321', 'shipped', 'ordered', 60) as ww_round \gset
+update concierge.gift_ideas set retailer = 'www.walmart.com' where round_id = :'ww_round';
+insert into concierge.gift_ideas (user_id, person_id, title, retailer, product_url, retailer_product_id, price_cents,
+                                  est_total_cents, rank, source, status, reason)
+values (:'u', :'ww_person_id', 'Stand mixer', 'walmart', 'https://www.walmart.com/ip/WM321', 'WM321', 1000, 1180, 1,
+        'generated', 'proposed', 'She bakes')
+returning id as ww_ai \gset
+select throws_ok(format('select tests.db_wm_call(%L, %L, %L, ''idea'', %L, ''WM321'')', :'u', :'ww_person_id',
+                        :'ww_occasion_id', :'ww_ai'),
+  'P0001', 'buy_direct_gift: already_bought', 'a walmart AI idea on a live www.walmart.com order is already bought');
+-- The round approval reads the store the same way: a walmart round idea of a product on a
+-- live walmart.com order is refused.
+select * from tests.db_person(:'u') \gset ap_
+select tests.db_occasion(:'u', :'ap_person_id', 60) as ap_occ2 \gset
+select tests.db_given(:'u', :'ap_person_id', :'ap_occ2', 0, 'WM789', 'shipped', 'ordered', 60) as ap_given \gset
+update concierge.gift_ideas set retailer = 'walmart.com' where round_id = :'ap_given';
+select tests.db_round(:'u', :'ap_person_id', :'ap_occasion_id', 'awaiting_approval') as ap_round \gset
+update concierge.gift_rounds set locked_until = now() + interval '10 minutes' where id = :'ap_round';
+insert into concierge.gift_ideas (user_id, round_id, person_id, title, retailer, retailer_product_id, price_cents, est_total_cents,
+                                  goods_cents, rank, source, status)
+values (:'u', :'ap_round', :'ap_person_id', 'Stand mixer', 'walmart', 'wm789', 1000, 1180, 1080, 1, 'generated', 'proposed')
+returning id as ap_idea \gset
+select throws_ok(format('select * from concierge.approve_round(%L, %L, %L, %L)', :'ap_round', :'u',
+                        (select locked_until from concierge.gift_rounds where id = :'ap_round'),
+                        jsonb_build_array(tests.db_order() || jsonb_build_object('idea_id', :'ap_idea'))),
+  'P0001', 'approve_round: already_bought', 'the round approval refuses a walmart wm789 already on a walmart.com WM789 order');
+-- A Walmart AI idea is bought from its walmart.com/ip link, its store saved any of these ways.
+select * from tests.db_person(:'u') \gset wa_
+insert into concierge.gift_ideas (user_id, person_id, title, retailer, product_url, retailer_product_id, price_cents,
+                                  est_total_cents, rank, source, status, reason)
+values (:'u', :'wa_person_id', 'Stand mixer', 'walmart', 'https://www.walmart.com/ip/123', '123', 1000, 1180, 1,
+        'generated', 'proposed', 'She bakes')
+returning id as wa_ai \gset
+select lives_ok(format('select tests.db_wm_call(%L, %L, %L, ''idea'', %L, ''123'')', :'u', :'wa_person_id',
+                       :'wa_occasion_id', :'wa_ai'),
+  'a walmart AI idea with a walmart.com/ip link is bought as the Walmart product');
+select * from tests.db_person(:'u') \gset wb_
+insert into concierge.gift_ideas (user_id, person_id, title, retailer, product_url, retailer_product_id, price_cents,
+                                  est_total_cents, rank, source, status, reason)
+values (:'u', :'wb_person_id', 'Stand mixer', 'www.walmart.com', 'https://www.walmart.com/ip/124', '124', 1000, 1180, 1,
+        'generated', 'proposed', 'She bakes')
+returning id as wb_ai \gset
+select lives_ok(format('select tests.db_wm_call(%L, %L, %L, ''idea'', %L, ''124'')', :'u', :'wb_person_id',
+                       :'wb_occasion_id', :'wb_ai'),
+  'a www.walmart.com AI idea is bought as the Walmart product');
 
 -- ─── refusals: nothing bought, nothing written ─────────────────────────────────────
 -- Not the buyer's, or gone.
