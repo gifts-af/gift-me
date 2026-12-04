@@ -86,6 +86,7 @@ pnpm e2e:browsers      # install Playwright's Chromium and WebKit; e2e:browsers:
 pnpm db:push:dev       # apply new migrations to dev (CI does this on every merge to main; by hand only to recover)
 pnpm db:push:prod      # apply new migrations to prod (same; add --dry-run to see what would run)
 pnpm live-check        # signed-in checks on giftsaf.com with the shared test account (needs `pnpm supabase login`; see Production test account)
+pnpm home:shots        # recapture the home page's real app screens from the owner's account on giftsaf.com, read-only (needs `pnpm supabase login`; see Refreshing the home page screens)
 pnpm gallery          # screenshot the main screens (phone, phone dark, desktop) and every email into apps/web/gallery/index.html, for reviewing by eye. Needs `pnpm supabase start`; builds like the browser tests (E2E_PORT works too). One run at a time, after db:clean
 pnpm extension:package # build the prod extension and zip it for the Chrome Web Store (apps/extension/README.md > Release a new version)
 pnpm ai:eval           # check capture extraction against the fixtures with the real model (~10¢, needs AI_GATEWAY_API_KEY; not in CI). --only <id> runs one case, --facts prints what each kept
@@ -1496,6 +1497,19 @@ For `reactions.run_failed` or `reactions.ask_failed`:
 A round that stays `ordered` or `needs_attention` is not asked and not closed: the gift's delivered event was lost and the buyer never tapped "Mark as arrived" (known gap, ALL-33). Check the order in Zinc's dashboard. If it never confirmed, follow **Unconfirmed orders**; if it shipped, the buyer can tap "Mark as arrived" on the round screen, and the round is then asked about as normal.
 
 Two things look like bugs and aren't: an answer is refused before the occasion date, and an unanswered round closes silently on its close date.
+
+## Refreshing the home page screens
+
+The signed-out home page shows six real screens from the owner's account (`components/home/app-screens.tsx`, owner, 2026-12-04, ALL-209). They are WebP files in `apps/web/public/home/screens/`, a light and a dark one per screen, captured at phone size (390 × 844, twice the pixels).
+
+**To refresh them** after the app's look changes:
+
+1. `pnpm supabase login` as allensforever711, if you haven't (T25).
+2. `pnpm home:shots`. It signs in as the account in `apps/web/scripts/home-shots.json` the same way `pnpm live-check` does (keys in memory only, the session ended after), opens each page there, and overwrites the twelve pictures. It only opens pages; it never taps anything.
+3. **Look at every picture before committing.** The script cuts each person's full name to their first name, but nothing else. No street address, phone number, card digits or order number may show. Each screen's `why` in `home-shots.json` says why it's safe; if a page changed and that's no longer true, pick a different page or scroll position.
+4. Commit the pictures in a normal PR.
+
+**To change which screens show:** edit `home-shots.json` (the page each picture comes from) and `SCREENS` in `app-screens.tsx` (the captions), together. A picture that's missing or fails to load shows a plain card with the screen's title instead of a broken image.
 
 ## Production test account
 

@@ -16,6 +16,7 @@
     "test:watch": "vitest",
     "e2e": "playwright test",
     "gallery": "playwright test --config playwright.gallery.config.ts",
+    "home:shots": "node scripts/home-shots.mjs",
     "live-check": "node scripts/live-check.mjs",
     "email:samples": "tsx --conditions=react-server scripts/email-samples.ts",
     "email:html": "tsx --conditions=react-server scripts/email-html.ts",

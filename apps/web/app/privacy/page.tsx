@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { HomeFooter } from "@/components/home/home-footer";
 import { HomeTopBar } from "@/components/home/home-top-bar";
-import { APP_NAME } from "@/lib/brand";
+import { APP_NAME, SUPPORT_EMAIL } from "@/lib/brand";
 
 export const metadata: Metadata = {
   title: `Privacy · ${APP_NAME}`,
@@ -236,7 +236,11 @@ export default function PrivacyPage() {
 
         <Section title="Questions">
           <p>
-            {APP_NAME} is made by two people. Ask us anything through{" "}
+            {APP_NAME} is made by two people. Ask us anything at{" "}
+            <a href={`mailto:${SUPPORT_EMAIL}`} className={LINK}>
+              {SUPPORT_EMAIL}
+            </a>{" "}
+            or through{" "}
             <Link href="/feedback" className={LINK}>
               Feedback
             </Link>

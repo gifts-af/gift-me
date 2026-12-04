@@ -15,6 +15,7 @@ import { money } from "@/app/people/[id]/money";
 import { listPriceNote } from "../round-screen";
 import { MoneyNotice, Outcome, UNKNOWN, outcomeWords, type BuyResult } from "../../outcome";
 import { AddCard, BuyingPaused, CapLine, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, PhoneField, SavedCard, type StartCardResult } from "../../card-ui";
+import { LegalLine } from "@/components/legal-line";
 import {
   EMPTY_ADDRESS,
   OtherAddressForm,
@@ -324,9 +325,12 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
       )}
 
       {buyable && (!card || (card.on && card.hasCard)) && (
-        <Button type="button" className="w-full" disabled={pending} aria-busy={pending} onClick={buy}>
-          {label}
-        </Button>
+        <>
+          <Button type="button" className="w-full" disabled={pending} aria-busy={pending} onClick={buy}>
+            {label}
+          </Button>
+          <LegalLine action="buying" />
+        </>
       )}
       {paused ? (
         <Button asChild variant="outline">

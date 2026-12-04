@@ -1,0 +1,80 @@
+"use client";
+
+import Image from "next/image";
+import { useState } from "react";
+
+// Real screens from the owner's own account, the proof under the message
+// (planning decision 71). `pnpm home:shots` captures them again; see
+// design/operations.md > Refreshing the home page screens. Each has a light
+// and a dark picture, shown with the page's theme.
+export const SCREENS = [
+  { file: "s1-give", title: "It remembers your people", text: "Every birthday and holiday, and who keeps their own list.", tag: "It does the work" },
+  { file: "s2-person", title: "Everything about one person", text: "Their list, their dates, and every gift: delivered, ordered, or still to choose.", tag: "It does the work" },
+  { file: "s3-know", title: "It learns what they like", text: "Hobbies, sizes, what they already have. It gets sharper every year.", tag: "It does the work" },
+  { file: "s4-list", title: "Their list, with photos", text: "Claim a gift so nobody doubles up, or buy it right here.", tag: "Free for everyone" },
+  { file: "s5-costs", title: "Every cost, line by line", text: "Price, shipping, tax and the GiftsAF fee. The fee is our real cost, nothing more.", tag: "Real costs only" },
+  { file: "s6-progress", title: "Always know where it is", text: "Ideas ready, ordered, delivered. You hear at every step.", tag: "Honest, always" },
+] as const;
+
+// The captures are 390 x 844 phone screens at twice the pixels.
+const WIDTH = 780;
+const HEIGHT = 1688;
+
+function Screen({ s }: { s: (typeof SCREENS)[number] }) {
+  // A picture that fails to load leaves a plain card with the caption's title, never a broken image.
+  const [missing, setMissing] = useState(false);
+  const pic = (theme: "light" | "dark", className: string) => (
+    <Image
+      src={`/home/screens/${s.file}-${theme}.webp`}
+      alt={`${s.title}: the GiftsAF app on a phone`}
+      width={WIDTH}
+      height={HEIGHT}
+      loading="lazy"
+      sizes="(min-width: 768px) 290px, 78vw"
+      className={`h-full w-full object-cover object-top ${className}`}
+      onError={() => setMissing(true)}
+    />
+  );
+  return (
+    <figure className="m-0 flex-[0_0_78%] snap-center md:flex-auto">
+      <div className="mx-auto aspect-[390/844] max-w-[290px] overflow-hidden rounded-[34px] border-8 border-zinc-900 bg-background shadow-xl dark:border-zinc-700">
+        {missing ? (
+          <div data-testid="screen-fallback" className="grid h-full place-items-center bg-muted p-6 text-center text-[15px] text-muted-foreground">
+            {s.title}
+          </div>
+        ) : (
+          <>
+            {pic("light", "dark:hidden")}
+            {pic("dark", "hidden dark:block")}
+          </>
+        )}
+      </div>
+      <figcaption className="mx-auto mt-3.5 max-w-[290px]">
+        <b className="block text-[18px] font-extrabold">{s.title}</b>
+        <span className="text-[15px] text-muted-foreground">{s.text}</span>
+        <br />
+        <span className="mt-1.5 inline-block rounded-full bg-accent px-2 py-px text-[11px] font-extrabold text-accent-foreground">{s.tag}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+export function AppScreens() {
+  return (
+    <section aria-labelledby="app-screens-heading" className="border-y">
+      <div className="mx-auto w-full max-w-5xl px-4 py-10 md:px-8 md:py-14">
+        <p className="mb-1.5 text-[12px] font-extrabold uppercase tracking-wider text-primary">The real app, not a drawing</p>
+        <h2 id="app-screens-heading" className="mb-2 text-[28px] font-black leading-[1.1] tracking-tight md:text-[40px]">
+          See it at work.
+        </h2>
+        <p className="mb-6 text-[16px] text-muted-foreground">These are screens from our own account, the way they look today.</p>
+        {/* One at a time on a phone, swiped sideways; three across from md. */}
+        <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:gap-x-7 md:gap-y-9 md:overflow-visible md:px-0">
+          {SCREENS.map((s) => (
+            <Screen key={s.file} s={s} />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
