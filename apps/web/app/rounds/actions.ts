@@ -276,9 +276,9 @@ export async function replaceAction(roundId: string, orderId: string, form: Form
 
   const { purchase } = await buyingWiring(new Date(), process.env, { user_id: user.userId });
   if (!purchase) return { ok: false, error: "zinc_off" };
+  // Without the app's key, replaceFailedOrder refuses only a price rise (it must be looked up
+  // again); a card re-buy goes at its saved estimate, never above the total shown.
   const lookup = await lookupWiring(createAdminClient());
-  // A price-rise re-buy looks the price up again under the lease; without the key it can't.
-  if (!lookup && shown !== null) return { ok: false, error: "unavailable" };
   const result = await replaceFailedOrder(
     {
       userId: user.userId,

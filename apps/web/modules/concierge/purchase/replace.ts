@@ -9,7 +9,7 @@
 // product's details. A gift priced from its list (no product id) can't be re-quoted. Events
 // carry ids, cents and reason codes only (E6); a Zinc failure logs only its kind, never its
 // message (a Shopify path holds the handle).
-import { capOrders, committedSpendCents, estimatedTotalCents, isShippableAddress, pickOffer, type ZincOffer } from "@gifts-af/core";
+import { capOrders, committedSpendCents, estimatedTotalCents, goodsCapCents, isShippableAddress, pickOffer, type ZincOffer } from "@gifts-af/core";
 import { logEvent } from "@/lib/log";
 import type { Cost, RecordCost } from "../costs/record";
 import { hasPaidFeatures } from "../paid-features";
@@ -384,10 +384,11 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
 
     let total = ideaTotalCents(idea, payer);
     let requoted: { totalCents: number; goodsCents: number } | null = null;
-    // The same gift again at today's price: the page shows a total, and the order is bought and
-    // capped only at that same total. A different figure here (re-checked under the lease, or the
-    // saved estimate when today's can't be had) is a quote the buyer never saw, so it's refused and
-    // the page checks again. The cap then follows from the very total shown.
+    let shown: { totalCents: number; goodsCents: number } | null = null;
+    // The same gift again at today's price: the order is capped from the total the page showed, so
+    // the cap is always from the quote the buyer saw. Buy's own re-check (or the saved estimate when
+    // today's can't be had) only guards it: above what was shown, it's refused and the page checks
+    // again; at or below, it's bought (T81 rule 3).
     const atToday = priceUp || cardNeeded || storeRetry;
     // A price-rise re-buy: once per gift (S2), whatever the page sent.
     if (priceUp && (await priceRiseFixed(deps, idea.id, failed.id))) return { ok: false, error: "once" };
@@ -405,9 +406,15 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
       requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, ids, { userId, orderId: failed.id });
       if (requoted !== null) total = totalFor(requoted, payer);
     }
-    if (atToday && total !== input.shownTotalCents) {
-      logEvent("order.replace_refused", { ...ids, reason: "price_changed", shown_cents: input.shownTotalCents ?? null, cents: total });
-      return { ok: false, error: "price_changed" };
+    if (atToday && input.shownTotalCents !== undefined) {
+      if (total > input.shownTotalCents) {
+        logEvent("order.replace_refused", { ...ids, reason: "price_changed", shown_cents: input.shownTotalCents, cents: total });
+        return { ok: false, error: "price_changed" };
+      }
+      // Never above what was shown, and capped from it (T81 rule 3, as list buy, T104).
+      total = input.shownTotalCents;
+      shown = shownQuote(total, payer, deps.settings.feeCents);
+      if (shown === null) return { ok: false, error: "price_changed" };
     }
 
     // The budget check and the cap, with the round's other live orders counted.
@@ -419,7 +426,8 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
     if (typeof fit === "string") return { ok: false, error: fit };
     const changed = shownTooLow(payer, fit.neverMoreThanCents, input.shownMaxCents);
     if (changed) {
-      logEvent("order.replace_refused", { ...ids, reason: "price_changed" });
+      // Here the figures are the caps: the one shown and the one worked out now.
+      logEvent("order.replace_refused", { ...ids, reason: "price_changed", shown_cents: input.shownMaxCents ?? null, cents: fit.neverMoreThanCents });
       return changed;
     }
 
@@ -439,9 +447,8 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
         address_source: dest.address_source,
         address_owner_id: dest.address_owner_id,
         address: dest.address,
-        // The idea's saved price follows a re-quote: the wallet total, and for a card the goods alone.
-        ...(priceUp && requoted ? { new_total_cents: requoted.totalCents } : {}),
-        ...((cardNeeded || storeRetry) && requoted ? { new_total_cents: requoted.totalCents, new_goods_cents: requoted.goodsCents } : {}),
+        // The idea's saved price becomes the quote shown, so placing's cap re-check works from it too.
+        ...(shown ? { new_total_cents: shown.totalCents, new_goods_cents: shown.goodsCents } : {}),
       },
     });
     if (error) {
@@ -479,6 +486,22 @@ function replacementCaps(
   const counted = new Set(capOrders<{ id: string; list_buy: boolean }>(failed, live).map((o) => o.id));
   const committed = committedSpendCents(live.filter((o) => counted.has(o.id)).map(asCommitted));
   return capsForPayer(round, [totalCents], account, confirmed, payer, marginPct, committed);
+}
+
+/**
+ * The quote behind a total the page showed, as an idea saves it: the wallet total (goods plus
+ * Zinc's fee) and the goods alone. A card total is a whole charge, so its goods are worked back
+ * from today's fees. Null when a card total can't even cover its fees.
+ */
+function shownQuote(totalCents: number, payer: Payer, feeCents: number): { totalCents: number; goodsCents: number } | null {
+  if (payer.mode === "zinc_wallet") return { totalCents, goodsCents: totalCents - feeCents };
+  try {
+    const goodsCents = goodsCapCents(totalCents, payer.fees);
+    return { totalCents: goodsCents + feeCents, goodsCents };
+  } catch (e) {
+    if (e instanceof RangeError) return null;
+    throw e;
+  }
 }
 
 /** What a re-quote costs this buyer: the wallet total, or the whole card charge at today's fees. */
