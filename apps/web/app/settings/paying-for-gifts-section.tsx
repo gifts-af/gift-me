@@ -8,6 +8,8 @@ import { startCardAction } from "@/app/rounds/actions";
 import { cancelZincConnect, disconnectZincAccount, pollZincConnect, removeCardAction, saveBuyerPhone, saveCardPhoneAction, startZincConnect } from "./actions";
 import { CardPaying, type CardPayingInitial, type SavedCardView } from "./card-paying";
 import { PayingForGifts, type PayingInitial } from "./paying-for-gifts";
+import { PaymentsList, type PaymentRowView } from "./payments-list";
+import { paymentRows } from "./payments-load";
 import { stripeWiring, zincWiring } from "@/lib/wiring";
 
 const actions = {
@@ -38,6 +40,17 @@ async function liveCard(db: ReturnType<typeof createAdminClient>, userId: string
   }
 }
 
+/** The Payments rows; null when they couldn't be read, so the card above still shows. */
+async function payments(...args: Parameters<typeof paymentRows>): Promise<PaymentRowView[] | null> {
+  try {
+    return await paymentRows(...args);
+  } catch (error) {
+    unstable_rethrow(error);
+    logEvent("card.payments_load_failed", { user_id: args[2], ...errorFields(error) });
+    return null;
+  }
+}
+
 // Loads what Settings > Paying for gifts shows (ALL-32). A card buyer (a new account with no
 // account row is one) sees their card instead of Zinc (ALL-98 mock-ups 4a to 4c) whenever they
 // could add one; a wallet buyer sees today's screen. Someone without paid features
@@ -48,6 +61,7 @@ export async function PayingForGiftsSection({ cardReturn = null }: { cardReturn?
   let userId: string | undefined;
   let initial: PayingInitial;
   let card: CardPayingInitial | null = null;
+  let rows: PaymentRowView[] | null = null;
   let walletUrl = "";
   try {
     const supabase = await createClient();
@@ -62,7 +76,12 @@ export async function PayingForGiftsSection({ cardReturn = null }: { cardReturn?
     const paid = await hasPaidFeatures(db, userId);
     const wiring = paid && buyer.mode !== "connect" ? await zincWiring(db) : null;
     if (buyer.mode === "connect" && cardScreens) {
-      const [saved, waitingGifts] = await Promise.all([buyer.hasCard ? liveCard(db, userId) : null, waitingCardGifts(db, userId)]);
+      const [saved, waitingGifts, history] = await Promise.all([
+        buyer.hasCard ? liveCard(db, userId) : null,
+        waitingCardGifts(db, userId),
+        payments(db, supabase, userId, new Date()),
+      ]);
+      rows = history;
       card = { on: buyer.on, card: saved, phone: buyer.phone, cardReturn, waitingGifts };
       initial = { kind: "not_allowed" };
     } else if (!paid || !wiring) {
@@ -76,11 +95,31 @@ export async function PayingForGiftsSection({ cardReturn = null }: { cardReturn?
       walletUrl = wiring.walletUrl;
       initial = await getPaymentStatus(userId, wiring.deps);
     }
+    // Someone who paid by card before (since moved to the wallet, or the card screens are off)
+    // still sees those payments, but no empty list.
+    if (!card) {
+      const past = await payments(db, supabase, userId, new Date());
+      rows = past && past.length > 0 ? past : null;
+    }
   } catch (error) {
     unstable_rethrow(error); // Next's end-of-prerender signal isn't a failure (ALL-87).
     logEvent("zinc.settings_load_failed", { user_id: userId ?? null, ...errorFields(error) });
     initial = { kind: "message", text: "We couldn't load your payment settings. Reload the page to try again." };
   }
-  if (card) return <CardPaying initial={card} actions={cardActions} />;
-  return <PayingForGifts initial={initial} actions={actions} walletUrl={walletUrl} />;
+  if (card) {
+    return (
+      <div className="flex flex-col gap-8">
+        <CardPaying initial={card} actions={cardActions} />
+        <PaymentsList rows={rows} />
+      </div>
+    );
+  }
+  const wallet = <PayingForGifts initial={initial} actions={actions} walletUrl={walletUrl} />;
+  if (!rows) return wallet;
+  return (
+    <div className="flex flex-col gap-8">
+      {wallet}
+      <PaymentsList rows={rows} />
+    </div>
+  );
 }
