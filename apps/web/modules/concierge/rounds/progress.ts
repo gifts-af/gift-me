@@ -26,7 +26,6 @@ const yours = (text: string): ProgressLine => ({ text, tone: "warn", needsBuyer:
 const WAITING = {
   looking: ours("Looking for ideas"),
   told: yours("No ideas found yet"),
-  address: yours("Needs an address"),
   unknown: ours("No ideas yet"),
 };
 const ORDERED = ours("Ordered");

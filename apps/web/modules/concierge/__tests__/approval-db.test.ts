@@ -614,26 +614,15 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     expect(await waiting(u, r.roundId)).toBe("looking");
   });
 
-  it.each(["scheduled", "needs_address"])("a %s round with no address asks for it, until one is saved", async (status) => {
+  it.each(["scheduled", "needs_address"])("a %s round before its ideas reads as looking, or told, whatever the address (AC-8)", async (status) => {
     const u = await newUser();
     const r = await newRound(u, { status, ideas: [] });
-    expect(await waiting(u, r.roundId)).toBe("address");
-    await giveAddress(r);
     expect(await waiting(u, r.roundId)).toBe("looking");
-  });
-
-  it("after the no-ideas email, a missing address is still what it waits on", async () => {
-    const u = await newUser();
-    const r = await newRound(u, { status: "needs_address", ideas: [] });
-    await tellNoIdeas(u, r, new Date(Date.now() - 60_000).toISOString(), null);
-    expect(await waiting(u, r.roundId)).toBe("address");
-  });
-
-  it("an incomplete address still asks", async () => {
-    const u = await newUser();
-    const r = await newRound(u, { status: "needs_address", ideas: [] });
+    // An incomplete address asks for nothing either.
     await pg.query("update public.people set city = 'Dayton' where id = $1", [r.personId]);
-    expect(await waiting(u, r.roundId)).toBe("address");
+    expect(await waiting(u, r.roundId)).toBe("looking");
+    await tellNoIdeas(u, r, new Date(Date.now() - 60_000).toISOString(), null);
+    expect(await waiting(u, r.roundId)).toBe("told");
   });
 
   it("only an emailed no-ideas counts", async () => {
@@ -666,29 +655,15 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
       const view = await roundView(r.roundId, db, new Date());
       expect(view?.round.id).toBe(r.roundId);
       expect(view?.waiting).toBeNull();
-      // A missing address is still asked for.
-      const asking = await newRound(u, { status: "needs_address", ideas: [] });
-      expect((await roundView(asking.roundId, db, new Date()))?.waiting).toBe("address");
+      // A round with no address asks for nothing either.
+      const noAddress = await newRound(u, { status: "needs_address", ideas: [] });
+      expect((await roundView(noAddress.roundId, db, new Date()))?.waiting).toBeNull();
       const lines = log.mock.calls.map((c) => String(c[0]));
       expect(lines.some((l) => l.includes("round_waiting_failed"))).toBe(true);
       expect(lines.join()).not.toContain("jordan@example.com");
     } finally {
       log.mockRestore();
     }
-  });
-
-  it("a list owner's shared address counts", async () => {
-    const u = await newUser();
-    const owner = await newUser();
-    const { listId } = await newList(owner, [{ name: "Vase" }]);
-    const r = await newRound(u, { status: "needs_address", ideas: [], listId });
-    expect(await waiting(u, r.roundId)).toBe("address");
-    await pg.query(
-      `insert into public.account_addresses (user_id, recipient_first_name, recipient_last_name, address_line1, city, state, zip, share_for_gifts)
-       values ($1, 'Mary', 'Allen', '9 Elm St', 'Dayton', 'OH', '45402', true)`,
-      [owner.id],
-    );
-    expect(await waiting(u, r.roundId)).toBe("looking");
   });
 
   it("without paid features nothing is looked for, and nothing is said", async () => {

@@ -606,10 +606,11 @@ describe("RoundScreen: dates and what's happening", () => {
     expect(screen.queryByText(/Looking for new ideas/)).toBeNull();
   });
 
-  it("with no address it asks, opens the form and comes back here", () => {
-    setup(view({ waiting: "address" }, { status: "needs_address" }));
-    expect(screen.getByText("We need Mom's address before we can look for gifts.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add address" })).toHaveAttribute("href", `/people/p1/address?open=1&next=${encodeURIComponent("/rounds/r1")}`);
+  it("a needs_address round with no address says it's looking for ideas and shows no Add address (AC-8)", () => {
+    setup(view({ waiting: "looking" }, { status: "needs_address" }));
+    expect(screen.getByText("Looking for new ideas. They'll come by email.")).toBeInTheDocument();
+    expect(screen.queryByText(/address before/)).toBeNull();
+    expect(screen.queryByRole("link", { name: /address/i })).toBeNull();
   });
 
   it.each([

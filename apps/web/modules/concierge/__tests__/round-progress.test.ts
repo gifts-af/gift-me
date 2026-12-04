@@ -41,7 +41,6 @@ describe("a round still looking for ideas", () => {
   it.each([
     ["looking", "Looking for ideas", "muted", false],
     ["told", "No ideas found yet", "warn", true],
-    ["address", "Needs an address", "warn", true],
   ] as const)("%s", (waiting, says, tone, needsBuyer) => {
     for (const status of ["scheduled", "generating", "needs_address"]) {
       expect(line(round({ status }), [], { waiting })).toEqual({ text: says, tone, needsBuyer });
@@ -58,13 +57,11 @@ describe("a round still looking for ideas", () => {
 });
 
 describe("what it waits on", () => {
-  const base = { status: "needs_address", paid: true, hasAddress: true, toldAt: null, ideasFoundAt: [] as string[], shipBy: "2026-12-16" };
+  const base = { status: "needs_address", paid: true, toldAt: null, ideasFoundAt: [] as string[], shipBy: "2026-12-16" };
 
-  it("told on the last tick before ship-by is told it's too late, whatever the address", () => {
+  it("told on the last tick before ship-by is told it's too late", () => {
     for (const status of ["scheduled", "needs_address", "generating"]) {
-      for (const hasAddress of [true, false]) {
-        expect(waitingOn({ ...base, status, hasAddress, toldAt: "2026-12-15T12:00:00Z" })).toBe("too_late");
-      }
+      expect(waitingOn({ ...base, status, toldAt: "2026-12-15T12:00:00Z" })).toBe("too_late");
     }
     expect(waitingOn({ ...base, toldAt: "2026-12-14T23:59:00Z" })).toBe("told");
     expect(waitingOn({ ...base, toldAt: "2026-12-15T12:00:00Z", paid: false })).toBeNull();
@@ -74,16 +71,20 @@ describe("what it waits on", () => {
   it.each([
     [{}, "looking"],
     [{ paid: false }, null],
-    [{ hasAddress: false }, "address"],
-    // The status only moves at the next daily look, so a generating round had its address.
-    [{ status: "generating", hasAddress: false }, "looking"],
+    [{ status: "generating" }, "looking"],
     [{ toldAt: "2026-12-02T12:00:00Z" }, "told"],
-    [{ toldAt: "2026-12-02T12:00:00Z", hasAddress: false }, "address"],
     [{ toldAt: "2026-12-02T12:00:00Z", ideasFoundAt: ["2026-12-01T12:00:00Z"] }, "told"],
     [{ toldAt: "2026-12-02T12:00:00Z", ideasFoundAt: ["2026-12-03T12:00:00Z"] }, "looking"],
     [{ status: "awaiting_approval" }, null],
   ] as const)("%o is %s", (over, says) => {
     expect(waitingOn({ ...base, ...over, ideasFoundAt: [...("ideasFoundAt" in over ? over.ideasFoundAt : [])] })).toBe(says);
+  });
+
+  it("a scheduled or needs_address round with no address reads as looking (AC-8)", () => {
+    for (const status of ["scheduled", "needs_address"]) {
+      expect(waitingOn({ ...base, status })).toBe("looking");
+      expect(waitingOn({ ...base, status, toldAt: "2026-12-02T12:00:00Z" })).toBe("told");
+    }
   });
 });
 

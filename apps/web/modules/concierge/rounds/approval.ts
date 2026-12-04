@@ -511,10 +511,10 @@ export type RoundPageView = {
   closedText: string | null;
   /**
    * What an open round with no ideas yet is doing: looking for them; told that none were found (the
-   * no-ideas email, and no idea since); or needing the person's address. Null otherwise, and without
-   * paid features, when nothing is looked for.
+   * no-ideas email, and no idea since). Null otherwise, and without paid features, when nothing is
+   * looked for.
    */
-  waiting: "looking" | "told" | "address" | null;
+  waiting: "looking" | "told" | null;
   /** Why an open round's held gifts wait, and which of them it's about; null with none. */
   hold: (HoldState & { orderIds: string[] }) | null;
   /** The ideas on offer came back after "None of these", and how that search ended; null otherwise. */
@@ -601,12 +601,6 @@ async function ownAddress(userDb: UserDb, personId: string): Promise<boolean> {
   return data !== null && ownAddressShips(data);
 }
 
-/** Whether a gift could ship to the person: a usable address of their own, or one shared through their list. */
-async function hasAddress(userDb: UserDb, personId: string): Promise<boolean> {
-  const [own, shared] = await Promise.all([ownAddress(userDb, personId), sharesAddress(userDb, personId)]);
-  return own || shared;
-}
-
 /**
  * What a round with no ideas yet is waiting on (RoundPageView.waiting). Only words on the page, so a
  * failed read is logged and says nothing: the buy and fix pages read the same view.
@@ -616,11 +610,8 @@ async function readWaiting(
   r: { id: string; user_id: string; person_id: string; status: string; ship_by_deadline: CalendarDate },
   ideasFoundAt: string[],
 ): Promise<ReturnType<typeof waitingOn>> {
-  let needsAddress = false;
   try {
     if (!(await hasPaidFeatures(userDb, r.user_id))) return null;
-    const addressed = r.status === "generating" || (await hasAddress(userDb, r.person_id));
-    needsAddress = r.status === "needs_address" && !addressed;
     const told = await userDb
       .schema("concierge")
       .from("notifications")
@@ -634,11 +625,10 @@ async function readWaiting(
       .limit(1)
       .maybeSingle();
     if (told.error) fail("Reading the round's no-ideas email failed", told.error);
-    return waitingOn({ status: r.status, paid: true, hasAddress: addressed, toldAt: told.data?.sent_at ?? null, ideasFoundAt, shipBy: r.ship_by_deadline });
+    return waitingOn({ status: r.status, paid: true, toldAt: told.data?.sent_at ?? null, ideasFoundAt, shipBy: r.ship_by_deadline });
   } catch (err) {
     logEvent("round_waiting_failed", { round_id: r.id, user_id: r.user_id, ...errorFields(err) });
-    // A failed read of the told email never hides "Add address".
-    return needsAddress ? "address" : null;
+    return null;
   }
 }
 
