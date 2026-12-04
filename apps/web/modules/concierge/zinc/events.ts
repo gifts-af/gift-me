@@ -399,10 +399,10 @@ export async function userZincKey(userId: string, deps: Pick<ZincDeps, "db">): P
 /**
  * Zinc's order.cancelled (store_cancel_order). An order still placing or unconfirmed was never
  * bought: a plain failure, told like any other. Otherwise the store cancelled after placing, and
- * Zinc refunded the wallet. Before
- * the ship-by date the buyer is told now through the failure path, with the fix page; on or
- * after it nothing is sent here, and the daily news tells it. A cancel that leaves every other
- * gift delivered sends the delivered email. Today is the UTC day of `now`, as in the engine.
+ * Zinc refunded the wallet. Before the ship-by date the buyer is told now through the failure
+ * path, with the fix page; on or after it nothing is sent here, and the daily news tells it. A
+ * cancel that leaves every other gift delivered sends the delivered email. Today is the UTC day
+ * of `now`, as in the engine.
  */
 async function storeCancelled(scope: WebhookScope, event: ZincEvent, deps: OrderDeps): Promise<void> {
   const loaded = await loadOrder(scope, event, deps);
@@ -438,6 +438,7 @@ async function storeCancelled(scope: WebhookScope, event: ZincEvent, deps: Order
       try {
         await tell(order.round_id);
       } catch (e) {
+        // The same event settle logs for a deferred failure notice: the tick tells them instead.
         logEvent("order.hold_notice_deferred", { user_id: userId, round_id: order.round_id, ...errorFields(e) });
       }
     }
