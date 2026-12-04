@@ -63,10 +63,11 @@ describe("listBuyRefusalText", () => {
 
   it("a found gift with nothing new in stock names the store, not 'can't buy from this store'", () => {
     expect(listBuyRefusalText({ ok: false, error: "out_of_stock", store: "Amazon" }, who)).toBe(
-      "Amazon doesn't have this in stock to send right now. Buy it on their site, then claim it here.",
+      "Amazon doesn't have this in stock to send right now. Buy it on their site.",
     );
+    // Claiming is the page's to offer: the Buy sheet adds it only where there's Claim.
     expect(listBuyRefusalText({ ok: false, error: "out_of_stock", store: "Walmart" }, who)).toBe(
-      "Walmart doesn't have this in stock to send right now. Buy it on their site, then claim it here.",
+      "Walmart doesn't have this in stock to send right now. Buy it on their site.",
     );
   });
 

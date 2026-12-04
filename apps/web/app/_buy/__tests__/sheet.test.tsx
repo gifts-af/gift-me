@@ -107,6 +107,8 @@ type SetupOptions = {
   entry?: BuyEntry;
   occasion?: { id: string; label: string };
   explain?: { text: string; body: ReactNode };
+  /** The page offers Claim, as the shared list does (the default here). */
+  claimHere?: boolean;
 };
 
 function setup(o: SetupOptions = {}) {
@@ -132,6 +134,7 @@ function setup(o: SetupOptions = {}) {
       returnPath={`/share/${TOKEN}`}
       {...(o.occasion ? { occasion: o.occasion } : {})}
       {...(o.explain ? { explain: o.explain } : {})}
+      claimHere={o.claimHere ?? true}
     >
       <SharedList list={list} token={TOKEN} />
     </BuySheet>,
@@ -350,14 +353,36 @@ describe("refusals: each says why, with the one thing to do next", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
   });
 
+  it("a store we can't buy from: on a page with Claim, the page says to claim it here", async () => {
+    setup({ check: refused({ error: "unsupported", text: "We can't buy from this store. Buy it on their site." }) });
+    await openBuy();
+    expect(screen.getByText("Buy it on their site, then claim it here so nobody else does.")).toBeVisible();
+  });
+
+  it("a store we can't buy from: on a page without Claim, it never says to claim it here", async () => {
+    setup({ check: refused({ error: "unsupported", text: "We can't buy from this store. Buy it on their site." }), claimHere: false });
+    await openBuy();
+    expect(screen.getByText("Buy it on the store's site instead.")).toBeVisible();
+    expect(screen.queryByText(/claim it here/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Open the store's page" })).toBeVisible();
+  });
+
   it("a gift the store has nothing new in stock for offers the store's page and Claim, without blaming the store", async () => {
-    const text = "Amazon doesn't have this in stock to send right now. Buy it on their site, then claim it here.";
+    const text = "Amazon doesn't have this in stock to send right now. Buy it on their site.";
     setup({ check: refused({ error: "out_of_stock", text }) });
     await openBuy();
     expect(screen.getByText(text)).toBeVisible();
+    expect(screen.getByText("Then claim it here so nobody else does.")).toBeVisible();
     expect(screen.queryByText(/We can't buy from this store/)).toBeNull();
     expect(screen.getByRole("link", { name: "Open the store's page" })).toHaveAttribute("href", "https://www.amazon.com/dp/item-1");
     expect(screen.getByRole("button", { name: "Claim it" })).toBeVisible();
+  });
+
+  it("out of stock on a page without Claim: the store's words only, nothing about claiming", async () => {
+    setup({ check: refused({ error: "out_of_stock", text: "Amazon doesn't have this in stock to send right now. Buy it on their site." }), claimHere: false });
+    await openBuy();
+    expect(screen.queryByText(/claim it here/i)).toBeNull();
+    expect(screen.getByRole("link", { name: "Open the store's page" })).toBeVisible();
   });
 
   it("AC-7: the price rose past the cap: the new figures, Buy at $new on the fresh check", async () => {

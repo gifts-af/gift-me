@@ -55,6 +55,8 @@ export function RoundBuy({
       backLabel={label}
       returnPath={`/rounds/${round.id}`}
       occasion={{ id: round.occasionId, label }}
+      // "Buy it yourself" sits beside Buy, and the section asks the buyer to claim what they buy there.
+      claimHere
     >
       <InPlace>{children}</InPlace>
     </BuySheet>

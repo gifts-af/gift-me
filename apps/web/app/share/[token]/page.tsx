@@ -108,6 +108,7 @@ async function SharedListLoader({ params }: PageProps<"/share/[token]">) {
       backLabel={name ? `${possessive(name)} list` : "Their list"}
       returnPath={`/share/${token}`}
       {...(explain ? { explain } : {})}
+      claimHere
     >
       {shared}
     </BuySheet>

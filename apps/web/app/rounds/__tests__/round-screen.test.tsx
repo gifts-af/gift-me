@@ -1039,6 +1039,12 @@ describe("RoundScreen: Buy on the list gifts under From their list (ALL-207)", (
     expect(screen.queryByText(/Buy one on the store's site/)).toBeNull();
   });
 
+  it("a store we can't buy from says to claim it, as the round's Buy it yourself does", async () => {
+    setupBuy(listView([item()]), { ok: false, error: "unsupported", text: "We can't buy from this store. Buy it on their site." });
+    await userEvent.click(screen.getByRole("button", { name: "Buy Pottery class" }));
+    expect(screen.getByText("Buy it on their site, then claim it here so nobody else does.")).toBeVisible();
+  });
+
   it("no Buy when this buyer can't buy (a wallet buyer, or a switch off)", () => {
     setupBuy(listView([item()], { listBuy: { open: false } }));
     expect(screen.queryByRole("button", { name: /^Buy Pottery/ })).toBeNull();
