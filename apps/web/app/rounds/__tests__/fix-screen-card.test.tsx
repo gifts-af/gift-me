@@ -205,6 +205,38 @@ describe("FixScreen for a card gift the store couldn't take", () => {
     expect(form.get("shownMaxCents")).toBe("2840");
   });
 
+  it("after Check today's price every price on the page is today's: the gift card too, and Buy sends that total", async () => {
+    const { replaceAction } = setup({}, failed(), { check: { ok: true, oldCents: 2564, newCents: 3139, maxCents: 3420 } });
+    const gift = screen.getByText("Mouse pad").closest("div")!;
+    expect(gift).toHaveTextContent("$22.59");
+    await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
+    const lines = await screen.findByRole("list", { name: "What it costs" });
+    const today = within(lines).getByText("Today's price, shipping and tax").nextSibling!.textContent!;
+    expect(today).not.toBe("$22.59");
+    expect(gift).toHaveTextContent(today);
+    expect(gift).not.toHaveTextContent("$22.59");
+    await userEvent.click(screen.getByRole("button", { name: "Try this gift again · $31.39" }));
+    const form = replaceAction.mock.calls[0][2];
+    expect(form.get("shownTotalCents")).toBe("3139");
+    expect(form.get("shownMaxCents")).toBe("3420");
+  });
+
+  it("a Buy refused because the price moved since the check says so, and offers Check today's price again", async () => {
+    const { checkPriceAction } = setup({}, failed(), { check: { ok: true, oldCents: 2564, newCents: 3139, maxCents: 3420 }, fix: { ok: false, error: "price_changed" } });
+    await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try this gift again · $31.39" }));
+    expect(await screen.findByText("Nothing was bought. Check today's price again.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
+    expect(checkPriceAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("a gift that can't be priced today sends its saved total as the total shown", async () => {
+    const { replaceAction } = setup({}, failed(), { check: { ok: false, error: "unavailable" } });
+    await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try this gift again · $25.64" }));
+    expect(replaceAction.mock.calls[0][2].get("shownTotalCents")).toBe("2564");
+  });
+
   it("AC-3: once it was tried again, only the other ways out remain", () => {
     setup({}, failed({ canRetry: false }));
     expect(screen.queryByRole("button", { name: /Try this gift again|Check today's price/ })).toBeNull();

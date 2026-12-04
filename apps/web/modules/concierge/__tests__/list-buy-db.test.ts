@@ -884,7 +884,7 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     const max = await replacementMaxCents(deps(), { userId: buyer.id, roundId: result.roundId, failedOrderId: o.id, totalCents: total });
     expect(max).toBe(chargeCents(Math.floor((v.quote.goodsCents * 110) / 100), fees));
     const replaced = await replaceFailedOrder(
-      { userId: buyer.id, roundId: result.roundId, failedOrderId: o.id, ideaId: o.idea_id, shownMaxCents: max! },
+      { userId: buyer.id, roundId: result.roundId, failedOrderId: o.id, ideaId: o.idea_id, shownTotalCents: total, shownMaxCents: max! },
       { ...deps(), lookup: null },
     );
     expect(replaced).toMatchObject({ ok: true });

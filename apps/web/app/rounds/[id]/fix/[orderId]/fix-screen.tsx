@@ -329,6 +329,19 @@ export function FixScreen(p: FixScreenProps) {
     });
   }
 
+  /** The same gift's whole charge on this page: today's once checked, else its saved estimate. */
+  const sameTotal = (i: RoundPageIdea) => (check?.ok ? check.newCents : i.totalCents);
+  /** Its price, shipping and tax alone, from the same quote as sameTotal, for every place it shows. */
+  function sameGoods(c: FixCard, i: RoundPageIdea): number {
+    if (!check?.ok) return c.goodsFor[i.id];
+    try {
+      // Exact: each whole charge comes from one goods total.
+      return goodsCapCents(check.newCents, c.fees);
+    } catch {
+      return check.newCents;
+    }
+  }
+
   /**
    * The same gift again by card, at today's price, then `label`: a card that couldn't be charged,
    * with a card saved now (3b, 3c), or a gift the store couldn't take, while it may be tried again.
@@ -362,18 +375,17 @@ export function FixScreen(p: FixScreenProps) {
         </p>
       );
     }
+    const total = sameTotal(i);
+    const goods = sameGoods(c, i);
     const today = check?.ok ? check : null;
-    const total = today ? today.newCents : i.totalCents;
-    let goods = c.goodsFor[i.id];
-    if (today) {
-      try {
-        // Exact: each whole charge comes from one goods total.
-        goods = goodsCapCents(today.newCents, c.fees);
-      } catch {
-        goods = total;
-      }
-    }
-    const target: Target = { key: "same", ideaId: i.id, totalCents: total, maxCents: today ? (today.maxCents ?? null) : maxFor(i.id) };
+    // The server buys, and caps, only at this total (one quote for the page and the order).
+    const target: Target = {
+      key: "same",
+      ideaId: i.id,
+      totalCents: total,
+      shownTotalCents: total,
+      maxCents: today ? (today.maxCents ?? null) : maxFor(i.id),
+    };
     const max = maxOf(target);
     return (
       <div className="flex flex-col gap-2">
@@ -464,7 +476,7 @@ export function FixScreen(p: FixScreenProps) {
               )}
             </span>
             {card && sameAgain && canBuyHere && (
-              <span className="ml-auto flex-none text-[15px] font-semibold tabular-nums">{money(card.goodsFor[idea.id])}</span>
+              <span className="ml-auto flex-none text-[15px] font-semibold tabular-nums">{money(sameGoods(card, idea))}</span>
             )}
           </div>
         )}

@@ -407,6 +407,12 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
   await page.getByRole("button", { name: "Check today's price" }).click();
   await expect(page.getByRole("button", { name: /^Try this gift again · \$/ })).toBeVisible();
   await expect(page.getByText(/we'll never charge more than/)).toBeVisible();
+  // Every price on the page is today's after the check: the gift card's too, not its saved $22.59.
+  const todays = (await page.getByRole("list", { name: "What it costs" }).locator("li").first().textContent())!.match(/\$[\d,.]+/)![0];
+  expect(todays).not.toBe("$22.59");
+  const giftCard = page.locator("section[aria-labelledby=fix-what]");
+  await expect(giftCard).toContainText(todays);
+  await expect(giftCard).not.toContainText("$22.59");
   await fitsAndShoot(page, "5c-fix-store-failed-checked");
 
   // The same failure with Zinc's code saved: a known code says why (ALL-197 AC-7).

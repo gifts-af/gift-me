@@ -99,6 +99,19 @@ describe("price-check cost recording", () => {
   });
 });
 
+describe("replaceAction without the app's lookup key", () => {
+  it("still hands a re-buy with a total shown to replaceFailedOrder, which refuses only a price rise (a card re-buy goes at its saved estimate)", async () => {
+    createClient.mockResolvedValue({ auth: { getClaims: async () => ({ data: { claims: { sub: "u1" } } }) } });
+    buyingWiring.mockResolvedValue({ engine: {}, purchase: { env: "test" } });
+    lookupWiring.mockResolvedValue(null);
+    replaceFailedOrder.mockResolvedValue({ ok: true, status: "held", reason: "paused" });
+    expect(await replaceAction(ROUND, id(2), form({ ideaId: id(3), shownTotalCents: "2564", shownMaxCents: "2797" }))).toEqual({ ok: true, status: "held", reason: "paused" });
+    expect(replaceFailedOrder).toHaveBeenCalledTimes(1);
+    expect(replaceFailedOrder.mock.calls[0][0]).toMatchObject({ shownTotalCents: 2564, shownMaxCents: 2797 });
+    expect(replaceFailedOrder.mock.calls[0][1]).toMatchObject({ lookup: null });
+  });
+});
+
 describe("a card buyer's Most you'll pay (AC-4)", () => {
   const signedIn = () => createClient.mockResolvedValue({ auth: { getClaims: async () => ({ data: { claims: { sub: "u1" } } }) } });
 

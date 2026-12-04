@@ -321,6 +321,8 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     expect(
       await replaceFailedOrder({ userId, roundId: r.roundId, failedOrderId: second.id, ideaId: r.ideaIds[0], shownTotalCents: totalAt(5000) }, deps()),
     ).toEqual({ ok: false, error: "once" });
+    // With no total shown it's still "once" (see all ideas), not "check again".
+    expect(await replaceFailedOrder({ userId, roundId: r.roundId, failedOrderId: second.id, ideaId: r.ideaIds[0] }, deps())).toEqual({ ok: false, error: "once" });
     expect(zinc.calls).toEqual([]);
     expect(await orders(r.roundId)).toHaveLength(2);
   });
@@ -841,7 +843,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
       const goods = totalAt(5000) - 100;
       // Check today's price shows both as this buyer pays them: whole charges, fee included.
       expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toEqual({ oldCents: chargeCents(2259, F), newCents: chargeCents(goods, F), byCard: true });
-      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0] };
+      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: chargeCents(totalAt(5000) - 100, F) };
       expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) - 1 }, deps())).toEqual({ ok: false, error: "price_changed", neverMoreThanCents: most(goods, F) });
       expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
       const idea = (await pg.query("select est_total_cents, goods_cents from concierge.gift_ideas where id = $1", [r.ideaIds[0]])).rows[0];
@@ -873,7 +875,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
       const failed = await cardNeeded(userId, r, 2259);
       zinc.calls = [];
       const result = await replaceFailedOrder(
-        { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownMaxCents: most(2259, F) },
+        { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: chargeCents(2259, F), shownMaxCents: most(2259, F) },
         deps(),
       );
       expect(result).toMatchObject({ ok: true });
@@ -924,7 +926,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
       zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
       const goods = totalAt(5000) - 100;
       expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toEqual({ oldCents: chargeCents(2259, F), newCents: chargeCents(goods, F), byCard: true });
-      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0] };
+      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: chargeCents(totalAt(5000) - 100, F) };
       // "Most you'll pay" is sent and checked, as on any card buy.
       expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) - 1 }, deps())).toEqual({ ok: false, error: "price_changed", neverMoreThanCents: most(goods, F) });
       expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
@@ -938,6 +940,114 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
       expect((await pg.query("select goods_cents from concierge.gift_ideas where id = $1", [r.ideaIds[0]])).rows[0].goods_cents).toBe(goods);
       // A second tap while the retry is live buys nothing more.
       expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) }, deps())).toEqual({ ok: false, error: "not_current" });
+    });
+  });
+
+  /** Zinc refuses every lookup: Buy's re-check can't be had. */
+  const lookupDown = () => deps({ lookup: { http: { base: "https://zinc.test", timeoutMs: 1000, fetch: zinc.fetch }, key: "zn_not_known" } });
+  const heldCaps = async (roundId: string) =>
+    (await pg.query("select max_price_cents, max_charge_cents from concierge.orders where round_id = $1 and status = 'held'", [roundId])).rows[0];
+
+  // Production order 74d123ff (2026-12-04): the page showed today's quote, but a Buy whose own
+  // re-check couldn't be had fell back to the idea's saved estimate, so the order was capped from
+  // a quote the buyer never saw.
+  it("a store retry whose re-check at Buy can't be had is capped from the total shown, never the saved estimate", async () => {
+    await withCards(async () => {
+      const userId = await cardBuyer();
+      const r = await newRound(userId, { totals: [2359] });
+      const F = await todaysFees();
+      const failed = await storeFailed(userId, r, 2259);
+      zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
+      const goods = totalAt(5000) - 100;
+      const quote = await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps());
+      expect(quote).toEqual({ oldCents: chargeCents(2259, F), newCents: chargeCents(goods, F), byCard: true });
+
+      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: chargeCents(goods, F), shownMaxCents: most(goods, F) };
+      expect(await replaceFailedOrder(input, lookupDown())).toMatchObject({ ok: true });
+      expect(await heldCaps(r.roundId)).toEqual({ max_price_cents: goodsCapCents(most(goods, F), F), max_charge_cents: most(goods, F) });
+    });
+  });
+
+  it("a card_needed re-buy whose re-check at Buy can't be had is refused when its saved estimate is above the total shown", async () => {
+    await withCards(async () => {
+      const userId = await cardBuyer();
+      const r = await newRound(userId, { totals: [2359] });
+      const F = await todaysFees();
+      const failed = await cardNeeded(userId, r, 2259);
+      // Today it's cheaper than the saved estimate, and the page shows that.
+      zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 1000 });
+      const quote = await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps());
+      if (typeof quote === "string") throw new Error(quote);
+      expect(quote.newCents).toBeLessThan(chargeCents(2259, F));
+
+      const shownMax = most(goodsCapCents(quote.newCents, F), F);
+      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: quote.newCents, shownMaxCents: shownMax };
+      // Buy can't look it up, and the saved estimate is dearer than what the page showed.
+      expect(await replaceFailedOrder(input, lookupDown())).toEqual({ ok: false, error: "price_changed" });
+      expect(await orders(r.roundId)).toEqual([expect.objectContaining({ status: "failed", resolved: false })]);
+    });
+  });
+
+  it("a card re-buy dearer at Buy than the page showed is refused; cheaper, it's bought and capped from the total shown", async () => {
+    await withCards(async () => {
+      const userId = await cardBuyer();
+      const r = await newRound(userId, { totals: [2359] });
+      const F = await todaysFees();
+      const failed = await storeFailed(userId, r, 2259);
+      zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
+      const goods = totalAt(5000) - 100;
+      await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps());
+      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: chargeCents(goods, F), shownMaxCents: most(goods, F) };
+
+      zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5600 });
+      expect(await replaceFailedOrder(input, deps())).toEqual({ ok: false, error: "price_changed" });
+      expect(await orders(r.roundId)).toHaveLength(1);
+
+      zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 4000 });
+      expect(await replaceFailedOrder(input, deps())).toMatchObject({ ok: true });
+      expect(await heldCaps(r.roundId)).toEqual({ max_price_cents: goodsCapCents(most(goods, F), F), max_charge_cents: most(goods, F) });
+      // The idea keeps the quote shown, so placing's cap re-check works from it, not the cheaper re-check.
+      expect((await pg.query("select goods_cents from concierge.gift_ideas where id = $1", [r.ideaIds[0]])).rows[0].goods_cents).toBe(goods);
+    });
+  });
+
+  it("a wallet price-rise re-buy cheaper at Buy than the page showed is bought, capped from the total shown", async () => {
+    const userId = await newUser();
+    const r = await newRound(userId);
+    const [failed] = await boughtAndFailed(userId, r, { 0: "max_price_exceeded" });
+    zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
+    zinc.products.set(urlOf(r.ideaIds[0]), { priceCents: 4800 });
+    expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toMatchObject({ newCents: totalAt(5000) });
+    zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 4800 });
+    expect(
+      await replaceFailedOrder({ userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: totalAt(5000) }, deps()),
+    ).toEqual({ ok: true, status: "ordered", reason: null });
+    const cap = Math.min(10000 - 100, Math.floor((totalAt(5000) * 110) / 100) - 100);
+    expect((await orders(r.roundId))[1]).toMatchObject({ status: "placing", max_price_cents: cap });
+  });
+
+  it("a price-rise re-buy without the app's lookup key is unavailable, and buys nothing", async () => {
+    const userId = await newUser();
+    const r = await newRound(userId);
+    const [failed] = await boughtAndFailed(userId, r, { 0: "max_price_exceeded" });
+    expect(
+      await replaceFailedOrder({ userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: totalAt(5000) }, { ...deps(), lookup: null }),
+    ).toEqual({ ok: false, error: "unavailable" });
+    expect(await orders(r.roundId)).toHaveLength(1);
+  });
+
+  it("a card re-buy with no total shown is refused, as a price rise's is", async () => {
+    await withCards(async () => {
+      const userId = await cardBuyer();
+      const r = await newRound(userId, { totals: [2359] });
+      const F = await todaysFees();
+      const failed = await storeFailed(userId, r, 2259);
+      zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
+      zinc.calls = [];
+      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownMaxCents: most(totalAt(5000) - 100, F) };
+      expect(await replaceFailedOrder(input, deps())).toEqual({ ok: false, error: "price_changed" });
+      // Refused before any paid lookup.
+      expect(offerCalls()).toEqual([]);
     });
   });
 
@@ -955,7 +1065,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
 
       zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
       const goods = totalAt(5000) - 100;
-      const input = { userId, roundId: r.roundId, failedOrderId: cancelled, ideaId: r.ideaIds[0] };
+      const input = { userId, roundId: r.roundId, failedOrderId: cancelled, ideaId: r.ideaIds[0], shownTotalCents: chargeCents(totalAt(5000) - 100, F) };
       expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
       const rows = (await pg.query("select id, status, resolved from concierge.orders where round_id = $1 order by created_at", [r.roundId])).rows;
       expect(rows).toEqual([
@@ -971,7 +1081,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
       const r = await newRound(userId, { totals: [2359] });
       const F = await todaysFees();
       const failed = await storeFailed(userId, r, 2259);
-      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0] };
+      const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: chargeCents(totalAt(5000) - 100, F) };
       zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
       const goods = totalAt(5000) - 100;
       expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
