@@ -1,6 +1,7 @@
 import Link from "next/link";
 
-const LINK = "text-foreground underline underline-offset-[3px] hover:text-primary";
+// Inline in the sentence but 44px tall to tap; the negative margin keeps the line short.
+const LINK = "-my-3.5 inline-flex min-h-11 items-center text-foreground underline underline-offset-[3px] hover:text-primary";
 
 // One quiet line where someone commits to something (signing in, buying, adding
 // a card): what they agree to, with Terms and Privacy one tap away.

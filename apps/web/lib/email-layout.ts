@@ -144,7 +144,7 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
       ? ""
       : LEGAL_START +
     `<p style="margin:24px 0 0;padding-top:12px;border-top:1px solid ${RULE};font-size:13px;line-height:20px;color:${MUTED};text-wrap:pretty">` +
-    `Help with a gift or a charge: <a href="mailto:${SUPPORT_EMAIL}" style="color:${MUTED}">${SUPPORT_EMAIL}</a><br>` +
+    `Help with a gift or a charge: <a href="mailto:${SUPPORT_EMAIL}" style="display:inline-block;color:${MUTED};padding:12px 0">${SUPPORT_EMAIL}</a><br>` +
     `<a href="${LEGAL.terms}" style="display:inline-block;color:${MUTED};padding:12px 16px 12px 0">Terms</a>` +
     `<a href="${LEGAL.privacy}" style="display:inline-block;color:${MUTED};padding:12px 0">Privacy</a></p>` +
         LEGAL_END) +
