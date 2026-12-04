@@ -47,6 +47,8 @@ We're early. Your list and the people you buy for are free: [start here](https:/
 
 Made by [James Allen](https://www.linkedin.com/in/ja-james-allen/) & [Aaron Allen](https://www.linkedin.com/in/aarontallen/).
 
+© 2026 James Allen and Aaron Allen. All rights reserved. The code is public to read, not open source: see [LICENSE](LICENSE).
+
 **The product:** [pitch deck](https://claude.ai/artifact/9aUauzPty1VKRSKgrZhmHT) · [roadmap](https://claude.ai/artifact/6D9ycNqhN2yGwvHwsWAaiW)
 
 **How it's built:** [technical design](design/technical-design.md) · [round engine](https://claude.ai/artifact/Edr5DRi5s53iRPfAsuSnd8) · [screens and emails](https://claude.ai/artifact/9mrDvFAgoqxvxmzirJFCz6) · [decisions log](design/decisions.md) · [engineering docs](design/operations.md)
