@@ -51,8 +51,8 @@ export default function PrivacyPage() {
           </p>
           <p>
             Anyone with your list&apos;s link can see your name and the list. If you share your address, people
-            who linked your list see your city and state, and gifts they order can ship to you. Someone who orders
-            through their own Zinc account may be able to see the full address there.
+            who linked your list see your city and state, and gifts they order can ship to you. The full address is
+            used only to ship those gifts; the people who order them never see it.
           </p>
           <p>
             When you claim a gift on someone&apos;s list, everyone with the list&apos;s link sees who claimed it, by name,
