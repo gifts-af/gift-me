@@ -367,7 +367,7 @@ Task 1's interface text above is superseded by what merged:
 
 A fresh review of #235's last commit (phone at Buy, the not-paid route) found no blockers and two should-fixes on merged code. List buying is off, so they're fixed in Task 6 before `list_buy_enabled` goes to 1:
 
-- `buyFromListAction` saves the phone outside its try, so a database error there says "Check Gifts in progress" though nothing was bought. Move it inside and return `unavailable`.
-- A `no_phone` refusal on a page that opened with `needsPhone: false` (phone cleared in another tab) leaves no field to fill. Set `needsPhone: true` on that refusal.
-- Nits: `listBuyOpen` and `gate` comments still say "a card and a phone"; Add a card returns to the person's page, not the list (a `list` return target would be a follow-up).
+- Done in #236: `buyFromListAction` saved the phone outside its try, so a database error there said "Check Gifts in progress" though nothing was bought. It now catches it, logs `list_buy.phone_failed` and returns `unavailable`.
+- Done in #236: a `no_phone` refusal on a page that opened with `needsPhone: false` (phone cleared in another tab) left no field to fill. The page now sets `needsPhone: true` on that refusal.
+- Done: the `listBuyOpen`, `gate` and `ListBuyReads.open` comments no longer say "a card and a phone" (`gate` and `listBuyOpen` in #236, `ListBuyReads.open` in the Task 6 code PR). Still open, a follow-up: Add a card returns to the person's page, not the list (a `list` return target).
 - The screens and emails page needs one fresh `pnpm gallery` from main (it has neither #233's `round-fix-remove` nor #235's `shared-list-buy` screens yet).
