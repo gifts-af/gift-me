@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Gifting, handled AF.</strong><br>
-  Where we're heading: we remember the dates, find the gift, and ship it. You just tap yes.
+  We remember the dates, find the gift, and ship it. You just tap yes.
 </p>
 
 <p align="center"><a href="https://giftsaf.com">giftsaf.com</a></p>
@@ -25,9 +25,13 @@ GiftsAF is built for both sides: getting gifts you'll love, and giving them with
 
 ## Give: Gift Concierge
 
-**Never miss a date again.** You'll tell it about the people you buy for. It'll remember the dates that matter, learn what each person is into, and suggest gifts that can arrive on time. Tap yes and it's ordered. Nothing gets bought without your OK.
+**Never miss a date again.** Agentic ecommerce, made for everyday people: an AI agent that shops for you. Tell it about the people you buy for. It remembers the dates that matter, learns what each person is into, finds gifts that can arrive on time, and buys the one you say yes to.
 
-*We're letting people in a few at a time. [Request concierge access](https://giftsaf.com/request-access).*
+- **Safe by design.** Jim and Aaron built it around Aaron's security-first mindset and technical expertise, so anyone can let an agent shop for them safely. You approve every purchase, you see the most you'll pay before you buy, and your card stays with Stripe.
+- **Real costs only.** You pay what it actually costs: the gift, shipping and tax, the ordering service, the card fee and the AI. The same costs you'd pay doing it yourself, with no markup and no subscription.
+- **Honest and open, always.** We keep you posted at every step of a purchase, show every cost line by line, and if something goes wrong we say plainly what happens next.
+
+*Open to everyone, free to set up. Add a card when you want gift ideas; saving it buys nothing. [Get started free](https://giftsaf.com/auth/sign-up?next=/give).*
 
 ## Later: scan-to-gift
 
