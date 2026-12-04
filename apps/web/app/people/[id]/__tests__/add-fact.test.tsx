@@ -108,3 +108,39 @@ describe("AddFact", () => {
     expect(add()).toBeDisabled();
   });
 });
+
+describe("AddFact for one kind (AC-4)", () => {
+  function setupKind(kind: (typeof CATEGORY_GROUPS)[number]["category"]) {
+    const action = vi.fn(async (...a: [unknown, FormData]) => (void a, { ok: true } as Result));
+    render(<AddFact personId="p1" action={action} hasAccess kind={kind} />);
+    return { action, user: userEvent.setup() };
+  }
+
+  it("is named for its kind, with its example and no kind picker", () => {
+    setupKind("interest");
+    expect(screen.getByRole("textbox", { name: "Add an interest" })).toHaveAttribute("placeholder", "Loves pottery, cold brew…");
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("adds to its kind and stays on it", async () => {
+    const { action, user } = setupKind("size");
+    const input = screen.getByRole("textbox", { name: "Add a size" });
+    await user.type(input, "shoe 9{Enter}");
+    await waitFor(() => expect(action).toHaveBeenCalledOnce());
+    expect(sent(action)).toEqual({ personId: "p1", value: "shoe 9", category: "size" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Added");
+    expect(input).toHaveValue("");
+  });
+
+  it("names every kind's box differently", () => {
+    const names = new Set<string>();
+    for (const g of CATEGORY_GROUPS) {
+      const { unmount } = render(<AddFact personId="p1" action={vi.fn()} hasAccess kind={g.category} />);
+      const name = screen.getByRole("textbox").getAttribute("id")!;
+      names.add(document.querySelector(`label[for="${name}"]`)!.textContent!);
+      unmount();
+    }
+    expect(names.size).toBe(CATEGORY_GROUPS.length);
+    for (const n of names) expect(n).toMatch(/^Add /);
+  });
+});

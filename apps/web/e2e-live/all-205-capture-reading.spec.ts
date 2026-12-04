@@ -82,6 +82,10 @@ test("a profile grid capture comes back with Life and Into facts", async ({ page
   expect(categories).toContain("interest");
 
   await page.goto(`${personPage}/know`);
-  await expect(page.getByRole("region", { name: "Life" })).toBeVisible();
+  // What we know sums each kind up in a row; Life's opens its own page.
+  await expect(page.getByRole("link", { name: /^Life: / })).not.toHaveAccessibleName("Life: Nothing yet");
   await page.screenshot({ path: test.info().outputPath("what-we-know.png"), fullPage: true });
+  await page.goto(`${personPage}/know/life`);
+  await expect(page.getByRole("region", { name: "Life" }).getByRole("listitem").first()).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("what-we-know-life.png"), fullPage: true });
 });

@@ -65,18 +65,42 @@ async function seed(name: string, { user = TEST_USER, paidFeatures = true }: { u
   return { personId: person.id as string, vise: facts[0].id as string };
 }
 
-// The page's layout on every browser; what the buttons do runs on the iPhone only (ALL-118).
-test("a person's facts, with an AI suggestion and an unread capture, fit the screen", { tag: "@layout" }, async ({ page }, testInfo) => {
+// The pages' layout on every browser; what the buttons do runs on the iPhone only (ALL-118).
+test("What we know's rows and a kind's page, with a fact open, fit the screen", { tag: "@layout" }, async ({ page }, testInfo) => {
   // The projects run at once as the same user, so each gets its own Dad.
   const { personId } = await seed(`Dad L ${testInfo.project.name}`);
+  const userId = await userIdOf(TEST_USER);
+  // Enough Wants that the row's preview has to be cut to one line.
+  await rest("profile_facts", {
+    method: "POST",
+    profile: "concierge",
+    body: JSON.stringify(
+      ["a cast-iron dutch oven for camping trips", "noise-cancelling headphones for the workshop", "a field guide to North American birds"].map((value) => ({
+        user_id: userId,
+        person_id: personId,
+        category: "wants",
+        value,
+        source: "note",
+        confirmed: true,
+      })),
+    ),
+  });
   await signIn(page);
   await page.goto(`/people/${personId}/know`);
-  await expect(page.getByRole("region", { name: "Wants" }).getByText("a new rotary fly-tying vise")).toBeVisible();
+  const wantsRow = page.getByRole("link", { name: /^Wants: / });
+  await expect(wantsRow).toContainText("a new rotary fly-tying vise");
+  await expect(page.getByRole("link", { name: "Sizes: Nothing yet" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Read it now" })).toBeVisible();
   expect(await phoneLayoutProblems(page)).toEqual([]);
-  // And with a fact open in place (ALL-127).
+  // The preview stays on one line, however many facts there are.
+  const preview = wantsRow.locator("span.truncate");
+  expect(await preview.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  // A kind's page, with a fact open in place (ALL-127).
+  await wantsRow.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Wants" })).toBeVisible();
   await page.getByRole("button", { name: "a new rotary fly-tying vise", exact: true }).click();
   await expect(page.getByRole("button", { name: "Looks right" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Add something they want" })).toBeVisible();
   expect(await phoneLayoutProblems(page)).toEqual([]);
 });
 
@@ -87,71 +111,92 @@ test("facts open in place and save as you go: confirmed, turned off and on, edit
   await signIn(page);
   await page.goto(`/people/${personId}/know`);
 
-  const know = page.getByRole("region", { name: "What we know" });
-  const wants = page.getByRole("region", { name: "Wants" });
-  await expect(wants.getByText("a new rotary fly-tying vise")).toBeVisible();
-  await expect(wants.getByText("✨ AI suggestion")).toBeVisible();
-  await expect(wants.getByRole("link", { name: /Instagram/ })).toHaveAttribute("href", "https://www.instagram.com/p/x");
-  await expect(page.getByRole("region", { name: "Already has" }).getByText("Owala water bottle")).toBeVisible();
+  // The summary: a row per kind, the unread capture below.
+  await expect(page.getByRole("link", { name: "Wants: a new rotary fly-tying vise, 1 fact" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Already has: Owala water bottle, 1 fact" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Turned off/ })).toHaveCount(0);
   await expect(page.getByText("1 capture hasn't been read.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Read it now" })).toBeVisible();
   await expect(page.getByRole("note")).toHaveText("We read each capture with AI, which costs real money: about 2¢ each.");
 
+  // Its row opens the Wants page, which goes back to What we know.
+  await page.getByRole("link", { name: /^Wants: / }).click();
+  await expect(page).toHaveURL(new RegExp(`/people/${personId}/know/wants$`));
+  await expect(page.getByRole("heading", { level: 1, name: "Wants" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /What we know/ }).first()).toHaveAttribute("href", `/people/${personId}/know`);
+
+  const wants = page.getByRole("region", { name: "Wants" });
+  await expect(wants.getByText("a new rotary fly-tying vise")).toBeVisible();
+  await expect(wants.getByText("✨ AI suggestion")).toBeVisible();
+  await expect(wants.getByRole("link", { name: /Instagram/ })).toHaveAttribute("href", "https://www.instagram.com/p/x");
+  // After in-app navigation the summary lingers, hidden, in the DOM, so only what's visible counts.
+  await expect(page.getByText("Owala water bottle").filter({ visible: true })).toHaveCount(0);
+
   // Tapping a fact opens it in place, with no Save button (ALL-127).
   await wants.getByRole("button", { name: "a new rotary fly-tying vise", exact: true }).click();
-  await expect(know.getByRole("textbox", { name: "Fact" })).toHaveValue("a new rotary fly-tying vise");
-  await expect(know.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await expect(wants.getByRole("textbox", { name: "Fact" })).toHaveValue("a new rotary fly-tying vise");
+  await expect(wants.getByRole("button", { name: "Save" })).toHaveCount(0);
 
   // Looks right (AC-10): confirmed as it is, and the ✨ goes.
-  await know.getByRole("button", { name: "Looks right" }).click();
+  await wants.getByRole("button", { name: "Looks right" }).click();
   await expect(wants.getByText("From a capture")).toBeVisible();
   await expect(wants.getByText("✨ AI suggestion")).toHaveCount(0);
-  await expect(know.getByRole("button", { name: "Looks right" })).toHaveCount(0);
+  await expect(wants.getByRole("button", { name: "Looks right" })).toHaveCount(0);
   expect(await factRow()).toMatchObject({ value: "a new rotary fly-tying vise", confirmed: true });
 
   // Use for gift ideas, off (AC-9, AC-5): saved at once, kept so the AI won't suggest it again.
-  await know.getByRole("switch", { name: "Use for gift ideas" }).click();
-  await expect(know.getByRole("status")).toHaveText("Saved");
+  // It stays open until Done, then leaves the Wants page.
+  await wants.getByRole("switch", { name: "Use for gift ideas" }).click();
+  await expect(wants.getByRole("status")).toHaveText("Saved");
   await expect.poll(async () => (await factRow()).active).toBe(false);
-  await know.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Wants" })).toHaveCount(0);
+  await expect(wants.getByRole("switch", { name: "Use for gift ideas" })).toBeVisible();
+  await wants.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(wants.getByText("Nothing here yet.")).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("region", { name: "Wants" })).toHaveCount(0);
-  await expect(page.getByText("Turned off (1)")).toBeVisible();
+  await expect(page.getByText("a new rotary fly-tying vise")).toHaveCount(0);
 
-  // Turn it back on.
-  await page.getByText("Turned off (1)").click();
+  // Turned off is its own row and page; turn it back on there.
+  await page.goto(`/people/${personId}/know`);
+  await page.getByRole("link", { name: "Turned off: Hidden from ideas, 1 fact" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Turned off" })).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
   await page.getByRole("button", { name: "Turn on a new rotary fly-tying vise" }).click();
+  await expect(page.getByRole("region", { name: "Turned off" }).getByText("Nothing here yet.")).toBeVisible();
+  await page.goto(`/people/${personId}/know/wants`);
   await expect(wants.getByText("a new rotary fly-tying vise")).toBeVisible();
 
   // Type, then words (AC-9): each saves, and the words' save keeps the new type.
   await wants.getByRole("button", { name: "a new rotary fly-tying vise", exact: true }).click();
-  await know.getByRole("combobox", { name: "Type" }).selectOption("loved");
-  await expect(know.getByRole("status")).toHaveText("Saved");
+  await wants.getByRole("combobox", { name: "Type" }).selectOption("loved");
+  await expect(wants.getByRole("status")).toHaveText("Saved");
   await expect.poll(async () => (await factRow()).category).toBe("loved");
-  const fact = know.getByRole("textbox", { name: "Fact" });
+  const fact = wants.getByRole("textbox", { name: "Fact" });
   await fact.fill("a rotary vise");
   await fact.press("Enter");
-  await expect(know.getByRole("status")).toHaveText("Saved");
+  await expect(wants.getByRole("status")).toHaveText("Saved");
   await expect.poll(factRow).toMatchObject({ value: "a rotary vise", category: "loved" });
   await page.reload();
-  await expect(page.getByRole("region", { name: "Loved" }).getByText("a rotary vise")).toBeVisible();
+  await expect(page.getByText("a rotary vise")).toHaveCount(0);
+  await page.goto(`/people/${personId}/know/loved`);
+  const loved = page.getByRole("region", { name: "Loved" });
+  await expect(loved.getByText("a rotary vise")).toBeVisible();
 
   // Empty words show an error and save nothing.
-  await page.getByRole("region", { name: "Loved" }).getByRole("button", { name: "a rotary vise", exact: true }).click();
-  await fact.fill("");
-  await fact.press("Enter");
-  await expect(know.getByRole("alert")).toHaveText("Type something first.");
+  await loved.getByRole("button", { name: "a rotary vise", exact: true }).click();
+  const lovedFact = loved.getByRole("textbox", { name: "Fact" });
+  await lovedFact.fill("");
+  await lovedFact.press("Enter");
+  await expect(loved.getByRole("alert")).toHaveText("Type something first.");
   expect((await factRow()).value).toBe("a rotary vise");
 
   // A refused save keeps the words and says why (AC-9).
-  await fact.fill("Owala water bottle");
-  await know.getByRole("combobox", { name: "Type" }).selectOption("owns");
-  await expect(know.getByRole("alert")).toHaveText("That's already on their profile (it may be turned off).");
-  await expect(fact).toHaveValue("Owala water bottle");
+  await lovedFact.fill("Owala water bottle");
+  await loved.getByRole("combobox", { name: "Type" }).selectOption("owns");
+  await expect(loved.getByRole("alert")).toHaveText("That's already on their profile (it may be turned off).");
+  await expect(lovedFact).toHaveValue("Owala water bottle");
 
   // Delete (AC-4): the row is really gone, and so is it from what ideas read.
-  await know.getByRole("button", { name: "Delete", exact: true }).click();
+  await loved.getByRole("button", { name: "Delete", exact: true }).click();
   await page.getByRole("button", { name: "Delete for good" }).click();
   // By text, and with the dialog gone: an open dialog hides the page from role queries.
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -201,9 +246,7 @@ test("adds a fact on the What we know page, which the person's row counts", asyn
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText("Added", { exact: true })).toBeVisible();
   await expect(box).toHaveValue("");
-  const wants = page.getByRole("region", { name: "Wants" });
-  await expect(wants.getByText("pottery classes")).toBeVisible();
-  await expect(wants.getByText("You told us")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Wants: / })).toHaveAccessibleName("Wants: a new rotary fly-tying vise, pottery classes, 2 facts");
 
   // Saved as the buyer's own active fact, with changed_at set (what wakes a waiting round).
   const [fact] = await added();
@@ -218,7 +261,25 @@ test("adds a fact on the What we know page, which the person's row counts", asyn
   await expect(box).toHaveValue("Pottery classes");
   expect(await added()).toHaveLength(1);
 
-  await page.getByRole("link", { name }).first().click();
-  await expect(page).toHaveURL(new RegExp(`/people/${personId}$`));
-  await expect(page.getByRole("link", { name: /^What we know/ })).toHaveText("What we know3 facts · 1 to read");
+  // Its row opens the Wants page, with the new fact as the buyer's own.
+  await page.getByRole("link", { name: /^Wants: / }).click();
+  const wants = page.getByRole("region", { name: "Wants" });
+  await expect(wants.getByText("pottery classes")).toBeVisible();
+  await expect(wants.getByText("You told us")).toBeVisible();
+
+  // A kind's own box adds to that kind, and the page shows it (AC-4).
+  await page.goto(`/people/${personId}/know/size`);
+  await expect(page.getByText("Nothing here yet.")).toBeVisible();
+  const sizeBox = page.getByRole("textbox", { name: "Add a size" });
+  await sizeBox.fill("shoe 10");
+  await sizeBox.press("Enter");
+  await expect(page.getByText("Added", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Sizes" }).getByText("shoe 10")).toBeVisible();
+  await sizeBox.fill("shirt L");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Sizes" }).getByText("shirt L")).toBeVisible();
+  expect((await added()).filter((f: { category: string }) => f.category === "size").map((f: { value: string }) => f.value).sort()).toEqual(["shirt L", "shoe 10"]);
+
+  await page.goto(`/people/${personId}`);
+  await expect(page.getByRole("link", { name: /^What we know/ })).toHaveText("What we know5 facts · 1 to read");
 });
