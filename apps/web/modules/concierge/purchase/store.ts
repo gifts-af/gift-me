@@ -240,7 +240,7 @@ export type IdeaRow = {
   rank: number;
   /** Only a `proposed` idea is on offer; a rejected or selected one was replaced (AC-12b). */
   status: string;
-  /** "generated" (an AI idea) or "list" (the person's own list). */
+  /** "generated" (an AI idea), "list" (the person's own list) or "direct" (an AI idea or saved gift bought straight, T111). */
   source: string;
   /**
    * Where a re-quote looks it up (R1): the product id and the offer it was priced from.

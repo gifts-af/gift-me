@@ -120,11 +120,20 @@ describe("failedGiftChoices: the ways out of a failed gift, on the fix page and 
   });
 
   it("a list buy alone on a round with other ideas: removed back to choosing, never Pick or Skip", () => {
-    expect(failedGiftChoices(listFailed, roundOf(listFailed))).toEqual({
+    expect(failedGiftChoices(listFailed, roundOf(listFailed, { ideas: [idea({ id: "a", source: "list" }), idea({ id: "b" })] }))).toEqual({
       canPick: false,
       canSkip: false,
       remove: { kind: "choosing", others: 0 },
       listHref: "/people/p1/list",
+    });
+  });
+
+  it("a failed direct buy (an AI idea or saved gift bought straight): the same gift or Remove, and no See their list (AC-12)", () => {
+    expect(failedGiftChoices(listFailed, roundOf(listFailed, { ideas: [idea({ id: "a", source: "direct" })] }))).toEqual({
+      canPick: false,
+      canSkip: false,
+      remove: { kind: "handed_back", others: 0 },
+      listHref: null,
     });
   });
 

@@ -1,11 +1,15 @@
-// Buying a gift straight from someone's list (T104): Buy (checkListGift) and Buy now
-// (buyFromList). A list purchase is a round purchase: Buy now's one database transaction
-// (buy_list_gift) finds or makes this year's round for the occasion, takes its lease, adds the
-// list gift as an idea and orders it, marked list_buy, beside any gift the round already has.
-// The round screen's placing code then places it.
+// Buying a gift straight (T104, T111): Buy (checkGift) and Buy now (buyGift), for a gift on the
+// person's linked list (the list buy), or an AI idea on Gift ideas or a saved gift (the direct
+// buy: the list buy with a source). Either is a round purchase: Buy now's one database
+// transaction (buy_list_gift, buy_direct_gift) finds or makes this year's round for the occasion,
+// takes its lease, adds the gift as an idea and orders it, marked list_buy, beside any gift the
+// round already has. The round screen's placing code then places it. A direct buy of a product on
+// the person's linked list is that list gift's list buy, so it's claimed.
 //
-// Money: every Zinc lookup is counted before it's made (take_ and use_list_buy_check, the daily
-// limits), and recorded as a cost. The cap M ("never charge more than") is saved on the check row when Buy shows
+// Money: every Zinc lookup is counted before it's made (take_ and use_list_buy_check, or the
+// direct ones, against the same daily limits), and recorded as a cost. A gift we can't buy (a
+// store Zinc can't order from, one it can only check with no list price, any check-only store for
+// a direct buy) or a product already on its way to the person takes no check at all. The cap M ("never charge more than") is saved on the check row when Buy shows
 // it, and Buy now reads it back from there, never from the page. A list-bought gift has its own
 // cap: its estimate plus the price margin, never above M, and no round budget (T104). Nothing is
 // written to rounds, ideas or orders before Buy now's checks pass; a refusal rolls it all back.
@@ -24,7 +28,7 @@ import {
   type OccasionRule,
   possessive,
 } from "@gifts-af/core";
-import { storeName } from "@gifts-af/core/store-page/link";
+import { extractAsin, isAmazonHost, storeName } from "@gifts-af/core/store-page/link";
 import { z } from "zod";
 import { errorFields, logEvent } from "@/lib/log";
 import type { Cost, RecordCost } from "../costs/record";
@@ -52,6 +56,16 @@ import {
 /** Placing's deps plus the app's own Zinc key for the price lookups, and where their cost goes. */
 export type ListBuyDeps = PurchaseDeps & { lookup: QuoteDeps["lookup"]; recordCost: RecordCost };
 
+/**
+ * What Buy is for: a gift on the person's linked list, an AI idea on Gift ideas (no round yet), or
+ * a saved gift. The last two are the direct buy, behind direct_buy_enabled too.
+ */
+export type GiftSource = { kind: "list"; listItemId: string } | { kind: "idea"; ideaId: string } | { kind: "saved"; savedGiftId: string };
+
+const sourceId = (s: GiftSource) => (s.kind === "list" ? s.listItemId : s.kind === "idea" ? s.ideaId : s.savedGiftId);
+/** The ids an event carries for a gift (E6): a list gift's as before; a direct one's by source. */
+const sourceIds = (s: GiftSource): Record<string, string> => (s.kind === "list" ? { list_item_id: s.listItemId } : { source: s.kind, source_id: sourceId(s) });
+
 /** One occasion the gift can be bought for, with its budget line, so the For picker needs no server call. */
 export type ListBuyOccasionView = {
   occasionId: string;
@@ -74,7 +88,8 @@ export type ListBuyView = {
   /** Buy now sends it back; it works once, for this buyer and gift, for list_buy_check_minutes. */
   checkId: string;
   gift: {
-    listItemId: string;
+    /** What Buy now buys: the source Buy was tapped on, or the list gift it is (a direct gift on their list). */
+    source: GiftSource;
     title: string;
     /** The store's display name ("Amazon", "etsy.com"). */
     store: string;
@@ -134,7 +149,11 @@ export type ListBuyError =
   | "changed"
   | "price_changed"
   | "bad_dates"
-  | "address_changed";
+  | "address_changed"
+  /** A direct buy's AI idea was replaced by an idea run, or its saved gift removed, since Buy. */
+  | "gone"
+  /** A direct buy's product went onto the person's list since Buy: Buy again buys it from the list. */
+  | "on_list";
 
 /**
  * A refusal. `view`: fresh figures on a fresh check, for changed, price_changed and
@@ -169,52 +188,81 @@ const STORE_WORD = { amazon: "Amazon", walmart: "Walmart" } as const;
 
 // ─── Buy ────────────────────────────────────────────────────────────────────
 
-/**
- * Buy (AC-3): one counted price lookup, then the Buy page's figures. Nothing is written but the
- * check row, which keeps the cap ("never charge more than") shown. `occasionId` picks the default occasion
- * when it's offered.
- */
-export async function checkListGift(
+/** Buy for a gift on the person's list: checkGift with a list source. */
+export function checkListGift(
   input: { userId: string; personId: string; listItemId: string; occasionId?: string },
   deps: ListBuyDeps,
 ): Promise<ListBuyView | ListBuyRefusal> {
-  const ids = { user_id: input.userId, person_id: input.personId, list_item_id: input.listItemId };
+  const { listItemId, ...rest } = input;
+  return checkGift({ ...rest, source: { kind: "list", listItemId } }, deps);
+}
+
+/**
+ * Buy (AC-3, AC-7): one counted price lookup, then the Buy page's figures. Nothing is written but
+ * the check row, which keeps the cap ("never charge more than") shown. `occasionId` picks the
+ * default occasion when it's offered. A gift we can't buy, or a product already on its way to the
+ * person, is refused before any check is taken.
+ */
+export async function checkGift(
+  input: { userId: string; personId: string; source: GiftSource; occasionId?: string },
+  deps: ListBuyDeps,
+): Promise<ListBuyView | ListBuyRefusal> {
+  const ids = { user_id: input.userId, person_id: input.personId, ...sourceIds(input.source) };
   const refuse = (r: ListBuyRefusal): ListBuyRefusal => {
     logEvent("list_buy.check_refused", { ...ids, reason: r.error });
     return r;
   };
-  const g = await gate(deps, input.userId);
+  const g = await gate(deps, input.userId, input.source.kind !== "list");
   if ("ok" in g) return refuse(g);
   const ctx = await readContext(deps, input);
   if ("ok" in ctx) return refuse(ctx);
+  const before = await beforeLookup(deps, ctx);
+  if (before) return refuse(before);
 
-  const { data, error } = await concierge(deps).rpc("take_list_buy_check", { p_user_id: input.userId, p_list_item_id: input.listItemId });
+  const c = concierge(deps);
+  const { data, error } =
+    ctx.source.kind === "list"
+      ? await c.rpc("take_list_buy_check", { p_user_id: input.userId, p_list_item_id: ctx.source.listItemId })
+      : await c.rpc("take_direct_buy_check", { p_user_id: input.userId, p_source: ctx.source.kind, p_source_id: sourceId(ctx.source) });
   if (error) fail("Taking a price check failed", error);
-  const taken = z.union([z.object({ ok: z.literal(true), check_id: z.string() }), z.object({ ok: z.literal(false), reason: z.enum(["user_limit", "total_limit"]) })]).parse(data);
-  if (!taken.ok) return refuse({ ok: false, error: taken.reason === "user_limit" ? "limit_user" : "limit_total" });
+  const taken = z
+    .union([z.object({ ok: z.literal(true), check_id: z.string() }), z.object({ ok: z.literal(false), reason: z.enum(["user_limit", "total_limit", "off"]) })])
+    .parse(data);
+  if (!taken.ok) return refuse({ ok: false, error: taken.reason === "off" ? "off" : taken.reason === "user_limit" ? "limit_user" : "limit_total" });
 
-  const quote = await priceGift(deps, ctx.item, input.userId, taken.check_id);
+  const quote = await priceGift(deps, ctx, input.userId, taken.check_id);
   if ("ok" in quote) return refuse(quote);
   const view = await showView(deps, ctx, g, quote, taken.check_id, input.occasionId);
   if ("ok" in view) return refuse(view);
-  logEvent("list_buy.checked", { ...ids, check_id: view.checkId, cents: view.neverMoreThanCents });
+  // A direct gift on their list was checked as that list gift: the event names both.
+  logEvent("list_buy.checked", { ...ids, ...(ctx.source !== input.source ? sourceIds(ctx.source) : {}), check_id: view.checkId, cents: view.neverMoreThanCents });
   return view;
 }
 
 // ─── Buy now ────────────────────────────────────────────────────────────────
 
+/** Buy now for a gift on the person's list: buyGift with a list source. */
+export function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promise<BuyResult> {
+  const { listItemId, ...rest } = input;
+  return buyGift({ ...rest, source: { kind: "list", listItemId } }, deps);
+}
+
+export type BuyGiftInput = Omit<ListBuyInput, "listItemId"> & { source: GiftSource };
+type BuyResult = { ok: true; roundId: string; outcome: GiftOutcome } | ListBuyRefusal;
+
 /**
- * Buy now (AC-7 to AC-12): the check is used (and Buy now's lookup counted) before the price is
- * looked up again; then one transaction buys it under M, and it's placed as the round screen
- * places a gift. `outcome` is the new gift's own, whatever the round's other gift is doing.
+ * Buy now (AC-7 to AC-12; the direct buy's AC-8): the check is used (and Buy now's lookup
+ * counted) before the price is looked up again; then one transaction buys it under M, and it's
+ * placed as the round screen places a gift. `outcome` is the new gift's own, whatever the round's
+ * other gift is doing.
  */
-export async function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promise<{ ok: true; roundId: string; outcome: GiftOutcome } | ListBuyRefusal> {
-  const ids = { user_id: input.userId, person_id: input.personId, list_item_id: input.listItemId, occasion_id: input.occasionId };
+export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<BuyResult> {
+  const ids = { user_id: input.userId, person_id: input.personId, ...sourceIds(input.source), occasion_id: input.occasionId };
   const refuse = (r: ListBuyRefusal, extra: Record<string, string | boolean> = {}): ListBuyRefusal => {
     logEvent("list_buy.refused", { ...ids, ...(r.roundId ? { round_id: r.roundId } : {}), reason: r.error, ...extra });
     return r;
   };
-  const g = await gate(deps, input.userId);
+  const g = await gate(deps, input.userId, input.source.kind !== "list");
   if ("ok" in g) return refuse(g);
   // Every order needs a phone (check_card_order); the page saves it before Buy now.
   if (g.phone === null) return refuse({ ok: false, error: "no_phone" });
@@ -222,34 +270,45 @@ export async function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promi
   if (giftMessage && giftMessage.length > (await setting(deps, "zinc_gift_message_max_chars"))) return refuse({ ok: false, error: "gift_message_too_long" });
   const ctx = await readContext(deps, input);
   if ("ok" in ctx) return refuse(ctx);
+  // The product went onto their list since Buy: its check is a direct one, so Buy again (as the list gift).
+  if (ctx.source !== input.source) return refuse({ ok: false, error: "on_list" });
   if (!ctx.occasions.some((o) => o.id === input.occasionId)) return refuse({ ok: false, error: "not_yours" });
+  const before = await beforeLookup(deps, ctx);
+  if (before) return refuse(before);
   const dest = await destinationFor(deps, input.userId, input.personId, input.shipTo);
   if (!dest) return refuse({ ok: false, error: "no_address" });
 
   // The check, used before the lookup: a replayed, foreign or stale one costs nothing.
-  const used = await concierge(deps).rpc("use_list_buy_check", { p_user_id: input.userId, p_list_item_id: input.listItemId, p_check_id: input.checkId });
+  const c = concierge(deps);
+  const source = ctx.source;
+  const used =
+    source.kind === "list"
+      ? await c.rpc("use_list_buy_check", { p_user_id: input.userId, p_list_item_id: source.listItemId, p_check_id: input.checkId })
+      : await c.rpc("use_direct_buy_check", { p_user_id: input.userId, p_source: source.kind, p_source_id: sourceId(source), p_check_id: input.checkId });
   if (used.error) {
-    const word = used.error.code === "P0001" ? used.error.message.replace(/^use_list_buy_check: /, "") : "";
-    if (word === "check") return refuse({ ok: false, error: await whyCheckRefused(deps, input) });
+    const word = used.error.code === "P0001" ? used.error.message.replace(/^use_(list|direct)_buy_check: /, "") : "";
+    if (word === "check") return refuse({ ok: false, error: await whyCheckRefused(deps, { ...input, source }) });
     if (word === "user_limit" || word === "total_limit") return refuse({ ok: false, error: word === "user_limit" ? "limit_user" : "limit_total" });
+    if (word === "off") return refuse({ ok: false, error: "off" });
     fail("Using the price check failed", used.error);
   }
   const shownMaxCents = z.number().int().positive().parse(used.data);
   const shown = await checkRow(deps, input.checkId);
 
   // A store Zinc can only check isn't looked up again: its price is the list's (AC-15).
-  const quote = await priceGift(deps, ctx.item, input.userId, input.checkId, { recheck: true });
+  const quote = await priceGift(deps, ctx, input.userId, input.checkId, { recheck: true });
   if ("ok" in quote) return refuse(quote);
   const fresh = async (error: "changed" | "price_changed" | "needs_confirmation"): Promise<ListBuyRefusal> => {
     // The fees may have changed too (fees_changed): the fresh view is worked out at today's.
-    const today = error === "needs_confirmation" ? g : await gate(deps, input.userId);
+    const today = error === "needs_confirmation" ? g : await gate(deps, input.userId, source.kind !== "list");
     if ("ok" in today) return refuse(today);
-    const { data, error: e } = await concierge(deps).rpc("reissue_list_buy_check", { p_user_id: input.userId, p_old_check_id: input.checkId });
+    // The fresh check keeps the old one's source (reissue_list_buy_check).
+    const { data, error: e } = await c.rpc("reissue_list_buy_check", { p_user_id: input.userId, p_old_check_id: input.checkId });
     if (e) fail("Reissuing the price check failed", e);
     const view = await showView(deps, ctx, today, quote, z.string().parse(data), input.occasionId);
     return refuse("ok" in view ? view : { ok: false, error, view });
   };
-  // The list's link now names another product than the one shown.
+  // The gift's link now names another product than the one shown.
   if (!sameProduct(quote, ctx.item.url, shown)) return fresh("changed");
 
   const occasion = offeredOccasions(ctx, quote).find((o) => o.occasionId === input.occasionId);
@@ -260,11 +319,10 @@ export async function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promi
   const line = budgetLine(ctx, occasion.occasionId, occasion.occasionYear, charge);
   if (line.overBudgetCents !== null && !input.overBudgetConfirmed) return fresh("needs_confirmation");
 
-  const { data, error } = await concierge(deps).rpc("buy_list_gift", {
+  const common = {
     p_user_id: input.userId,
     p_person_id: input.personId,
     p_occasion_id: input.occasionId,
-    p_list_item_id: input.listItemId,
     p_check_id: input.checkId,
     p_round: {
       occasion_year: occasion.occasionYear,
@@ -283,10 +341,14 @@ export async function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promi
       address: dest.address,
     },
     p_now: deps.now.toISOString(),
-  });
+  };
+  const { data, error } =
+    source.kind === "list"
+      ? await c.rpc("buy_list_gift", { ...common, p_list_item_id: source.listItemId })
+      : await c.rpc("buy_direct_gift", { ...common, p_source: source.kind, p_source_id: sourceId(source) });
   if (error) {
     const code = error.code === "P0001" ? refusalOfBuy(error.message) : null;
-    if (code === null) throw new Error(`Buying from the list failed: ${error.message}`);
+    if (code === null) throw new Error(`Buying the gift failed: ${error.message}`);
     if (code === "changed" || code === "price_changed") return fresh(code);
     if (code === "busy") {
       const roundId = ctx.rounds.find((r) => r.occasion_id === input.occasionId && r.occasion_year === occasion.occasionYear)?.id;
@@ -361,13 +423,16 @@ const SQL_REFUSALS: Record<string, ListBuyError> = {
   fees_changed: "price_changed",
   connect_off: "off",
   no_card: "no_card",
+  // The direct buy's own (buy_direct_gift).
+  gone: "gone",
+  unsupported: "unsupported",
+  on_list: "on_list",
 };
 
-/** buy_list_gift's refusal as the app's code; null for anything else, which is a bug. */
+/** buy_list_gift's or buy_direct_gift's refusal as the app's code; null for anything else, which is a bug. */
 export function refusalOfBuy(message: string): ListBuyError | null {
-  const prefix = "buy_list_gift: ";
-  if (!message.startsWith(prefix)) return null;
-  return SQL_REFUSALS[message.slice(prefix.length)] ?? null;
+  const m = /^buy_(list|direct)_gift: (.*)$/.exec(message);
+  return m ? (SQL_REFUSALS[m[2]] ?? null) : null;
 }
 
 /** What the Buy page says for a refusal. `name`: the person's name; `occasion`: the one picked. */
@@ -428,6 +493,10 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
       return "Someone else just claimed this.";
     case "already_bought":
       return "You've already bought this.";
+    case "gone":
+      return "This gift isn't there any more. Look again.";
+    case "on_list":
+      return `This gift is on ${possessive(o.name)} list now. Tap Buy again to buy it from there.`;
     case "changed":
       return `This gift changed on ${possessive(o.name)} list. Here's the new one.`;
     case "price_changed":
@@ -443,14 +512,18 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
 
 type Gate = { payer: Extract<Payer, { mode: "connect" }>; fee: FeeSheet; phone: string | null };
 
-/** Every switch on, paid features, a card buyer with a card (the phone is asked for on the Buy page); read as code reads settings elsewhere (T23). */
-async function gate(deps: DbDeps, userId: string): Promise<Gate | ListBuyRefusal> {
-  const [on, ordering, connect] = await Promise.all([
+/**
+ * Every switch on (a direct buy's own too, direct_buy_enabled), paid features, a card buyer with a
+ * card (the phone is asked for on the Buy page); read as code reads settings elsewhere (T23).
+ */
+async function gate(deps: DbDeps, userId: string, direct = false): Promise<Gate | ListBuyRefusal> {
+  const [on, ordering, connect, directOn] = await Promise.all([
     setting(deps, "list_buy_enabled"),
     setting(deps, "zinc_ordering_enabled"),
     setting(deps, "connect_enabled"),
+    direct ? setting(deps, "direct_buy_enabled") : Promise.resolve(1),
   ]);
-  if (on !== 1 || ordering !== 1 || connect !== 1) return { ok: false, error: "off" };
+  if (on !== 1 || ordering !== 1 || connect !== 1 || directOn !== 1) return { ok: false, error: "off" };
   // As approve and replace answer it: asked to add a card while the concierge is open to them.
   if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps, userId) };
   const buyer = await cardBuyer(deps, userId);
@@ -468,7 +541,7 @@ const ListItem = z.object({
   product_url: z.string().nullable(),
   asin: z.string().nullable(),
 });
-type Item = { id: string; name: string; url: string; asin: string | null; listPriceCents: number | null; imageUrl: string | null };
+type Item = { name: string; url: string; asin: string | null; listPriceCents: number | null; imageUrl: string | null };
 
 type RoundRead = {
   id: string;
@@ -485,6 +558,8 @@ type RoundRead = {
 type Context = {
   userId: string;
   personId: string;
+  /** What's bought: the source asked for, or the list gift it is (a direct gift on their list). */
+  source: GiftSource;
   item: Item;
   occasions: { id: string; kind: OccasionKind; rule: OccasionRule }[];
   rounds: RoundRead[];
@@ -496,33 +571,16 @@ type Context = {
   now: Date;
 };
 
-/** The person (the buyer's own), the gift (on the list they link to, through the lists product, T19), occasions, rounds and addresses. */
-async function readContext(deps: ListBuyDeps, input: { userId: string; personId: string; listItemId: string }): Promise<Context | ListBuyRefusal> {
+type Input = { userId: string; personId: string; source: GiftSource };
+
+/** The person (the buyer's own), the gift (readGift), occasions, rounds and addresses. */
+async function readContext(deps: ListBuyDeps, input: Input): Promise<Context | ListBuyRefusal> {
   const person = await deps.db.from("people").select("id").eq("id", input.personId).eq("user_id", input.userId).is("deleted_at", null).maybeSingle();
   if (person.error) fail("Loading the person failed", person.error);
   if (!person.data) return { ok: false, error: "not_yours" };
-  const shared = await deps.db.schema("lists").rpc("item_shared", { p_item_id: input.listItemId, p_person_id: input.personId });
-  if (shared.error) fail("Checking the list gift failed", shared.error);
-  if (shared.data !== true) return { ok: false, error: "not_shared" };
-  const holder = await deps.db.schema("lists").rpc("claim_holder", { p_item_id: input.listItemId, p_user_id: input.userId });
-  if (holder.error) fail("Checking the gift's claim failed", holder.error);
-  if (holder.data === "other") return { ok: false, error: "claimed" };
-  const list = await deps.db.schema("lists").rpc("person_list", { p_person_id: input.personId });
-  if (list.error) fail("Loading the person's list failed", list.error);
-  const raw = z.object({ items: z.array(z.unknown()) }).nullable().parse(list.data)?.items ?? [];
-  const found = raw.map((i) => ListItem.safeParse(i)).find((p) => p.success && p.data.id === input.listItemId);
-  if (!found?.success) return { ok: false, error: "not_shared" };
-  if (found.data.product_url === null) return { ok: false, error: "unsupported" };
-  const item: Item = {
-    id: found.data.id,
-    name: found.data.name,
-    url: found.data.product_url,
-    asin: found.data.asin,
-    // The lists product saves 0 when it knows no price.
-    listPriceCents: found.data.price_cents !== null && found.data.price_cents > 0 ? found.data.price_cents : null,
-    imageUrl: found.data.image_url,
-  };
-  if (await alreadyBought(deps, input.userId, input.listItemId)) return { ok: false, error: "already_bought" };
+  const gift = input.source.kind === "list" ? await readListGift(deps, input, input.source.listItemId) : await readDirectGift(deps, input, input.source);
+  if ("ok" in gift) return gift;
+  const { source, item } = gift;
 
   const c = concierge(deps);
   const place = async (shipTo: ShipTo) => {
@@ -562,6 +620,7 @@ async function readContext(deps: ListBuyDeps, input: { userId: string; personId:
   return {
     userId: input.userId,
     personId: input.personId,
+    source,
     item,
     occasions: occasions.data.map((o) => ({ id: o.id, kind: o.kind as OccasionKind, rule: toRule(o.kind, o.month, o.day) })),
     rounds: rounds.data as RoundRead[],
@@ -581,10 +640,134 @@ function toRule(kind: string, month: number | null, day: number | null): Occasio
   return { kind: kind as Exclude<OccasionKind, "birthday" | "anniversary"> };
 }
 
-/** The gift is on one of the buyer's live orders already, in any round (order_is_given's rule). */
-async function alreadyBought(deps: DbDeps, userId: string, itemId: string): Promise<boolean> {
-  return (await orderedListItems(deps, userId, [itemId])).length > 0;
+type Gift = { source: GiftSource; item: Item };
+
+/** A gift on the list the person links to, read through the lists product (T19). */
+async function readListGift(deps: ListBuyDeps, input: Input, listItemId: string): Promise<Gift | ListBuyRefusal> {
+  const shared = await deps.db.schema("lists").rpc("item_shared", { p_item_id: listItemId, p_person_id: input.personId });
+  if (shared.error) fail("Checking the list gift failed", shared.error);
+  if (shared.data !== true) return { ok: false, error: "not_shared" };
+  const holder = await deps.db.schema("lists").rpc("claim_holder", { p_item_id: listItemId, p_user_id: input.userId });
+  if (holder.error) fail("Checking the gift's claim failed", holder.error);
+  if (holder.data === "other") return { ok: false, error: "claimed" };
+  const list = await deps.db.schema("lists").rpc("person_list", { p_person_id: input.personId });
+  if (list.error) fail("Loading the person's list failed", list.error);
+  const raw = z.object({ items: z.array(z.unknown()) }).nullable().parse(list.data)?.items ?? [];
+  const found = raw.map((i) => ListItem.safeParse(i)).find((p) => p.success && p.data.id === listItemId);
+  if (!found?.success) return { ok: false, error: "not_shared" };
+  if (found.data.product_url === null) return { ok: false, error: "unsupported" };
+  // On one of the buyer's live orders already, in any round (order_is_given's rule).
+  if ((await orderedListItems(deps, input.userId, [listItemId])).length > 0) return { ok: false, error: "already_bought" };
+  // The source asked for when it was this list gift, so the caller can tell nothing was rerouted.
+  const source: GiftSource = input.source.kind === "list" && input.source.listItemId === listItemId ? input.source : { kind: "list", listItemId };
+  return {
+    source,
+    item: {
+      name: found.data.name,
+      url: found.data.product_url,
+      asin: found.data.asin,
+      // The lists product saves 0 when it knows no price.
+      listPriceCents: found.data.price_cents !== null && found.data.price_cents > 0 ? found.data.price_cents : null,
+      imageUrl: found.data.image_url,
+    },
+  };
 }
+
+/**
+ * An AI idea on Gift ideas (no round, still on offer) or a saved gift, the buyer's own for this
+ * person; read with the server's client, so ownership is checked here (buy_direct_gift checks it
+ * again). Priced only live: no list price, so a store Zinc can only check is refused (T111,
+ * owner decision A). A saved Amazon gift with no saved ASIN takes the one in its link. A product
+ * on the person's linked list is that list gift, so it's bought as the list buy and claimed.
+ */
+async function readDirectGift(deps: ListBuyDeps, input: Input, source: Exclude<GiftSource, { kind: "list" }>): Promise<Gift | ListBuyRefusal> {
+  const c = concierge(deps);
+  let row: { user_id: string; person_id: string | null; name: string; url: string | null; productId: string | null; imageUrl: string | null } | null;
+  if (source.kind === "idea") {
+    const { data, error } = await c
+      .from("gift_ideas")
+      .select("user_id, person_id, round_id, source, status, title, product_url, retailer_product_id, image_url")
+      .eq("id", source.ideaId)
+      .maybeSingle();
+    if (error) fail("Loading the idea failed", error);
+    if (data && (data.user_id !== input.userId || data.person_id !== input.personId)) return { ok: false, error: "not_yours" };
+    // A round's ideas are bought through the round approval; an idea run replaces Gift ideas' (gone).
+    const onOffer = data !== null && data.round_id === null && data.source === "generated" && data.status === "proposed";
+    row = onOffer ? { user_id: data.user_id, person_id: data.person_id, name: data.title, url: data.product_url, productId: data.retailer_product_id, imageUrl: data.image_url } : null;
+  } else {
+    const { data, error } = await c
+      .from("saved_gifts")
+      .select("user_id, person_id, name, product_url, retailer_product_id, image_url")
+      .eq("id", source.savedGiftId)
+      .maybeSingle();
+    if (error) fail("Loading the saved gift failed", error);
+    if (data && (data.user_id !== input.userId || data.person_id !== input.personId)) return { ok: false, error: "not_yours" };
+    row = data && { user_id: data.user_id, person_id: data.person_id, name: data.name, url: data.product_url, productId: data.retailer_product_id, imageUrl: data.image_url };
+  }
+  if (row === null) return { ok: false, error: "gone" };
+  if (row.url === null) return { ok: false, error: "unsupported" };
+  const amazon = amazonLink(row.url);
+  const asin = amazon ? (row.productId ?? extractAsin(amazon.pathname)) : row.productId;
+  const onList = await deps.db.schema("lists").rpc("shared_item_matching", {
+    p_person_id: input.personId,
+    p_url: row.url,
+    // PostgREST takes null for a text argument; the generated type says string.
+    p_asin: (amazon ? asin : null) as string,
+  });
+  if (onList.error) fail("Checking the person's list failed", onList.error);
+  if (typeof onList.data === "string") return readListGift(deps, input, onList.data);
+  return { source, item: { name: row.name, url: row.url, asin, listPriceCents: null, imageUrl: row.imageUrl } };
+}
+
+function amazonLink(url: string): URL | null {
+  try {
+    const u = new URL(url);
+    return isAmazonHost(u.hostname) ? u : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Before any check is taken (AC-3): a gift we can't buy is refused with nothing counted or looked
+ * up: a store Zinc can't order from, a link naming another product, or a store it can only check
+ * when there's no list price (always, for a direct buy). So is a product already on its way to
+ * this person, however it was bought (buy_list_gift and buy_direct_gift check it again, with the
+ * occasion's own round).
+ */
+async function beforeLookup(deps: ListBuyDeps, ctx: Context): Promise<ListBuyRefusal | null> {
+  const store = storeName(ctx.item.url);
+  const route = listGiftRoute(ctx.item.url, ctx.item.asin);
+  if (store === null || route.kind === "refused") return { ok: false, error: "unsupported" };
+  if (route.kind === "check") return ctx.source.kind === "list" && ctx.item.listPriceCents !== null ? null : { ok: false, error: "unsupported" };
+  // Saved as the store's display name ("Amazon", list and direct buys) or Zinc's ("amazon", round ideas).
+  if (await productOnItsWay(deps, ctx.userId, ctx.personId, [store, route.retailer], route.productId)) return { ok: false, error: "already_bought" };
+  return null;
+}
+
+/** An order of the buyer's, given and not delivered yet, for this person and this product (product_given's in-progress rule), store and id case-blind. */
+async function productOnItsWay(deps: DbDeps, userId: string, personId: string, stores: string[], productId: string): Promise<boolean> {
+  const { data, error } = await concierge(deps)
+    .from("orders")
+    .select("status, resolved, gift_rounds!inner(person_id), gift_ideas!inner(retailer, retailer_product_id)")
+    .eq("user_id", userId)
+    .eq("gift_rounds.person_id", personId)
+    .not("gift_ideas.retailer_product_id", "is", null);
+  if (error) fail("Loading the person's orders failed", error);
+  const names = new Set(stores.map((x) => x.toLowerCase()));
+  const id = productId.toLowerCase();
+  return (data ?? []).some(
+    (o) =>
+      isGiven(o) &&
+      o.status !== "delivered" &&
+      o.gift_ideas.retailer_product_id?.toLowerCase() === id &&
+      // An idea saved without a store is Amazon's, as excluded_offers reads it.
+      names.has((o.gift_ideas.retailer ?? "amazon").toLowerCase()),
+  );
+}
+
+/** order_is_given: not failed, cancelled or refunded, or failed and not yet resolved. */
+const isGiven = (o: { status: string; resolved: boolean }) => !["failed", "cancelled", "refunded"].includes(o.status) || (o.status === "failed" && !o.resolved);
 
 /**
  * Whether the shared list shows Buy to this buyer (AC-1, AC-2): every switch on, paid features,
@@ -592,6 +775,14 @@ async function alreadyBought(deps: DbDeps, userId: string, itemId: string): Prom
  */
 export async function listBuyOpen(deps: DbDeps, userId: string): Promise<boolean> {
   return !("ok" in (await gate(deps, userId)));
+}
+
+/**
+ * Whether AI ideas and saved gifts show Buy to this buyer (the direct buy): listBuyOpen's rule
+ * plus direct_buy_enabled. Reads settings and the account only; never looks a price up.
+ */
+export async function directBuyOpen(deps: DbDeps, userId: string): Promise<boolean> {
+  return !("ok" in (await gate(deps, userId, true)));
 }
 
 /** Which of these list gifts are on one of the buyer's live orders, in any round (order_is_given's rule; AC-14a). */
@@ -640,11 +831,12 @@ type Quote = {
  */
 async function priceGift(
   deps: ListBuyDeps,
-  item: Item,
+  ctx: Pick<Context, "item" | "source">,
   userId: string,
   checkId: string,
   o: { recheck?: boolean } = {},
 ): Promise<Quote | ListBuyRefusal> {
+  const item = ctx.item;
   const no = (error: "unsupported" | "unavailable" | "limit_user" | "limit_total"): ListBuyRefusal => ({ ok: false, error });
   const retailer = storeName(item.url);
   if (retailer === null) return no("unsupported");
@@ -734,7 +926,7 @@ async function priceGift(
         // Bookkeeping only.
       }
     }
-    if (outcome !== "priced") logEvent("list_buy.lookup", { user_id: userId, list_item_id: item.id, reason: outcome, lookups: calls });
+    if (outcome !== "priced") logEvent("list_buy.lookup", { user_id: userId, ...sourceIds(ctx.source), reason: outcome, lookups: calls });
   }
 }
 
@@ -811,11 +1003,13 @@ async function waitsOnBuyer(deps: ListBuyDeps, roundId: string): Promise<boolean
  */
 async function whyCheckRefused(
   deps: ListBuyDeps,
-  input: { userId: string; personId: string; listItemId: string; checkId: string },
+  input: { userId: string; personId: string; source: GiftSource; checkId: string },
 ): Promise<"check" | "busy" | "already_bought"> {
-  const { data, error } = await concierge(deps).from("list_buy_checks").select("user_id, list_item_id, bought_at").eq("id", input.checkId).maybeSingle();
+  const { data, error } = await concierge(deps).from("list_buy_checks").select("user_id, list_item_id, source, source_id, bought_at").eq("id", input.checkId).maybeSingle();
   if (error) fail("Reading the price check failed", error);
-  if (!data || data.user_id !== input.userId || data.list_item_id !== input.listItemId) return "check";
+  const s = input.source;
+  const forThis = data !== null && data.source === s.kind && (s.kind === "list" ? data.list_item_id === s.listItemId : data.source_id === sourceId(s));
+  if (!data || data.user_id !== input.userId || !forThis) return "check";
   if (data.bought_at !== null) return "already_bought";
   const leased = await concierge(deps)
     .from("gift_rounds")
@@ -871,7 +1065,7 @@ async function showView(deps: ListBuyDeps, ctx: Context, g: Gate, q: Quote, chec
   return {
     checkId,
     gift: {
-      listItemId: ctx.item.id,
+      source: ctx.source,
       title: ctx.item.name,
       store: q.retailer,
       imageUrl: q.imageUrl,
@@ -891,7 +1085,10 @@ async function showView(deps: ListBuyDeps, ctx: Context, g: Gate, q: Quote, chec
   };
 }
 
-/** The list gift as buy_list_gift saves it on the round: today's quote, every field (AC-9). */
+/**
+ * The gift as buy_list_gift or buy_direct_gift saves it on the round: today's quote, every field
+ * (AC-9). A direct gift has no reason: it's neither on their list nor the AI's pick for a round.
+ */
 function ideaFields(ctx: Context, q: Quote, deps: ListBuyDeps, overBudget: boolean) {
   return {
     title: ctx.item.name,
@@ -912,7 +1109,7 @@ function ideaFields(ctx: Context, q: Quote, deps: ListBuyDeps, overBudget: boole
     delivery_days_min: q.deliveryDaysMin,
     delivery_days_max: q.deliveryDaysMax,
     arrive_by: arriveBy(today(deps), q.handlingDaysMax, q.deliveryDaysMax),
-    reason: ON_THEIR_LIST,
+    reason: ctx.source.kind === "list" ? ON_THEIR_LIST : null,
     over_budget: overBudget,
   };
 }

@@ -139,8 +139,8 @@ export type { ShipTo } from "./purchase/approve";
 export { quoteFailedOrder, replaceFailedOrder, replacementMaxCents } from "./purchase/replace";
 export type { QuoteDeps, QuoteResult, ReplaceError, ReplaceInput, ReplaceResult } from "./purchase/replace";
 // Buying a gift straight from someone's list (T104): Buy, Buy now and what each refusal says.
-export { buyFromList, checkListGift, listBuyOpen, listBuyRefusalText, orderedListItems } from "./purchase/list-buy";
-export type { ListBuyDeps, ListBuyError, ListBuyInput, ListBuyOccasionView, ListBuyRefusal, ListBuyView } from "./purchase/list-buy";
+export { buyFromList, buyGift, checkGift, checkListGift, directBuyOpen, listBuyOpen, listBuyRefusalText, orderedListItems } from "./purchase/list-buy";
+export type { BuyGiftInput, GiftSource, ListBuyDeps, ListBuyError, ListBuyInput, ListBuyOccasionView, ListBuyRefusal, ListBuyView } from "./purchase/list-buy";
 export { placeAddressHeld as placeAddressHeldFor, placeHeldForUser, placeRound, sweepStalePlacing } from "./purchase/place";
 export type { PlaceOutcome } from "./purchase/place";
 export type { PurchaseDeps } from "./purchase/store";

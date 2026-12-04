@@ -76,7 +76,7 @@ function view(o: Partial<ListBuyView> = {}): ListBuyView {
   return {
     checkId: "check-1",
     gift: {
-      listItemId: "item-1",
+      source: { kind: "list", listItemId: "item-1" },
       title: "Lotus Biscoff Cookie Butter, 2 pack",
       store: "Amazon",
       imageUrl: null,
@@ -109,6 +109,8 @@ type SetupOptions = {
   explain?: { text: string; body: ReactNode };
   /** The page offers Claim, as the shared list does (the default here). */
   claimHere?: boolean;
+  /** What the page's gifts are; list gifts by default. */
+  kind?: BuyTarget["kind"];
 };
 
 function setup(o: SetupOptions = {}) {
@@ -135,6 +137,7 @@ function setup(o: SetupOptions = {}) {
       {...(o.occasion ? { occasion: o.occasion } : {})}
       {...(o.explain ? { explain: o.explain } : {})}
       claimHere={o.claimHere ?? true}
+      {...(o.kind ? { kind: o.kind } : {})}
     >
       <SharedList list={list} token={TOKEN} />
     </BuySheet>,
@@ -148,6 +151,33 @@ const sent = (buy: ReturnType<typeof setup>["buy"], call = 0) => Object.fromEntr
 beforeEach(() => vi.clearAllMocks());
 // The page's own words; the list keeps an empty live region for its announcements.
 const status = () => screen.getAllByRole("status").find((s) => s.textContent)!;
+
+describe("Buy on an AI idea or a saved gift: the direct buy (ALL-207 AC-7, AC-9)", () => {
+  it("a saved-gift page checks the gift as a saved gift, and Buy now sends it back as one", async () => {
+    const direct = view({ gift: { ...view().gift, source: { kind: "saved", savedGiftId: "item-1" } } });
+    const { check, buy } = setup({ kind: "saved", entry: "saved", check: opened(direct) });
+    await openBuy();
+    expect(check).toHaveBeenCalledWith({ kind: "saved", personId: "person-1", savedGiftId: "item-1" }, undefined, "saved");
+    // Not "From their list": it isn't on one.
+    expect(screen.queryByText(/From their list/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(sent(buy)).toMatchObject({ kind: "saved", personId: "person-1", itemId: "item-1", entry: "saved" });
+  });
+
+  it("an AI idea page checks the gift as an idea", async () => {
+    const { check } = setup({ kind: "idea", entry: "ideas" });
+    await openBuy();
+    expect(check).toHaveBeenCalledWith({ kind: "idea", personId: "person-1", ideaId: "item-1" }, undefined, "ideas");
+  });
+
+  it("a gift that's on their list comes back as the list gift, and Buy now buys that list gift", async () => {
+    const onList = view({ gift: { ...view().gift, source: { kind: "list", listItemId: "list-gift-9" } } });
+    const { buy } = setup({ kind: "saved", entry: "saved", check: opened(onList) });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(sent(buy)).toMatchObject({ kind: "list", itemId: "list-gift-9", entry: "saved" });
+  });
+});
 
 describe("Buy on the list (AC-1, AC-3)", () => {
   it("Buy checks the price for that gift and opens the Buy page in place, nothing else", async () => {

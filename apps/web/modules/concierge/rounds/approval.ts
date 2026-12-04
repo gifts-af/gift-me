@@ -37,7 +37,14 @@ type UserDb = SupabaseClient<Database>;
 
 // ─── rejecting ───────────────────────────────────────────────────────────────
 
-type OfferedIdea = { id: string; title: string; source: "generated" | "list" };
+type OfferedIdea = { id: string; title: string; source: "generated" | "list" | "direct" };
+
+/**
+ * gift_ideas.source as the app reads it. A `direct` idea (an AI idea or saved gift bought
+ * straight, T111) is neither a list gift nor an AI idea: its title, maybe typed by the buyer,
+ * never becomes a fact sent to the AI.
+ */
+const ideaSource = (s: string): "generated" | "list" | "direct" => (s === "list" || s === "direct" ? s : "generated");
 
 /** The round's ideas still on offer: the ones reject_round_ideas would reject. */
 async function offeredIdeas(deps: DbDeps, roundId: string): Promise<OfferedIdea[]> {
@@ -48,7 +55,7 @@ async function offeredIdeas(deps: DbDeps, roundId: string): Promise<OfferedIdea[
     .in("status", ["proposed", "selected"])
     .order("rank");
   if (error) fail("Loading the round's ideas failed", error);
-  return (data ?? []).map((i) => ({ id: i.id, title: i.title, source: i.source === "list" ? "list" : "generated" }));
+  return (data ?? []).map((i) => ({ id: i.id, title: i.title, source: ideaSource(i.source) }));
 }
 
 /** The facts this choice would save; null when the owned idea isn't one of the round's. */
@@ -402,7 +409,7 @@ export type RoundPageIdea = {
   retailer: string | null;
   productUrl: string | null;
   imageUrl: string | null;
-  source: "generated" | "list";
+  source: "generated" | "list" | "direct";
   listItemId: string | null;
   priceCents: number;
   totalCents: number;
@@ -752,7 +759,7 @@ export async function roundView(
       retailer: i.retailer,
       productUrl: i.product_url,
       imageUrl: i.image_url,
-      source: i.source === "list" ? "list" : "generated",
+      source: ideaSource(i.source),
       listItemId: i.list_item_id,
       priceCents: i.price_cents,
       totalCents,

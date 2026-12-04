@@ -18,7 +18,7 @@ export type FailedGiftChoices = {
   /** "Skip": nothing held, being ordered or on its way, and no failed list buy on the round. */
   canSkip: boolean;
   remove: RemoveOffer | null;
-  /** "See Jennifer's list", for a failed list buy. */
+  /** "See Jennifer's list", for a failed list buy of a gift on their list (not a direct buy). */
   listHref: string | null;
 };
 
@@ -42,5 +42,7 @@ export function failedGiftChoices(order: RoundPageOrder, view: View): FailedGift
   else if (attention && order.listBuy) remove = { kind: view.ideas.every((i) => i.id === order.ideaId) ? "handed_back" : "choosing", others: 0 };
   const canSkip = view.liveOrders.length === 0 && !view.failedOrders.some((o) => o.listBuy);
   const canPick = canSkip && attention && others === 0;
-  return { canPick, canSkip, remove, listHref: order.listBuy ? `/people/${view.round.personId}/list` : null };
+  // Only a gift from their list: a direct buy (an AI idea or saved gift, T111) is on no list.
+  const fromList = view.ideas.find((i) => i.id === order.ideaId)?.source === "list";
+  return { canPick, canSkip, remove, listHref: order.listBuy && fromList ? `/people/${view.round.personId}/list` : null };
 }

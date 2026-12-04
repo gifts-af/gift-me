@@ -56,9 +56,26 @@ export type BuySheetProps = {
   explain?: { text: string; body?: ReactNode };
   /** The page offers Claim (the shared list, the round's "Buy it yourself"), so a gift we can't buy can be claimed here. */
   claimHere?: boolean;
+  /**
+   * What the page's gifts are: gifts on the person's list (the default), AI ideas on Gift ideas or
+   * saved gifts (the direct buy). `gifts[].id` is the list gift's, the idea's or the saved gift's id.
+   */
+  kind?: BuyTarget["kind"];
   /** The page, which reads Buy from the slot this provides. */
   children: ReactNode;
 };
+
+/** The target Buy checks for one of the page's gifts. */
+function targetOf(kind: BuyTarget["kind"], personId: string, id: string): BuyTarget {
+  if (kind === "list") return { kind, personId, itemId: id };
+  return kind === "idea" ? { kind, personId, ideaId: id } : { kind, personId, savedGiftId: id };
+}
+
+/** Buy now's form fields for what the Buy page's figures are for (the list gift, when a direct gift is on their list). */
+function sourceFields(s: ListBuyView["gift"]["source"]): { kind: BuyTarget["kind"]; itemId: string } {
+  if (s.kind === "list") return { kind: "list", itemId: s.listItemId };
+  return s.kind === "idea" ? { kind: "idea", itemId: s.ideaId } : { kind: "saved", itemId: s.savedGiftId };
+}
 
 type Claim = (() => void) | undefined;
 type Screen =
@@ -94,7 +111,7 @@ export function BuySheet(p: BuySheetProps) {
     setNotice(null);
     let r: BuyOpened | BuyRefused;
     try {
-      r = await p.checkAction({ kind: "list", personId: p.personId, itemId: gift.id }, p.occasion?.id, entry);
+      r = await p.checkAction(targetOf(p.kind ?? "list", p.personId, gift.id), p.occasion?.id, entry);
     } catch {
       r = { ok: false, error: "unavailable", text: CHECK_FAILED };
     }
@@ -265,9 +282,10 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
 
   function buy() {
     const form = new FormData();
-    form.set("kind", "list");
+    const target = sourceFields(v.gift.source);
+    form.set("kind", target.kind);
     form.set("personId", personId);
-    form.set("itemId", v.gift.listItemId);
+    form.set("itemId", target.itemId);
     form.set("entry", entry);
     form.set("path", returnPath);
     form.set("occasionId", chosen.occasionId);
@@ -300,7 +318,13 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
       <PageTitle>{wasCents !== null ? "The price went up" : `Buy this for ${name}?`}</PageTitle>
       <GiftBox
         title={v.gift.title}
-        sub={`${v.gift.store} · ${wasCents !== null ? `For ${OCCASION_NAMES[chosen.kind]}` : v.gift.priced === "list" ? "Price from their list" : "From their list"}`}
+        sub={
+          wasCents !== null
+            ? `${v.gift.store} · For ${OCCASION_NAMES[chosen.kind]}`
+            : v.gift.source.kind !== "list"
+              ? v.gift.store
+              : `${v.gift.store} · ${v.gift.priced === "list" ? "Price from their list" : "From their list"}`
+        }
         photo={v.gift.imageUrl}
         price={money(v.quote.priceCents)}
       />
