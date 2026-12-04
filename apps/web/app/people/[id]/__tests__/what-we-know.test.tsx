@@ -9,7 +9,9 @@ vi.mock("../../actions", () => ({ confirmFactAction: (...a: [unknown, FormData])
 const hydrated = vi.hoisted(() => ({ value: true }));
 vi.mock("@/lib/use-hydrated", () => ({ useHydrated: () => hydrated.value }));
 
-import { WhatWeKnow, type Knowledge } from "../what-we-know";
+import { KindFacts, type Knowledge } from "../what-we-know";
+
+// One kind's page of What we know: that kind's facts, each opening in place, or the turned-off ones.
 
 const ok = { ok: true } as const;
 
@@ -47,66 +49,60 @@ const knowledge = (over: Partial<Knowledge> = {}): Knowledge => ({
     { category: "wants", label: "Wants", facts: [aiFact] },
   ],
   off: [],
-  unread: 0,
-  captureRead: { estimateCents: 2 },
   ...over,
 });
 
-function setup(k: Knowledge = knowledge(), hasAccess = true) {
+function setup(k: Knowledge = knowledge(), kind: Kind = "interest") {
   const actions = {
     editAction: vi.fn(async (...a: [unknown, FormData]) => (void a, ok as Result)),
     setActiveAction: vi.fn(async (...a: [unknown, FormData]) => (void a, ok as Result)),
     deleteAction: vi.fn(async (...a: [unknown, FormData]) => (void a, ok as Result)),
-    readAction: vi.fn(async (...a: [unknown, FormData]) => (void a, ok as Result)),
   };
-  const view = render(<WhatWeKnow personId="p1" name="Dad" knowledge={k} hasAccess={hasAccess} {...actions} />);
-  const rerender = (next: Knowledge) =>
-    view.rerender(<WhatWeKnow personId="p1" name="Dad" knowledge={next} hasAccess={hasAccess} {...actions} />);
+  const view = render(<KindFacts personId="p1" kind={kind} knowledge={k} {...actions} />);
+  const rerender = (next: Knowledge) => view.rerender(<KindFacts personId="p1" kind={kind} knowledge={next} {...actions} />);
   return { ...actions, rerender };
 }
+
+type Kind = Parameters<typeof KindFacts>[0]["kind"];
 
 /** The fields one call of an action sent. */
 const sent = (fn: { mock: { calls: [unknown, FormData][] } }, call = 0) => Object.fromEntries(fn.mock.calls[call][1].entries());
 
 describe("WhatWeKnow", () => {
-  it("groups facts by category, each with its source (AC-7)", () => {
+  it("lists only its own kind's facts, each with its source (AC-3)", () => {
     setup();
     const interests = screen.getByRole("region", { name: "Interests" });
     expect(within(interests).getByText("fly fishing")).toBeInTheDocument();
     expect(within(interests).getByText("You answered")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Wants" })).getByText("a rotary vise")).toBeInTheDocument();
+    expect(screen.queryByText("a rotary vise")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Wants" })).toBeNull();
   });
 
-  it("shows Life facts in their own group (ALL-205 AC-4)", () => {
-    setup(knowledge({ groups: [{ category: "life", label: "Life", facts: [fact({ id: "f3", category: "life", value: "spouse, 3 kids, yellow Lab" })] }] }));
+  it("shows Life facts on the Life page (ALL-205 AC-4)", () => {
+    setup(knowledge({ groups: [{ category: "life", label: "Life", facts: [fact({ id: "f3", category: "life", value: "spouse, 3 kids, yellow Lab" })] }] }), "life");
     expect(within(screen.getByRole("region", { name: "Life" })).getByText("spouse, 3 kids, yellow Lab")).toBeInTheDocument();
   });
 
-  // ALL-186: on its own page, whose title says What we know, so the list has no heading of its own.
-  it("is one region named What we know, with a heading for each kind", () => {
+  // The page's title names the kind, so the list has no heading of its own.
+  it("is one region named for its kind, with no heading", () => {
     setup();
-    expect(screen.getByRole("region", { name: "What we know" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "What we know" })).toBeNull();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Interests", "Wants"]);
+    expect(screen.getByRole("region", { name: "Interests" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  it("says so when the kind has nothing yet (AC-6)", () => {
+    setup(knowledge(), "size");
+    expect(screen.getByText("Nothing here yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("listitem")).toBeNull();
   });
 
   it("marks an AI suggestion and links to where it came from (D47)", () => {
-    setup();
+    setup(knowledge(), "wants");
     const wants = screen.getByRole("region", { name: "Wants" });
     expect(within(wants).getByText("✨ AI suggestion")).toBeInTheDocument();
     const link = within(wants).getByRole("link", { name: /Instagram/ });
     expect(link).toHaveAttribute("href", "https://www.instagram.com/p/x");
     expect(link).toHaveAttribute("target", "_blank");
-  });
-
-  // The page it's on has the box to add one and the questions link, so it doesn't repeat them.
-  it.each([
-    [true, "Nothing yet. Add something above, or capture a page about Dad with the extension and we'll learn from it."],
-    [false, "Nothing yet. Add something above, or capture a page about Dad with the extension."],
-  ])("with nothing yet, points to adding one or a capture; with access %s, that's all it says (AC-19)", (hasAccess, text) => {
-    setup(knowledge({ groups: [] }), hasAccess);
-    expect(screen.getByText(/^Nothing yet/)).toHaveTextContent(text, { normalizeWhitespace: true });
-    expect(screen.queryByText(/learn from it/) !== null).toBe(hasAccess);
   });
 
   it("opens a fact in place when it's tapped, with no Save button (ALL-127)", async () => {
@@ -205,10 +201,10 @@ describe("WhatWeKnow", () => {
     expect(within(interests).getByLabelText("Fact")).toHaveValue("fly fishing");
     expect(within(interests).getByLabelText("Type")).toHaveValue("brand");
     expect(screen.getByRole("status")).toHaveTextContent("Saved");
-    expect(screen.queryByRole("region", { name: "Brands" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.queryByRole("region", { name: "Interests" })).not.toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Brands" })).getByText("fly fishing")).toBeInTheDocument();
+    // Gone from Interests, now that it's a brand.
+    expect(screen.queryByText("fly fishing")).not.toBeInTheDocument();
+    expect(screen.getByText("Nothing here yet.")).toBeInTheDocument();
   });
 
   it("shows an error for empty text and sends nothing", async () => {
@@ -266,7 +262,6 @@ describe("WhatWeKnow", () => {
     await user.click(screen.getByRole("switch", { name: "Use for gift ideas" }));
     await waitFor(() => expect(setActiveAction).toHaveBeenCalledOnce());
     rerender(knowledge({ groups: [{ category: "wants", label: "Wants", facts: [aiFact] }], off: [askedFact] }));
-    expect(screen.queryByText("Turned off (1)")).not.toBeInTheDocument();
     const sw = within(screen.getByRole("region", { name: "Interests" })).getByRole("switch", { name: "Use for gift ideas" });
     expect(sw).not.toBeChecked();
     await user.click(sw);
@@ -289,7 +284,7 @@ describe("WhatWeKnow", () => {
 
   it("offers Looks right only on an unconfirmed AI fact, and confirms it (AC-10)", async () => {
     const user = userEvent.setup();
-    const { editAction } = setup();
+    const { editAction } = setup(knowledge({ groups: [{ category: "interest", label: "Interests", facts: [askedFact, { ...aiFact, category: "interest" }] }] }));
     await user.click(screen.getByRole("button", { name: "fly fishing" }));
     expect(screen.queryByRole("button", { name: "Looks right" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));
@@ -302,7 +297,7 @@ describe("WhatWeKnow", () => {
 
   it("doesn't offer Looks right on a confirmed capture", async () => {
     const user = userEvent.setup();
-    setup(knowledge({ groups: [{ category: "wants", label: "Wants", facts: [{ ...aiFact, confirmed: true, sourceLabel: "From a capture" }] }] }));
+    setup(knowledge({ groups: [{ category: "wants", label: "Wants", facts: [{ ...aiFact, confirmed: true, sourceLabel: "From a capture" }] }] }), "wants");
     await user.click(screen.getByRole("button", { name: "a rotary vise" }));
     expect(screen.getByLabelText("Fact")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Looks right" })).not.toBeInTheDocument();
@@ -310,7 +305,7 @@ describe("WhatWeKnow", () => {
 
   it("shows a failed Looks right's message in the open fact", async () => {
     const user = userEvent.setup();
-    setup();
+    setup(knowledge(), "wants");
     confirmFactAction.mockResolvedValueOnce({ ok: false, error: "That didn't go through. Try again." });
     await user.click(screen.getByRole("button", { name: "a rotary vise" }));
     await user.click(screen.getByRole("button", { name: "Looks right" }));
@@ -370,11 +365,12 @@ describe("WhatWeKnow", () => {
     expect(editAction).toHaveBeenCalledOnce();
   });
 
-  it("lists turned-off facts apart, and turns one back on (AC-5)", async () => {
+  it("on Turned off, lists the turned-off facts, and turns one back on (AC-2, AC-5)", async () => {
     const user = userEvent.setup();
-    const { setActiveAction } = setup(knowledge({ off: [fact({ id: "f3", value: "golf" })] }));
-    expect(screen.getByText("Turned off (1)")).toBeInTheDocument();
-    await user.click(screen.getByText("Turned off (1)"));
+    const { setActiveAction } = setup(knowledge({ off: [fact({ id: "f3", value: "golf" })] }), "off");
+    expect(screen.getByRole("region", { name: "Turned off" })).toBeInTheDocument();
+    expect(screen.getByText("These don't shape ideas, and we won't suggest them again.")).toBeInTheDocument();
+    expect(screen.queryByText("fly fishing")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Turn on golf" }));
     await waitFor(() => expect(setActiveAction).toHaveBeenCalledOnce());
     expect(setActiveAction.mock.calls[0][1].get("active")).toBe("true");
@@ -382,8 +378,7 @@ describe("WhatWeKnow", () => {
 
   it("deletes a turned-off fact without turning it on first (AC-4)", async () => {
     const user = userEvent.setup();
-    const { deleteAction, setActiveAction } = setup(knowledge({ off: [fact({ id: "f3", value: "golf" })] }));
-    await user.click(screen.getByText("Turned off (1)"));
+    const { deleteAction, setActiveAction } = setup(knowledge({ off: [fact({ id: "f3", value: "golf" })] }), "off");
     await user.click(screen.getByRole("button", { name: "Delete golf" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Delete for good" }));
@@ -392,34 +387,8 @@ describe("WhatWeKnow", () => {
     expect(setActiveAction).not.toHaveBeenCalled();
   });
 
-  it("offers to read unread captures", async () => {
-    const user = userEvent.setup();
-    const { readAction } = setup(knowledge({ unread: 2 }));
-    expect(screen.getByText("2 captures haven't been read.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Read them now" }));
-    await waitFor(() => expect(readAction).toHaveBeenCalledOnce());
-    expect(readAction.mock.calls[0][1].get("personId")).toBe("p1");
-  });
-
-  it("with paid features, shows the money notice next to Read it now (ALL-94)", () => {
-    setup(knowledge({ unread: 1 }));
-    expect(screen.getByRole("button", { name: "Read it now" })).toBeInTheDocument();
-    expect(screen.getByRole("note")).toHaveTextContent(
-      "We read each capture with AI, which costs real money: about 2¢ each.",
-    );
-  });
-
-  it("without paid features, doesn't offer reading and says why (ALL-94)", () => {
-    setup(knowledge({ unread: 1, captureRead: null }));
-    expect(screen.getByText("1 capture hasn't been read.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Read it now" })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Reading pages with AI costs money, so it's only on for test accounts for now."),
-    ).toBeInTheDocument();
-  });
-
-  it("says nothing about money when nothing is waiting to be read (ALL-94)", () => {
-    setup(knowledge({ unread: 0 }));
-    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  it("says so when nothing is turned off", () => {
+    setup(knowledge(), "off");
+    expect(screen.getByText("Nothing here yet.")).toBeInTheDocument();
   });
 });

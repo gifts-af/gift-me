@@ -65,6 +65,7 @@ const SIGNED_IN: [name: string, url: (s: Seeded) => string][] = [
   ["person-gift-in-progress", (s) => `/people/${s.dadId}`],
   ["person-questions", (s) => `/people/${s.personId}/questions`],
   ["person-know", (s) => `/people/${s.personId}/know`],
+  ["person-know-kind", (s) => `/people/${s.personId}/know/interest`],
   ["person-budget", (s) => `/people/${s.personId}/budget`],
   ["person-about", (s) => `/people/${s.personId}/about`],
   ["person-saved-gifts", (s) => `/people/${s.personId}/saved-gifts`],
