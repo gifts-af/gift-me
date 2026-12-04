@@ -1385,6 +1385,31 @@ export type Database = {
           },
         ];
       };
+      sales_tax_rates: {
+        Row: {
+          combined_rate_bps: number;
+          effective_on: string;
+          source: string;
+          state_code: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          combined_rate_bps: number;
+          effective_on: string;
+          source: string;
+          state_code: string;
+          updated_at?: string;
+        };
+        Update: {
+          combined_rate_bps?: number;
+          effective_on?: string;
+          source?: string;
+          state_code?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       saved_gifts: {
         Row: {
           created_at: string;
@@ -2652,6 +2677,22 @@ export type Database = {
       take_list_buy_check: {
         Args: { p_list_item_id: string; p_user_id: string };
         Returns: Json;
+      };
+      tax_cents: {
+        Args: { p_price_cents: number; p_rate_bps: number };
+        Returns: number;
+      };
+      tax_rate_bps: {
+        Args: {
+          p_owner_id: string;
+          p_state: string;
+          p_user_id: string;
+          p_zip: string;
+        };
+        Returns: {
+          rate_bps: number;
+          source: string;
+        }[];
       };
       tracking_candidates: {
         Args: { p_today: string };

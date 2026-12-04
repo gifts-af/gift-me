@@ -79,7 +79,8 @@ select set_eq(
     'idea_ondemand_runs_per_day', 'idea_ondemand_runs_per_day_total', 'capture_reads_per_day', 'capture_reads_per_day_total',
     'card_sessions_per_day', 'card_sessions_per_day_total',
     'list_buy_enabled', 'list_buy_checks_per_day', 'list_buy_checks_per_day_total', 'list_buy_check_minutes', 'direct_buy_enabled',
-    'store_failure_retries_per_gift'
+    'store_failure_retries_per_gift',
+    'tax_by_address_enabled', 'tax_learned_tolerance_bps', 'tax_estimate_buffer_bps'
   ],
   'every fee, limit, default and schedule setting is seeded'
 );
