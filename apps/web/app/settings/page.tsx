@@ -72,7 +72,7 @@ export default function SettingsPage() {
             <Group title="Delete your account">
               <p className="px-4 py-3 text-[15px]">
                 Email{" "}
-                <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold text-primary underline underline-offset-2">
+                <a href={`mailto:${SUPPORT_EMAIL}`} className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-2">
                   {SUPPORT_EMAIL}
                 </a>{" "}
                 from the address you sign in with and we&apos;ll delete your account and everything in it.
