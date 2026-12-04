@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { chargeCents, goodsCapCents, type Database, type FeeInputs } from "@gifts-af/core";
+import { chargeCents, goodsCapCents, taxCentsAt, type Database, type FeeInputs } from "@gifts-af/core";
 import { storeName } from "@gifts-af/core/store-page/link";
 import { LOCAL_DB, localStack } from "../../../test/local-db";
 import type { RecordCost } from "../costs/record";
@@ -26,7 +26,9 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
   const users: string[] = [];
   let zinc: FakeZinc;
   let killSwitchBefore: string;
-  let taxPct: number;
+  /** The tax rate where these gifts ship: Ohio's state rate (every person and shared address here is in Ohio). */
+  let ohioBps: number;
+  let amazonShippingCents: number;
   const advanceRound = vi.fn<(roundId: string) => Promise<unknown>>(async () => "advanced");
   const recordCost = vi.fn<RecordCost>(async () => {});
   let lookupCents: number;
@@ -39,7 +41,9 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     await pg.connect();
     killSwitchBefore = (await pg.query("select value from concierge.app_settings where key = 'zinc_ordering_enabled'")).rows[0].value;
     lookupCents = Number((await pg.query("select value from concierge.app_settings where key = 'zinc_lookup_cents'")).rows[0].value);
-    taxPct = Number((await pg.query("select value from concierge.app_settings where key = 'idea_tax_estimate_pct'")).rows[0].value);
+    // A buyer with no orders, so the rate is the state's, as for every fresh buyer below.
+    ohioBps = (await pg.query("select rate_bps from concierge.tax_rate_bps(gen_random_uuid(), 'OH', '45402', null)")).rows[0].rate_bps;
+    amazonShippingCents = Number((await pg.query("select value from concierge.app_settings where key = 'amazon_shipping_estimate_cents'")).rows[0].value);
   });
   afterAll(async () => {
     await pg.query("update concierge.app_settings set value = $1 where key = 'zinc_ordering_enabled'", [killSwitchBefore]);
@@ -142,7 +146,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     return (await orders(r.roundId)).map((o) => o.id);
   }
 
-  const totalAt = (priceCents: number) => priceCents + Math.round((priceCents * taxPct) / 100) + 100;
+  const totalAt = (priceCents: number) => priceCents + taxCentsAt(priceCents, ohioBps) + 100;
   const offerCalls = () => zinc.calls.filter((c) => c.startsWith("GET /products/"));
 
   // ─── a price rise (AC-14) ─────────────────────────────────────────────────
@@ -188,11 +192,12 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     expect((await orders(r.roundId))[0].max_price_cents).toBe(1850);
     zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 1549 });
     zinc.products.set(urlOf(r.ideaIds[0]), { priceCents: 2349 });
-    expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toEqual({ oldCents: 1773, newCents: 2472, byCard: false });
-    const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: 2472 };
+    const today = totalAt(1549) + amazonShippingCents;
+    expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toEqual({ oldCents: 1773, newCents: today, byCard: false });
+    const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: today };
     expect(await replaceFailedOrder(input, deps())).toEqual({ ok: false, error: "needs_confirmation" });
     expect(await replaceFailedOrder({ ...input, overBudgetConfirmed: true }, deps())).toEqual({ ok: true, status: "ordered", reason: null });
-    expect((await orders(r.roundId))[1]).toMatchObject({ status: "placing", max_price_cents: 2372 });
+    expect((await orders(r.roundId))[1]).toMatchObject({ status: "placing", max_price_cents: today - 100 });
   });
 
   it("Check today's price records one estimated price-check cost for the failed order and its buyer", async () => {
