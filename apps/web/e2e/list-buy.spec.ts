@@ -134,7 +134,7 @@ test("the box's Buy opens the Buy page; an unlinked list's Buy says to add them,
   await signIn(page, b.creds);
   await page.goto(`/share/${b.token}`);
 
-  // Tapping the gift's store link opens "Going to buy it?", with Buy first (AC-4).
+  // Tapping the gift's store link opens "Going to buy it?", with Buy first.
   await page.getByRole("link", { name: /View on Amazon/ }).click();
   const box = page.getByRole("dialog");
   await expect(box.getByRole("heading", { name: "Going to buy it?" })).toBeVisible();
@@ -154,7 +154,7 @@ test("the box's Buy opens the Buy page; an unlinked list's Buy says to add them,
   await expect(page.getByRole("list", { name: "What it costs" })).toContainText("Total");
   expect(await checksOf(b.id)).toHaveLength(1);
 
-  // The same buyer, the list unlinked from Jennifer: Buy shows and says why, looking nothing up (AC-5).
+  // The same buyer, the list unlinked from Jennifer: Buy shows and says why, looking nothing up (T111 B).
   await rpcAs(b.creds, "lists", "unlink_person", { p_person_id: b.personId });
   await page.goto(`/share/${b.token}`);
   await expect(buyButton(page)).toBeVisible();
