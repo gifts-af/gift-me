@@ -773,13 +773,15 @@ export type Database = {
           bought_at: string | null;
           created_at: string;
           id: string;
-          list_item_id: string;
+          list_item_id: string | null;
           lookups: number;
           product_url: string | null;
           reissued_at: string | null;
           retailer: string | null;
           retailer_product_id: string | null;
           shown_max_cents: number | null;
+          source: string;
+          source_id: string | null;
           used_at: string | null;
           user_id: string;
         };
@@ -788,13 +790,15 @@ export type Database = {
           bought_at?: string | null;
           created_at?: string;
           id?: string;
-          list_item_id: string;
+          list_item_id?: string | null;
           lookups?: number;
           product_url?: string | null;
           reissued_at?: string | null;
           retailer?: string | null;
           retailer_product_id?: string | null;
           shown_max_cents?: number | null;
+          source?: string;
+          source_id?: string | null;
           used_at?: string | null;
           user_id: string;
         };
@@ -802,13 +806,15 @@ export type Database = {
           bought_at?: string | null;
           created_at?: string;
           id?: string;
-          list_item_id?: string;
+          list_item_id?: string | null;
           lookups?: number;
           product_url?: string | null;
           reissued_at?: string | null;
           retailer?: string | null;
           retailer_product_id?: string | null;
           shown_max_cents?: number | null;
+          source?: string;
+          source_id?: string | null;
           used_at?: string | null;
           user_id?: string;
         };
@@ -1695,6 +1701,21 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      buy_direct_gift: {
+        Args: {
+          p_check_id: string;
+          p_idea: Json;
+          p_now: string;
+          p_occasion_id: string;
+          p_order: Json;
+          p_person_id: string;
+          p_round: Json;
+          p_source: string;
+          p_source_id: string;
+          p_user_id: string;
+        };
+        Returns: Json;
+      };
       buy_list_gift: {
         Args: {
           p_check_id: string;
@@ -2030,6 +2051,19 @@ export type Database = {
       inbound_count_today: { Args: { p_user_id: string }; Returns: number };
       launch_numbers: { Args: { p_now: string }; Returns: Json };
       list_buy_lookup_refusal: { Args: { p_user_id: string }; Returns: string };
+      list_buy_round: {
+        Args: {
+          p_now: string;
+          p_occasion_id: string;
+          p_person_id: string;
+          p_round: Json;
+          p_user_id: string;
+        };
+        Returns: {
+          lock: string;
+          round_id: string;
+        }[];
+      };
       lookahead_rounds: {
         Args: { p_until: string; p_user_id: string };
         Returns: {
@@ -2115,6 +2149,16 @@ export type Database = {
       };
       order_is_given: {
         Args: { p_resolved: boolean; p_status: string };
+        Returns: boolean;
+      };
+      product_given: {
+        Args: {
+          p_person_id: string;
+          p_product_id: string;
+          p_retailer: string;
+          p_round_id: string;
+          p_user_id: string;
+        };
         Returns: boolean;
       };
       prune_expired_action_links: {
@@ -2580,6 +2624,10 @@ export type Database = {
       };
       switch_user_to_card: { Args: { p_user: string }; Returns: string };
       take_capture_read: { Args: { p_user_id: string }; Returns: string };
+      take_direct_buy_check: {
+        Args: { p_source: string; p_source_id: string; p_user_id: string };
+        Returns: Json;
+      };
       take_list_buy_check: {
         Args: { p_list_item_id: string; p_user_id: string };
         Returns: Json;
@@ -2610,6 +2658,15 @@ export type Database = {
         Returns: undefined;
       };
       untold_failures: { Args: { p_round_id: string }; Returns: string[] };
+      use_direct_buy_check: {
+        Args: {
+          p_check_id: string;
+          p_source: string;
+          p_source_id: string;
+          p_user_id: string;
+        };
+        Returns: number;
+      };
       use_list_buy_check: {
         Args: { p_check_id: string; p_list_item_id: string; p_user_id: string };
         Returns: number;
@@ -3033,6 +3090,10 @@ export type Database = {
         Returns: boolean;
       };
       share_preview: { Args: { p_token: string }; Returns: Json };
+      shared_item_matching: {
+        Args: { p_asin: string; p_person_id: string; p_url: string };
+        Returns: string;
+      };
       store_host: { Args: { p_url: string }; Returns: string };
       take_amazon_lookup: {
         Args: Record<PropertyKey, never>;
