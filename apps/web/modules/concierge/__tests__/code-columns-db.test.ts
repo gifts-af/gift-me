@@ -40,9 +40,12 @@ describe.skipIf(!stack)("code column CHECK lists match the app (real local datab
     await pg.end();
   });
 
-  it("notifications.kind allows exactly the notification kinds (notify/templates.ts)", async () => {
+  it("notifications.kind allows exactly the notification kinds (notify/templates.ts), and the retired ones old rows hold", async () => {
     const { TEMPLATES } = await import("@/modules/concierge/notify/templates");
-    expect(await allowed(pg, "notifications_kind_check")).toEqual(sorted(Object.keys(TEMPLATES)));
+    // The address request email is no longer sent (T115), but rows from before still name it; the
+    // check drops it with the needs_address status, in a later migration (E7).
+    const retired = ["needs_address"];
+    expect(await allowed(pg, "notifications_kind_check")).toEqual(sorted([...Object.keys(TEMPLATES), ...retired]));
   });
 
   it("action_links.action allows exactly the link actions (notify/actions.ts)", async () => {

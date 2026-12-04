@@ -73,7 +73,6 @@ const approval = (headsUpOn: CalendarDate): RoundView => ({
   status: "awaiting_approval",
   shipByDeadline: "2027-03-22",
   headsUpOn,
-  hasAddress: true,
   sent: new Set(),
   ...NO_HOLD,
 });
@@ -122,47 +121,30 @@ describe("nextAction: awaiting approval", () => {
   });
 });
 
-describe("nextAction: address path", () => {
-  const needs = (over: Partial<RoundView> = {}): RoundView => ({
+describe("nextAction: a round left in needs_address", () => {
+  // Rounds from before ideas stopped waiting for an address: sent an address request, never ideas.
+  const old = (over: Partial<RoundView> = {}): RoundView => ({
     status: "needs_address",
     shipByDeadline: "2027-03-22",
     headsUpOn: "2027-02-22",
-    hasAddress: false,
-    sent: new Set(),
+    sent: new Set<StepKey>(["address_request"]),
     ...NO_HOLD,
     ...over,
   });
 
-  // ALL-63: a shared address can arrive on any day, and the deadline skip comes first, so the
-  // round looks every day. No email goes unless a reminder is due.
-  it("is looked at again tomorrow, never later, while it waits (ALL-63 AC-19)", () => {
-    const sent = new Set<StepKey>(["address_request"]);
-    expect(nextAction(needs({ sent }), "2027-02-23", s)).toEqual({ do: "wait", until: "2027-02-24" });
-    // A reminder still goes on its own day, and the next day's look is the deadline.
-    expect(nextAction(needs({ sent }), "2027-03-20", s)).toEqual({ do: "send", send: "address_final_notice" });
-    sent.add("address_final_notice");
-    expect(nextAction(needs({ sent }), "2027-03-21", s)).toEqual({ do: "wait", until: "2027-03-22" });
+  it("generates, like a scheduled round (AC-3)", () => {
+    for (let day: CalendarDate = "2027-02-22"; compareDates(day, "2027-03-22") < 0; day = addDays(day, 1)) {
+      expect(nextAction(old(), day, s)).toEqual({ do: "generate" });
+    }
   });
 
-  it("an address that arrives on the deadline day still skips: the deadline comes first (ALL-63 AC-21)", () => {
-    expect(nextAction(needs({ hasAddress: true }), "2027-03-22", s)).toEqual({ do: "skip", send: "skipped" });
+  it("skips at the deadline (AC-3b)", () => {
+    expect(nextAction(old(), "2027-03-22", s)).toEqual({ do: "skip", send: "skipped" });
   });
 
-  it("fires the address_* steps on the same days (AC-8)", () => {
-    expect(walk(needs(), "2027-02-22", "2027-03-25")).toEqual([
-      ["2027-02-27", "address_reminder_1"],
-      ["2027-03-15", "address_reminder_2"],
-      ["2027-03-20", "address_final_notice"],
-      ["2027-03-22", "skipped"],
-    ]);
-  });
-
-  it("generates as soon as an address arrives", () => {
-    expect(nextAction(needs({ hasAddress: true }), "2027-03-01", s)).toEqual({ do: "generate" });
-  });
-
-  it("throws without a request day", () => {
-    expect(() => nextAction(needs({ headsUpOn: null }), "2027-03-01", s)).toThrow(RangeError);
+  it("with no facts it sends no_ideas, not an address reminder (AC-4)", () => {
+    expect(nextAction(old({ hasInputs: false }), "2027-02-27", s)).toEqual({ do: "send", send: "no_ideas" });
+    expect(nextAction(old({ hasInputs: false }), "2027-03-20", s)).toEqual({ do: "send", send: "no_ideas" });
   });
 });
 
@@ -171,18 +153,13 @@ describe("nextAction: other statuses", () => {
     status,
     shipByDeadline: "2027-03-22",
     headsUpOn: null,
-    hasAddress: false,
     sent: new Set(),
     ...NO_HOLD,
     ...over,
   });
 
-  it("asks for an address when scheduled without one", () => {
-    expect(nextAction(view("scheduled"), "2027-02-22", s)).toEqual({ do: "request_address", send: "address_request" });
-  });
-
-  it("generates when scheduled with an address", () => {
-    expect(nextAction(view("scheduled", { hasAddress: true }), "2027-02-22", s)).toEqual({ do: "generate" });
+  it("generates when scheduled, with or without an address (AC-1)", () => {
+    expect(nextAction(view("scheduled"), "2027-02-22", s)).toEqual({ do: "generate" });
   });
 
   it("generates for a round stuck in generating", () => {
@@ -234,18 +211,14 @@ describe("nextAction: no ideas (ALL-27 AC-9, AC-13)", () => {
     status: "scheduled",
     shipByDeadline: "2027-03-22",
     headsUpOn: null,
-    hasAddress: true,
     sent: new Set(),
     ...NO_HOLD,
     ...over,
   });
   const sent = (...keys: StepKey[]) => new Set<StepKey>(keys);
 
-  it("no facts asks for facts before the address", () => {
-    expect(nextAction(round({ hasInputs: false, hasAddress: false }), "2027-02-22", s)).toEqual({ do: "send", send: "no_ideas" });
-    // A round already waiting on an address stops asking for it too.
-    const waiting = round({ status: "needs_address", hasInputs: false, hasAddress: false, headsUpOn: "2027-02-22", sent: sent("address_request") });
-    expect(nextAction(waiting, "2027-02-27", s)).toEqual({ do: "send", send: "no_ideas" });
+  it("no facts sends no_ideas (AC-4)", () => {
+    expect(nextAction(round({ hasInputs: false }), "2027-02-22", s)).toEqual({ do: "send", send: "no_ideas" });
   });
 
   it("no_ideas once, then waits for the deadline", () => {
@@ -269,7 +242,7 @@ describe("nextAction: no ideas (ALL-27 AC-9, AC-13)", () => {
     expect(nextAction(round({ ideaRunsLeft: false, ranSinceNoIdeas: true, sent: sent("no_ideas") }), eve, s)).toEqual(late);
     // Told before, with nothing new tried since.
     expect(nextAction(round({ ideaRunsLeft: false, sent: sent("no_ideas") }), eve, s)).toEqual({ do: "wait", until: "2027-03-22" });
-    // Told too late: no run, email or address request, whatever the checks say now.
+    // Told too late: no run or email, whatever the checks say now.
     for (const status of ["scheduled", "needs_address", "generating"] as const) {
       expect(nextAction(round({ status, sent: sent("no_ideas_late") }), eve, s)).toEqual({ do: "wait", until: "2027-03-22" });
     }
@@ -298,8 +271,6 @@ describe("nextAction: no ideas (ALL-27 AC-9, AC-13)", () => {
     expect(nextAction(round({ status: "generating", sent: sent("no_ideas"), ranSinceNoIdeas: true }), "2027-02-25", s)).toEqual({
       do: "generate",
     });
-    // Without an address it still asks for one.
-    expect(nextAction(round({ hasAddress: false }), "2027-02-22", s)).toEqual({ do: "request_address", send: "address_request" });
   });
 
   it("with the idea engine off, no no_ideas email: the round goes on as if it could run", () => {
@@ -307,15 +278,10 @@ describe("nextAction: no ideas (ALL-27 AC-9, AC-13)", () => {
       expect(nextAction(round({ ...over, ideaEngineOn: false }), "2027-02-22", s)).toEqual({ do: "generate" });
       expect(nextAction(round({ ...over, ideaEngineOn: false, status: "generating" }), "2027-02-22", s)).toEqual({ do: "generate" });
     }
-    // The address is still asked for as before.
-    expect(nextAction(round({ hasInputs: false, hasAddress: false, ideaEngineOn: false }), "2027-02-22", s)).toEqual({
-      do: "request_address",
-      send: "address_request",
-    });
   });
 
   it("an unpaid round sends nothing and waits for its deadline, which skips it", () => {
-    for (const over of [{}, { hasInputs: false }, { ideaRunsLeft: false }, { hasAddress: false }, { ideaEngineOn: false }]) {
+    for (const over of [{}, { hasInputs: false }, { ideaRunsLeft: false }, { ideaEngineOn: false }]) {
       for (const status of ["scheduled", "needs_address", "generating"] as const) {
         const r = round({ ...over, status, headsUpOn: "2027-02-22", paid: false });
         expect(nextAction(r, "2027-02-23", s)).toEqual({ do: "wait", until: "2027-03-22" });
@@ -349,7 +315,6 @@ describe("nextAction: money holds (AC-20, AC-22, AC-23)", () => {
     status: "needs_attention",
     shipByDeadline: "2027-03-22",
     headsUpOn: "2027-02-22",
-    hasAddress: true,
     sent: new Set(),
     attentionReason: "funds",
     holdCount: 1,

@@ -601,9 +601,6 @@ async function runStep(claimed: ClaimedRound, deps: StepDeps, s: ScheduleSetting
       if (!delivered) logEvent("round_skip_email_failed", ids);
       return finishStep(round, ctx, sent, { status: "skipped" }, deps, s, delivered ? action.send : null);
     }
-    case "request_address":
-      await sendStep(round, ctx, action.send, sent, deps);
-      return finishStep(round, ctx, sent, { status: "needs_address", headsUpOn: today }, deps, s, action.send);
     case "generate": {
       // No ideas yet: the idea pass runs one, after the rest of the tick. Ideas already saved
       // (a run that ended before its heads-up went): the heads-up goes now, with no run (B1).

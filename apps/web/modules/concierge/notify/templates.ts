@@ -11,7 +11,6 @@ export type NotificationKind =
   | "final_notice"
   | "needs_attention"
   | "reaction_prompt"
-  | "needs_address"
   | "skipped"
   // ALL-32: a gift held before buying, a failed order, and the deadline on our side.
   | "hold_funds"
@@ -111,8 +110,9 @@ export type TemplateData = {
     /**
      * `allFromList`: every gift is from their own list, so the subject may say so.
      * `restored`: the ideas they said no to, back because a new search brought nothing.
+     * `askAddress`: the person has no address yet, so it says we'll ask for one at the pick (T115).
      */
-    | (Occasion & Asks & { mode: "reminder"; ideas: IdeaRow[]; allFromList?: boolean; late?: boolean; restored?: Restored; funding?: Funding })
+    | (Occasion & Asks & { mode: "reminder"; ideas: IdeaRow[]; allFromList?: boolean; late?: boolean; restored?: Restored; funding?: Funding; askAddress?: boolean })
     | (Occasion & Asks & {
         mode: "auto_buy";
         ideas: IdeaRow[];
@@ -132,7 +132,6 @@ export type TemplateData = {
   needs_attention: Occasion & OtherGifts & ByCard & { reason: string; orderByText?: string; cardNeeded?: { saved: boolean; paused: boolean } };
   /** Each occasion's delivered gifts without an answer. */
   reaction_prompt: { rounds: (Occasion & { gifts: { title: string }[] })[] };
-  needs_address: Occasion & { reminder?: boolean };
   /**
    * `held`: the buyer chose a gift, but it couldn't be bought before the deadline. `partial`
    * (`coming`: another gift is, or may be, on its way):
@@ -216,7 +215,6 @@ export type TemplateLinks = {
   needs_attention: { open: string };
   // `{rating}{i}` opens the answer page with that answer chosen for the i-th gift across the rounds.
   reaction_prompt: { [answer: `${Rating}${number}`]: string };
-  needs_address: { addAddress: string };
   skipped: { open: string };
   hold_funds: { cancel: string };
   hold_setup: { setup: string; cancel: string };
@@ -532,6 +530,7 @@ export const TEMPLATES: {
         paragraphs: [
           ...(d.restored ? [RESTORED_LINE[d.restored]] : []),
           `${possessive(d.personName)} ${d.occasion} is ${d.dateText}. These gifts can still arrive in time.`,
+          ...(d.askAddress ? ["We'll ask where to send it when you pick."] : []),
           ...late,
         ],
         rows: rowsOf(d.ideas, links),
@@ -609,21 +608,6 @@ export const TEMPLATES: {
       }),
     };
   },
-
-  needs_address: (d, links) => ({
-    subject: `We need ${possessive(d.personName)} address`,
-    ...renderEmail({
-      heading: `Where should we send ${possessive(d.personName)} gift?`,
-      paragraphs: [
-        `${possessive(d.personName)} ${d.occasion} is ${d.dateText}, and we don't have an address for them yet.`,
-        "Add one so the gift can arrive in time.",
-        ...(d.reminder
-          ? [`A reminder: we still need ${possessive(d.personName)} address to find gifts that arrive by ${d.dateText}.`]
-          : []),
-      ],
-      button: { label: "Add an address", url: links.addAddress },
-    }),
-  }),
 
   skipped: (d, links) =>
     d.partial
@@ -1138,7 +1122,6 @@ export const SAMPLE_DATA: {
     data: { rounds: [{ ...OCC, gifts: [{ title: "Cozy throw blanket" }, { title: "Reading lamp" }] }] },
     links: Object.fromEntries([0, 1].flatMap((i) => RATINGS.map((r) => [`${r}${i}`, `https://example.com/rounds/r1/reaction/${r}${i}`]))),
   },
-  needs_address: { data: OCC, links: { addAddress: "https://example.com/a/address-token" } },
   skipped: { data: OCC, links: { open: "https://example.com/a/skipped-token" } },
   hold_funds: {
     data: {

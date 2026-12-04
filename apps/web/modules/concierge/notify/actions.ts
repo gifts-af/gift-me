@@ -150,8 +150,9 @@ export const ACTIONS: Record<ActionName, Action> = {
     },
   },
 
-  // The "Add an address" button in needs_address emails (ALL-81): like
-  // open_person, but the done page opens the person's address screen with its form.
+  // The "Add an address" button in address emails: the address hold's, and requests sent before
+  // ideas stopped waiting for an address (T115). Like open_person, but the done page opens the
+  // person's address screen with its form.
   add_address: {
     confirm: {
       title: "Add their address",

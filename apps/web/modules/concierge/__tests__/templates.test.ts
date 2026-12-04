@@ -74,6 +74,24 @@ describe("heads_up", () => {
     expect(mail.html).not.toContain("Nothing is bought until you choose.");
   });
 
+  it("heads_up: with no address it says we'll ask at the pick, in the HTML and the text (AC-5)", () => {
+    const s = SAMPLE_DATA.heads_up;
+    const mail = TEMPLATES.heads_up({ ...s.data, mode: "reminder", askAddress: true }, s.links);
+    const line = "We'll ask where to send it when you pick.";
+    expect(mail.text).toContain(line);
+    // Its own paragraph, straight after the line about arriving in time.
+    expect(mail.text.indexOf(line)).toBeGreaterThan(mail.text.indexOf("These gifts can still arrive in time."));
+    expect(mail.text).not.toContain(`time. ${line}`);
+    expect(mail.html).toContain("ask where to send it when you pick.");
+  });
+
+  it("heads_up: with an address there's no such line (AC-5b)", () => {
+    const s = SAMPLE_DATA.heads_up;
+    const mail = TEMPLATES.heads_up(s.data, s.links);
+    expect(mail.text).not.toContain("ask where to send it");
+    expect(mail.html).not.toContain("ask where to send it");
+  });
+
   it("reminder mode says nothing is bought until you choose", () => {
     const s = SAMPLE_DATA.heads_up;
     const mail = TEMPLATES.heads_up(s.data, s.links);
@@ -150,15 +168,6 @@ describe("heads_up late", () => {
     expect(TEMPLATES.heads_up(s.data, s.links).text).not.toContain(line);
     const auto = { ...s.data, mode: "auto_buy" as const, autoBuyIdea: "x", autoBuyDate: "y", late: true };
     expect(TEMPLATES.heads_up(auto, s.links).text).toContain(line);
-  });
-});
-
-describe("needs_address reminder", () => {
-  it("adds the reminder line only when it's a reminder", () => {
-    const s = SAMPLE_DATA.needs_address;
-    const line = "A reminder: we still need Mom's address to find gifts that arrive by Saturday, March 14.";
-    expect(TEMPLATES.needs_address({ ...s.data, reminder: true }, s.links).text).toContain(line);
-    expect(TEMPLATES.needs_address(s.data, s.links).text).not.toContain("A reminder");
   });
 });
 

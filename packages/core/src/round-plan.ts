@@ -12,6 +12,7 @@ export type StepKey =
   | "reminder_2"
   | "final_notice"
   | "skipped"
+  // Sent only by rounds from before ideas stopped waiting for an address (T115); kept so old records still read.
   | "address_request"
   | "address_reminder_1"
   | "address_reminder_2"
@@ -97,7 +98,6 @@ export type RoundView = {
   status: RoundStatus;
   shipByDeadline: CalendarDate;
   headsUpOn: CalendarDate | null;
-  hasAddress: boolean;
   /** A list owner shares a usable address for this person now (ALL-63); only read when it matters. */
   hasSharedAddress?: boolean;
   sent: ReadonlySet<StepKey>;
@@ -138,8 +138,7 @@ export type RoundView = {
 };
 
 export type NextAction =
-  | { do: "request_address"; send: "address_request" } // scheduled, no address → needs_address
-  | { do: "generate" } // scheduled with address, or needs_address now has one → generating
+  | { do: "generate" } // scheduled, or an old needs_address row → generating; ideas don't wait for an address (T115)
   | { do: "send"; send: StepKey } // a reminder due today
   | { do: "place" } // a hold the engine can retry placing
   | { do: "send_hold"; send: StepKey; shortfall?: true } // a hold email due today
@@ -153,21 +152,9 @@ const APPROVAL_KEYS: Record<ReminderKind, StepKey> = {
   skip: "skipped",
 };
 
-const ADDRESS_KEYS: Record<ReminderKind, StepKey> = {
-  reminder_1: "address_reminder_1",
-  reminder_2: "address_reminder_2",
-  final_notice: "address_final_notice",
-  skip: "skipped",
-};
-
-function dueFromSchedule(
-  r: RoundView,
-  today: CalendarDate,
-  s: ScheduleSettings,
-  keys: Record<ReminderKind, StepKey>,
-): NextAction {
+function dueFromSchedule(r: RoundView, today: CalendarDate, s: ScheduleSettings): NextAction {
   if (!r.headsUpOn) throw new RangeError(`A ${r.status} round needs the day its first message went out`);
-  const entries = reminderSchedule(r.shipByDeadline, r.headsUpOn, s).map((e) => ({ key: keys[e.kind], date: e.date }));
+  const entries = reminderSchedule(r.shipByDeadline, r.headsUpOn, s).map((e) => ({ key: APPROVAL_KEYS[e.kind], date: e.date }));
   const due = entries.filter((e) => compareDates(e.date, today) <= 0);
   // Only the latest due step matters: older ones are dropped after a missed tick,
   // and are never sent once a later one has gone out.
@@ -254,8 +241,8 @@ export const isLastTick = (today: CalendarDate, shipByDeadline: CalendarDate) =>
 const TOLD = /^(heads_up|address_request|no_ideas)(@\d+)?$/;
 
 /**
- * Whether the buyer was asked or told anything about the round: a heads-up, an address request or
- * a no_ideas email, including one a rejection renamed to `<step>@<n>` (ALL-29 AC-13). The deadline
+ * Whether the buyer was asked or told anything about the round: a heads-up, an address request
+ * (sent by rounds before ideas stopped waiting for an address, T115) or a no_ideas email, including one a rejection renamed to `<step>@<n>` (ALL-29 AC-13). The deadline
  * skip emails only such a buyer (ruling 13, ALL-27 AC-9).
  */
 export function toldBefore(sent: ReadonlySet<StepKey>): boolean {
@@ -273,26 +260,21 @@ export function nextAction(r: RoundView, today: CalendarDate, s: ScheduleSetting
   if (actionable.includes(r.status) && compareDates(r.shipByDeadline, today) <= 0) {
     return { do: "skip", send: "skipped" };
   }
-  // Before the address: a round that can't get ideas doesn't ask for one (ALL-27 AC-13), and an
-  // unpaid round asks nothing at all.
+  // Before ideas: a round that can't get any says so (ALL-27 AC-13), and an unpaid round says
+  // nothing at all.
   if (["scheduled", "needs_address", "generating"].includes(r.status)) {
     const noIdeas = noIdeasAction(r, today);
     if (noIdeas) return noIdeas;
   }
   switch (r.status) {
+    // Ideas don't wait for an address: it's asked for when a gift is picked (T115). A
+    // needs_address round is a row from before that, and takes its turn like a scheduled one.
     case "scheduled":
-      return r.hasAddress ? { do: "generate" } : { do: "request_address", send: "address_request" };
+    case "needs_address":
     case "generating":
       return { do: "generate" };
     case "awaiting_approval":
-      return dueFromSchedule(r, today, s, APPROVAL_KEYS);
-    case "needs_address": {
-      if (r.hasAddress) return { do: "generate" };
-      // A list owner can start sharing on any day, and the deadline comes first, so look
-      // again tomorrow (ALL-63). It's silent unless a reminder is due.
-      const due = dueFromSchedule(r, today, s, ADDRESS_KEYS);
-      return due.do === "wait" ? { do: "wait", until: addDays(today, 1) } : due;
-    }
+      return dueFromSchedule(r, today, s);
     case "needs_attention":
       return holdAction(r, today, s);
     default: // the statuses we never act on

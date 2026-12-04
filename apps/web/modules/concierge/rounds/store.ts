@@ -146,6 +146,12 @@ export type RoundContext = {
   occasionKind: OccasionKind;
   occasionDate: CalendarDate;
   shipByDeadline: CalendarDate;
+  /**
+   * The person has a usable address of their own or a list owner's shared one. Read only for the
+   * heads-up (a generating round), which then says the address is asked for at the pick (T115),
+   * and for a gift held for an address. True when it isn't read, or when the heads-up's read
+   * failed, so a failed read leaves the line out instead of stopping the email.
+   */
   hasAddress: boolean;
   /** A list owner shares a usable address for this person; false when it isn't read. */
   hasSharedAddress: boolean;
@@ -698,16 +704,20 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
       const p = person.data;
       // A list owner's shared address decides when there is one, as it does for the order and
       // the person's page. Only the answer is kept, never the address (ALL-63, T61). It's read
-      // only when it matters, so a failed read can't hold up emails that don't use it.
-      const needsIt =
-        round.status === "scheduled" ||
-        round.status === "needs_address" ||
-        (round.status === "needs_attention" && round.attention_reason === "address");
+      // only when it matters, so a failed read can't hold up emails that don't use it: the
+      // heads-up's line about asking at the pick (T115), and a gift held for an address.
+      const forHold = round.status === "needs_attention" && round.attention_reason === "address";
+      const forHeadsUp = round.status === "generating";
       let shared: AddressColumns | null = null;
-      if (needsIt) {
+      // The heads-up only adds a line, so a failed read leaves the line out rather than stopping it.
+      let unread = false;
+      if (forHold || forHeadsUp) {
         const read = await db.rpc("shared_address_for_person", { p_person_id: round.person_id });
-        if (read.error) fail("Reading the shared address failed", read.error);
-        if (read.data && typeof read.data === "object") shared = read.data as AddressColumns;
+        if (read.error && forHold) fail("Reading the shared address failed", read.error);
+        if (read.error) {
+          logEvent("round_shared_address_failed", { round_id: roundId, person_id: round.person_id });
+          unread = true;
+        } else if (read.data && typeof read.data === "object") shared = read.data as AddressColumns;
       }
       const a: AddressColumns = shared ?? p;
       const ideaState = round.status === "scheduled" || round.status === "needs_address" || round.status === "generating"
@@ -742,7 +752,7 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
         occasionDate: round.occasion_date,
         shipByDeadline: round.ship_by_deadline,
         // The same format check as the address form (T51): an incomplete import still asks.
-        hasAddress: isShippableAddress(draftOf(a)),
+        hasAddress: !(forHold || forHeadsUp) || unread || isShippableAddress(draftOf(a)),
         hasSharedAddress: shared !== null && isShippableAddress(draftOf(shared)),
         openQuestions: open.length,
         ideas: ideas.data.map((i) => ({
