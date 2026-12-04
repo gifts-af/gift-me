@@ -32,7 +32,7 @@ export default function TermsPage() {
       <main className="mx-auto flex w-full max-w-2xl flex-col gap-7 px-4 pb-12 pt-6 text-[15px] leading-relaxed">
         <div className="flex flex-col gap-1.5">
           <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">Terms</h1>
-          <p className="text-muted-foreground">Last updated 29 November 2026</p>
+          <p className="text-muted-foreground">Last updated 4 December 2026</p>
         </div>
 
         <p>
@@ -93,7 +93,11 @@ export default function TermsPage() {
             <strong>{FEE_LONG_HEAD}</strong> {FEE_LONG_BODY}
           </p>
           <p>
-            The lines in a fee breakdown that are our estimates, like the share of running {APP_NAME}, say so.
+            Each gift&apos;s fee breakdown has four lines: <strong>Ordering</strong>, paid to the ordering service that
+            buys the gift from the store ({APP_NAME} keeps none of it); <strong>AI suggestions</strong>, for the AI ideas
+            and the store lookups that price them; <strong>Hosting</strong>, for the infrastructure that runs the app;
+            and <strong>Card fee</strong>, what the card company charges. AI suggestions and Hosting are our estimates
+            per gift, and the breakdown says so.
           </p>
         </Section>
 
