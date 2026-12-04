@@ -12,7 +12,7 @@ export function buildManifest(env: ManifestEnv) {
     manifest_version: 3 as const,
     name: env.name,
     description: "Save gifts and gift ideas from any page to GiftsAF",
-    version: "0.2.0",
+    version: "0.3.0",
     key: env.key,
     icons,
     permissions: ["activeTab", "scripting", "storage"],
