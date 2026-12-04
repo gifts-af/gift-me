@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buy sheet when the person has no address</title>
+<style>
+  :root {
+    --background: #ffffff; --foreground: #18181b; --card: #ffffff; --muted: #f4f4f5;
+    --muted-foreground: #71717a; --border: #e4e4e7; --primary: #0f766e; --primary-foreground: #ffffff;
+    --accent: #f0fdfa; --accent-foreground: #0f766e; --destructive: #b91c1c; --warning: #b45309;
+    --warning-soft: #fffbeb; --stage: #f4f4f5; --scrim: rgba(9, 9, 11, 0.5);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --background: #09090b; --foreground: #fafafa; --card: #18181b; --muted: #27272a;
+      --muted-foreground: #a1a1aa; --border: #27272a; --primary: #2dd4bf; --primary-foreground: #042f2e;
+      --accent: #042f2e; --accent-foreground: #5eead4; --destructive: #f87171; --warning: #fbbf24;
+      --warning-soft: #2a1f06; --stage: #18181b; --scrim: rgba(0, 0, 0, 0.7);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --background: #09090b; --foreground: #fafafa; --card: #18181b; --muted: #27272a;
+    --muted-foreground: #a1a1aa; --border: #27272a; --primary: #2dd4bf; --primary-foreground: #042f2e;
+    --accent: #042f2e; --accent-foreground: #5eead4; --destructive: #f87171; --warning: #fbbf24;
+    --warning-soft: #2a1f06; --stage: #18181b; --scrim: rgba(0, 0, 0, 0.7);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--stage); color: var(--foreground);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .num { font-variant-numeric: tabular-nums; }
+  header.page { max-width: 1700px; margin: 0 auto; padding: 24px 16px 8px; display: flex; gap: 16px;
+    align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+  header.page h1 { margin: 0 0 4px; font-size: 22px; font-weight: 700; text-wrap: balance; }
+  header.page p { margin: 0; font-size: 15px; color: var(--muted-foreground); max-width: 60ch; text-wrap: pretty; }
+  .toggle { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--muted-foreground);
+    background: var(--background); color: var(--foreground); font: 600 15px system-ui, sans-serif; cursor: pointer; }
+  .toggle:focus-visible, button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .frames { max-width: 1700px; margin: 0 auto; padding: 16px; display: flex; gap: 24px; align-items: flex-start;
+    flex-wrap: wrap; justify-content: center; }
+  @media (max-width: 860px) { .frames { flex-direction: column; align-items: center; } }
+  figure { margin: 0; width: 390px; max-width: 100%; }
+  figcaption { font-size: 15px; margin: 0 0 8px; min-height: 42px; text-wrap: pretty; }
+  figcaption b { display: block; font-size: 13px; font-weight: 600; color: var(--muted-foreground); }
+  figure.today figcaption b { color: var(--destructive); }
+  .phone { position: relative; width: 390px; max-width: 100%; height: 844px; overflow: hidden; border-radius: 28px;
+    border: 1px solid var(--border); background: var(--background); box-shadow: 0 8px 24px rgba(0,0,0,.08); }
+  .bar { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+  .logo { font-weight: 800; font-size: 17px; letter-spacing: -0.02em; }
+  .tag { display: inline-block; background: #facc15; color: #18181b; font-weight: 800; font-size: 12px;
+    padding: 1px 6px; border-radius: 4px; transform: rotate(-6deg); margin-left: 2px; }
+  .bar nav { margin-left: auto; display: flex; gap: 14px; font-size: 15px; color: var(--muted-foreground); }
+  .bar nav .on { color: var(--foreground); font-weight: 600; }
+  .screen { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  h2 { margin: 0; font-size: 22px; font-weight: 700; text-wrap: balance; }
+  .box { border: 1px solid var(--border); border-radius: 12px; }
+  .idea { display: flex; gap: 12px; padding: 12px; align-items: flex-start; }
+  .photo { width: 56px; height: 56px; border-radius: 8px; background: var(--muted); flex: none;
+    display: flex; align-items: center; justify-content: center; }
+  .idea .t { font-size: 15px; font-weight: 600; display: block; }
+  .meta { font-size: 13px; color: var(--muted-foreground); }
+  .idea .p { margin-left: auto; font-size: 15px; font-weight: 600; }
+  ul.cost { list-style: none; margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
+  ul.cost li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  ul.cost li.cap { display: block; font-size: 13px; color: var(--muted-foreground); }
+  .lbl { color: var(--muted-foreground); }
+  .strong { font-weight: 600; }
+  .i { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--primary);
+    color: var(--primary); font: italic 700 12px Georgia, serif; align-items: center; justify-content: center; margin-left: 6px; }
+  .row { display: flex; min-height: 48px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px;
+    font-size: 15px; width: 100%; background: none; border: 0; color: inherit; font-family: inherit; text-align: left; }
+  .row + .row, .row + .note, .note + .row { border-top: 1px solid var(--border); }
+  .row .go { color: var(--primary); }
+  .chev { color: var(--muted-foreground); margin-left: 4px; }
+  /* The proposed "next thing to do" row: soft teal fill, teal text, underlined, with a chevron. */
+  .row.todo { background: var(--accent); border-radius: 11px 11px 0 0; }
+  .row.todo .go { color: var(--accent-foreground); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .row.todo .chev { color: var(--accent-foreground); }
+  .note { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .note .h { font-size: 15px; font-weight: 600; }
+  .ta { min-height: 64px; border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; font-size: 16px; }
+  .count { text-align: right; font-size: 13px; color: var(--muted-foreground); }
+  .card { display: flex; align-items: center; gap: 10px; padding: 12px; font-size: 15px; }
+  .tick { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--accent-foreground);
+    font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; }
+  .link { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; font-weight: 600; font-size: 14px; }
+  .money { background: var(--warning-soft); color: var(--warning); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+    display: flex; flex-direction: column; gap: 4px; }
+  .btn { min-height: 48px; border-radius: 12px; border: 0; background: var(--primary); color: var(--primary-foreground);
+    font: 600 16px system-ui, sans-serif; width: 100%; }
+  .legal { font-size: 13px; color: var(--muted-foreground); text-align: center; }
+  .legal u { text-underline-offset: 2px; }
+  .other { align-self: center; color: var(--primary); text-decoration: underline; text-underline-offset: 3px; font-size: 15px; font-weight: 600; padding: 10px; }
+  .err { color: var(--destructive); font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+  .err a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
+  .muted { color: var(--muted-foreground); }
+  /* Dialog over the dimmed buy screen */
+  .scrim { position: absolute; inset: 52px 0 0; background: var(--scrim); }
+  .dialog { position: absolute; left: 12px; right: 12px; top: 64px; bottom: 12px; background: var(--card); border-radius: 12px;
+    border: 1px solid var(--border); box-shadow: 0 16px 40px rgba(0,0,0,.25); padding: 20px 16px 16px; display: flex;
+    flex-direction: column; gap: 10px; overflow: hidden; }
+  .dialog h3 { margin: 0; font-size: 17px; font-weight: 600; }
+  .x { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; display: flex; align-items: center;
+    justify-content: center; color: var(--muted-foreground); font-size: 20px; }
+  .opt { border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .opt.sel { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+  .opt .top { display: flex; gap: 12px; align-items: flex-start; }
+  .radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted-foreground); flex: none; margin-top: 2px; }
+  .sel .radio { border-color: var(--primary); background: radial-gradient(var(--primary) 0 4px, transparent 5px); }
+  .opt .t { font-size: 15px; font-weight: 600; display: block; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .fields .full { grid-column: 1 / -1; }
+  .f { display: flex; flex-direction: column; gap: 3px; font-size: 13px; font-weight: 600; }
+  .in { min-height: 40px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 16px; font-weight: 400; background: var(--background); }
+  .save-line { font-size: 13px; color: var(--accent-foreground); background: var(--accent); border-radius: 8px; padding: 6px 10px; }
+  .back { color: var(--primary); font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; padding: 4px 0; }
+  .for { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .sel-box { min-height: 44px; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; display: flex; align-items: center;
+    justify-content: space-between; font-size: 15px; background: var(--background); }
+  .ok { color: #15803d; font-weight: 600; }
+  :root[data-theme="dark"] .ok { color: #4ade80; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ok { color: #4ade80; } }
+  .status { border: 1px solid var(--border); border-radius: 12px; padding: 12px; font-size: 15px; display: flex; flex-direction: column; gap: 2px; }
+  .outline { min-height: 48px; border-radius: 12px; border: 1px solid var(--border); background: var(--background); color: var(--foreground);
+    font: 600 16px system-ui, sans-serif; width: 100%; }
+</style>
+</head>
+<body>
+<header class="page">
+  <div>
+    <h1>Buy sheet when the person has no address</h1>
+    <p>ALL-215. The Buy sheet on lists, saved gifts and AI ideas asks for the address the way the round buy screen does since ALL-213: same row, same "Where should it go?" dialog, same words. The sheet offers two choices (no "Another address"), and tax stays at the flat estimate.</p>
+  </div>
+  <button class="toggle" id="theme" type="button" aria-label="Switch light or dark">Light / dark</button>
+</header>
+
+<main class="frames">
+
+<!-- 1. Proposed: the sheet, no address yet -->
+<figure>
+  <figcaption><b>Proposed · step 1</b>Buy on a gift from Jordan's list. Jordan has no address yet, so Ships to says what to do and looks tappable.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen">
+      <span class="back">‹ Jordan's list</span>
+      <h2>Buy this for Jordan?</h2>
+      <div class="box idea"><span class="photo" aria-hidden="true">☕</span><span><span class="t">Ceramic pour-over coffee set</span><span class="meta">Amazon · Price from their list</span></span><span class="p num">$34.00</span></div>
+      <div class="box for">
+        <span class="strong" style="font-size:15px">For</span>
+        <span class="sel-box"><span>Birthday · Dec 18</span><span class="chev">▾</span></span>
+        <span class="meta"><span class="ok">Arrives by Dec 12</span> · in time for Jordan's birthday</span>
+      </div>
+      <div class="box"><ul class="cost">
+        <li><span class="lbl">Price, shipping and tax</span><span class="num">$36.72</span></li>
+        <li><span class="lbl">GiftsAF fee<span class="i">i</span></span><span class="num">$2.90</span></li>
+        <li><span class="strong">Total</span><span class="num strong">$39.62</span></li>
+        <li class="cap">If Amazon's price changes before we order, we'll never charge more than $43.40.</li>
+      </ul></div>
+      <div class="box">
+        <button class="row todo" type="button"><span class="lbl">Ships to</span><span><span class="go">Add Jordan's address</span><span class="chev">›</span></span></button>
+        <div class="note"><span class="h">Gift note (optional)</span><div class="ta">Happy birthday, Jordan! Enjoy the slow mornings.</div><span class="count num">47 / 240</span></div>
+      </div>
+      <div class="box card"><span class="tick">✓</span><span><b>Saved card</b><br><span class="meta">Charged only when you tap Buy now.</span></span><span class="link" style="margin-left:auto">Change</span></div>
+      <button class="btn num" type="button">Buy now · $39.62</button>
+    </div>
+  </div>
+</figure>
+
+<!-- 2. Proposed: the dialog, Jordan's address -->
+<figure>
+  <figcaption><b>Proposed · step 2</b>The row (or Buy now) opens "Where should it go?" on Jordan's address with the form. Nothing is sent yet.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen"><span class="back">‹ Jordan's list</span><h2>Buy this for Jordan?</h2><div class="box idea"><span class="photo">☕</span><span><span class="t">Ceramic pour-over coffee set</span></span></div></div>
+    <div class="scrim"></div>
+    <div class="dialog" role="dialog" aria-label="Where should it go?">
+      <span class="x" aria-hidden="true">✕</span>
+      <h3>Where should it go?</h3>
+      <p class="meta" style="margin:0">Jordan doesn't have an address yet. Add it once and we'll remember it.</p>
+      <div class="opt sel">
+        <div class="top"><span class="radio"></span><span><span class="t">Jordan's address</span><span class="meta">Not saved yet</span></span></div>
+        <span class="save-line">We'll save this as Jordan's address when you buy</span>
+        <div class="fields">
+          <label class="f">First name<span class="in">Jordan</span></label>
+          <label class="f">Last name<span class="in">Lee</span></label>
+          <label class="f full">Street address<span class="in">412 SE Alder St</span></label>
+          <label class="f full">Apt, suite (optional)<span class="in muted">&nbsp;</span></label>
+          <label class="f">City<span class="in">Portland</span></label>
+          <label class="f">State<span class="in">OR</span></label>
+          <label class="f">ZIP code<span class="in num">97214</span></label>
+        </div>
+      </div>
+      <div class="opt"><div class="top"><span class="radio"></span><span><span class="t">My address</span><span class="meta">Not saved yet</span></span></div></div>
+      <button class="btn" type="button" style="margin-top:auto">Ship here</button>
+    </div>
+  </div>
+</figure>
+
+<!-- 3. Proposed: My address -->
+<figure>
+  <figcaption><b>Proposed · sending it to yourself</b>Pick My address and the same form opens. It's saved to your Settings when you buy, unless you have one there by then.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen"><span class="back">‹ Jordan's list</span><h2>Buy this for Jordan?</h2><div class="box idea"><span class="photo">☕</span><span><span class="t">Ceramic pour-over coffee set</span></span></div></div>
+    <div class="scrim"></div>
+    <div class="dialog" role="dialog" aria-label="Where should it go?">
+      <span class="x" aria-hidden="true">✕</span>
+      <h3>Where should it go?</h3>
+      <p class="meta" style="margin:0">You don't have an address saved yet. Add it once and we'll remember it.</p>
+      <div class="opt"><div class="top"><span class="radio"></span><span><span class="t">Jordan's address</span><span class="meta">Not saved yet</span></span></div></div>
+      <div class="opt sel">
+        <div class="top"><span class="radio"></span><span><span class="t">My address</span><span class="meta">Not saved yet</span></span></div>
+        <span class="save-line">We'll save this as your address in Settings when you buy</span>
+        <div class="fields">
+          <label class="f">First name<span class="in">Alex</span></label>
+          <label class="f">Last name<span class="in">Morgan</span></label>
+          <label class="f full">Street address<span class="in">88 Pine Ave</span></label>
+          <label class="f full">Apt, suite (optional)<span class="in">Apt 3B</span></label>
+          <label class="f">City<span class="in">Denver</span></label>
+          <label class="f">State<span class="in">CO</span></label>
+          <label class="f">ZIP code<span class="in num">80203</span></label>
+        </div>
+      </div>
+      <button class="btn" type="button" style="margin-top:auto">Ship here</button>
+    </div>
+  </div>
+</figure>
+
+<!-- 4. Proposed: ready to buy -->
+<figure>
+  <figcaption><b>Proposed · step 3</b>Back on the sheet: the address is in, the occasion and gift note are kept, Buy now is ready. The address is saved on Jordan only if the buy goes through.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen">
+      <span class="back">‹ Jordan's list</span>
+      <h2>Buy this for Jordan?</h2>
+      <div class="box idea"><span class="photo" aria-hidden="true">☕</span><span><span class="t">Ceramic pour-over coffee set</span><span class="meta">Amazon · Price from their list</span></span><span class="p num">$34.00</span></div>
+      <div class="box for">
+        <span class="strong" style="font-size:15px">For</span>
+        <span class="sel-box"><span>Birthday · Dec 18</span><span class="chev">▾</span></span>
+        <span class="meta"><span class="ok">Arrives by Dec 12</span> · in time for Jordan's birthday</span>
+      </div>
+      <div class="box"><ul class="cost">
+        <li><span class="lbl">Price, shipping and tax</span><span class="num">$36.72</span></li>
+        <li><span class="lbl">GiftsAF fee<span class="i">i</span></span><span class="num">$2.90</span></li>
+        <li><span class="strong">Total</span><span class="num strong">$39.62</span></li>
+        <li class="cap">If Amazon's price changes before we order, we'll never charge more than $43.40.</li>
+      </ul></div>
+      <div class="box">
+        <button class="row" type="button"><span class="lbl">Ships to</span><span>Jordan · Portland, OR<span class="chev">›</span></span></button>
+        <div class="note"><span class="h">Gift note (optional)</span><div class="ta">Happy birthday, Jordan! Enjoy the slow mornings.</div><span class="count num">47 / 240</span></div>
+      </div>
+      <div class="box card"><span class="tick">✓</span><span><b>Saved card</b><br><span class="meta">Charged only when you tap Buy now.</span></span><span class="link" style="margin-left:auto">Change</span></div>
+      <button class="btn num" type="button">Buy now · $39.62</button>
+    </div>
+  </div>
+</figure>
+
+<!-- 5. Today -->
+<figure class="today">
+  <figcaption><b>Today, for comparison</b>Buy stops at a refusal, and the button leaves the sheet for Jordan's page. (If you have an address, the sheet instead quietly ships to you.)</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen">
+      <span class="back">‹ Jordan's list</span>
+      <h2>Buy this for Jordan?</h2>
+      <div class="box idea"><span class="photo" aria-hidden="true">☕</span><span><span class="t">Ceramic pour-over coffee set</span></span></div>
+      <div class="status" role="status"><b>Add Jordan's address to buy this.</b><span>We'll bring you back here after.</span></div>
+      <button class="outline" type="button">Add Jordan's address</button>
+      <span class="other">Back to Jordan's list</span>
+    </div>
+  </div>
+</figure>
+
+</main>
+<script>
+  // Light/dark switch: starts from the device setting, then flips.
+  const root = document.documentElement;
+  document.getElementById("theme").addEventListener("click", () => {
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+  });
+</script>
+</body>
+</html>
