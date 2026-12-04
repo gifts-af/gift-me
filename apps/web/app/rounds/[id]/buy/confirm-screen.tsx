@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { classifyTotal, overBudgetLimitCents, possessive } from "@gifts-af/core";
 import { PageTitle } from "@/components/app-shell/page-frame";
 import { IdeaPhoto } from "@/components/idea-photo";
@@ -101,6 +102,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
   const total = ideas.reduce((sum, i) => sum + i.totalCents, 0);
   const fit = classifyTotal(total, budgetCents, p.overBudgetPct);
 
+  const router = useRouter();
   const [choice, setChoice] = useState<ShipChoice>({ kind: "recipient" });
   // Each opening remounts the dialog (`n`), so it starts on the choice it was opened for; `ask`
   // shows that choice's address form even when one was on file, after the server found none.
@@ -206,6 +208,12 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
       if (!r.ok && r.error === "price_changed" && r.neverMoreThanCents !== undefined) setMaxNow(r.neverMoreThanCents);
       // A list owner's shared address can't be replaced from here (T61, T88), so the person's
       // form would only be refused again: point to Another address instead.
+      // An address typed for the person is refused as busy when one was saved meanwhile: re-read
+      // the page and drop the typed one, so the row shows the address now on file.
+      if (!r.ok && r.error === "busy" && choice.kind === "recipient" && choice.address) {
+        setChoice({ kind: "recipient" });
+        router.refresh();
+      }
       if (!r.ok && r.error === "no_address") openShip(choice.kind === "recipient" && p.recipient.kind === "shared" ? "other" : choice.kind, true);
       if (!r.ok && STAY.has(r.error)) setError(r);
       else setResult(r);

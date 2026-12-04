@@ -340,8 +340,18 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
       return changed;
     }
 
-    // 4. Where it ships (AC-10).
-    const dest = await destinationFor(deps, userId, round.person_id, input.shipTo ?? { kind: "recipient" });
+    // 4. Where it ships (AC-10). An address typed for the person while one they can ship to was
+    //    saved meanwhile (another tab) would overwrite it, so it's a "try again": the page
+    //    re-reads and shows the one on file.
+    const shipTo = input.shipTo ?? { kind: "recipient" };
+    if (shipTo.kind === "recipient" && shipTo.address) {
+      const now = await recipientAddress(deps, round.person_id);
+      if (now?.source === "own" && isShippableAddress(now.draft)) {
+        logEvent("order.approve_refused", { ...ids, reason: "address_on_file" });
+        return { ok: false, error: "busy" };
+      }
+    }
+    const dest = await destinationFor(deps, userId, round.person_id, shipTo);
     if (!dest) return { ok: false, error: "no_address" };
 
     const { error } = await concierge(deps).rpc("approve_round", {

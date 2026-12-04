@@ -5,6 +5,8 @@ import type { FeeSheet, RoundPageIdea } from "@/modules/concierge";
 import { ConfirmScreen, type BuyResult, type ConfirmCard, type ConfirmScreenProps } from "../[id]/buy/confirm-screen";
 import type { StartCardResult } from "../card-ui";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+
 // The confirm page for a card buyer (ALL-98 mock-ups 1a to 1d and 2). The mock-ups' example: a
 // $22.59 mouse pad, the $2.00 fixed fee and a 10% cap, so $25.64 at today's price and $27.97 at
 // most. The server actions are faked; the real ones run in e2e/card-payments.spec.ts, and

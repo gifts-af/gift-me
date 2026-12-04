@@ -4,6 +4,9 @@ import userEvent from "@testing-library/user-event";
 import type { RoundPageIdea } from "@/modules/concierge";
 import { ConfirmScreen, type BuyResult, type ConfirmScreenProps } from "../[id]/buy/confirm-screen";
 
+const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
 // The confirm page (ALL-29 Task 12). The server action is faked here; the real one runs in the
 // round journeys (Task 13) against local Supabase, and approveAndBuy in purchase.test.ts.
 
@@ -201,6 +204,17 @@ describe("ConfirmScreen", () => {
     expect(within(dialog).getByRole("radio", { name: "Another address" })).toBeChecked();
     await userEvent.click(within(dialog).getByRole("radio", { name: "Mom's address" }));
     expect(within(dialog).queryByLabelText("Street address")).toBeNull();
+  });
+
+  it("a busy refusal of an address typed for Sam re-reads the page and drops the typed one, so the address now on file shows", async () => {
+    router.refresh.mockClear();
+    setup({ personName: "Sam", recipient: { kind: "none" } }, { ok: false, error: "busy" });
+    await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+    await fillAddress(await screen.findByRole("dialog"), { first: "Sam", last: "Rivera", line1: "1204 Elm St", city: "Austin", state: "TX", zip: "78704" });
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $54.20" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Busy, try again");
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /Ships to/ })).not.toHaveTextContent("Austin");
   });
 
   it("with no address the Ships to row reads Add Sam's address, and nothing is sent (AC-6)", () => {

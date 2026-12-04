@@ -1399,6 +1399,28 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     expect(await personAddress(s.personId)).toEqual({ recipient_first_name: "Mary", address_line1: "12 Oak St", city: "Dayton", zip: "45402" });
   });
 
+  it("a typed person address is refused as busy when the person has a shippable address of their own by now, which is kept", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    // Another tab saved Mary's address after this page loaded with none.
+    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual({
+      ok: false,
+      error: "busy",
+    });
+    expect(await orders(r.roundId)).toHaveLength(0);
+    expect(zinc.calls).toEqual([]);
+    expect(await personAddress(r.personId)).toEqual({ recipient_first_name: "Mary", address_line1: "12 Oak St", city: "Dayton", zip: "45402" });
+  });
+
+  it("a typed person address replaces a saved one that can't be shipped to", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    await pg.query("update public.people set state = 'Ohio' where id = $1", [r.personId]);
+    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual(ORDERED);
+    expect(zinc.posts).toEqual([expect.objectContaining({ city: "Toledo" })]);
+    expect(await personAddress(r.personId)).toEqual({ recipient_first_name: "Ann", address_line1: "7 Lake Ave", city: "Toledo", zip: "43604" });
+  });
+
   /** Our real database, with the shared-address read failing, like a dropped connection would. */
   function sharedReadFails() {
     const real = deps().db;
