@@ -56,8 +56,8 @@ Ordering          Paid to the ordering service that    $1.00
                   keeps none of it.
 AI suggestions    the AI that finds ideas and the      $0.25
                   store lookups that price them
-Hosting           the website's servers (Vercel),      $0.20
-                  our estimate per gift
+Hosting           the infrastructure that runs the     $0.20
+                  app, our estimate per gift
 Card fee          what the card company charges        $0.68
 ```
 

@@ -204,7 +204,7 @@ describe("ConfirmScreen for a card buyer", () => {
     expect(row("Ordering")).toHaveTextContent("Paid to the ordering service that buys it from the store. GiftsAF keeps none of it.");
     expect(row("AI suggestions")).toHaveTextContent("the AI that finds ideas and the store lookups that price them");
     expect(row("AI suggestions")).toHaveTextContent("our estimate per gift");
-    expect(row("Hosting")).toHaveTextContent("the website's servers (Vercel), our estimate per gift");
+    expect(row("Hosting")).toHaveTextContent("the infrastructure that runs the app, our estimate per gift");
     await userEvent.click(within(sheet).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

@@ -172,7 +172,7 @@ export function FeeInfo(f: FeeFigures) {
   const rows: { name: string; why: string; value: string }[] = [
     { name: "Ordering", why: "Paid to the ordering service that buys it from the store. GiftsAF keeps none of it.", value: times(f.fee.zincFeeCents) },
     { name: "AI suggestions", why: "the AI that finds ideas and the store lookups that price them, including ones nobody picked, our estimate per gift", value: times(f.fee.aiCents) },
-    { name: "Hosting", why: "the website's servers (Vercel), our estimate per gift", value: times(f.fee.runningCents) },
+    { name: "Hosting", why: "the infrastructure that runs the app, our estimate per gift", value: times(f.fee.runningCents) },
     {
       name: "Card fee",
       why: `what the card company charges: ${topUpFeeLabel(f.fee.cardFeeBps, f.fee.cardFeeFixedCents)} of ${n === 1 ? cents(f.totalCents) : "each charge"}`,
