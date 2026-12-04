@@ -303,9 +303,13 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
     );
   }
 
+  // A gift just bought is the buyer's claim before the page's refresh brings it.
+  function claimOf(gift: SharedGift): GiftClaim | null {
+    return !gift.claim && ordered.includes(gift.id) ? { name: "you", mine: true } : gift.claim;
+  }
+
   function renderClaim(shown: SharedGift) {
-    // A gift just bought is the buyer's claim before the page's refresh brings it.
-    const gift = !shown.claim && ordered.includes(shown.id) ? { ...shown, claim: { name: "you", mine: true } } : shown;
+    const gift = { ...shown, claim: claimOf(shown) };
     if (gift.claim) {
       // An order's claim stays until the gift is sorted out on its own page.
       const isOrdered = gift.claim.mine && ordered.includes(gift.id);
@@ -403,8 +407,9 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
               {actionError}
             </Banner>
           )}
-          {/* No onRemove: shared lists are read-only. Only unclaimed gifts ask
-            "are you going to buy?"; the owner can't claim, so isn't asked. */}
+          {/* No onRemove: shared lists are read-only. Unclaimed gifts ask "are
+            you going to buy?" and gifts someone else claimed warn first; the
+            owner can't claim, so isn't asked. */}
           {items.length > 1 && (
             <div className="flex items-center gap-2 self-end">
               <label htmlFor="list-sort" className="text-[13px] text-muted-foreground">
@@ -426,15 +431,21 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
               gifts={shownItems}
               emptyMessage="This list is empty."
               renderActions={renderActions}
+              // The owner never sees claims (39), so no overlay for them.
+              claimedLabel={(gift) => {
+                const claim = list.isOwner ? null : claimOf(gift);
+                return claim ? (claim.mine ? "Claimed by you" : "Claimed") : undefined;
+              }}
               onView={
                 list.isOwner
                   ? undefined
                   : (gift) => {
+                      // Your own claim opens straight away; someone else's warns first.
                       const current = items.find((item) => item.id === gift.id);
-                      if (current?.claim) {
+                      if (current && claimOf(current)?.mine) {
                         window.open(gift.productUrl ?? undefined, "_blank", "noopener,noreferrer");
                       } else {
-                        setViewing(gift);
+                        setViewing(current ?? gift);
                       }
                     }
               }
@@ -459,7 +470,15 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
         </PageFrame>
       </div>
 
-      {viewing && <ViewDialog gift={viewing} sizes={sizes} ownerName={name} onClose={() => setViewing(null)} />}
+      {viewing && (
+        <ViewDialog
+          gift={viewing}
+          sizes={sizes}
+          ownerName={name}
+          claimedBy={viewing.claim?.name ?? null}
+          onClose={() => setViewing(null)}
+        />
+      )}
       {claiming && (
         <ClaimDialog
           gift={claiming}

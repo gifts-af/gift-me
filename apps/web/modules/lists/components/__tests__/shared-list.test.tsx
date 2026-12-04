@@ -568,3 +568,59 @@ describe("Buy and Ordered (ALL-196)", () => {
     });
   });
 });
+
+describe("claimed gifts (ALL-201)", () => {
+  const url = "https://www.amazon.com/dp/B0TEST";
+  const linked = (id: string, name: string, claim: GiftClaim | null = null): SharedGift => ({ ...item(id, name, claim), productUrl: url });
+  const listFor = (items: SharedGift[], isOwner = false): SharedListData => ({ title: "t", ...unnamed, isOwner, viewer: guest, items });
+  const card = (name: string) => screen.getByRole("heading", { level: 3, name }).closest("article") as HTMLElement;
+
+  it("AC-1: a gift someone else claimed warns before the store, naming them, with a real link and Cancel", async () => {
+    render(<SharedList token="t" list={listFor([linked("a", "Drone", { name: "Sam", mine: false })])} />);
+    await userEvent.click(screen.getByRole("link", { name: /View on/ }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("heading", { name: "Already claimed" })).toBeVisible();
+    expect(dialog.getByText(/Sam claimed Drone/)).toBeVisible();
+    const open = dialog.getByRole("link", { name: /Open on Amazon anyway/ });
+    expect(open).toHaveAttribute("href", url);
+    expect(open).toHaveAttribute("target", "_blank");
+    await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("AC-2: a gift the viewer claimed opens the store with no box", async () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      render(<SharedList token="t" list={listFor([linked("a", "Drone", { name: "Pat", mine: true })])} />);
+      await userEvent.click(screen.getByRole("link", { name: /View on/ }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(opened).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
+    } finally {
+      opened.mockRestore();
+    }
+  });
+
+  it("AC-3: an unclaimed gift still asks Going to buy it?", async () => {
+    render(<SharedList token="t" list={listFor([linked("a", "Drone")])} />);
+    await userEvent.click(screen.getByRole("link", { name: /View on/ }));
+    expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Going to buy it?" })).toBeVisible();
+  });
+
+  it("AC-4: covers a claimed gift's photo with Claimed, or Claimed by you, and leaves unclaimed ones bare", () => {
+    render(
+      <SharedList
+        token="t"
+        list={listFor([linked("a", "Kettle"), linked("b", "Drone", { name: "Sam", mine: false }), linked("c", "Mug", { name: "Pat", mine: true })])}
+      />,
+    );
+    expect(within(card("Drone")).getByTestId("claimed-overlay")).toHaveTextContent(/^Claimed$/);
+    expect(within(card("Mug")).getByTestId("claimed-overlay")).toHaveTextContent(/^Claimed by you$/);
+    expect(within(card("Kettle")).queryByTestId("claimed-overlay")).toBeNull();
+  });
+
+  it("AC-5: the owner sees no overlay and no warning", () => {
+    render(<SharedList token="t" list={listFor([linked("a", "Drone")], true)} />);
+    expect(screen.queryByTestId("claimed-overlay")).toBeNull();
+    expect(screen.getByRole("link", { name: /View on/ })).toHaveAttribute("href", url);
+  });
+});
