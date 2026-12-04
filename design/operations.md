@@ -1087,7 +1087,10 @@ The engine finds gift ideas for a round and on demand (a person's Gift ideas scr
 | `idea_ai_timeout_ms` | 60000 | Per AI call |
 | `idea_zinc_timeout_ms` | 15000 | Per Zinc call |
 | `idea_ai_max_tokens` | 6000 | Output limit per AI call, which bounds the cost of the call in flight |
-| `idea_tax_estimate_pct` | 8 | Flat tax estimate (needs no address) |
+| `idea_tax_estimate_pct` | 8 | Flat tax estimate: the fallback when there's no shippable address or the state isn't in the table, and the Buy sheet's rate until ALL-215 (T116) |
+| `tax_by_address_enabled` | 1 | 1 = estimate tax from the address (learned, then state, then flat; T116, ALL-214). 0 = the flat `idea_tax_estimate_pct` everywhere, and saving an address re-prices nothing. See [Tax estimate by address](#tax-estimate-by-address-all-214) |
+| `tax_learned_tolerance_bps` | 300 | A learned rate (from a past order to the same ZIP) is used only within this many basis points (3 points) of the state's table rate, measured before the buffer |
+| `tax_estimate_buffer_bps` | 100 | Added to the state's table rate only (never a learned or flat rate, nor a state whose rate is 0), so a ZIP above its state's average still fits the cap. 0 = the plain table rate. Missing or negative raises (T23) |
 | `amazon_free_shipping_from_cents` | 3500 | Below this price, an Amazon lookup's free shipping isn't believed (ALL-29). `0` switches the estimate off |
 | `amazon_shipping_estimate_cents` | 699 | What's counted instead; shows as `gift_ideas.est_shipping_cents` on new ideas |
 | `idea_run_estimate_cents` | 40 | The usual cost shown in the money notice |
@@ -1137,6 +1140,38 @@ update concierge.gift_rounds r set next_action_at = now()
 **How we see it working:** the events `ideas.run_started` and `ideas.run` in the Vercel logs, with ids, counts, stage, outcome and cents (AI plus Zinc), never names or gift text. `costUnknown: true` on `ideas.run` means an AI call was cut off by its timeout or the tick's deadline, its connection dropped, or its reply couldn't be read or priced, so its cost never came back and `cost_cents` is too low; check the Gateway's own spend for that time. Each run is also a row in `concierge.idea_runs`.
 
 **Tests and money.** Browser tests use the fake Gateway (`apps/web/e2e/fake-gateway.ts`) and the fake Zinc (`e2e/fake-zinc.ts`), so they spend nothing. `pnpm ai:eval --ideas` is the only command that calls the real AI and Zinc for ideas; it spends money, so run it only with Jim's go-ahead, never in CI.
+
+## Tax estimate by address (ALL-214)
+
+Every gift's estimated tax uses the best rate we have for its address: the rate the store charged on our last order to that ZIP, else the state's rate from `concierge.sales_tax_rates` plus a 1-point buffer, else the flat `idea_tax_estimate_pct`. How it works: [technical-design.md §4.2](technical-design.md#42-budget) and T116. The settings are in the [idea engine's table](#gift-idea-engine-all-27) (`tax_by_address_enabled`, `tax_learned_tolerance_bps`, `tax_estimate_buffer_bps`).
+
+**How we see it working:** `ideas.run` and `order.approved` carry `tax_source` (`learned`, `state` or `flat`); `ideas.repriced` follows an address save, and `ideas.reprice_failed` means a re-price failed (the address was still saved). Events carry ids and the source only, never a state, ZIP or street.
+
+### Turning it off
+
+As the admin account, in the Supabase SQL editor, no deploy:
+
+```sql
+update concierge.app_settings set value = '0' where key = 'tax_by_address_enabled';
+```
+
+Every estimate, buy-screen quote, approval and fix-page re-quote then prices at the flat `idea_tax_estimate_pct`, and saving an address re-prices nothing. Ideas already re-priced keep their figures until their next re-price or run. Set it back to `1` to turn it on. Or use Vercel's instant rollback: the code before ALL-214 runs unchanged on the new tables.
+
+### Refreshing the sales tax table
+
+**Source:** the Tax Foundation's "State and Local Sales Tax Rates" (published each January and July; the seed is midyear 2026, rates as of 2026-07-01). Each row is the state's published **combined** rate (state plus average local) in basis points: 8.20% is 820. The repo's copy is the seed in `supabase/migrations/20261205100000_sales_tax_rates.sql`, listed in `design/plans/ALL-214-tax-estimate-by-address.md` > Appendix. Don't add the buffer to the table; `tax_rate_bps` adds it.
+
+**Twice a year (January and July):** compare the new table with ours, then add a data-only migration that updates the rows that changed, with the new `source` and `effective_on`:
+
+```sql
+update concierge.sales_tax_rates
+   set combined_rate_bps = 850, source = 'Tax Foundation, 2027', effective_on = '2027-01-01'
+ where state_code = 'TX';
+```
+
+CI's `migrate` job applies it to dev, then prod, on merge. It changes no table shape, so the database map doesn't change. If a row that `supabase/tests/sales_tax_rates.test.sql` checks moves, update the test too.
+
+**An urgent fix to one row, without a deploy:** run the same `update` as the admin account in the Supabase SQL editor on each environment. It takes effect on the next estimate. Then commit the same change as a migration, so the repo stays the source and a fresh database matches. Raising a rate makes a card buyer's open buy screen refuse Buy now once with the new figure (`price_changed`); lowering it goes through at the lower cap. Ideas already saved keep their tax until the person's address is saved again or a new run.
 
 ## Health email (ALL-35)
 
