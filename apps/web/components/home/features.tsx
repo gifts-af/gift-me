@@ -7,10 +7,10 @@ const features = [
     text: "Make a list, share one link. Family claims a gift and nobody doubles up.",
   },
   {
-    status: "Being built",
-    tone: "bg-warning-soft text-warning",
-    title: "Never forget a birthday",
-    text: "Dates remembered, ideas a week early, one tap to send. In testing with a few friends.",
+    status: "Works now",
+    tone: "bg-success-soft text-success",
+    title: "Your gift agent",
+    text: "It remembers your people, finds the gift, and buys it only with your yes.",
   },
   {
     status: "Later",

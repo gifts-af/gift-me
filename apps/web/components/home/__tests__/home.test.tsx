@@ -21,9 +21,8 @@ beforeEach(() => {
 });
 
 describe("home page", () => {
-  // The message leads (planning decision 71); the real screens are the proof, then the list pitch.
+  // The message leads (planning decision 71); the real screens are the proof, then the pricing.
   const hero = () => screen.getByRole("heading", { level: 1 }).closest("section")!;
-  const listHero = () => screen.getByRole("heading", { level: 2, name: "Your wish list, one text away." }).closest("section")!;
   const promises = () => screen.getByRole("region", { name: "What we promise" });
   const screens = () => screen.getByRole("region", { name: "See it at work." });
 
@@ -99,48 +98,16 @@ describe("home page", () => {
     }
   });
 
-  it("the real screens come right after the hero, then the list pitch (ALL-209)", async () => {
-    await show();
+  it("the real screens come right after the hero, then the pricing, with no second list or concierge pitch (ALL-209)", async () => {
+    const { container } = await show();
     expect(hero().nextElementSibling).toBe(screens());
     expect(within(screens()).getAllByRole("figure")).toHaveLength(6);
-    expect(screens().nextElementSibling).toBe(listHero());
-  });
-
-  it("the list pitch leads to sign-up, then its tour (AC-1)", async () => {
-    await show();
-    const h = within(listHero());
-    expect(h.getByText(/What do you want for your birthday\?/)).toBeInTheDocument();
-    const start = h.getByRole("link", { name: "Start your list, free" });
-    expect(start).toHaveAttribute("href", "/auth/sign-up");
-    expect(start).toHaveClass("bg-primary");
-    const tour = h.getByRole("link", { name: "Take the tour" });
-    expect(tour).toHaveAttribute("href", "/tour/list");
-    expect(tour).toHaveClass("bg-secondary");
-    expect(h.queryByRole("button")).not.toBeInTheDocument();
-  });
-
-  it("the list pitch's card shows the list as the asker sees it (ALL-71)", async () => {
-    await show();
-    const card = screen.getByTestId("list-preview");
-    expect(within(card).getAllByTestId("gift-thumb")).toHaveLength(3);
-    for (const thumb of within(card).getAllByTestId("gift-thumb")) expect(thumb.querySelector("svg")).not.toBeNull();
-    expect(within(card).getAllByText("Claimed")).toHaveLength(1);
-    expect(within(card).getAllByText("Claim")).toHaveLength(2);
-  });
-
-  it("the list pitch opens with a phone-notification card, not a tilted sticker (ALL-73)", async () => {
-    await show();
-    const card = within(listHero()).getByTestId("hero-callout");
-    expect(card).toHaveTextContent("Mom");
-    expect(card).toHaveTextContent("What do you want for your birthday?");
-    expect(listHero().querySelector(".-rotate-3")).toBeNull();
-  });
-
-  it("shows the pricing under the concierge section, with its own Get started free (AC-23)", async () => {
-    await show();
     const pricing = screen.getByRole("heading", { name: "You pay the gift, plus what it costs us. That's it." }).closest("section")!;
-    expect(document.getElementById("concierge")!.nextElementSibling).toBe(pricing.parentElement!.parentElement);
-    expect(within(pricing).getByRole("link", { name: "Get started free" })).toHaveAttribute("href", "/auth/sign-up?next=/give");
+    expect(screens().nextElementSibling).toBe(pricing.parentElement!.parentElement);
+    expect(container).not.toHaveTextContent("Your wish list, one text away.");
+    expect(document.getElementById("concierge")).toBeNull();
+    // The tour lives in How it works only.
+    expect(screen.getAllByRole("link", { name: "Take the tour" })).toHaveLength(1);
   });
 
   it("with the concierge closed, the buttons read Start a list free and the pricing stays (AC-13)", async () => {
@@ -172,13 +139,16 @@ describe("home page", () => {
     await show();
     const cards: [string, string][] = [
       ["Your gift list", "Works now"],
-      ["Never forget a birthday", "Being built"],
+      ["Your gift agent", "Works now"],
       ["Buy-me-a-drink shirts", "Later"],
     ];
     for (const [title, status] of cards) {
       const card = screen.getByRole("heading", { name: title }).closest("article")!;
       expect(within(card).getByText(status)).toBeInTheDocument();
     }
+    const agent = screen.getByRole("heading", { name: "Your gift agent" }).closest("article")!;
+    expect(agent).toHaveTextContent("It remembers your people, finds the gift, and buys it only with your yes.");
+    expect(screen.queryByText(/Being built|In testing/)).toBeNull();
   });
 
   it("the cost screen's caption carries today's fee from the settings, priced for its own gift (ALL-209)", async () => {
@@ -204,37 +174,8 @@ describe("home page", () => {
       "It tells you when",
       "You tap yes",
     ]);
-    expect(within(how).getByText(/We buy it and ship it/)).toBeInTheDocument();
+    expect(within(how).getByText("It's ordered and delivered.")).toBeInTheDocument();
     expect(screen.getByText("Nothing is ever bought without your OK.")).toBeInTheDocument();
-  });
-
-  it("tells the concierge story right after the list pitch (ALL-56)", async () => {
-    await show();
-    const section = document.getElementById("concierge")!;
-    expect(listHero().nextElementSibling).toBe(section);
-    const story = within(section);
-    expect(story.getByRole("heading", { level: 2, name: "It gets to know your people, so you don't have to." })).toBeInTheDocument();
-    // It learns from your feedback and theirs, keeps a profile, and recommends.
-    expect(section).toHaveTextContent(/your feedback/i);
-    expect(section).toHaveTextContent(/how they liked/i);
-    expect(section).toHaveTextContent(/no searching/i);
-    // It tells you when, and one tap buys and ships.
-    expect(section).toHaveTextContent(/tells you when it's time/i);
-    expect(section).toHaveTextContent(/one tap/i);
-    // Honest about where it is.
-    expect(story.getByText("Being built")).toBeInTheDocument();
-  });
-
-  it("shows the profile it learns, and where each fact came from (ALL-56)", async () => {
-    await show();
-    const card = screen.getByRole("figure", { name: /What it knows about Dad/ });
-    for (const fact of ["Loves strong coffee", "Avoid gadgets that need an app"]) {
-      expect(within(card).getByText(fact)).toBeInTheDocument();
-    }
-    for (const source of ["You told us", "His reaction", "His list"]) {
-      expect(within(card).getAllByText(source).length).toBeGreaterThan(0);
-    }
-    expect(within(card).getByText(/3 ideas ready/)).toBeInTheDocument();
   });
 
   it("asks for feedback and credits the builders", async () => {
@@ -243,9 +184,13 @@ describe("home page", () => {
     expect(screen.getByRole("contentinfo")).toHaveTextContent("GiftsAF · made by James Allen & Aaron Allen");
   });
 
-  it("sets a title and description for sharing", async () => {
+  it("sets a title and description for sharing, saying ordered and delivered rather than shipped", async () => {
     expect(metadata.title).toBe(APP_NAME);
-    expect(typeof metadata.description).toBe("string");
-    expect(String(metadata.description).length).toBeGreaterThan(0);
+    expect(metadata.description).toBe("Gifting, handled AF. We remember the dates and find the gift. You tap yes; it's ordered and delivered.");
+  });
+
+  it("nothing on the page promises to ship it", async () => {
+    const { container } = await show();
+    expect(container).not.toHaveTextContent(/ship it/i);
   });
 });
