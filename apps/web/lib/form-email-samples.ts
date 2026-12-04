@@ -6,6 +6,7 @@ export function sampleFormEmails(): { name: string; html: string }[] {
     heading: "GiftsAF feedback",
     paragraphs: ["The share link opened a blank page on my phone the first time, then worked after a refresh."],
     footer: "From jordan.rivera@example.com. Reply to answer.",
+    internal: true,
   });
   return [
     { name: "feedback-owner", html: feedback.html },

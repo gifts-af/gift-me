@@ -13,11 +13,12 @@ import { Reviews } from "@/components/home/reviews";
 import { Steps } from "@/components/home/steps";
 import { APP_NAME } from "@/lib/brand";
 import { conciergeOpenNow } from "@/lib/concierge-open";
+import { COST_SCREEN_GOODS_CENTS, feeExampleNow } from "@/lib/fee-example";
 
 // The public home page (ALL-46). Signed-out visitors to "/" see it (proxy.ts
 // rewrites there); signed-in users keep their app home. Light and dark follow
-// the browser, like the rest of the app. It leads with the message and its
-// promises, then real app screens as proof, then the list pitch.
+// the browser, like the rest of the app. It leads with the message, then the
+// launch video beside the promises and real app screens as proof, then the list pitch.
 export const metadata: Metadata = {
   title: APP_NAME,
   description:
@@ -25,14 +26,13 @@ export const metadata: Metadata = {
 };
 
 export default async function WelcomePage() {
-  const open = await conciergeOpenNow();
+  const [open, fee] = await Promise.all([conciergeOpenNow(), feeExampleNow(COST_SCREEN_GOODS_CENTS)]);
   return (
     <div className="min-h-svh bg-background text-foreground">
       <HomeTopBar howItWorks />
       <main>
         <Hook open={open} />
-        <Promises />
-        <AppScreens />
+        <AppScreens fee={fee} promises={<Promises />} />
         <ListHook />
         <Concierge />
         <section className="border-t">

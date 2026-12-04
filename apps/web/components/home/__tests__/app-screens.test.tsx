@@ -11,7 +11,7 @@ describe("the real app screens", () => {
     expect(SCREENS.map((s) => s.title)).toEqual([
       "It remembers your people",
       "Everything about one person",
-      "It learns what they like",
+      "It fills this in for you",
       "Their list, with photos",
       "Every cost, line by line",
       "Always know where it is",
@@ -41,6 +41,26 @@ describe("the real app screens", () => {
     expect(video.querySelector("source")).toHaveAttribute("src", "/home/demo.mp4");
     // Above the six screens.
     expect(video.compareDocumentPosition(within(section).getAllByRole("figure")[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("the cost screen's caption gives today's fee split, from the settings (ALL-209)", () => {
+    render(<AppScreens fee={{ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68 }} />);
+    const costs = screen.getAllByRole("figure")[4];
+    expect(costs).toHaveTextContent(
+      "Today the fee on this gift is $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.",
+    );
+  });
+
+  it("with the settings unreadable, the cost caption leaves today's split out", () => {
+    render(<AppScreens fee={null} />);
+    expect(screen.getAllByRole("figure")[4]).not.toHaveTextContent(/Today/);
+  });
+
+  it("What we know says it fills itself in, from the sources it really has (ALL-209)", () => {
+    render(<AppScreens />);
+    expect(screen.getAllByRole("figure")[2]).toHaveTextContent(
+      "It learns from a quick question now and then, how each gift went over and the ideas you skip. Snap their page with the Chrome extension or email it a note. Add anything yourself if you like.",
+    );
   });
 
   it("loads the pictures lazily", () => {

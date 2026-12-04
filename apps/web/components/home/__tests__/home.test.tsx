@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const conciergeOpenNow = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/concierge-open", () => ({ conciergeOpenNow }));
+vi.mock("@/lib/fee-example", () => ({ COST_SCREEN_GOODS_CENTS: 1064, feeExampleNow: vi.fn(async () => null) }));
 
 import WelcomePage, { metadata } from "@/app/welcome/page";
 import { APP_NAME } from "@/lib/brand";
@@ -57,9 +58,10 @@ describe("home page", () => {
     expect(signIn.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it("four promises follow the hero: the work, safety, real costs, honesty (ALL-209)", async () => {
+  it("four promises sit beside the launch video: the work, safety, real costs, honesty (ALL-209)", async () => {
     await show();
-    expect(hero().nextElementSibling).toBe(promises());
+    expect(screens()).toContainElement(promises());
+    expect(screens()).toContainElement(screen.getByLabelText("GiftsAF in 45 seconds"));
     const p = within(promises());
     // The numbers are decoration (aria-hidden), so the names are the titles alone.
     expect(p.getAllByRole("heading", { level: 3 }).map((h) => h.textContent!.replace(/^\d/, ""))).toEqual([
@@ -72,7 +74,11 @@ describe("home page", () => {
     expect(promises()).toHaveTextContent(/most you'll pay/);
     expect(promises()).toHaveTextContent(/card stays with Stripe/);
     expect(promises()).toHaveTextContent(/No markup, no subscription/);
-    expect(promises()).toHaveTextContent(/ordered, shipped and delivered/);
+    // Every part of the fee is named, hosting included.
+    expect(promises()).toHaveTextContent("the ordering service, the AI, hosting and the card fee");
+    expect(promises()).toHaveTextContent(/ordered and when it's delivered/);
+    // There's no shipped email, so the page doesn't promise one.
+    expect(promises()).not.toHaveTextContent(/shipped/);
   });
 
   it("credits James Allen, then Aaron Allen, each linked to LinkedIn (ALL-209)", async () => {
@@ -83,12 +89,15 @@ describe("home page", () => {
       expect(james).toHaveAttribute("href", "https://www.linkedin.com/in/ja-james-allen/");
       expect(aaron).toHaveAttribute("href", "https://www.linkedin.com/in/aarontallen/");
       expect(james.compareDocumentPosition(aaron)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      // Same weight for both (owner, 2026-12-04).
+      expect(james).toHaveClass("font-bold");
+      expect(aaron).toHaveClass("font-bold");
     }
   });
 
-  it("the real screens come after the promises, then the list pitch (ALL-209)", async () => {
+  it("the real screens come right after the hero, then the list pitch (ALL-209)", async () => {
     await show();
-    expect(promises().nextElementSibling).toBe(screens());
+    expect(hero().nextElementSibling).toBe(screens());
     expect(within(screens()).getAllByRole("figure")).toHaveLength(6);
     expect(screens().nextElementSibling).toBe(listHero());
   });
@@ -166,6 +175,12 @@ describe("home page", () => {
       const card = screen.getByRole("heading", { name: title }).closest("article")!;
       expect(within(card).getByText(status)).toBeInTheDocument();
     }
+  });
+
+  it("How it works leads to the concierge tour (ALL-209)", async () => {
+    await show();
+    const how = document.getElementById("how-it-works")!;
+    expect(within(how).getByRole("link", { name: "Take the tour" })).toHaveAttribute("href", "/tour");
   });
 
   it("shows how it'll work: the concierge loop, in four steps (ALL-56)", async () => {

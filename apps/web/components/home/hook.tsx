@@ -59,7 +59,7 @@ const promises = [
     body: (
       <>
         You approve every purchase and see the most you&apos;ll pay first. <b>Your card stays with Stripe.</b> Built
-        security-first by <Builders className="text-foreground" />.
+        security-first by <Builders className="font-bold text-foreground" />.
       </>
     ),
   },
@@ -67,7 +67,7 @@ const promises = [
     title: "Real costs only",
     body: (
       <>
-        The store, shipping and tax, the ordering service, the card fee and the AI, passed through at cost.{" "}
+        The store, shipping and tax, the ordering service, the AI, hosting and the card fee, passed through at cost.{" "}
         <b>No markup, no subscription.</b>
       </>
     ),
@@ -76,7 +76,7 @@ const promises = [
     title: "Honest, always",
     body: (
       <>
-        You hear when it&apos;s ordered, shipped and delivered. <b>If something goes wrong, you hear right away</b>,
+        You hear when it&apos;s ordered and when it&apos;s delivered. <b>If something goes wrong, you hear right away</b>,
         with what happens next.
       </>
     ),
@@ -85,7 +85,8 @@ const promises = [
 
 export function Promises() {
   return (
-    <section aria-label="What we promise" className="mx-auto grid w-full max-w-5xl gap-3 px-4 pb-10 md:grid-cols-2 md:px-8 md:pb-14 lg:grid-cols-4">
+    // Two by two beside the launch video in "See it at work" (app-screens.tsx).
+    <section aria-label="What we promise" className="grid gap-3 text-left sm:grid-cols-2">
       {promises.map((p, i) => (
         <article key={p.title} className="rounded-2xl border bg-card p-4 text-card-foreground">
           <h3 className="mb-1.5 flex items-center gap-2 text-[17px] font-extrabold">

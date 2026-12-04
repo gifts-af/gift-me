@@ -1505,7 +1505,7 @@ The signed-out home page shows six real screens from the owner's account (`compo
 **To refresh them** after the app's look changes:
 
 1. `pnpm supabase login` as allensforever711, if you haven't (T25).
-2. `pnpm home:shots`. It signs in as the account in `apps/web/scripts/home-shots.json` the same way `pnpm live-check` does (keys in memory only, the session ended after), opens each page there, and overwrites the twelve pictures. It only opens pages; it never taps anything.
+2. `pnpm home:shots`. It signs in as the account in `apps/web/scripts/home-shots.json` the same way `pnpm live-check` does (keys in memory only, the session ended after), opens each page there, and overwrites the twelve pictures. It only opens pages. A screen may name one explainer's (i) button to open (`open`, a name starting "What's in the"); the script refuses any other button, so nothing is ever saved or bought. Signing in to the owner's own account is an exception to T60 (T113).
 3. **Look at every picture before committing.** The script cuts each person's full name to their first name, but nothing else. No street address, phone number, card digits or order number may show. Each screen's `why` in `home-shots.json` says why it's safe; if a page changed and that's no longer true, pick a different page or scroll position.
 4. Commit the pictures in a normal PR.
 

@@ -1,0 +1,54 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { cacheLife } from "next/cache";
+import { feeParts, type Database } from "@gifts-af/core";
+import { errorFields, logEvent } from "@/lib/log";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+// The home page's cost screen (s5 in scripts/home-shots.json) is a real payment: $9.99, no
+// shipping, $0.65 tax. Its caption gives today's fee on those goods, so the figures follow the
+// settings instead of the day the picture was taken.
+export const COST_SCREEN_GOODS_CENTS = 1064;
+
+export type FeeExample = { totalCents: number; orderingCents: number; aiCents: number; hostingCents: number; cardCents: number };
+
+const KEYS = ["fee_part_ai_cents", "fee_part_running_cents", "zinc_fee_cents", "card_fee_bps", "card_fee_fixed_cents"] as const;
+
+/** The GiftsAF fee on `goodsCents`, split like the (i) sheet, from the settings; null if one is missing. */
+export function feeExample(goodsCents: number, settings: Record<string, unknown>): FeeExample | null {
+  const n = Object.fromEntries(KEYS.map((k) => [k, Number(settings[k])]));
+  if (KEYS.some((k) => settings[k] === undefined || !Number.isInteger(n[k]))) return null;
+  const parts = feeParts(goodsCents, {
+    marginCents: n.fee_part_ai_cents + n.fee_part_running_cents,
+    zincFeeCents: n.zinc_fee_cents,
+    cardFeeBps: n.card_fee_bps,
+    cardFeeFixedCents: n.card_fee_fixed_cents,
+  });
+  return {
+    totalCents: parts.totalFeeCents,
+    orderingCents: parts.zincFeeCents,
+    aiCents: n.fee_part_ai_cents,
+    hostingCents: n.fee_part_running_cents,
+    cardCents: parts.cardFeeCents,
+  };
+}
+
+/** Read with the service role, because a signed-out visitor can't read settings. */
+export async function readFeeExample(db: SupabaseClient<Database>, goodsCents: number): Promise<FeeExample | null> {
+  const { data, error } = await db.schema("concierge").from("app_settings").select("key,value").in("key", [...KEYS]);
+  if (error) throw new Error(`Reading the fee settings failed: ${error.message}`);
+  return feeExample(goodsCents, Object.fromEntries((data ?? []).map((r) => [r.key, r.value])));
+}
+
+// Like conciergeOpenNow: cached for minutes, and a failed read is logged and returned as null,
+// so the caption leaves today's split out rather than guessing it.
+export async function feeExampleNow(goodsCents: number): Promise<FeeExample | null> {
+  "use cache";
+  cacheLife("minutes");
+  try {
+    return await readFeeExample(createAdminClient(), goodsCents);
+  } catch (error) {
+    logEvent("fee_example.unreadable", errorFields(error));
+    return null;
+  }
+}

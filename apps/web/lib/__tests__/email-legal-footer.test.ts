@@ -4,6 +4,16 @@ import { emailBody, renderEmail } from "@/lib/email-layout";
 describe("every email's footer", () => {
   const { html, text } = renderEmail({ heading: "Hi", paragraphs: ["Body"] });
 
+  it("an email to us (internal) leaves the footer off", () => {
+    const own = renderEmail({ heading: "Hi", paragraphs: ["Body"], internal: true });
+    for (const out of [own.html, own.text]) {
+      expect(out).not.toContain("support@giftsaf.com");
+      expect(out).not.toContain("/terms");
+    }
+    expect(own.html).toBe(emailBody(html));
+    expect(own.text).toBe(emailBody(text));
+  });
+
   it("names support@ for help, and links Terms and Privacy", () => {
     expect(html).toContain('href="mailto:support@giftsaf.com"');
     expect(html).toContain('href="https://giftsaf.com/terms"');

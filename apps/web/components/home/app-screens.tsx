@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import type { FeeExample } from "@/lib/fee-example";
 
 // Real screens from the owner's own account, the proof under the message
 // (planning decision 71). `pnpm home:shots` captures them again; see
@@ -10,9 +11,15 @@ import { useState } from "react";
 export const SCREENS = [
   { file: "s1-give", title: "It remembers your people", text: "Every birthday and holiday, and who keeps their own list.", tag: "It does the work" },
   { file: "s2-person", title: "Everything about one person", text: "Their list, their dates, and every gift: delivered, ordered, or still to choose.", tag: "It does the work" },
-  { file: "s3-know", title: "It learns what they like", text: "Hobbies, sizes, what they already have. It gets sharper every year.", tag: "It does the work" },
+  // Only sources it really has: guided questions, reactions, skipped ideas, captures (the extension, or an emailed note) and your own notes.
+  {
+    file: "s3-know",
+    title: "It fills this in for you",
+    text: "It learns from a quick question now and then, how each gift went over and the ideas you skip. Snap their page with the Chrome extension or email it a note. Add anything yourself if you like.",
+    tag: "It does the work",
+  },
   { file: "s4-list", title: "Their list, with photos", text: "Claim a gift so nobody doubles up, or buy it right here.", tag: "Free for everyone" },
-  { file: "s5-costs", title: "Every cost, line by line", text: "Price, shipping, tax and the GiftsAF fee. The fee is our real cost, nothing more.", tag: "Real costs only" },
+  { file: "s5-costs", title: "Every cost, line by line", text: "Price, shipping, tax and the GiftsAF fee, each on its own line.", tag: "Real costs only" },
   { file: "s6-progress", title: "Always know where it is", text: "Ideas ready, ordered, delivered. You hear at every step.", tag: "Honest, always" },
 ] as const;
 
@@ -20,7 +27,14 @@ export const SCREENS = [
 const WIDTH = 780;
 const HEIGHT = 1688;
 
-function Screen({ s }: { s: (typeof SCREENS)[number] }) {
+const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
+
+// Today's fee on the cost screen's own gift, worked out from the settings (lib/fee-example.ts).
+function feeLine(f: FeeExample): string {
+  return `Today the fee on this gift is ${dollars(f.totalCents)}: ${dollars(f.orderingCents)} ordering, ${dollars(f.aiCents)} AI suggestions, ${dollars(f.hostingCents)} hosting, ${dollars(f.cardCents)} card fee.`;
+}
+
+function Screen({ s, extra }: { s: (typeof SCREENS)[number]; extra?: string }) {
   // A picture that fails to load leaves a plain card with the caption's title, never a broken image.
   const [missing, setMissing] = useState(false);
   const pic = (theme: "light" | "dark", className: string) => (
@@ -51,7 +65,10 @@ function Screen({ s }: { s: (typeof SCREENS)[number] }) {
       </div>
       <figcaption className="mx-auto mt-3.5 max-w-[290px]">
         <b className="block text-[18px] font-extrabold">{s.title}</b>
-        <span className="text-[15px] text-muted-foreground">{s.text}</span>
+        <span className="text-[15px] text-muted-foreground">
+          {s.text}
+          {extra && ` ${extra}`}
+        </span>
         <br />
         <span className="mt-1.5 inline-block rounded-full bg-accent px-2 py-px text-[11px] font-extrabold text-accent-foreground">{s.tag}</span>
       </figcaption>
@@ -64,7 +81,7 @@ function Screen({ s }: { s: (typeof SCREENS)[number] }) {
 // taps play, so the home page costs no more for everyone else.
 function DemoVideo() {
   return (
-    <div className="mb-8 grid items-center gap-3 md:grid-cols-[360px_1fr] md:gap-7">
+    <div className="flex flex-col gap-3 text-center">
       <video
         controls
         muted
@@ -72,32 +89,37 @@ function DemoVideo() {
         preload="none"
         poster="/home/demo-poster.webp"
         aria-label="GiftsAF in 45 seconds"
-        className="aspect-[1080/1350] w-full rounded-[18px] border bg-black"
+        className="mx-auto aspect-[1080/1350] w-full max-w-[380px] rounded-[18px] border bg-black"
       >
         <source src="/home/demo.mp4" type="video/mp4" />
       </video>
       <div>
-        <b className="block text-[20px] font-extrabold">GiftsAF in 45 seconds</b>
+        <b className="block text-[18px] font-extrabold">GiftsAF in 45 seconds</b>
         <span className="text-[15px] text-muted-foreground">A short walk through the real app. Tap to play; it starts muted.</span>
       </div>
     </div>
   );
 }
 
-export function AppScreens() {
+// `promises` sit beside the video, so it never stands alone on one side (owner, layout 2).
+// `fee` is today's fee on the cost screen's gift; null leaves that line out.
+export function AppScreens({ fee = null, promises }: { fee?: FeeExample | null; promises?: ReactNode }) {
   return (
     <section aria-labelledby="app-screens-heading" className="border-y">
       <div className="mx-auto w-full max-w-5xl px-4 py-10 md:px-8 md:py-14">
-        <p className="mb-1.5 text-[12px] font-extrabold uppercase tracking-wider text-primary">The real app, not a drawing</p>
-        <h2 id="app-screens-heading" className="mb-2 text-[28px] font-black leading-[1.1] tracking-tight md:text-[40px]">
+        <p className="mb-1.5 text-center text-[12px] font-extrabold uppercase tracking-wider text-primary">The real app, not a drawing</p>
+        <h2 id="app-screens-heading" className="mb-2 text-center text-[28px] font-black leading-[1.1] tracking-tight md:text-[40px]">
           See it at work.
         </h2>
-        <p className="mb-6 text-[16px] text-muted-foreground">These are screens from our own account, the way they look today.</p>
-        <DemoVideo />
+        <p className="mb-6 text-center text-[16px] text-muted-foreground">These are screens from our own account, the way they look today.</p>
+        <div className="mb-10 grid gap-6 md:grid-cols-[380px_1fr] md:items-center md:gap-7">
+          <DemoVideo />
+          {promises}
+        </div>
         {/* One at a time on a phone, swiped sideways; three across from md. */}
         <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:gap-x-7 md:gap-y-9 md:overflow-visible md:px-0">
           {SCREENS.map((s) => (
-            <Screen key={s.file} s={s} />
+            <Screen key={s.file} s={s} extra={s.file === "s5-costs" && fee ? feeLine(fee) : undefined} />
           ))}
         </div>
       </div>

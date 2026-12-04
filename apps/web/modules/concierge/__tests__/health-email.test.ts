@@ -9,6 +9,12 @@ const build = (snap: ReturnType<typeof snapshot> | null, now = TUESDAY, v = vend
   buildHealthEmail(healthReport(snap, v, settings, now), BASE);
 
 describe("buildHealthEmail", () => {
+  it("goes to the owner, so it has no customer footer", () => {
+    const e = build(snapshot());
+    expect(e.html).not.toContain("/terms");
+    expect(e.text).not.toContain("support@giftsaf.com");
+  });
+
   it("AC-5 and AC-11 lead lines are the first row", () => {
     const base = snapshot();
     const missed = build({ ...base, tick: { lastOkFinishedAt: "2026-11-23T10:05:00Z", today: null } });

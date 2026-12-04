@@ -70,7 +70,7 @@ h2.part{font-size:19px;margin:40px 0 4px}
 .promise h3 .n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--accent-foreground);font-size:13px}
 .promise p{margin:0;font-size:15px;color:var(--muted-foreground)}
 .promise p b{color:var(--foreground);font-weight:600}
-.promise a,footer.f .made a{color:var(--foreground);text-decoration:underline;text-underline-offset:3px}
+.promise a,footer.f .made a{color:var(--foreground);font-weight:700;text-decoration:underline;text-underline-offset:3px}
 
 .proof{border-top:1px solid var(--border);padding:40px 0 48px}
 .mobile .proof{padding:28px 0 32px}
@@ -153,6 +153,20 @@ footer.f .links{display:flex;gap:18px;align-items:start}
 .demo .cap span{color:var(--muted-foreground);font-size:15px}
 .variant{border:2px dashed #a1a1aa;border-radius:16px;padding:18px;margin-top:18px}
 .variant .q{background:#fef9c3;color:#18181b;border-radius:10px;padding:10px 14px;font-size:15px;margin:0 0 14px}
+/* Balance: the proof section reads centred on a computer. */
+.proof .kicker,.proof h2,.proof .note{text-align:center}
+.split{align-items:center}
+[data-layout="stage"] .demo{grid-template-columns:1fr;justify-items:center;text-align:center;gap:14px;margin-bottom:40px}
+[data-layout="stage"] .demo video{max-width:400px}
+[data-layout="stage"] .demo .cap{max-width:520px}
+[data-layout="beside"] .demo{grid-template-columns:380px 1fr;gap:28px;align-items:center;margin-bottom:40px}
+[data-layout="beside"] .demo .promises{grid-template-columns:1fr 1fr;padding:0;margin:0}
+.mobile [data-layout] .demo, .mobile[data-layout] .demo{grid-template-columns:1fr}
+.mobile .demo .promises{grid-template-columns:1fr !important}
+.desk [data-layout="beside"] .demo{row-gap:12px}
+.desk [data-layout="beside"] .demo video{grid-column:1;grid-row:1}
+.desk [data-layout="beside"] .demo .cap{grid-column:1;grid-row:2;text-align:center}
+.desk [data-layout="beside"] .demo .promises{grid-column:2;grid-row:1/3}
 </style>
 </head>
 <body>
@@ -167,20 +181,32 @@ footer.f .links{display:flex;gap:18px;align-items:start}
 
 <div class="wrap">
 <h1 class="doc">ALL-209 final: the new home page, for approval</h1>
-<p class="lede">The whole signed-out home page with first screen C, as it will ship. The agent message leads with one button (Get started free; Take the tour is gone to save space), Jenn's real shared list sits beside it, the four promises follow in full, then "See it at work": the 45-second launch video (poster first, plays muted on a tap, loads nothing until then) and six real screens from the owner's account. Shown on a computer and a phone, light and dark. The dashed red line marks the fold only.</p>
+<p class="lede">The whole signed-out home page with first screen C, as it will ship. The agent message leads with one button (Get started free; Take the tour is gone to save space), Jenn's real shared list sits beside it, the four promises appear in full, then "See it at work": the 45-second launch video beside the four promises (poster first, plays muted on a tap, loads nothing until then) and six real screens from the owner's account. Shown on a computer and a phone, light and dark. The dashed red line marks the fold only.</p>
 
-<h2 class="part">Computer (1240 px wide)</h2>
+<div class="ask"><h2>For the owner: approve the copy below</h2><ol>
+<li><b>Settled (owner, 2026-12-04):</b> layout 2, the video beside the four full promise cards; both builders' names bold; Jenn's real screens stay; the email footer goes on customer emails only.</li>
+<li><b>Open: "What we know" (screen 3).</b> New title and caption: <i>"It fills this in for you. It learns from a quick question now and then, how each gift went over and the ideas you skip. Snap their page with the Chrome extension or email it a note. Add anything yourself if you like."</i> And which picture: <b>A</b>, the What we know summary (as now), or <b>B</b>, the Interests page showing where each fact came from ("You answered", "From a capture", "AI suggestion from Instagram"). See "Screen 3: two pictures" below.</li>
+<li><b>Open: the fee (screen 5).</b> The screen is a real Dec 3 payment's cost lines, as before. The caption adds <b>today's</b> fee split for the same gift, worked out live from today's settings by the app's own fee code, so it never goes stale: <i>"Price, shipping, tax and the GiftsAF fee, each on its own line. Today the fee on this gift is $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee."</i></li>
+<li><b>Changed for accuracy:</b> "Real costs only" now names hosting too (the fee pays for it), and "Honest, always" no longer promises a shipped email (there isn't one).</li>
+</ol></div>
+<h2 class="part">The page: computer and phone, light and dark</h2>
+<p class="part-note">The promise cards sit two by two beside the video. On a phone: heading, video, then the four promises, then the screens.</p>
 <div class="views4">
-  <div><p class="vlabel">Light</p><div class="desk fold"><div class="chrome"><i></i><i></i><i></i><span>giftsaf.com</span></div><div class="page" data-page></div></div></div>
-  <div><p class="vlabel">Dark</p><div class="desk fold"><div class="chrome"><i></i><i></i><i></i><span>giftsaf.com</span></div><div class="page dk" data-page></div></div></div>
+  <div><p class="vlabel">Computer, light</p><div class="desk fold"><div class="chrome"><i></i><i></i><i></i><span>giftsaf.com</span></div><div class="page" data-page data-layout="beside"></div></div></div>
+  <div><p class="vlabel">Computer, dark</p><div class="desk fold"><div class="chrome"><i></i><i></i><i></i><span>giftsaf.com</span></div><div class="page dk" data-page data-layout="beside"></div></div></div>
+</div>
+<div class="views" style="margin-top:22px">
+  <div><p class="vlabel">Phone, light</p><div class="mobile fold"><div class="page" data-page data-layout="beside"></div></div></div>
+  <div><p class="vlabel">Phone, dark</p><div class="mobile fold"><div class="page dk" data-page data-layout="beside"></div></div></div>
 </div>
 
-<h2 class="part">Phone (390 px)</h2>
-<p class="part-note">The list card comes right after the buttons. Screens swipe sideways, one at a time.</p>
+<h2 class="part">Screen 3: two pictures (pick one)</h2>
+<p class="part-note">Same new caption either way. Light shown; each has a dark twin.</p>
 <div class="views">
-  <div><p class="vlabel">Light</p><div class="mobile fold"><div class="page" data-page></div></div></div>
-  <div><p class="vlabel">Dark</p><div class="mobile fold"><div class="page dk" data-page></div></div></div>
+  <div><p class="vlabel">A. What we know summary (as now)</p><div class="mobile" style="width:300px"><img style="width:100%;display:block" src="../../apps/web/public/home/screens/s3-know-light.webp" alt="What we know summary"></div></div>
+  <div><p class="vlabel">B. Interests, with where each fact came from</p><div class="mobile" style="width:300px"><img style="width:100%;display:block" src="file:///C:/Users/aaron/AppData/Local/Temp/claude/768057e0e3f4d576/6e36e629-f0c1-4ab1-bdaf-96e9d9ee3e9e/scratchpad/home-shots/s3-interests-light.webp" alt="Interests with sources"></div></div>
 </div>
+<p class="part-note" style="margin-top:8px">B's last row reads "civic activism, protest-sign humor", a real fact about Jenn. Fine to show?</p>
 
 <h2 class="part">Terms and Privacy, where someone commits</h2>
 <p class="part-note">One quiet line in each place. Sketches of the real wording.</p>
@@ -221,8 +247,8 @@ footer.f .links{display:flex;gap:18px;align-items:start}
     <section class="in promises" aria-label="Our promises">
       <div class="promise"><h3><span class="n">1</span>It does the work</h3><p>Remembers the dates, learns what they like, finds the gift. <b>You just say yes.</b></p></div>
       <div class="promise"><h3><span class="n">2</span>Safe by design</h3><p>You approve every purchase and see the most you'll pay first. <b>Your card stays with Stripe.</b> Built security-first by <a href="https://www.linkedin.com/in/ja-james-allen/" target="_blank" rel="noopener" title="James on LinkedIn">James Allen</a> &amp; <a href="https://www.linkedin.com/in/aarontallen/" target="_blank" rel="noopener" title="Aaron on LinkedIn">Aaron Allen</a>.</p></div>
-      <div class="promise"><h3><span class="n">3</span>Real costs only</h3><p>The store, shipping and tax, the ordering service, the card fee and the AI, passed through at cost. <b>No markup, no subscription.</b></p></div>
-      <div class="promise"><h3><span class="n">4</span>Honest, always</h3><p>You hear when it's ordered, shipped and delivered. <b>If something goes wrong, you hear right away</b>, with what happens next.</p></div>
+      <div class="promise"><h3><span class="n">3</span>Real costs only</h3><p>The store, shipping and tax, the ordering service, the AI, hosting and the card fee, passed through at cost. <b>No markup, no subscription.</b></p></div>
+      <div class="promise"><h3><span class="n">4</span>Honest, always</h3><p>You hear when it's ordered and when it's delivered. <b>If something goes wrong, you hear right away</b>, with what happens next.</p></div>
     </section>
     <section class="proof"><div class="in">
       <p class="kicker">The real app, not a drawing</p>
@@ -244,9 +270,9 @@ const D = "../../apps/web/public/home/screens/";
 const shots = [
   ["s1-give", "It remembers your people", "Every birthday and holiday, and who keeps their own list.", "It does the work"],
   ["s2-person", "Everything about one person", "Their list, their dates, and every gift: delivered, ordered, or still to choose.", "It does the work"],
-  ["s3-know", "It learns what they like", "Hobbies, sizes, what they already have. It gets sharper every year.", "It does the work"],
+  ["s3-know", "It fills this in for you", "It learns from a quick question now and then, how each gift went over and the ideas you skip. Snap their page with the Chrome extension or email it a note. Add anything yourself if you like.", "It does the work"],
   ["s4-list", "Their list, with photos", "Claim a gift so nobody doubles up, or buy it right here.", "Free for everyone"],
-  ["s5-costs", "Every cost, line by line", "Price, shipping, tax and the GiftsAF fee. The fee is our real cost, nothing more.", "Real costs only"],
+  ["s5-costs", "Every cost, line by line", "Price, shipping, tax and the GiftsAF fee, each on its own line. Today the fee on this gift is $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.", "Real costs only"],
   ["s6-progress", "Always know where it is", "Ideas ready, ordered, delivered. You hear at every step.", "Honest, always"],
 ];
 document.querySelectorAll("[data-page]").forEach(page => {
@@ -257,6 +283,10 @@ document.querySelectorAll("[data-page]").forEach(page => {
     demo.innerHTML = `<video controls muted playsinline preload="none" poster="../../apps/web/public/home/demo-poster.webp" aria-label="GiftsAF in 45 seconds"><source src="../../apps/web/public/home/demo.mp4" type="video/mp4"></video>
       <div class="cap"><b>GiftsAF in 45 seconds</b><span>A short walk through the real app. Tap to play; it starts muted.</span></div>`;
     ul.before(demo);
+    if (page.dataset.layout === "beside") {
+      const cap = demo.querySelector(".cap"); const pr = page.querySelector("section.promises");
+      pr.classList.remove("in"); demo.appendChild(pr);
+    }
   }
   for (const [f, title, text, tag] of shots) {
     const li = document.createElement("li"); li.className = "shot";

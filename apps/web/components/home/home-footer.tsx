@@ -9,7 +9,7 @@ export function HomeFooter() {
     <footer className="border-t">
       <div className="mx-auto flex w-full max-w-5xl flex-wrap items-start justify-between gap-x-7 gap-y-1 px-4 py-3 text-[13px] text-muted-foreground md:px-8">
         <p className="py-3">
-          GiftsAF · made by <Builders className="font-semibold text-foreground" />
+          GiftsAF · made by <Builders className="font-bold text-foreground" />
         </p>
         <div className="flex flex-col">
           <span>

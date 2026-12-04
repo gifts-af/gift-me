@@ -110,6 +110,12 @@ try {
           for (const [full, first] of pairs) node.nodeValue = node.nodeValue.split(full).join(first);
         }
       }, names);
+      if (screen.open) {
+        // Only an explainer's (i) button may be tapped: it opens a sheet and changes nothing.
+        if (!/^What.s in the /.test(screen.open)) throw new Error(`home:shots: won't tap "${screen.open}"; only an explainer's (i) button`);
+        await page.getByRole("button", { name: screen.open, exact: true }).click();
+        await page.waitForTimeout(SETTLE_MS);
+      }
       const png = await page.screenshot();
       const file = path.join(OUT, `${screen.file}-${colorScheme}.webp`);
       await sharp(png).webp({ quality: 82 }).toFile(file);
