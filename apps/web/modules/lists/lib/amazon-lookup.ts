@@ -67,9 +67,12 @@ export async function lookUpAmazonProduct(
 
     // Zinc is called (and billed) only once the allowance is granted.
     const takeQuota = async () => {
-      granted = await deps.takeQuota();
-      if (granted) cents = settings.lookupCents;
-      return granted;
+      const ok = await deps.takeQuota();
+      if (ok) {
+        granted = true;
+        cents = settings.lookupCents;
+      }
+      return ok;
     };
     try {
       const r = await deps.details(input.asin, takeQuota, AbortSignal.timeout(settings.timeoutMs));
@@ -82,14 +85,6 @@ export async function lookUpAmazonProduct(
     }
   })();
 
-  if (granted) {
-    try {
-      await deps.recordCost(cents);
-    } catch {
-      // The concierge's recorder logs its own failures; the person still gets the product.
-    }
-  }
-
   // Ids only (E6): no ASIN, no product name.
   deps.log("list.amazon_lookup", {
     user_id: input.userId,
@@ -98,5 +93,13 @@ export async function lookUpAmazonProduct(
     ms: deps.now() - started,
     ...extra,
   });
+
+  if (granted) {
+    try {
+      await deps.recordCost(cents);
+    } catch {
+      // The concierge's recorder logs its own failures; the person still gets the product.
+    }
+  }
   return result;
 }

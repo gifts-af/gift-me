@@ -13,6 +13,9 @@ vi.mock("server-only", () => ({}));
 let current: SupabaseClient | null = null;
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => current }));
 let service: SupabaseClient | null = null;
+// The cost is written in after(); here it runs at once and is awaited before rows are read.
+const afterWork: Promise<unknown>[] = [];
+vi.mock("next/server", () => ({ after: (fn: () => Promise<unknown>) => void afterWork.push(fn()) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => service }));
 
 const { lookUpAmazon } = await import("../actions/amazon-lookup");
@@ -99,6 +102,7 @@ describe.skipIf(!dbUp)("Amazon paste lookups on local Supabase", () => {
     current = await signedInClient();
     const since = new Date().toISOString();
     const pasteCosts = async () => {
+      await Promise.all(afterWork.splice(0));
       const { data, error } = await admin!
         .schema("concierge")
         .from("cost_events")

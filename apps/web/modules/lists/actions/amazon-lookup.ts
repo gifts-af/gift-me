@@ -1,5 +1,6 @@
 "use server";
 
+import { after } from "next/server";
 import { appSettingInt } from "@/lib/app-settings";
 import { logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -45,7 +46,8 @@ export async function lookUpAmazon(asin: unknown): Promise<AmazonLookupResult> {
         return data === true;
       },
       details: http && key ? (id, takeQuota, signal) => amazonPasteDetails(http, key, id, takeQuota, signal) : null,
-      recordCost: (cents) => recordCost({ userId, kind: "lookup_paste", cents, estimated: true }),
+      // Written after the response, so the person never waits on bookkeeping (T90 (5)).
+      recordCost: async (cents) => after(() => recordCost({ userId, kind: "lookup_paste", cents, estimated: true })),
       log: logEvent,
       now: Date.now,
     },
