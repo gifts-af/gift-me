@@ -41,7 +41,8 @@ test("the hero's list card sits beside the message, or under it on a phone", { t
   } else {
     expect(card.y).toBeGreaterThan(start.y + start.height - 1);
   }
-  await expect(page.getByRole("complementary", { name: "Gift lists" }).getByRole("img").first()).toBeVisible();
+  // The picture for the theme on show (the other one is hidden).
+  await expect(page.getByRole("complementary", { name: "Gift lists" }).locator("img:visible")).toHaveCount(1);
 });
 
 // Following a dark or light phone is theme.spec.ts's job (ALL-118).

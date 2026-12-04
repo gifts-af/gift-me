@@ -17,7 +17,8 @@ export function ListCard() {
       alt="A real shared gift list, with photos"
       width={780}
       height={1688}
-      loading="eager"
+      // Lazy: a hidden theme's picture is never downloaded, and the one on show still loads at once.
+      loading="lazy"
       sizes="(min-width: 768px) 320px, 90vw"
       // The capture starts with the app bar; skip to the list itself.
       className={`-mt-[68%] h-auto w-full md:-mt-[40%] ${className}`}

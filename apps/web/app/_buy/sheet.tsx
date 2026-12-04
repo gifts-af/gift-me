@@ -18,6 +18,7 @@ import { outcomeWords } from "@/app/rounds/outcome";
 import { personAddressHref } from "@/app/rounds/ship-to";
 import type { ListBuyView } from "@/modules/concierge";
 import type { BuyDone, BuyEntry, BuyOpened, BuyRefused, BuyTarget } from "./actions";
+import { LegalLine } from "@/components/legal-line";
 
 // The Buy sheet: Buy on the page it wraps, and the Buy page in place over it (T104, T111; mock-ups
 // design/mockups/ALL-196-buy-from-list.html, owner-approved 2026-11-29). Every page that buys a
@@ -426,6 +427,7 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
           <Button type="button" className="w-full" disabled={pending} aria-busy={pending} onClick={buy}>
             {label}
           </Button>
+          <LegalLine action="buying" />
         </>
       )}
     </>

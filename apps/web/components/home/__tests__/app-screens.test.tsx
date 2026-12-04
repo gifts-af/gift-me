@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { AppScreens, SCREENS } from "../app-screens";
 
 describe("the real app screens", () => {
@@ -61,6 +63,19 @@ describe("the real app screens", () => {
     expect(screen.getAllByRole("figure")[2]).toHaveTextContent(
       "It learns from a quick question now and then, how each gift went over and the ideas you skip. Snap their page with the Chrome extension or email it a note. Add anything yourself if you like.",
     );
+  });
+
+  it("every screen has its light and dark picture, and matches the capture list", () => {
+    const shots = JSON.parse(readFileSync(path.join(process.cwd(), "scripts/home-shots.json"), "utf8")) as { screens: { file: string }[] };
+    expect(shots.screens.map((s) => s.file)).toEqual(SCREENS.map((s) => s.file));
+    for (const s of SCREENS) {
+      for (const t of ["light", "dark"]) expect(existsSync(path.join(process.cwd(), `public/home/screens/${s.file}-${t}.webp`))).toBe(true);
+    }
+  });
+
+  it("the sideways-scrolling row can be reached by keyboard", () => {
+    render(<AppScreens />);
+    expect(screen.getByRole("group", { name: "App screens" })).toHaveAttribute("tabindex", "0");
   });
 
   it("loads the pictures lazily", () => {

@@ -75,6 +75,8 @@ describe("ConfirmScreen", () => {
     expect(screen.getByText(/Your Zinc balance: \$120\.40/)).toBeInTheDocument();
     expect(screen.getByText("Mom · Portland, OR")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Buy now · about $54.20" })).toBeInTheDocument();
+    expect(screen.getByText(/By buying you agree to our/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
   });
 
   it("a list gift priced from the list says so (AC-27)", () => {

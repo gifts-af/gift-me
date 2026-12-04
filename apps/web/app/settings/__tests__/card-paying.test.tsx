@@ -48,6 +48,7 @@ describe("CardPaying", () => {
     await removeAndConfirm();
     expect(await screen.findByText("No card saved. Add one to buy gifts. Saving a card doesn't buy anything.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a card" })).toBeInTheDocument();
+    expect(screen.getByText(/By adding a card you agree to our/)).toBeInTheDocument();
   });
 
   it("ALL-193 AC-5: no card and no phone: Add a card asks for no phone (the Buy page does)", async () => {

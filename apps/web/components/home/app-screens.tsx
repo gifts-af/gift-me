@@ -117,7 +117,12 @@ export function AppScreens({ fee = null, promises }: { fee?: FeeExample | null; 
           {promises}
         </div>
         {/* One at a time on a phone, swiped sideways; three across from md. */}
-        <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:gap-x-7 md:gap-y-9 md:overflow-visible md:px-0">
+        <div
+          role="group"
+          aria-label="App screens"
+          // Focusable, so a keyboard can scroll the row sideways on a phone.
+          tabIndex={0}
+          className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:gap-x-7 md:gap-y-9 md:overflow-visible md:px-0">
           {SCREENS.map((s) => (
             <Screen key={s.file} s={s} extra={s.file === "s5-costs" && fee ? feeLine(fee) : undefined} />
           ))}
