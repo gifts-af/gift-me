@@ -1,7 +1,7 @@
 -- Fact categories and settings for capture extraction (ALL-25).
 begin;
 \ir _helpers.psql
-select plan(10);
+select plan(11);
 
 select tests.create_user('a@example.com') as a \gset
 select tests.create_user('b@example.com') as b \gset
@@ -20,6 +20,9 @@ select lives_ok(
 select lives_ok(
   format('insert into concierge.profile_facts (person_id, category, value, source) values (%L, %L, %L, %L)', :'dad', 'constraint', 'prefers large-grip items', 'capture'),
   'a constraint fact can be saved');
+select lives_ok(
+  format('insert into concierge.profile_facts (person_id, category, value, source) values (%L, %L, %L, %L)', :'dad', 'life', 'spouse, 3 kids, yellow Lab', 'capture'),
+  'a life fact can be saved (ALL-205)');
 select throws_ok(
   format('insert into concierge.profile_facts (person_id, category, value, source) values (%L, %L, %L, %L)', :'dad', 'mood', 'x', 'capture'),
   '23514', null, 'an unknown category is refused');
@@ -35,7 +38,7 @@ select tests.act_as(:'b');
 select is((select count(*)::int from concierge.profile_facts), 0, 'B cannot see A''s facts');
 update concierge.profile_facts set active = false;
 select tests.act_as(:'a');
-select is((select count(*)::int from concierge.profile_facts where active), 3, 'B cannot remove A''s facts');
+select is((select count(*)::int from concierge.profile_facts where active), 4, 'B cannot remove A''s facts');
 
 select * from finish();
 rollback;
