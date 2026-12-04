@@ -115,6 +115,7 @@
   .fields .full { grid-column: 1 / -1; }
   .f { display: flex; flex-direction: column; gap: 3px; font-size: 13px; font-weight: 600; }
   .in { min-height: 40px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 16px; font-weight: 400; background: var(--background); }
+  .in.sel { display: flex; align-items: center; justify-content: space-between; }
   .save-line { font-size: 13px; color: var(--accent-foreground); background: var(--accent); border-radius: 8px; padding: 6px 10px; }
   .back { color: var(--primary); font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; padding: 4px 0; }
   .for { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -189,7 +190,7 @@
           <label class="f full">Street address<span class="in">412 SE Alder St</span></label>
           <label class="f full">Apt, suite (optional)<span class="in muted">&nbsp;</span></label>
           <label class="f">City<span class="in">Portland</span></label>
-          <label class="f">State<span class="in">OR</span></label>
+          <label class="f">State<span class="in sel"><span>OR · Oregon</span><span class="chev">▾</span></span></label>
           <label class="f">ZIP code<span class="in num">97214</span></label>
         </div>
       </div>
@@ -220,7 +221,7 @@
           <label class="f full">Street address<span class="in">88 Pine Ave</span></label>
           <label class="f full">Apt, suite (optional)<span class="in">Apt 3B</span></label>
           <label class="f">City<span class="in">Denver</span></label>
-          <label class="f">State<span class="in">CO</span></label>
+          <label class="f">State<span class="in sel"><span>Choose…</span><span class="chev">▾</span></span></label>
           <label class="f">ZIP code<span class="in num">80203</span></label>
         </div>
       </div>
