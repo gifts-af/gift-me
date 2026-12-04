@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
-// "How it'll work": a numbered circle, then a title over one line, so a step
+// "How it works": a numbered circle, then a title over one line, so a step
 // never wraps mid-sentence (owner, ALL-46). The steps are the concierge loop
 // (ALL-56): it learns your people, then tells you when. The concierge tour starts here.
 const steps = [
   { title: "Tell us who you buy for", text: "Import from Google or add them by hand." },
   { title: "It learns them", text: "From your notes, their list, and how they liked past gifts." },
   { title: "It tells you when", text: "Ideas that fit, early enough to arrive on time." },
-  { title: "You tap yes", text: "We buy it and ship it." },
+  { title: "You tap yes", text: "It's ordered and delivered." },
 ];
 
 export function Steps() {
@@ -16,7 +16,7 @@ export function Steps() {
     <section id="how-it-works" aria-labelledby="how-heading" className="scroll-mt-4 border-t">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-10 md:px-8">
         <h2 id="how-heading" className="text-[12px] font-extrabold uppercase tracking-wider text-primary">
-          How it&apos;ll work
+          How it works
         </h2>
         <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {steps.map((step, i) => (

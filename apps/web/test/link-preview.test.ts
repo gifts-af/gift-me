@@ -29,7 +29,7 @@ describe("share tags", () => {
       type: "website",
       siteName: "GiftsAF",
       title: "GiftsAF · Gifting, handled AF.",
-      description: "We remember the dates, find the gift, and ship it. You just tap yes.",
+      description: "We remember the dates and find the gift. You tap yes; it's ordered and delivered.",
     });
   });
 

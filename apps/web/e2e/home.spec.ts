@@ -12,21 +12,8 @@ test("a signed-out visitor sees the home page at / on a phone", { tag: "@layout"
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-// ALL-209: the message hero leads, with a real list beside it; the list pitch follows the real screens.
+// ALL-209: the message hero leads, with a real list beside it.
 const messageHero = (page: Page) => page.locator("section", { has: page.getByRole("heading", { level: 1 }) });
-const listHero = (page: Page) => page.locator("section", { has: page.getByRole("heading", { level: 2, name: "Your wish list, one text away." }) });
-
-// Computer-width layout runs on desktop Chrome only, and phone-width layout on
-// the phones, each at its own project's screen size (ALL-118).
-test("on a computer the list hook sits beside its sample card", { tag: "@layout" }, async ({ page, isMobile }) => {
-  test.skip(isMobile, "a computer layout");
-  await page.goto("/");
-  const text = await page.getByTestId("list-hook-text").boundingBox();
-  const preview = await page.getByTestId("list-preview").boundingBox();
-  expect(text && preview).toBeTruthy();
-  expect(preview!.x).toBeGreaterThan(text!.x + text!.width - 1);
-  expect(preview!.y).toBeLessThan(text!.y + text!.height);
-});
 
 // A computer shows the list card beside the message; a phone puts it right under the button.
 test("the hero's list card sits beside the message, or under it on a phone", { tag: "@layout" }, async ({ page }) => {
@@ -88,10 +75,8 @@ test("take the tour, then sign in", async ({ page }) => {
   await expect(page.getByRole("region", { name: "My list" })).toBeVisible();
 });
 
-test("take the list tour from the home page", async ({ page }) => {
-  await page.goto("/");
-  await listHero(page).getByRole("link", { name: "Take the tour" }).click();
-  await expect(page).toHaveURL(/\/tour\/list$/);
+test("the list tour ends at sign-up", async ({ page }) => {
+  await page.goto("/tour/list");
   for (let i = 0; i < 4; i++) {
     await page.getByRole("button", { name: "Next", exact: true }).click();
   }
@@ -109,7 +94,7 @@ test("signed out, the list half leads to sign-up, and nothing says invite only (
   }
   await page.goto("/");
   await expect(page.getByRole("banner").getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute("href", "/auth/login");
-  await listHero(page).getByRole("link", { name: "Start your list, free" }).click();
+  await page.getByRole("complementary", { name: "Gift lists" }).getByRole("link", { name: "Start your free list" }).click();
   await expect(page).toHaveURL(/\/auth\/sign-up$/);
 });
 
