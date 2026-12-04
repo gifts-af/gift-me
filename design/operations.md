@@ -992,14 +992,14 @@ Since T76 a busy morning is handled by many function calls instead of one. With 
 | Setting | Production | What it does |
 |---|---|---|
 | `list_buy_enabled` | 1 | The main switch. 0 hides every Buy on lists, the round screen and Gift ideas, **and the direct buy too**, and refuses Buy now with nothing written. Gifts already bought carry on |
-| `direct_buy_enabled` | **0** | The direct buy's own switch. 0 hides Buy on AI ideas and saved gifts and refuses Buy now (`off`). Needs `list_buy_enabled` 1 as well. Stays 0 until the owner's own live direct buy passes |
+| `direct_buy_enabled` | 1 | The direct buy's own switch. 0 hides Buy on AI ideas and saved gifts and refuses Buy now (`off`). Needs `list_buy_enabled` 1 as well. Switched on 2026-12-04 after the owner saw the Buy page working on production; the first real direct buy is a check on ALL-174 |
 | `list_buy_checks_per_day` | 20 | Price checks (Zinc lookups, 1¢ each) one buyer can make in 24 hours, Buy's and Buy now's together, list and direct buys together |
 | `list_buy_checks_per_day_total` | 200 | The same, for everyone together |
 | `list_buy_check_minutes` | 30 | How long a price check stays usable for Buy now |
 
 The buyer must also pass the paid-features gate: a saved card, `funding_mode` `connect`, `connect_enabled` and `zinc_ordering_enabled` both 1.
 
-**Turning the direct buy on** (owner only): `update concierge.app_settings set value = '1' where key = 'direct_buy_enabled';` on production, then buy one real AI idea or saved gift from the owner's account and watch it through to "ordered". **Off again:** set it back to `'0'`. Buy disappears on the next page load; any Buy page left open is refused at Buy now. Orders already placed carry on.
+**Turning the direct buy on** (owner only): `update concierge.app_settings set value = '1' where key = 'direct_buy_enabled';` on production (done 2026-12-04). Watch the first real buy of an AI idea or saved gift through to "ordered" (ALL-174). **Off again:** set it back to `'0'`. Buy disappears on the next page load; any Buy page left open is refused at Buy now. Orders already placed carry on.
 
 **How we see it working** (Vercel logs, ids only, E6). Every event carries `user_id`, `person_id`, the gift's ids (`list_item_id`, or `source` `idea`/`saved` and `source_id`) and, from a page, `entry` (`share`, `box`, `round`, `ideas` or `saved`):
 
