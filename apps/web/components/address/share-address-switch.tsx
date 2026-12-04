@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import type { AccountAddressResult, Sharing } from "@/lib/account-address";
 
 const EMPTY: AddressValues = { firstName: "", lastName: "", line1: "", line2: "", city: "", state: "", zip: "" };
-const SHIPPING_NOTE = "If someone orders you a gift through GiftsAF, the service that ships it may show them your full address.";
+const SHIPPING_NOTE = "If someone orders you a gift, your full address is used only to ship it.";
 const TRY_AGAIN = "That didn't save. Try again.";
 
 /**
