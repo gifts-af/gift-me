@@ -21,6 +21,7 @@
 import {
   arriveBy,
   chargeCents,
+  isShippableAddress,
   committedSpendCents,
   compareDates,
   listBuyOccasions,
@@ -46,9 +47,11 @@ import { listBuyCapsForPayer, type Payer } from "./payer";
 import { asCommitted, placeRound } from "./place";
 import type { QuoteDeps } from "./replace";
 import {
+  buyerAddress,
   concierge,
   fail,
   liveOrders,
+  recipientAddress,
   scheduleSettings,
   setting,
   withLease,
@@ -116,8 +119,11 @@ export type ListBuyView = {
   /** The default occasion's budget line, as in `occasions`. */
   budget: ListBuyOccasionView["budget"];
   overBudgetCents: number | null;
-  /** Where it can ship: city and state only (T61). */
-  shipTo: { recipient: { city: string; state: string } | null; buyer: { city: string; state: string } | null };
+  /**
+   * Where it can ship: city and state only (T61); null where there's none yet, which the page asks
+   * for. `shared`: a list owner's address, which decides for the person, so it's never asked for.
+   */
+  shipTo: { recipient: { city: string; state: string; shared: boolean } | null; buyer: { city: string; state: string } | null };
   /** No phone saved yet: the Buy page asks for one, and Buy now saves it first (stores need one). */
   needsPhone: boolean;
 };
@@ -279,6 +285,8 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
   if (!ctx.occasions.some((o) => o.id === input.occasionId)) return refuse({ ok: false, error: "not_yours" });
   const before = await beforeLookup(deps, ctx, input.occasionId);
   if (before) return refuse(before);
+  // A typed address saved over one that appeared since Buy would replace it; the page reloads.
+  if (await addressAppeared(deps, input.userId, input.personId, input.shipTo)) return refuse({ ok: false, error: "address_changed" });
   const dest = await destinationFor(deps, input.userId, input.personId, input.shipTo);
   if (!dest) return refuse({ ok: false, error: "no_address" });
 
@@ -389,7 +397,8 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
       try {
         await saveDestination(deps, input.userId, input.personId, dest, roundIds);
       } catch (e) {
-        // Bookkeeping: the gift is placed whatever happens to the person's saved address.
+        // Never undoes the purchase. A person's address that didn't save leaves them without one,
+        // so placing holds the gift for an address and the buyer is told.
         logEvent("list_buy.address_save_failed", { ...roundIds, ...errorFields(e) });
       }
       // Placed as the round screen places a gift, under the lease the transaction took.
@@ -593,10 +602,7 @@ async function readContext(deps: ListBuyDeps, input: Input): Promise<Context | L
   const { source, item, saved } = gift;
 
   const c = concierge(deps);
-  const place = async (shipTo: ShipTo) => {
-    const d = await destinationFor(deps, input.userId, input.personId, shipTo);
-    return d ? { city: d.address.city, state: d.address.state } : null;
-  };
+  const place = (shipTo: ShipTo) => destinationFor(deps, input.userId, input.personId, shipTo);
   const [occasions, rounds, schedule, recipient, buyer] = await Promise.all([
     c.from("occasions").select("id, kind, month, day").eq("person_id", input.personId).eq("user_id", input.userId).eq("enabled", true).is("deleted_at", null),
     c
@@ -621,9 +627,12 @@ async function readContext(deps: ListBuyDeps, input: Input): Promise<Context | L
       }),
     ),
   );
-  // Where it can ship (AC-17): the person's address (a list owner's shared one, or the buyer's entry), or the buyer's own.
-  const shipTo = { recipient, buyer };
-  if (!shipTo.recipient && !shipTo.buyer) return { ok: false, error: "no_address" };
+  // Where it can ship: the person's address (a list owner's shared one, or the buyer's entry), or
+  // the buyer's own. Neither is fine: the page asks for one, and Buy now refuses without it.
+  const shipTo: ListBuyView["shipTo"] = {
+    recipient: recipient && { city: recipient.address.city, state: recipient.address.state, shared: recipient.address_source === "shared" },
+    buyer: buyer && { city: buyer.address.city, state: buyer.address.state },
+  };
 
   const orders = new Map<string, OrderRow[]>();
   await Promise.all((rounds.data as RoundRead[]).map(async (r) => orders.set(r.id, await liveOrders(deps, r.id))));
@@ -641,6 +650,24 @@ async function readContext(deps: ListBuyDeps, input: Input): Promise<Context | L
     shipTo,
     now: deps.now,
   };
+}
+
+/**
+ * An address typed on the page for someone who had none, while they've gained one since: the
+ * person's own shippable one (another tab), a list owner's shared one, or a shippable Settings
+ * address. Saving the typed one would replace it, and a shared one would ship elsewhere, so Buy
+ * now is refused as a change rather than ordered or asked again.
+ */
+async function addressAppeared(deps: ListBuyDeps, userId: string, personId: string, shipTo: ShipTo): Promise<boolean> {
+  if (shipTo.kind === "recipient" && shipTo.address) {
+    const now = await recipientAddress(deps, personId);
+    return now !== null && (now.source === "shared" || isShippableAddress(now.draft));
+  }
+  if (shipTo.kind === "buyer" && shipTo.address) {
+    const now = await buyerAddress(deps, userId);
+    return now !== null && isShippableAddress(now.draft);
+  }
+  return false;
 }
 
 function toRule(kind: string, month: number | null, day: number | null): OccasionRule {
