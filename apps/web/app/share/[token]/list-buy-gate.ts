@@ -8,7 +8,7 @@ import type { SharedListData } from "@/modules/lists";
 // price up: that waits for a tap on Buy (T80).
 
 export type ListBuyReads = {
-  /** Every switch on, and a card buyer with a card and a phone. */
+  /** Every switch on, paid features, and a card buyer with a card. No phone needed: the Buy page asks for it. */
   open: (userId: string) => Promise<boolean>;
   /** Which of these gifts are on one of the buyer's live orders. */
   ordered: (userId: string, itemIds: string[]) => Promise<string[]>;
