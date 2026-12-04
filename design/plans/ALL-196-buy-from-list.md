@@ -369,5 +369,5 @@ A fresh review of #235's last commit (phone at Buy, the not-paid route) found no
 
 - Done in #236: `buyFromListAction` saved the phone outside its try, so a database error there said "Check Gifts in progress" though nothing was bought. It now catches it, logs `list_buy.phone_failed` and returns `unavailable`.
 - Done in #236: a `no_phone` refusal on a page that opened with `needsPhone: false` (phone cleared in another tab) left no field to fill. The page now sets `needsPhone: true` on that refusal.
-- Done: the `listBuyOpen`, `gate` and `ListBuyReads.open` comments no longer say "a card and a phone" (`gate` and `listBuyOpen` in #236, `ListBuyReads.open` in the Task 6 code PR). Still open, a follow-up: Add a card returns to the person's page, not the list (a `list` return target).
+- Done: the `listBuyOpen`, `gate` and `ListBuyReads.open` comments no longer say "a card and a phone" (`gate` and `listBuyOpen` in #236, `ListBuyReads.open` in #247). Still open, a follow-up: Add a card returns to the person's page, not the list (a `list` return target).
 - The screens and emails page needs one fresh `pnpm gallery` from main (it has neither #233's `round-fix-remove` nor #235's `shared-list-buy` screens yet).
