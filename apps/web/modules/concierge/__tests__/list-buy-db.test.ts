@@ -264,7 +264,7 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     expect(lookups()).toBe(1);
     expect(await orders(cake.roundId)).toHaveLength(1);
     expect(v.occasionId).toBe(j.birthday);
-    expect(v.gift).toMatchObject({ listItemId: itemIds[0], store: "Amazon", priced: "live" });
+    expect(v.gift).toMatchObject({ source: { kind: "list", listItemId: itemIds[0] }, store: "Amazon", priced: "live" });
     const charge = chargeCents(v.quote.goodsCents, fees);
     expect(v.quote.totalCents).toBe(charge);
     // The price plus the 10% margin, plus the fee at that price.
