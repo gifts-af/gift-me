@@ -580,7 +580,8 @@ describe("claimed gifts (ALL-201)", () => {
     await userEvent.click(screen.getByRole("link", { name: /View on/ }));
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByRole("heading", { name: "Already claimed" })).toBeVisible();
-    expect(dialog.getByText(/Sam claimed Drone/)).toBeVisible();
+    expect(dialog.getByText("Sam", { selector: "strong" })).toBeVisible();
+    expect(dialog.getByText(/This gift was claimed by/)).toHaveTextContent("This gift was claimed by Sam, so if you buy it too, there’ll be two.");
     const open = dialog.getByRole("link", { name: /Open on Amazon anyway/ });
     expect(open).toHaveAttribute("href", url);
     expect(open).toHaveAttribute("target", "_blank");

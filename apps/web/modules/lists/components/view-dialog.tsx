@@ -33,7 +33,8 @@ export default function ViewDialog({ gift, sizes = null, ownerName = null, claim
           Already claimed
         </h2>
         <p id="view-dialog-desc" className="text-[15px] text-muted-foreground">
-          {claimedBy} claimed {gift.name}, so if you buy it too, there’ll be two.
+          This gift was claimed by <strong className="font-semibold text-foreground">{claimedBy}</strong>, so if you buy it
+          too, there’ll be two.
         </p>
         {/* Pale red, not the usual teal: going ahead here means a second one. */}
         <Button
