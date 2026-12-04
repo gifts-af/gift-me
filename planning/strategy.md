@@ -11,6 +11,7 @@ Every page, deck, post and README carries the same three points:
 1. **GiftsAF makes agentic ecommerce real for everyday people.** An AI agent remembers your people, finds the gift, and buys it with your approval.
 2. **Safe by design.** Jim and Aaron built it around Aaron's security-first mindset and technical expertise, so anyone can let an agent shop for them safely: you approve every purchase, see the most you'll pay before you buy, and your card stays with Stripe.
 3. **Real costs only.** We pass through what it actually costs (the store, shipping and tax, the ordering service, the card fee, the AI), the same costs you'd pay if you had the expertise to do it yourself. No markup, no subscription.
+4. **Honest and open, always.** That's why we keep every customer informed at each step of a purchase (no silent states), show the actual costs line by line, and say plainly what happens next when something goes wrong.
 
 ## 1. One platform, three products
 
