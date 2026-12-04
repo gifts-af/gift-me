@@ -29,19 +29,19 @@ const RETRY_ERROR = "Couldn't read this page. Try again.";
 const STATUSES = new Set(["extracted", "failed", "pending"]);
 const CATEGORIES = new Set<string>(FACT_CATEGORIES_EXTRACTED);
 
+// Asks the server for every fact: this build skips a category it doesn't know, one fact at a
+// time. Without it the server holds back categories the first store build didn't know.
+const FACTS = "facts=2";
+
 function parseExtraction(raw: unknown): Extraction | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { status, facts } = raw as { status?: unknown; facts?: unknown };
   if (typeof status !== "string" || !STATUSES.has(status) || !Array.isArray(facts)) return null;
-  const ok = facts.every(
-    (f) =>
-      typeof f === "object" &&
-      f !== null &&
-      typeof f.id === "string" &&
-      typeof f.value === "string" &&
-      CATEGORIES.has(f.category),
-  );
-  return ok ? (raw as Extraction) : null;
+  const ok = facts.every((f) => typeof f === "object" && f !== null && typeof f.id === "string" && typeof f.value === "string");
+  if (!ok) return null;
+  // A category added on the server after this build is skipped, not the whole read.
+  const known = (facts as Extraction["facts"]).filter((f) => CATEGORIES.has(f.category));
+  return { ...(raw as Extraction), facts: known };
 }
 
 async function post(url: string, accessToken: string, body?: FormData): Promise<Response | null> {
@@ -62,7 +62,7 @@ export async function uploadCapture(accessToken: string, input: CaptureInput): P
   if (input.note) form.set("note", input.note);
   form.set("screenshot", input.screenshot, "screenshot.jpg");
 
-  const response = await post(`${config.appOrigin}/api/captures`, accessToken, form);
+  const response = await post(`${config.appOrigin}/api/captures?${FACTS}`, accessToken, form);
   if (!response) return { ok: false, status: 0, error: NETWORK_ERROR };
 
   const body = (await response.json().catch(() => null)) as { id?: unknown; error?: unknown; extraction?: unknown } | null;
@@ -75,7 +75,7 @@ export async function uploadCapture(accessToken: string, input: CaptureInput): P
 
 // Reads a saved capture again (apps/web/app/api/captures/[id]/extract/route.ts).
 export async function retryExtraction(accessToken: string, captureId: string): Promise<RetryResult> {
-  const response = await post(`${config.appOrigin}/api/captures/${encodeURIComponent(captureId)}/extract`, accessToken);
+  const response = await post(`${config.appOrigin}/api/captures/${encodeURIComponent(captureId)}/extract?${FACTS}`, accessToken);
   if (!response) return { ok: false, status: 0, error: NETWORK_ERROR };
 
   const body = (await response.json().catch(() => null)) as { error?: unknown; extraction?: unknown } | null;

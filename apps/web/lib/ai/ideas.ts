@@ -40,6 +40,8 @@ Rules:
 - Facts marked (captured) came from the person's own posts and saves. Weigh "wants" and "owns" facts most:
   a stated need beats a general interest, and never suggest something they already own.
 - Stay inside the stated interests; don't stretch them into related hobbies the person never mentioned.
+- "life" facts (their household, pets, trips and milestones) are context: an idea can nod to them, like a gift for a dog lover
+  or a keepsake from a family trip, but it's still for this person, not for their family or pets.
 - Stated wants come first. If the facts include "wants", at least 2 ideas must directly meet those wants.
   If the item they want usually costs more than the budget, use your one over-budget idea on it, or find the best version within budget.
 - "owns" means don't buy a duplicate. But if something they own is worn out, broken or used up, replacing it is a top idea.

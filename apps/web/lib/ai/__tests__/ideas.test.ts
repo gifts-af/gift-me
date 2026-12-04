@@ -26,6 +26,15 @@ const bo = { candidates: 8, maxSearches: 5, maxTokens: 6000, overBudgetPct: 15, 
 const keep = { keepMin: 3, keepMax: 5 };
 
 describe("brainstorm", () => {
+  it("explains life facts: a gift can nod to the household, but it's for the person (ALL-205 AC-4)", async () => {
+    const { h, fetch } = http(() => messagesReply(JSON.stringify({ ideas: [] })));
+    await brainstorm(h, { ...input, facts: ["life: spouse, 3 kids, yellow Lab"] }, bo);
+    const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.system).toMatch(/"life" facts .* are context/);
+    expect(body.system).toMatch(/still for this person, not for their family or pets/);
+    expect(body.messages[0].content).toContain("- life: spouse, 3 kids, yellow Lab");
+  });
+
   it("sends web_search with max_uses and exactly the input it was given", async () => {
     const { h, fetch } = http(() => messagesReply(JSON.stringify({ ideas: [] })));
     await brainstorm(h, input, bo);

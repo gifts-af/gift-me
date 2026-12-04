@@ -37,8 +37,8 @@ function form(overrides: Record<string, string | Blob> = {}) {
   return f;
 }
 
-function post(headers: Record<string, string>, body: FormData = form()) {
-  return new Request("https://app.test/api/captures", { method: "POST", headers, body });
+function post(headers: Record<string, string>, body: FormData = form(), query = "") {
+  return new Request(`https://app.test/api/captures${query}`, { method: "POST", headers, body });
 }
 
 const fakeStore = () => ({
@@ -116,6 +116,31 @@ describe("POST", () => {
     // Costs are written with the service role, never the user's own token.
     expect(costRecorder).toHaveBeenCalledWith(createAdminClient);
     expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+  });
+
+  // The store extension before ALL-205 refuses a whole read that has a category it doesn't know.
+  describe("Life facts (ALL-205 AC-4)", () => {
+    const read = {
+      status: "extracted",
+      facts: [
+        { id: "f1", category: "life", value: "spouse, 3 kids, yellow Lab" },
+        { id: "f2", category: "interest", value: "beach days" },
+      ],
+    };
+
+    it("are left out for an extension that doesn't say it skips unknown categories", async () => {
+      createStore.mockResolvedValue(fakeStore());
+      processCapture.mockResolvedValue(read);
+      const res = await POST(post({ origin: ORIGIN, authorization: "Bearer t" }));
+      expect((await res.json()).extraction.facts).toEqual([{ id: "f2", category: "interest", value: "beach days" }]);
+    });
+
+    it("are sent to one that asks with ?facts=2", async () => {
+      createStore.mockResolvedValue(fakeStore());
+      processCapture.mockResolvedValue(read);
+      const res = await POST(post({ origin: ORIGIN, authorization: "Bearer t" }, form(), "?facts=2"));
+      expect((await res.json()).extraction).toEqual(read);
+    });
   });
 
   it("still 201, with extraction failed, when reading the capture throws", async () => {

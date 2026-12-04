@@ -404,7 +404,7 @@ describe("Here's what I learned (ALL-25)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Wants: a ceramic pour-over set")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect((fetchMock.mock.calls[1] as unknown as [string])[0]).toBe("https://app.test/api/captures/c1/extract");
+    expect((fetchMock.mock.calls[1] as unknown as [string])[0]).toBe("https://app.test/api/captures/c1/extract?facts=2");
   });
 
   it("with reading switched off, says it'll learn later", async () => {

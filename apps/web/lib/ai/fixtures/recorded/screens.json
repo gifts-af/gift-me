@@ -99,6 +99,50 @@
       "tokens": 4008,
       "cost": 0.011496,
       "secs": 3.324
+    },
+    {
+      "screen": "profile-grid-mock.png",
+      "person": "dana",
+      "note": "ALL-205 run, prompt with T110's rules, reasoning low; kept facts only (after the 60% cut)",
+      "facts": [
+        {
+          "category": "life",
+          "value": "spouse or partner, 3 kids",
+          "confidence": 0.9
+        },
+        {
+          "category": "life",
+          "value": "a yellow Lab",
+          "confidence": 0.9
+        },
+        {
+          "category": "life",
+          "value": "kids' graduations (class of 2023 and 2025)",
+          "confidence": 0.9
+        },
+        {
+          "category": "interest",
+          "value": "Disney and Epcot trips",
+          "confidence": 0.8
+        },
+        {
+          "category": "interest",
+          "value": "beach days and boating",
+          "confidence": 0.85
+        },
+        {
+          "category": "interest",
+          "value": "tie-dye",
+          "confidence": 0.75
+        },
+        {
+          "category": "interest",
+          "value": "civic activism, protest-sign humor",
+          "confidence": 0.7
+        }
+      ],
+      "cost": 0.0144,
+      "secs": 3.7
     }
   ]
 }

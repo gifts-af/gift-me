@@ -35,6 +35,11 @@ function expectFrame(text: string) {
 }
 
 describe("Learned: after a save", () => {
+  it("shows a Life fact as Life: … (ALL-205 AC-4)", () => {
+    render(<Learned {...base} extraction={{ status: "extracted", facts: [{ id: "f1", category: "life", value: "spouse, 3 kids, yellow Lab" }] }} />);
+    expect(screen.getByText("Life: spouse, 3 kids, yellow Lab")).toBeInTheDocument();
+  });
+
   it("reading: the banner says Reading the page…", () => {
     render(<Learned {...base} busy />);
     expect(screen.getByRole("status")).toHaveTextContent("Saved to JimmyReading the page…");

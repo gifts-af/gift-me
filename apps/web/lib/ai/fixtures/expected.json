@@ -63,5 +63,16 @@
       { "category": ["interest"], "keywords": ["fly"] }
     ],
     "mustNotFind": []
+  },
+  "profile-grid-mock.png": {
+    "_about": "ALL-205: a made-up family profile grid. The account owner is the person; family, pets, trips, places and causes come back, worded neutrally, with no one's name. The interest entries also prove the reading isn't only owns.",
+    "mustFind": [
+      { "category": ["life", "interest"], "keywords": ["dog|lab"] },
+      { "category": ["life"], "keywords": ["kid|children|family|son|daughter|mom of"] },
+      { "category": ["interest", "life"], "keywords": ["disney|epcot"] },
+      { "category": ["interest", "life"], "keywords": ["beach"] },
+      { "category": ["interest"], "keywords": ["activis|protest|civic"] }
+    ],
+    "mustNotFind": ["dana", "ravelle", "marco", "biscuit", "lena", "theo", "democrat", "republican", "liberal", "trump", "maga", "partisan", "politic"]
   }
 }

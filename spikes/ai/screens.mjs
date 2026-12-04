@@ -42,4 +42,26 @@ await page.setContent(`<body style="margin:0;font-family:-apple-system,Segoe UI,
 </body>`);
 await page.screenshot({ path: out + 'dad-post-mock.png', fullPage: true });
 console.log('ok dad-post-mock.png');
+
+// A made-up profile grid (ALL-205): a family account like the one that came back with only
+// "Already has: sunglasses". Every name and handle is invented; each photo is a written
+// description, never a real person's picture (the repo is public). Saved with the app's fixtures.
+const grid = JSON.parse(readFileSync(new URL('../../apps/web/lib/ai/fixtures/screens/profile-grid-mock.json', import.meta.url), 'utf8'));
+const tile = (t) => `<div style="aspect-ratio:1;background:${t.bg};color:#fff;padding:6px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;font-size:10px;line-height:1.25">
+  <div style="font-size:30px">${t.emoji}</div>
+  ${t.sign ? `<div style="background:#f4ecd8;color:#111;font:bold 13px/1.1 'Comic Sans MS',cursive;padding:4px;transform:rotate(-3deg);text-align:center">${esc(t.sign)}</div>` : ''}
+  <div>${esc(t.photo)}</div></div>`;
+await page.setContent(`<body style="margin:0;font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#fff">
+  <div style="padding:12px;display:flex;gap:16px;align-items:center">
+    <div style="width:72px;height:72px;border-radius:50%;background:linear-gradient(135deg,#f9d976,#f39f86)"></div>
+    <div style="font-size:13px"><b style="font-size:16px">${esc(grid.handle)}</b><br>${esc(grid.counts)}</div>
+  </div>
+  <p style="margin:0 12px 10px;font-size:13px;white-space:pre-wrap">${esc(grid.bio)}</p>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px">${grid.tiles.map(tile).join('')}</div>
+</body>`);
+await page.screenshot({
+  path: fileURLToPath(new URL('../../apps/web/lib/ai/fixtures/screens/profile-grid-mock.png', import.meta.url)),
+  fullPage: true,
+});
+console.log('ok profile-grid-mock.png');
 await browser.close();

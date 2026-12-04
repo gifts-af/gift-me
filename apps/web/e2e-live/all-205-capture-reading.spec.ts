@@ -1,0 +1,77 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type BrowserContext } from "@playwright/test";
+
+// ALL-205: a capture of a made-up profile grid (lib/ai/fixtures/screens/profile-grid-mock.png, no
+// real person) is read on production into Life and Into facts, and What we know shows a Life group.
+// It spends one AI read (about 1.5 cents) and needs the account's paid features on, so it runs only
+// when asked: `LIVE_CHECK_PAID=1 pnpm live-check e2e-live/all-205-capture-reading.spec.ts`.
+// It adds one made-up person and deletes them (and their capture and facts) at the end.
+test.skip(process.env.LIVE_CHECK_PAID !== "1", "spends an AI read: set LIVE_CHECK_PAID=1 to run it");
+
+const fixtures = path.join(__dirname, "../lib/ai/fixtures/screens");
+const screen = (JSON.parse(readFileSync(path.join(fixtures, "manifest.json"), "utf8")) as { file: string; title: string; url: string; text: string }[]).find(
+  (s) => s.file === "profile-grid-mock.png",
+)!;
+
+/** The signed-in session's access token, from the Supabase auth cookie (possibly split into chunks). */
+async function accessToken(context: BrowserContext): Promise<string> {
+  const parts = (await context.cookies())
+    .filter((c) => /^sb-.+-auth-token(\.\d+)?$/.test(c.name))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const raw = parts.map((c) => c.value).join("");
+  const json = raw.startsWith("base64-") ? Buffer.from(raw.slice(7), "base64url").toString("utf8") : decodeURIComponent(raw);
+  return (JSON.parse(json) as { access_token: string }).access_token;
+}
+
+test("a profile grid capture comes back with Life and Into facts", async ({ page, context }) => {
+  test.skip(test.info().project.name !== "android", "one read is enough: phone only");
+  const stamp = Date.now();
+  const person = `Live check ${stamp}`;
+  await page.goto("/people/new");
+  await expect(page.getByRole("button", { name: "Add someone" })).toBeEnabled();
+  await page.getByLabel("Name").fill(person);
+  await page.getByLabel("Who are they to you?").selectOption({ label: "Wife" });
+  await page.getByRole("button", { name: `Add ${person}` }).click();
+  await expect(page).toHaveURL(/\/give$/);
+  await page.getByRole("link", { name: person, exact: true }).click();
+  await expect(page).toHaveURL(/\/people\/[0-9a-f-]{36}$/);
+  const personPage = page.url();
+  const personId = personPage.split("/").pop()!;
+
+  try {
+    // The extension always sends a JPEG.
+    const png = readFileSync(path.join(fixtures, "profile-grid-mock.png")).toString("base64");
+    await page.setContent(`<body style="margin:0"><img style="display:block" src="data:image/png;base64,${png}"></body>`);
+    const jpeg = await page.locator("img").screenshot({ type: "jpeg", quality: 80 });
+
+    const form = new FormData();
+    form.set("person_id", personId);
+    form.set("url", screen.url);
+    form.set("title", screen.title);
+    form.set("text", screen.text);
+    form.set("screenshot", new Blob([new Uint8Array(jpeg)], { type: "image/jpeg" }), "screenshot.jpg");
+    const response = await fetch(new URL("/api/captures?facts=2", personPage), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await accessToken(context)}` },
+      body: form,
+    });
+    expect(response.status).toBe(201);
+    const { extraction } = (await response.json()) as { extraction: { status: string; reason?: string; facts: { category: string; value: string }[] } };
+    test.info().annotations.push({ type: "facts", description: JSON.stringify(extraction) });
+    // "pending" means paid features are off for the account, or the day's reads are used up.
+    expect(extraction.status, JSON.stringify(extraction)).toBe("extracted");
+    const categories = extraction.facts.map((f) => f.category);
+    expect(categories).toContain("life");
+    expect(categories).toContain("interest");
+
+    await page.goto(`${personPage}/know`);
+    await expect(page.getByRole("region", { name: "Life" })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("what-we-know.png"), fullPage: true });
+  } finally {
+    await page.goto(personPage);
+    await page.getByRole("button", { name: `Delete ${person}` }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page).toHaveURL(/\/give$/);
+  }
+});

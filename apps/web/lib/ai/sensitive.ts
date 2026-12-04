@@ -26,8 +26,13 @@ const TERMS: Record<string, string[]> = {
     "gay", "lesbian", "bisexual", "queer", "transgender", "lgbt", "lgbtq", "lgbtq+", "sexuality",
     "sexual orientation", "pride flag", "pride month",
   ],
+  // A cause or civic activity is allowed, worded neutrally ("civic activism", "civil liberties");
+  // parties, candidates and political labels never are (planning decision 70, T110).
   politics: [
     "democrat", "democrats", "democratic", "republican", "republicans", "maga", "political", "politics", "election", "vote", "votes", "voting", "voted",
+    "gop", "dnc", "rnc", "partisan", "liberal", "liberals", "conservative", "conservatives", "progressives", "leftist", "leftists",
+    "left-wing", "right-wing", "far-left", "far-right", "libertarian", "socialist", "socialism", "communist", "antifa",
+    "trump", "biden", "kamala", "obama", "desantis", "pelosi",
   ],
   ethnicity: ["ethnicity", "ethnic", "racial"],
   finances: [
@@ -45,7 +50,16 @@ const FAMILY = "(?:husband|wife|mother|father|mom|dad|son|daughter|brother|siste
 const PHRASES = [`late\\s+${FAMILY}`, `lost\\s+(?:her|his|their|my)\\s+${FAMILY}`];
 
 // Ordinary gift facts that share a word with a topic above. Removed before matching.
-const ALLOWED = [/candy\s+canes?/giu, /christian\s+(?:dior|louboutin)/giu, /death\s+metal/giu, /liberal\s+arts/giu, /praying\s+mantis/giu];
+const ALLOWED = [
+  /candy\s+canes?/giu,
+  /christian\s+(?:dior|louboutin)/giu,
+  /death\s+metal/giu,
+  /liberal\s+arts/giu,
+  /praying\s+mantis/giu,
+  /trump\s+cards?/giu,
+  /conservative,?\s+(?:classic\s+)?(?:style|dress|dresser|colou?rs?|cuts?|fit|look|fashion|clothes|clothing)/giu,
+  /dress(?:es|ed)?\s+conservative(?:ly)?/giu,
+];
 
 const escape = (term: string) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+");
 

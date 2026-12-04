@@ -66,6 +66,7 @@ export const GUIDED_QUESTIONS: readonly GuidedQuestion[] = [
 /** Every category, in the order the person page shows them. */
 export const CATEGORY_GROUPS: readonly { category: FactCategory; label: string }[] = [
   { category: "interest", label: "Interests" },
+  { category: "life", label: "Life" },
   { category: "wants", label: "Wants" },
   { category: "loved", label: "Loved" },
   { category: "size", label: "Sizes" },

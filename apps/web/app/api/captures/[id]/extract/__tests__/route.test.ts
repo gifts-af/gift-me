@@ -25,8 +25,8 @@ const ORIGIN = `chrome-extension://${ID}`;
 const CAPTURE = "9fba3c37-5b25-4274-b1ed-eab8c50d5327";
 const ctx = { params: Promise.resolve({ id: CAPTURE }) };
 
-function post(headers: Record<string, string>) {
-  return new Request(`https://app.test/api/captures/${CAPTURE}/extract`, { method: "POST", headers });
+function post(headers: Record<string, string>, query = "") {
+  return new Request(`https://app.test/api/captures/${CAPTURE}/extract${query}`, { method: "POST", headers });
 }
 
 beforeEach(() => {
@@ -78,6 +78,18 @@ describe("POST", () => {
     expect(processCapture).toHaveBeenCalledWith(store, expect.any(Function), recorder, CAPTURE);
     // Costs are written with the service role, never the user's own token.
     expect(costRecorder).toHaveBeenCalledWith(createAdminClient);
+  });
+
+  // A retry, or a capture already read, answers with the same facts as the first read (ALL-205 AC-4).
+  it("leaves Life facts out unless the extension asks with ?facts=2", async () => {
+    createStore.mockResolvedValue({});
+    const life = { id: "f1", category: "life", value: "spouse, 3 kids" };
+    const owns = { id: "f2", category: "owns", value: "kettle" };
+    processCapture.mockResolvedValue({ status: "extracted", facts: [life, owns] });
+    const old = await POST(post({ origin: ORIGIN, authorization: "Bearer t" }), ctx);
+    expect((await old.json()).extraction.facts).toEqual([owns]);
+    const now = await POST(post({ origin: ORIGIN, authorization: "Bearer t" }, "?facts=2"), ctx);
+    expect((await now.json()).extraction.facts).toEqual([life, owns]);
   });
 
   it("404 for an id that isn't a capture id, without reading anything", async () => {

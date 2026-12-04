@@ -88,6 +88,57 @@ describe("createExtractor", () => {
     expect(system).toMatch(/a complaint is a "dislike"/);
   });
 
+  describe("reading a profile (ALL-205)", () => {
+    const system = async () => {
+      const model = modelReturning({ facts: [] });
+      await createExtractor(model)(input, opts);
+      return String(model.doGenerateCalls[0].prompt.find((m) => m.role === "system")?.content);
+    };
+
+    it("AC-1: the owner of their own profile is the person; family, pets and trips are their life", async () => {
+      const s = await system();
+      expect(s).toMatch(/their own profile or posts, the account owner is the person/);
+      expect(s).toMatch(/"life": their household and life/);
+      // Someone else's page doesn't become this person's household.
+      expect(s).toMatch(/Other people on the page count only as part of the person's own life/);
+      expect(s).not.toMatch(/not about other people mentioned/);
+    });
+
+    it("never names anyone, and calls a spouse a spouse or partner", async () => {
+      const s = await system();
+      expect(s).toMatch(/Never record what anyone is called or their @handle/);
+      expect(s).toMatch(/"spouse or partner"/);
+    });
+
+    it("AC-2: reads places, events, pets, activities and signs in the screenshot, not only products", async () => {
+      const s = await system();
+      expect(s).toMatch(/places, trips, events, pets, activities, signs/);
+      expect(s).not.toMatch(/use only what is visible \(products, logos, brands, sizes\)/);
+      expect(s).toMatch(/do not guess at what is off screen/);
+    });
+
+    it("AC-3: owns is for a specific product; a place or activity is an interest, a pet or person is life", async () => {
+      const s = await system();
+      expect(s).toMatch(/A specific product the person is only seen with, using or wearing is "owns"/);
+      expect(s).toMatch(/Being at a place or doing an activity is "interest"/);
+      expect(s).toMatch(/A pet or a family member is "life", never "owns"/);
+    });
+
+    it("keeps no padding without letting it hide clear evidence", async () => {
+      const s = await system();
+      expect(s).toMatch(/Never pad it with weak guesses/);
+      expect(s).toMatch(/a clear photo, sign or caption is evidence/i);
+    });
+
+    it("AC-5: a cause comes through neutrally, never a party, candidate or label", async () => {
+      const s = await system();
+      expect(s).toMatch(/civic activism, protest-sign humor/);
+      expect(s).toMatch(/never a party, candidate, vote or political label/);
+      // Every other sensitive topic stays forbidden.
+      for (const topic of ["health", "pregnancy", "religion", "sexuality", "ethnicity", "finances", "grief"]) expect(s).toContain(topic);
+    });
+  });
+
   it("sends the screenshot as an image when there is one", async () => {
     const model = modelReturning({ facts: [] });
     await createExtractor(model)({ ...input, screenshot: { bytes: new Uint8Array([1, 2, 3]), type: "image/jpeg" } }, opts);

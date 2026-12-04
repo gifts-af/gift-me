@@ -121,9 +121,16 @@ describe("nextStep", () => {
 describe("CATEGORY_GROUPS", () => {
   it("names every category once", () => {
     const every: FactCategory[] = [
-      "interest", "dislike", "size", "brand", "owns", "wants", "style", "avoid", "constraint", "loved",
+      "interest", "dislike", "size", "brand", "owns", "wants", "style", "avoid", "constraint", "loved", "life",
     ];
     expect(CATEGORY_GROUPS.map((g) => g.category).sort()).toEqual([...every].sort());
+  });
+
+  it("shows Life right after Interests", () => {
+    expect(CATEGORY_GROUPS.slice(0, 2)).toEqual([
+      { category: "interest", label: "Interests" },
+      { category: "life", label: "Life" },
+    ]);
   });
 });
 

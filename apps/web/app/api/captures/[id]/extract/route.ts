@@ -4,7 +4,7 @@ import { AI_MODELS } from "@/lib/ai/models";
 import { logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CaptureNotFound, costRecorder, createSupabaseCaptureStore, processCapture } from "@/modules/concierge";
-import { allowedOrigin, bearer, json, preflight } from "@/lib/extension-http";
+import { allowedOrigin, bearer, forExtension, json, preflight } from "@/lib/extension-http";
 
 // Try again from the extension popup (ALL-25): reads a pending or failed
 // capture. Same bearer-token and CORS rules as POST /api/captures.
@@ -38,7 +38,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       costRecorder(createAdminClient),
       id,
     );
-    return json(request, allowed, { extraction }, 200);
+    return json(request, allowed, { extraction: forExtension(request, extraction) }, 200);
   } catch (error) {
     if (error instanceof CaptureNotFound) {
       return json(request, allowed, { error: "That capture wasn't found." }, 404);

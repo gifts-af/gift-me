@@ -32,7 +32,7 @@ describe("uploadCapture", () => {
     expect(await uploadCapture("tok", input)).toEqual({ ok: true, id: "c1", extraction: null });
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://app.test/api/captures");
+    expect(url).toBe("https://app.test/api/captures?facts=2");
     expect(init.method).toBe("POST");
     expect(init.headers).toEqual({ Authorization: "Bearer tok" });
     const form = init.body as FormData;
@@ -90,10 +90,27 @@ describe("uploadCapture: what was learned (ALL-25)", () => {
     ["no extraction", { id: "c1" }],
     ["an unknown status", { id: "c1", extraction: { status: "odd", facts: [] } }],
     ["facts that aren't a list", { id: "c1", extraction: { status: "extracted", facts: "x" } }],
-    ["a fact with an unknown category", { id: "c1", extraction: { status: "extracted", facts: [{ id: "f", category: "mood", value: "x" }] } }],
+    ["a fact without an id", { id: "c1", extraction: { status: "extracted", facts: [{ category: "owns", value: "x" }] } }],
   ])("treats %s as no extraction", async (_label, body) => {
     stubFetch(json(body, 201));
     expect(await uploadCapture("tok", input)).toEqual({ ok: true, id: "c1", extraction: null });
+  });
+
+  // ALL-205: a category added on the server later is skipped, not the whole read.
+  it("keeps Life facts and skips a fact with a category it doesn't know", async () => {
+    const life = { id: "f2", category: "life", value: "spouse, 3 kids" };
+    stubFetch(json({ id: "c1", extraction: { status: "extracted", facts: [...extraction.facts, life, { id: "f3", category: "mood", value: "x" }] } }, 201));
+    expect(await uploadCapture("tok", input)).toEqual({
+      ok: true,
+      id: "c1",
+      extraction: { status: "extracted", facts: [...extraction.facts, life] },
+    });
+  });
+
+  it("asks for every fact with ?facts=2", async () => {
+    const fetchMock = stubFetch(json({ id: "c1", extraction }, 201));
+    await uploadCapture("tok", input);
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe("https://app.test/api/captures?facts=2");
   });
 });
 
@@ -103,7 +120,7 @@ describe("retryExtraction", () => {
     const fetchMock = stubFetch(json({ extraction }, 200));
     expect(await retryExtraction("tok", "c1")).toEqual({ ok: true, extraction });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://app.test/api/captures/c1/extract");
+    expect(url).toBe("https://app.test/api/captures/c1/extract?facts=2");
     expect(init.method).toBe("POST");
     expect(init.headers).toEqual({ Authorization: "Bearer tok" });
   });

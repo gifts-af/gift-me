@@ -31,6 +31,7 @@ const EXAMPLES: Record<FactCategory, string> = {
   dislike: "Scented candles, novelty socks…",
   avoid: "Anything with glitter, more mugs…",
   constraint: "Small apartment, no room for big things…",
+  life: "Spouse, 2 kids, a yellow Lab…",
 };
 
 export function AddFact({

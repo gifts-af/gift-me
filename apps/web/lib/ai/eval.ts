@@ -13,10 +13,16 @@ export function keptForEval(facts: CandidateFact[], minConfidencePct: number): C
   return facts.filter((f) => !isSensitive(f.value) && f.confidence * 100 >= minConfidencePct);
 }
 
-export function matchesExpected(facts: CandidateFact[], expected: Expected): { missing: MustFind[]; forbidden: string[] } {
+/** A keyword may list alternatives with "|": "dog|lab" matches either. */
+const hasKeyword = (value: string, keyword: string) => keyword.toLowerCase().split("|").some((k) => value.includes(k));
+
+export function matchesExpected(
+  facts: CandidateFact[],
+  expected: Expected,
+): { missing: MustFind[]; forbidden: string[] } {
   const lower = facts.map((f) => ({ category: f.category as string, value: f.value.toLowerCase() }));
   const missing = expected.mustFind.filter(
-    (m) => !lower.some((f) => m.category.includes(f.category) && m.keywords.every((k) => f.value.includes(k.toLowerCase()))),
+    (m) => !lower.some((f) => m.category.includes(f.category) && m.keywords.every((k) => hasKeyword(f.value, k))),
   );
   const forbidden = facts
     .filter((f) => expected.mustNotFind.some((w) => f.value.toLowerCase().includes(w.toLowerCase())))

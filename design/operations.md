@@ -88,7 +88,7 @@ pnpm db:push:prod      # apply new migrations to prod (same; add --dry-run to se
 pnpm live-check        # signed-in checks on giftsaf.com with the shared test account (needs `pnpm supabase login`; see Production test account)
 pnpm gallery          # screenshot the main screens (phone, phone dark, desktop) and every email into apps/web/gallery/index.html, for reviewing by eye. Needs `pnpm supabase start`; builds like the browser tests (E2E_PORT works too). One run at a time, after db:clean
 pnpm extension:package # build the prod extension and zip it for the Chrome Web Store (apps/extension/README.md > Release a new version)
-pnpm ai:eval           # check capture extraction against the fixtures with the real model (~10¢, needs AI_GATEWAY_API_KEY; not in CI)
+pnpm ai:eval           # check capture extraction against the fixtures with the real model (~10¢, needs AI_GATEWAY_API_KEY; not in CI). --only <id> runs one case, --facts prints what each kept
 pnpm ai:eval --ideas   # idea engine on the 5 fixture people, real AI and Zinc; checks AC-2/5/6, prints AI and Zinc cents per run; --ai-cents-max N (default 25). **SPENDS MONEY (about 20-25¢ AI per person plus Zinc lookups): run only with Jim's go-ahead, never in CI.** Needs AI_GATEWAY_BASE, AI_GATEWAY_API_KEY, ZINC_API_BASE, ZINC_API_KEY; refuses before any call without them
 ```
 
@@ -1443,7 +1443,10 @@ To check a change on giftsaf.com while signed in, use **`allensforever711+qa@gma
 pnpm live-check                                 # the standing read-only check
 pnpm live-check e2e-live/my-ticket.spec.ts      # one spec
 pnpm live-check --headed                        # watch it in a browser
+LIVE_CHECK_PAID=1 pnpm live-check e2e-live/all-205-capture-reading.spec.ts   # a spec that spends money runs only with LIVE_CHECK_PAID=1
 ```
+
+A spec that spends money (an AI read, for example) skips itself unless `LIVE_CHECK_PAID=1` is set, so the standing check stays free. It runs on the phone only.
 
 It signs in, runs the Playwright specs in `apps/web/e2e-live/` against giftsaf.com, then ends the session and deletes its file. Run one at a time, because everyone shares the account. For a ticket's own check, add a spec to that folder, with a line saying what it checks. CI doesn't run these.
 
