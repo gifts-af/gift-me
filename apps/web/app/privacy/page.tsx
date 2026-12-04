@@ -30,7 +30,7 @@ export default function PrivacyPage() {
       <main className="mx-auto flex w-full max-w-2xl flex-col gap-7 px-4 pb-12 pt-6 text-[15px] leading-relaxed">
         <div className="flex flex-col gap-1.5">
           <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">Privacy</h1>
-          <p className="text-muted-foreground">Last updated 27 November 2026</p>
+          <p className="text-muted-foreground">Last updated 4 December 2026</p>
         </div>
 
         <p>
@@ -195,6 +195,13 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="Asking us to erase data">
+          <p>
+            To delete your account, email{" "}
+            <a href={`mailto:${SUPPORT_EMAIL}`} className={LINK}>
+              {SUPPORT_EMAIL}
+            </a>
+            .
+          </p>
           <p>
             Write to us from{" "}
             <Link href="/feedback" className={LINK}>

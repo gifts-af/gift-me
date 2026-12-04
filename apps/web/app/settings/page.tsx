@@ -7,6 +7,7 @@ import { getMyAddress, type MyAddress } from "@/lib/account-address";
 import { birthdaySharingOn, getMyBirthday, type MyBirthday } from "@/lib/account-birthday";
 import { getMySizes, sizesSharingOn, type MySizes } from "@/lib/account-sizes";
 import { appSettingInt } from "@/lib/app-settings";
+import { SUPPORT_EMAIL } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/server";
 import { isTimeZone, timeZoneOptions } from "@/lib/time-zones";
 import { getMyList } from "@/modules/lists";
@@ -68,6 +69,15 @@ export default function SettingsPage() {
           <div className="flex flex-col gap-6">
             <YourGroup />
             <ConciergeGroups />
+            <Group title="Delete your account">
+              <p className="px-4 py-3 text-[15px]">
+                Email{" "}
+                <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold text-primary underline underline-offset-2">
+                  {SUPPORT_EMAIL}
+                </a>{" "}
+                from the address you sign in with and we&apos;ll delete your account and everything in it.
+              </p>
+            </Group>
           </div>
         </Suspense>
       </PageFrame>
