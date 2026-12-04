@@ -1,8 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
-import { readyBuyer, seedPastGifts } from "./rounds";
+import { personFor, readyBuyer, rest, seedPastGifts } from "./rounds";
 import { signIn } from "./sign-in";
 import { TEST_USER } from "./test-user";
 
@@ -169,54 +168,7 @@ test.afterAll(async () => {
   if (testUserPaidBefore !== null) await setPaidFeatures((await signInApi()).id, testUserPaidBefore);
 });
 
-// ALL-63: a list owner sharing their address, on a fresh account so no other spec sees it.
-async function freshUser(): Promise<{ id: string; email: string; password: string }> {
-  const user = await createFreshUser();
-  const res = await fetch(`${supabase.url}/auth/v1/token?grant_type=password`, {
-    method: "POST",
-    headers: { apikey: supabase.publishableKey, "Content-Type": "application/json" },
-    body: JSON.stringify(user),
-  });
-  if (!res.ok) throw new Error(`Couldn't sign in: ${res.status}`);
-  return { ...user, id: ((await res.json()) as { user: { id: string } }).user.id };
-}
-
-/** Adds a list for a fresh owner, with an address they share. Returns its share link's token. */
-async function shareFrom(ownerId: string): Promise<string> {
-  const address = await fetch(`${supabase.url}/rest/v1/account_addresses`, {
-    method: "POST",
-    headers: serviceHeaders,
-    body: JSON.stringify({
-      user_id: ownerId,
-      recipient_first_name: "Sam",
-      recipient_last_name: "Rivera",
-      address_line1: "44 Shared St",
-      city: "Akron",
-      state: "OH",
-      zip: "44301",
-      share_for_gifts: true,
-    }),
-  });
-  if (!address.ok) throw new Error(`Couldn't seed the address: ${address.status} ${await address.text()}`);
-  const list = await fetch(`${supabase.url}/rest/v1/lists`, {
-    method: "POST",
-    headers: { ...serviceHeaders, "Accept-Profile": "lists", "Content-Profile": "lists", Prefer: "return=representation" },
-    body: JSON.stringify({ owner_id: ownerId, title: "Birthday" }),
-  });
-  if (!list.ok) throw new Error(`Couldn't add a list: ${list.status} ${await list.text()}`);
-  return ((await list.json()) as { share_token: string }[])[0].share_token;
-}
-
-const setSharing = async (ownerId: string, on: boolean) => {
-  const res = await fetch(`${supabase.url}/rest/v1/account_addresses?user_id=eq.${ownerId}`, {
-    method: "PATCH",
-    headers: serviceHeaders,
-    body: JSON.stringify({ share_for_gifts: on }),
-  });
-  if (!res.ok) throw new Error(`Couldn't change sharing: ${res.status} ${await res.text()}`);
-};
-
-test("a round starts without an address, resumes when one is saved, and is skipped at the deadline", async ({
+test("a round for someone with no address gets ideas and the heads-up on its first tick, and is skipped at the deadline (AC-2, AC-9)", async ({
   page,
   baseURL,
 }) => {
@@ -250,7 +202,7 @@ test("a round starts without an address, resumes when one is saved, and is skipp
 
   // An imported-style address (ALL-24 saves addresses unchecked): no recipient
   // names and a state written out. It fails the format check, so it counts as
-  // no address (ALL-81 AC-10).
+  // no address, and ideas don't wait for one.
   const imported = await fetch(`${supabase.url}/rest/v1/people?id=eq.${personId}`, {
     method: "PATCH",
     headers: serviceHeaders,
@@ -260,18 +212,20 @@ test("a round starts without an address, resumes when one is saved, and is skipp
 
   await setEngine(true);
 
-  // 1. First tick: the round starts, and with no usable address it waits for one.
+  // 1. First tick: the round starts and gets its ideas and the heads-up; no address is asked for.
   expect(await tick(base, today)).toMatchObject({ ok: true, enabled: true });
   const rounds = await roundsFor(personId);
   expect(rounds).toHaveLength(1);
   const round = rounds[0];
-  expect(round.status).toBe("needs_address");
+  expect(round.status).toBe("awaiting_approval");
   expect(round.late).toBe(true);
-  const asked = (await notificationsFor(round.id)).filter((n) => n.kind === "needs_address");
-  expect(asked).toHaveLength(1);
-  expect(asked[0].sent_at).not.toBeNull();
+  const sent = await notificationsFor(round.id);
+  const headsUp = sent.filter((n) => n.kind === "heads_up");
+  expect(headsUp).toHaveLength(1);
+  expect(headsUp[0].sent_at).not.toBeNull();
+  expect(sent.filter((n) => n.kind === "needs_address")).toHaveLength(0);
 
-  // 1b. About (ALL-127 AC-2): renaming her leaves the waiting round alone. (Moving her birthday
+  // 1b. About (ALL-127 AC-2): renaming her leaves the round alone. (Moving her birthday
   // ends it, T92: people.spec.ts.)
   const roundOccasion = async () => {
     const res = await fetch(`${supabase.url}/rest/v1/gift_rounds?select=status,occasion_id&id=eq.${round.id}`, { headers: concierge });
@@ -285,54 +239,14 @@ test("a round starts without an address, resumes when one is saved, and is skipp
   await name.fill(`${PERSON} Renamed`);
   await name.press("Tab");
   await expect(page.getByTestId("name-field").getByRole("status")).toHaveText("Saved");
-  expect(await roundOccasion()).toEqual({ status: "needs_address", occasion_id: before.occasion_id });
+  expect(await roundOccasion()).toEqual({ status: "awaiting_approval", occasion_id: before.occasion_id });
   // Her name back, so the clean-up by name finds her.
   await name.fill(PERSON);
   await name.press("Tab");
   await expect(page.getByTestId("name-field").getByRole("status")).toHaveText("Saved");
   expect(await roundOccasion()).toEqual(before);
 
-  // 2. The email's "Add an address" button (an add_address link, stored the way
-  // the app stores one) lands on the form, which shows what needs fixing
-  // (ALL-81 AC-8, AC-10). Saving it resumes the round (AC-7).
-  const linkToken = randomBytes(32).toString("base64url");
-  const link = await fetch(`${supabase.url}/rest/v1/action_links`, {
-    method: "POST",
-    headers: concierge,
-    body: JSON.stringify({
-      user_id: (await signInApi()).id,
-      action: "add_address",
-      round_id: round.id,
-      token_hash: createHash("sha256").update(linkToken).digest("hex"),
-      expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-    }),
-  });
-  if (!link.ok) throw new Error(`Couldn't store the link: ${link.status} ${await link.text()}`);
-
-  await page.goto(`/a/${linkToken}`);
-  await page.getByRole("button", { name: "Add an address", exact: true }).click();
-  await page.getByRole("link", { name: "Open their page" }).click();
-  // The address screen, with its form open (ALL-127). Older links are covered in people.spec.ts (AC-19).
-  await expect(page).toHaveURL(new RegExp(`/people/${personId}/address\\?open=1`));
-
-  const section = page.locator("#address");
-  await expect(section.getByLabel("Street address")).toHaveValue("1 Test Street");
-  await expect(section.getByText("Pick a state.")).toBeVisible();
-  await expect(section.getByText("Add their first name.")).toBeVisible();
-  await section.getByLabel("First name").fill("Rita");
-  await section.getByLabel("Last name").fill("Engine");
-  await section.getByLabel("State").selectOption("OR");
-  await section.getByRole("button", { name: "Save address" }).click();
-  await expect(section.getByText("Portland, OR 97201")).toBeVisible();
-
-  // The page doesn't wait for the engine (ALL-27 AC-26): a needs_address round is looked at
-  // again on the next day's tick, whose own idea pass finds ideas and sends the heads-up.
-  expect((await roundsFor(personId))[0].status).toBe("needs_address");
-  await tick(base, new Date(Date.now() + DAY_MS).toISOString().slice(0, 10));
-  expect((await roundsFor(personId))[0].status).toBe("awaiting_approval");
-  expect((await notificationsFor(round.id)).filter((n) => n.kind === "heads_up")).toHaveLength(1);
-
-  // 3. The deadline day: nothing was approved, so the round is skipped and she is told.
+  // 2. The deadline day: nothing was approved, so the round is skipped and she is told.
   const deadline = round.ship_by_deadline;
   expect(await tick(base, deadline)).toMatchObject({ ok: true });
   expect((await roundsFor(personId))[0].status).toBe("skipped");
@@ -341,96 +255,45 @@ test("a round starts without an address, resumes when one is saved, and is skipp
   expect(skipped).toHaveLength(1);
   expect(skipped[0].sent_at).not.toBeNull();
 
-  // 4. Ticking again sends nothing more.
+  // 3. Ticking again sends nothing more.
   await tick(base, deadline);
   expect(await notificationsFor(round.id)).toHaveLength(afterSkip.length);
   expect((await roundsFor(personId))[0].status).toBe("skipped");
 });
 
-/** A person for a fresh buyer, with a birthday that starts a late round on today's tick. */
-async function personFor(buyerId: string): Promise<string> {
-  const birthday = new Date(Date.now() + 35 * DAY_MS);
-  const person = await fetch(`${supabase.url}/rest/v1/people`, {
-    method: "POST",
-    headers: { ...serviceHeaders, Prefer: "return=representation" },
-    body: JSON.stringify({ user_id: buyerId, name: "Shared Sam", relationship: "friend" }),
-  });
-  if (!person.ok) throw new Error(`Couldn't add a person: ${person.status} ${await person.text()}`);
-  const personId = ((await person.json()) as { id: string }[])[0].id;
-  const occasion = await fetch(`${supabase.url}/rest/v1/occasions`, {
-    method: "POST",
-    headers: concierge,
-    body: JSON.stringify({ user_id: buyerId, person_id: personId, kind: "birthday", month: birthday.getUTCMonth() + 1, day: birthday.getUTCDate() }),
-  });
-  if (!occasion.ok) throw new Error(`Couldn't add an occasion: ${occasion.status} ${await occasion.text()}`);
-  await readyForIdeas(buyerId, personId);
-  return personId;
-}
-
-async function linkOnPage(page: Page, personId: string, base: string, token: string) {
-  await page.goto(`/people/${personId}`);
-  const linkField = page.getByLabel("Their list link");
-  await linkField.fill(`${base}/share/${token}`);
-  await expect.poll(() => linkField.evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactProps")))).toBe(true);
-  await linkField.press("Enter");
-  await expect(page.getByRole("link", { name: "See their list" })).toBeVisible();
-}
-
 const dayFromNow = (n: number) => new Date(Date.now() + n * DAY_MS).toISOString().slice(0, 10);
 
-test("a waiting round goes on once its person's list shares an address (ALL-63 AC-16, AC-17, AC-19)", async ({ page, baseURL }) => {
+// Rounds that started before ideas stopped waiting for an address may still sit in
+// needs_address, with the address request sent. Nothing puts one there now, so it's written as
+// the old engine left it.
+test("a round left in needs_address gets ideas and the heads-up at the next tick, with no address email (AC-3)", async ({ baseURL }) => {
   const base = baseURL ?? "http://localhost:3100";
-  const buyer = await freshUser();
-  const owner = await freshUser();
-  const token = await shareFrom(owner.id);
-  await setSharing(owner.id, false);
-  const personId = await personFor(buyer.id);
+  const buyer = await readyBuyer(await createFreshUser());
+  const person = await personFor(buyer.id, "Waiting Wes", { noAddress: true, fact: "a new fly-tying vise" });
+  // personFor's birthday is 50 days out; the deadline 10 days before it.
+  const occasionDate = dayFromNow(50);
+  const [round] = await rest<{ id: string }[]>("gift_rounds", {
+    method: "POST",
+    body: {
+      user_id: buyer.id,
+      person_id: person.personId,
+      occasion_id: person.occasionId,
+      occasion_year: Number(occasionDate.slice(0, 4)),
+      occasion_date: occasionDate,
+      ship_by_deadline: dayFromNow(40),
+      status: "needs_address",
+      next_action_at: `${dayFromNow(-1)}T12:00:00Z`,
+      heads_up_on: dayFromNow(-1),
+    },
+  });
+  await rest("round_sends", { method: "POST", body: { round_id: round.id, user_id: buyer.id, step: "address_request" } });
   await setEngine(true);
 
-  // Nothing's shared yet: the round asks for an address (AC-17).
-  await tick(base, dayFromNow(0));
-  const [round] = await roundsFor(personId);
-  expect(round.status).toBe("needs_address");
-  const asked = () => notificationsFor(round.id).then((n) => n.filter((x) => x.kind === "needs_address").length);
-  expect(await asked()).toBe(1);
-
-  // The buyer links the list while it shares nothing: still waiting, with no new email (AC-17).
-  await signIn(page, buyer);
-  await linkOnPage(page, personId, base, token);
-  await tick(base, dayFromNow(1));
-  expect((await roundsFor(personId))[0].status).toBe("needs_address");
-  expect(await asked()).toBe(1);
-
-  // The owner starts sharing: the next day's tick moves it on, with no address email (AC-16, AC-19).
-  await setSharing(owner.id, true);
-  await tick(base, dayFromNow(2));
-  expect((await roundsFor(personId))[0].status).toBe("awaiting_approval");
-  expect(await asked()).toBe(1);
-  expect((await notificationsFor(round.id)).filter((n) => n.kind === "heads_up")).toHaveLength(1);
-});
-
-test("linking a list that already shares an address moves a waiting round on at the next tick (ALL-63 AC-20)", async ({ page, baseURL }) => {
-  const base = baseURL ?? "http://localhost:3100";
-  const buyer = await freshUser();
-  const owner = await freshUser();
-  const token = await shareFrom(owner.id);
-  const personId = await personFor(buyer.id);
-  await setEngine(true);
-
-  await tick(base, dayFromNow(0));
-  const [round] = await roundsFor(personId);
-  expect(round.status).toBe("needs_address");
-
-  await signIn(page, buyer);
-  await linkOnPage(page, personId, base, token);
-  // Linking alone doesn't run the engine in the request (T54).
-  expect((await roundsFor(personId))[0].status).toBe("needs_address");
-
-  await tick(base, dayFromNow(1));
-  expect((await roundsFor(personId))[0].status).toBe("awaiting_approval");
+  expect(await tick(base, dayFromNow(0))).toMatchObject({ ok: true, enabled: true });
+  expect((await roundsFor(person.personId))[0].status).toBe("awaiting_approval");
   const sent = await notificationsFor(round.id);
-  expect(sent.filter((n) => n.kind === "needs_address")).toHaveLength(1);
   expect(sent.filter((n) => n.kind === "heads_up")).toHaveLength(1);
+  expect(sent.filter((n) => n.kind === "needs_address")).toHaveLength(0);
 });
 
 // How a gift went over, from the tick's email to a closed round. It lives here because the tick is

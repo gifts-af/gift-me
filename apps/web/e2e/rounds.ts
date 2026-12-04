@@ -67,24 +67,27 @@ export async function readyBuyer(creds: Credentials): Promise<Buyer> {
 
 /**
  * A person with a complete address (so a gift can ship to them) and a birthday occasion, for
- * `buyerId`. Returns the person and occasion ids.
+ * `buyerId`. `noAddress` leaves the address out, as for someone added without one. Returns the
+ * person and occasion ids.
  */
-export async function personFor(buyerId: string, name: string, o: { fact?: string } = {}): Promise<{ personId: string; occasionId: string }> {
+export async function personFor(
+  buyerId: string,
+  name: string,
+  o: { fact?: string; noAddress?: true } = {},
+): Promise<{ personId: string; occasionId: string }> {
+  const address = {
+    recipient_first_name: name,
+    recipient_last_name: "Rivera",
+    address_line1: "12 Oak St",
+    city: "Dayton",
+    state: "OH",
+    zip: "45402",
+    country: "US",
+  };
   const [person] = await rest<{ id: string }[]>("people", {
     method: "POST",
     profile: "public",
-    body: {
-      user_id: buyerId,
-      name,
-      relationship: "friend",
-      recipient_first_name: name,
-      recipient_last_name: "Rivera",
-      address_line1: "12 Oak St",
-      city: "Dayton",
-      state: "OH",
-      zip: "45402",
-      country: "US",
-    },
+    body: { user_id: buyerId, name, relationship: "friend", ...(o.noAddress ? {} : address) },
   });
   const occasionDate = new Date(Date.now() + 50 * DAY_MS);
   const [occasion] = await rest<{ id: string }[]>("occasions", {
