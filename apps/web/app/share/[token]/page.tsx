@@ -13,9 +13,9 @@ import { todayForRequest } from "@/lib/today";
 import { createClient } from "@/lib/supabase/server";
 import { getPerson, listBuyOpen, listPeople, orderedListItems } from "@/modules/concierge";
 import { SharedList, getSharedList, getSharePreview, type SharedListData } from "@/modules/lists";
+import { buyGiftAction, checkGiftAction } from "@/app/_buy/actions";
+import { BuySheet } from "@/app/_buy/sheet";
 import { addFromShareAction, linkFromShareAction, unlinkFromShareAction } from "./actions";
-import { buyFromListAction, checkListGiftAction } from "./buy-actions";
-import { ListBuy } from "./list-buy";
 import { listBuyFor } from "./list-buy-gate";
 import { ListCard } from "./list-card";
 
@@ -88,18 +88,20 @@ async function SharedListLoader({ params }: PageProps<"/share/[token]">) {
   );
   if (!gate.buy || !list.linkedPerson) return shared;
   return (
-    <ListBuy
-      token={token}
+    <BuySheet
       personId={gate.buy.personId}
       personName={list.linkedPerson.name}
       gifts={list.items}
       buyable={gate.buy.ids}
       ordered={gate.ordered}
-      checkAction={checkListGiftAction}
-      buyAction={buyFromListAction}
+      checkAction={checkGiftAction}
+      buyAction={buyGiftAction}
+      entry="share"
+      backLabel={`${possessive(list.linkedPerson.name)} list`}
+      returnPath={`/share/${token}`}
     >
       {shared}
-    </ListBuy>
+    </BuySheet>
   );
 }
 

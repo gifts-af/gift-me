@@ -26,14 +26,18 @@ export function withNext(path: string, next: string | null | undefined): string 
 }
 
 // A shared list's link: /share/ and its token, a UUID, with nothing after it but a query or a hash.
-const SHARED_LIST = /^\/share\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:[?#].*)?$/i;
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const SHARED_LIST = new RegExp(`^/share/${UUID}(?:[?#].*)?$`, "i");
+// A person's Gift ideas or Saved gifts, which buy too.
+const PERSON_BUYING = new RegExp(`^/people/${UUID}/(?:ideas|saved-gifts)(?:[?#].*)?$`, "i");
 
 /**
- * Where an address form goes back to once saved (ALL-29): a gift's own page under /rounds/, or
- * a shared list the buyer is buying from (T104, revising T80's /rounds/-only rule), checked like
- * safeNext; undefined for anything else, which saves and stays.
+ * Where an address form goes back to once saved (ALL-29): a gift's own page under /rounds/, a
+ * shared list the buyer is buying from (T104, revising T80's /rounds/-only rule), or a person's
+ * Gift ideas or Saved gifts (T111), checked like safeNext; undefined for anything else, which
+ * saves and stays. Every page the Buy sheet runs on is one of these.
  */
 export function addressReturnPath(value: string | null | undefined): string | undefined {
   const path = safeNext(value);
-  return path.startsWith("/rounds/") || SHARED_LIST.test(path) ? path : undefined;
+  return path.startsWith("/rounds/") || SHARED_LIST.test(path) || PERSON_BUYING.test(path) ? path : undefined;
 }

@@ -1,12 +1,13 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import type { ListBuyView } from "@/modules/concierge";
 import type { SharedGift, SharedListData } from "@/modules/lists";
-import type { BuyDone, BuyOpened, BuyRefused } from "../buy-actions";
+import type { BuyDone, BuyEntry, BuyOpened, BuyRefused, BuyTarget } from "../actions";
 
-// The share page's Buy and Buy view (mock-ups ALL-196 parts 1 to 5). The two server actions are
-// faked: buy-actions.test.ts checks them, list-buy-db.test.ts runs the module on the real
+// The Buy sheet and Buy page (mock-ups ALL-196 parts 1 to 5), here over a shared list, the first
+// page to use it. The two server actions are faked: actions.test.ts checks them, list-buy-db.test.ts runs the module on the real
 // database, and list-buy.spec.ts runs the whole path in a browser (T67).
 const router = { refresh: vi.fn(), replace: vi.fn(), push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -14,7 +15,7 @@ vi.mock("@/modules/lists/actions/claims", () => ({ claimGift: vi.fn(), unclaimGi
 vi.mock("server-only", () => ({}));
 const startCardAction = vi.fn(async (from: unknown) => (void from, { ok: false as const, error: "unavailable" as const }));
 vi.mock("@/app/rounds/actions", () => ({ startCardAction: (from: unknown) => startCardAction(from) }));
-const { ListBuy } = await import("../list-buy");
+const { BuySheet } = await import("../sheet");
 const { SharedList } = await import("@/modules/lists");
 
 beforeAll(() => {
@@ -98,8 +99,18 @@ function view(o: Partial<ListBuyView> = {}): ListBuyView {
 const opened = (v: ListBuyView = view(), blockedText: Record<string, string> = {}): BuyOpened => ({ ok: true, view: v, personName: "Jennifer", blockedText, giftMessageMax: 200 });
 const refused = (r: Partial<BuyRefused> & { error: BuyRefused["error"] }): BuyRefused => ({ ok: false, text: `words for ${r.error}`, ...r });
 
-function setup(o: { check?: BuyOpened | BuyRefused; buy?: BuyDone | BuyRefused | Error; list?: SharedListData; buyable?: string[] } = {}) {
-  const check = vi.fn(async (token: string, itemId: string, occasionId?: string) => (void token, void itemId, void occasionId, o.check ?? opened()));
+type SetupOptions = {
+  check?: BuyOpened | BuyRefused;
+  buy?: BuyDone | BuyRefused | Error;
+  list?: SharedListData;
+  buyable?: string[];
+  entry?: BuyEntry;
+  occasion?: { id: string; label: string };
+  explain?: { text: string; body: ReactNode };
+};
+
+function setup(o: SetupOptions = {}) {
+  const check = vi.fn(async (target: BuyTarget, occasionId: string | undefined, entry: BuyEntry) => (void target, void occasionId, void entry, o.check ?? opened()));
   const buy = vi.fn(async (form: FormData): Promise<BuyDone | BuyRefused> => {
     void form;
     const r = o.buy ?? { ok: true, roundId: "round-xmas", occasion: "christmas", outcome: { orderId: "o1", title: "Cookie butter", status: "ordered", reason: null } };
@@ -108,18 +119,22 @@ function setup(o: { check?: BuyOpened | BuyRefused; buy?: BuyDone | BuyRefused |
   });
   const list = o.list ?? LIST;
   render(
-    <ListBuy
-      token={TOKEN}
-      personId="person-1"
+    <BuySheet
+      personId={o.explain ? null : "person-1"}
       personName="Jennifer"
       gifts={list.items}
       buyable={o.buyable ?? ["item-1", "item-2"]}
       ordered={[]}
       checkAction={check}
       buyAction={buy}
+      entry={o.entry ?? "share"}
+      backLabel="Jennifer's list"
+      returnPath={`/share/${TOKEN}`}
+      {...(o.occasion ? { occasion: o.occasion } : {})}
+      {...(o.explain ? { explain: o.explain } : {})}
     >
       <SharedList list={list} token={TOKEN} />
-    </ListBuy>,
+    </BuySheet>,
   );
   return { check, buy };
 }
@@ -135,7 +150,7 @@ describe("Buy on the list (AC-1, AC-3)", () => {
   it("Buy checks the price for that gift and opens the Buy page in place, nothing else", async () => {
     const { check, buy } = setup();
     await openBuy();
-    expect(check).toHaveBeenCalledWith(TOKEN, "item-1");
+    expect(check).toHaveBeenCalledWith({ kind: "list", personId: "person-1", itemId: "item-1" }, undefined, "share");
     expect(screen.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Claim Cake tester" })).toBeNull();
     const cost = screen.getByRole("list", { name: "What it costs" });
@@ -193,7 +208,25 @@ describe("For: which occasion (AC-4, AC-13)", () => {
     await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
     await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy holidays");
     await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
-    expect(sent(buy)).toEqual({ token: TOKEN, itemId: "item-1", occasionId: "occ-xmas", checkId: "check-1", shipTo: "buyer", note: "Happy holidays" });
+    expect(sent(buy)).toEqual({
+      kind: "list",
+      personId: "person-1",
+      itemId: "item-1",
+      entry: "share",
+      path: `/share/${TOKEN}`,
+      occasionId: "occ-xmas",
+      checkId: "check-1",
+      shipTo: "buyer",
+      note: "Happy holidays",
+    });
+  });
+
+  it("AC-15: Buy and Buy now carry the entry point the page gave", async () => {
+    const { check, buy } = setup({ entry: "box" });
+    await openBuy();
+    expect(check).toHaveBeenCalledWith(expect.anything(), undefined, "box");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(sent(buy)).toMatchObject({ entry: "box" });
   });
 
   it("over the budget, only Buy anyway buys, and it says so to the server", async () => {
@@ -211,6 +244,41 @@ describe("For: which occasion (AC-4, AC-13)", () => {
     expect(status()).toHaveTextContent("Jennifer's other Christmas gift needs you first.");
     expect(screen.getByRole("link", { name: "Review the gift" })).toHaveAttribute("href", "/rounds/round-xmas");
     expect(screen.queryByRole("button", { name: /Buy now|Buy anyway/ })).toBeNull();
+  });
+
+  it("AC-2: an occasion asked for is checked first, and named with its reason when it can't take the gift", async () => {
+    const v = view({ occasions: [occasion({ blocked: "busy", roundId: "round-xmas" })] });
+    const { check } = setup({ check: opened(v, { "occ-xmas": "We're busy with Jennifer's Christmas gift right now. Try again in a few minutes." }), occasion: { id: "occ-xmas", label: "Jennifer's Christmas" } });
+    await openBuy();
+    expect(check).toHaveBeenCalledWith(expect.anything(), "occ-xmas", "share");
+    expect(screen.getByLabelText("For")).toHaveDisplayValue("Christmas · Fri, Dec 25");
+    expect(status()).toHaveTextContent("We're busy with Jennifer's Christmas gift right now.");
+    expect(screen.queryByText(/Too late for/)).toBeNull();
+  });
+
+  it("AC-2: an occasion asked for that isn't offered says it's too late, above the picker of the others", async () => {
+    setup({ occasion: { id: "occ-gone", label: "Jennifer's Christmas" } });
+    await openBuy();
+    const late = screen.getByText("Too late for Jennifer's Christmas.");
+    expect(late).toBeVisible();
+    expect(late.compareDocumentPosition(screen.getByLabelText("For")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByLabelText("For")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Christmas · Fri, Dec 25", "Birthday · Thu, Dec 31"]);
+  });
+});
+
+describe("the explain view: Buy that can only say why", () => {
+  it("shows the caller's words and body with no server call, and closes back to the list", async () => {
+    const { check, buy } = setup({ explain: { text: "Add Jennifer to your people to buy this.", body: <p>the add card</p> } });
+    await openBuy();
+    expect(check).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
+    expect(status()).toHaveTextContent("Add Jennifer to your people to buy this.");
+    expect(screen.getByText("the add card")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Buy now/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Back to Jennifer's list" }));
+    expect(screen.queryByRole("heading", { name: "Buy this for Jennifer?" })).toBeNull();
+    expect(check).not.toHaveBeenCalled();
+    expect(buy).not.toHaveBeenCalled();
   });
 });
 
