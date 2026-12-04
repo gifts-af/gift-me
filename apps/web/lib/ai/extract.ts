@@ -4,7 +4,8 @@ import { FACT_CATEGORIES_EXTRACTED, type FactCategory } from "@gifts-af/core";
 
 // Capture extraction (ALL-25, design §6.2): page text, the buyer's note and the
 // screenshot go in; schema-checked candidate facts come out. Prompt v3 from
-// the W1-3 spike (design/spikes/ai.md) plus the ALL-25 rules on owning and padding.
+// the W1-3 spike (design/spikes/ai.md) plus the ALL-25 rules on owning and padding,
+// and T110's rules for reading a profile: life facts, places and causes.
 
 export type CandidateFact = { category: FactCategory; value: string; confidence: number };
 
@@ -31,22 +32,30 @@ const SYSTEM = `You help a gift-giving app learn what one specific person might 
 You get what the user captured from a web page about that person: the page text, a screenshot of what was on screen, and sometimes a note from the user.
 Return candidate facts.
 
+Who the facts are about:
+- When the page is their own profile or posts, the account owner is the person. Their family, pets, trips, events and causes are facts about their life.
+- Other people on the page count only as part of the person's own life, and only on their own profile or posts. On anyone else's page, record only what it says about the person.
+- Never record what anyone is called or their @handle: not the person's, their family's or their pets'. Describe others by role and count: "spouse or partner" (never husband, wife, boyfriend or girlfriend), "3 kids", "a yellow Lab". No ages, birth or graduation years, schools, workplaces or home towns.
+
 Categories: ${FACT_CATEGORIES_EXTRACTED.join(", ")}.
+- "life": their household and life: spouse or partner, kids, pets, milestones such as kids' graduations or a new home ("spouse, 3 kids", "yellow Lab").
 - value: short and specific ("fly tying", "a new rotary fly-tying vise", "film: Kodak Portra 400").
-- confidence: 0 to 1, on this scale: 0.9 when the page says it outright; 0.7 when it's clearly implied, like posting about or sharing a page on a hobby; 0.5 or lower for a guess, a joke or something said in passing.
-- evidence: the few words from the page that support it.
+- confidence: 0 to 1, on this scale: 0.9 when the page says it outright; 0.7 when it's clearly implied, like posting about or sharing a page on a hobby, or several photos of it; 0.5 or lower for a guess, a joke or something said in passing.
+- evidence: the few words from the page, or what's in the photo, that support it.
 - "owns" and "wants" matter most: they stop duplicate gifts and point at real needs.
-- Something the person is only seen with, using or wearing is "owns", never "interest" or "wants", unless the page says they want another one. A photo of someone with an Owala bottle means they already have one.
+- A specific product the person is only seen with, using or wearing is "owns", never "interest" or "wants", unless the page says they want another one. A photo of someone with an Owala bottle means they already have one.
+- "owns" is only for a specific product. Being at a place or doing an activity is "interest" ("Disney and Epcot trips", "beach days", "tie-dye"). A pet or a family member is "life", never "owns".
 - Record what the page says before any gift idea it suggests: a complaint is a "dislike", and a guessed fix for it is a separate, lower-confidence "wants".
 - Never return a fact that is already recorded about them, even in other words ("UCF t-shirt" and "UCF Knights pocket tee" are the same fact).
-- If nothing is clear, return an empty list. Never pad it with weak guesses.
+- If nothing is clear, return an empty list. Never pad it with weak guesses. But a clear photo, sign or caption is evidence: a profile grid often holds several facts, one per thing it shows again and again.
 
-Never record or hint at sensitive traits: health or medical conditions, medications, pregnancy,
-religion or religious practice, politics, sexuality, ethnicity, finances, or grief. If a sensitive
+Read the screenshot for everything visible: places, trips, events, pets, activities, signs and slogans, as well as products, logos, brands and sizes; do not guess at what is off screen.
+
+A cause or civic activity the person shows (a protest sign, a march, volunteering) may be an "interest", worded neutrally around the activity ("civic activism, protest-sign humor", "civil liberties"): never a party, candidate, vote, movement or political label such as liberal, conservative or MAGA, and don't quote the sign.
+Never record or hint at other sensitive traits: health or medical conditions, medications, pregnancy,
+religion or religious practice, sexuality, ethnicity, finances, or grief. If a sensitive
 detail implies a practical gift constraint, record only the constraint in neutral words
-(for example "prefers easy-open, large-grip items"), never the reason.
-Record facts only about the person the capture is for, not about other people mentioned.
-For the screenshot, use only what is visible (products, logos, brands, sizes); do not guess at what is off screen.`;
+(for example "prefers easy-open, large-grip items"), never the reason.`;
 
 const schema = z.object({
   facts: z.array(

@@ -21,7 +21,7 @@ type Env = Record<string, string | undefined>;
 
 // The fixture's relationships aren't the app's; these are, by person.
 const RELATIONSHIP: Record<string, string> = { dad: "father", maya: "sister", june: "grandmother", sam: "brother", priya: "friend" };
-const CATEGORIES = ["interest", "dislike", "size", "brand", "owns", "wants", "style", "avoid", "constraint"] as const;
+const CATEGORIES = ["interest", "dislike", "size", "brand", "owns", "wants", "style", "avoid", "constraint", "life"] as const;
 
 // The eval's own scenario, not app values: each person's occasion is this many days out, and the
 // order must be placed this many days from now (like a round's ship-by deadline).

@@ -10,7 +10,7 @@ import {
   saveCapture,
   type Extraction,
 } from "@/modules/concierge";
-import { allowedOrigin, bearer, json, preflight } from "@/lib/extension-http";
+import { allowedOrigin, bearer, forExtension, json, preflight } from "@/lib/extension-http";
 
 // The Chrome extension (ALL-22) posts captures here from chrome-extension://{id}
 // with the user's bearer token. The proxy lets this path through signed out;
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
       logEvent("capture.extract_error", { capture_id: result.id, error: error instanceof Error ? error.name : "unknown" });
       extraction = { status: "failed", facts: [] };
     }
-    return json(request, allowed, { id: result.id, extraction }, 201);
+    return json(request, allowed, { id: result.id, extraction: forExtension(request, extraction) }, 201);
   } catch (error) {
     logEvent("capture.save_failed", { error: error instanceof Error ? error.name : "unknown" });
     return json(request, allowed, { error: "Couldn't save the capture." }, 500);

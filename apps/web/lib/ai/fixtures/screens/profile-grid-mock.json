@@ -1,0 +1,20 @@
+{
+  "_about": "A made-up Instagram profile grid (ALL-205). Every name, handle and photo is invented (the handle has hyphens, which Instagram doesn't allow, so it can't be a real account); each photo is a written description. spikes/ai/screens.mjs draws it as profile-grid-mock.png.",
+  "handle": "sunny-days-with-the-crew",
+  "counts": "412 posts · 1,208 followers · 655 following",
+  "bio": "Dana Ravelle\nMom of 3 🎓🎓🎓 · wife to @marco_ravelle · dog mom to Biscuit 🐾\nSalt water heals everything 🌊",
+  "tiles": [
+    { "emoji": "🐕", "bg": "#c9a227", "photo": "[photo: yellow Lab running on the beach with a tennis ball]" },
+    { "emoji": "🎓", "bg": "#3b5b92", "sign": "CONGRATS LENA! CLASS OF 2025", "photo": "[photo: her and her husband with a daughter in cap and gown]" },
+    { "emoji": "🌐", "bg": "#5b6f8a", "photo": "[photo: family of five in Mickey ears in front of Spaceship Earth at Epcot]" },
+    { "emoji": "🏖️", "bg": "#e08e45", "photo": "[photo: two beach chairs and an umbrella at sunset]" },
+    { "emoji": "👕", "bg": "#a3449b", "photo": "[photo: her in a bright tie-dye shirt, more tie-dye shirts drying on a line]" },
+    { "emoji": "🪧", "bg": "#6d6d6d", "sign": "NO KINGS", "photo": "[photo: her smiling, holding a handmade cardboard sign in a crowd]" },
+    { "emoji": "🎓", "bg": "#2f6f5e", "sign": "THEO · CLASS OF 2023", "photo": "[photo: son in cap and gown with his two sisters]" },
+    { "emoji": "🏰", "bg": "#283a6b", "photo": "[photo: fireworks over Cinderella Castle at Magic Kingdom]" },
+    { "emoji": "🪧", "bg": "#7a4b3a", "sign": "PROTESTS ARE PATRIOTIC", "photo": "[photo: her and a friend at a downtown rally, flags behind]" },
+    { "emoji": "🕶️", "bg": "#1f8fb0", "photo": "[photo: selfie in sunglasses with her husband on a boat]" },
+    { "emoji": "🐶", "bg": "#b58b3c", "photo": "[photo: yellow Lab asleep on the couch in a tie-dye bandana]" },
+    { "emoji": "🏝️", "bg": "#3aa6a0", "photo": "[photo: three kids building a sandcastle at the beach]" }
+  ]
+}

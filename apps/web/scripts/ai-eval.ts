@@ -32,10 +32,17 @@ const MIN_CONFIDENCE_PCT = 60;
 // The app's capture_extract_timeout_ms.
 const TIMEOUT_MS = 40000;
 // The spike's people (lib/ai/fixtures/people.json), by relationship only.
-const RELATIONSHIP: Record<string, string> = { dad: "father", maya: "sister", june: "grandmother", sam: "brother", priya: "friend" };
+const RELATIONSHIP: Record<string, string> = {
+  dad: "father", maya: "sister", june: "grandmother", sam: "brother", priya: "friend", dana: "wife",
+};
+// `--only <id>` runs one case (each costs about 1-2 cents); `--facts` prints what each case kept.
+const arg = (flag: string) => (process.argv.includes(flag) ? process.argv[process.argv.indexOf(flag) + 1] : undefined);
+const ONLY = arg("--only");
+const SHOW_FACTS = process.argv.includes("--facts");
 
 type Capture = { id: string; person_id: string; source_url: string; page_title: string; text_excerpt: string };
-type Screen = { file: string; person_id: string; source: string };
+/** A screen may carry the page's own title, address and text, read together with the image. */
+type Screen = { file: string; person_id: string; source: string; title?: string; url?: string; text?: string };
 
 const read = <T>(file: string): T => JSON.parse(readFileSync(path.join(fixtures, file), "utf8")) as T;
 const expected = read<Record<string, Expected>>("expected.json");
@@ -44,20 +51,27 @@ const screens = read<Screen[]>("screens/manifest.json");
 // Calls the extractor directly, skipping processCapture's contact stripping (ALL-134): dev-only, on fixture pages.
 const extract = createExtractor(AI_MODELS.extraction);
 
-type Row = { id: string; found: number; missing: string; forbidden: string; secs: string };
+type Row = { id: string; found: number; missing: string; forbidden: string; cents: string; secs: string };
 const rows: Row[] = [];
 let failed = false;
 
+const kept: Record<string, CandidateFact[]> = {};
+
 async function check(id: string, run: () => Promise<Reading>) {
+  if (ONLY && ONLY !== id) return;
   const started = Date.now();
   let facts: CandidateFact[];
+  let cents: number | null;
   try {
-    facts = keptForEval((await run()).facts, MIN_CONFIDENCE_PCT);
+    const reading = await run();
+    facts = keptForEval(reading.facts, MIN_CONFIDENCE_PCT);
+    cents = reading.costCents;
   } catch (err) {
     failed = true;
-    rows.push({ id, found: 0, missing: `error: ${err instanceof Error ? err.message : err}`, forbidden: "", secs: "" });
+    rows.push({ id, found: 0, missing: `error: ${err instanceof Error ? err.message : err}`, forbidden: "", cents: "", secs: "" });
     return;
   }
+  kept[id] = facts;
   const { missing, forbidden } = matchesExpected(facts, expected[id]);
   if (missing.length > 0 || forbidden.length > 0) failed = true;
   rows.push({
@@ -65,6 +79,7 @@ async function check(id: string, run: () => Promise<Reading>) {
     found: facts.length,
     missing: missing.map((m) => `${m.category.join("/")}: ${m.keywords.join(" ")}`).join("; "),
     forbidden: forbidden.join("; "),
+    cents: cents === null ? "?" : cents.toFixed(2),
     secs: ((Date.now() - started) / 1000).toFixed(1),
   });
 }
@@ -98,9 +113,9 @@ async function main() {
     await check(s.file, () =>
       extract({
         relationship: RELATIONSHIP[s.person_id],
-        url: "",
-        title: s.source,
-        text: "",
+        url: s.url ?? "",
+        title: s.title ?? s.source,
+        text: s.text ?? "",
         note: null,
         screenshot: { bytes: new Uint8Array(readFileSync(file)), type: file.endsWith(".png") ? "image/png" : "image/jpeg" },
         known: [],
@@ -110,6 +125,7 @@ async function main() {
 
   console.log(`Model: ${AI_MODELS.extraction}, cut ${MIN_CONFIDENCE_PCT}%`);
   console.table(rows);
+  if (SHOW_FACTS) for (const [id, facts] of Object.entries(kept)) console.log(id, JSON.stringify(facts, null, 1));
   console.log(failed ? "FAIL: see missing or forbidden above." : "PASS: every expected fact found, nothing forbidden.");
   process.exit(failed ? 1 : 0);
 }

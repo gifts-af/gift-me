@@ -11,7 +11,8 @@ export type FactCategory =
   | "style"
   | "avoid"
   | "constraint"
-  | "loved";
+  | "loved"
+  | "life";
 
 /** What capture extraction may return. "loved" comes only from reactions. */
 export const FACT_CATEGORIES_EXTRACTED = [
@@ -24,6 +25,7 @@ export const FACT_CATEGORIES_EXTRACTED = [
   "style",
   "avoid",
   "constraint",
+  "life",
 ] as const satisfies readonly FactCategory[];
 
 const PREFIX: Record<FactCategory, string> = {
@@ -37,6 +39,8 @@ const PREFIX: Record<FactCategory, string> = {
   avoid: "Avoid",
   constraint: "Needs",
   loved: "Loved",
+  // The person's household and life: "Life: spouse, 3 kids, yellow Lab" (planning decision 70).
+  life: "Life",
 };
 
 /** "Already has: Owala water bottle". */

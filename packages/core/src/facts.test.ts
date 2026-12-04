@@ -13,6 +13,7 @@ describe("factLine", () => {
     ["avoid", "Avoid: Owala water bottle"],
     ["constraint", "Needs: Owala water bottle"],
     ["loved", "Loved: Owala water bottle"],
+    ["life", "Life: Owala water bottle"],
   ] as const)("labels %s", (category, line) => {
     expect(factLine(category, "Owala water bottle")).toBe(line);
   });
@@ -21,7 +22,7 @@ describe("factLine", () => {
 describe("FACT_CATEGORIES_EXTRACTED", () => {
   it("is every category except loved, which only reactions set", () => {
     expect(FACT_CATEGORIES_EXTRACTED).toEqual([
-      "interest", "dislike", "size", "brand", "owns", "wants", "style", "avoid", "constraint",
+      "interest", "dislike", "size", "brand", "owns", "wants", "style", "avoid", "constraint", "life",
     ]);
   });
 });

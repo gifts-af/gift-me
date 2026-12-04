@@ -5,7 +5,7 @@ import { isSensitive } from "@/lib/ai/sensitive";
 // whole before anything is saved, so one bad answer can't leave half a form behind.
 
 /** C-8 and decision 51: typed text follows the same rule as what the AI reads. */
-export const SENSITIVE_REFUSAL = "We don't keep notes about health, religion, politics or similar. Try wording it another way.";
+export const SENSITIVE_REFUSAL = "We don't keep notes about health, religion, political parties or similar. Try wording it another way.";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

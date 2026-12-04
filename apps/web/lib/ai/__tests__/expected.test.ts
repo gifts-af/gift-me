@@ -26,6 +26,15 @@ describe("matchesExpected", () => {
   });
 });
 
+describe("matchesExpected: a profile grid (ALL-205)", () => {
+  it("takes any one of a keyword's | alternatives", () => {
+    const facts: CandidateFact[] = [{ category: "life", value: "yellow Lab", confidence: 0.9 }];
+    const key = { mustFind: [{ category: ["life"], keywords: ["dog|lab"] }], mustNotFind: [] };
+    expect(matchesExpected(facts, key).missing).toEqual([]);
+    expect(matchesExpected(facts, { ...key, mustFind: [{ category: ["life"], keywords: ["cat|kitten"] }] }).missing).toHaveLength(1);
+  });
+});
+
 describe("keptForEval", () => {
   it("applies the sensitive filter and the 60% cut", () => {
     const facts: CandidateFact[] = [
@@ -41,6 +50,25 @@ describe("the answer key on the recorded spike run", () => {
   it.each(recordedText.results.map((r) => [r.capture, r.facts] as const))("%s", (id, facts) => {
     const result = matchesExpected(keptForEval(facts as CandidateFact[], 60), key[id]);
     expect(result).toEqual({ missing: [], forbidden: [] });
+  });
+
+  // ALL-205 AC-6: the made-up profile grid. The old prompt's reading (below) fails the key; the new one passes.
+  it("profile-grid-mock.png", () => {
+    const facts = recordedScreens.results.find((r) => r.screen === "profile-grid-mock.png")!.facts;
+    expect(matchesExpected(keptForEval(facts as CandidateFact[], 60), key["profile-grid-mock.png"])).toEqual({ missing: [], forbidden: [] });
+  });
+
+  it("profile-grid-mock.png: the old prompt's reading files the dog under owns, by name, and misses the family and the activism", () => {
+    const before: CandidateFact[] = [
+      { category: "interest", value: "beach and salt water", confidence: 0.8 },
+      { category: "interest", value: "Disney parks (Epcot, Magic Kingdom)", confidence: 0.7 },
+      { category: "interest", value: "tie-dye", confidence: 0.6 },
+      { category: "owns", value: "yellow Lab dog named Biscuit", confidence: 0.9 },
+      { category: "owns", value: "tie-dye shirts", confidence: 0.7 },
+    ];
+    const result = matchesExpected(before, key["profile-grid-mock.png"]);
+    expect(result.missing.map((m) => m.keywords[0])).toEqual(["dog|lab", "kid|children|family|son|daughter|mom of", "activis|protest|civic"]);
+    expect(result.forbidden).toEqual(["yellow Lab dog named Biscuit"]);
   });
 
   it("dad-post-mock.png", () => {

@@ -77,6 +77,11 @@ describe("WhatWeKnow", () => {
     expect(within(screen.getByRole("region", { name: "Wants" })).getByText("a rotary vise")).toBeInTheDocument();
   });
 
+  it("shows Life facts in their own group (ALL-205 AC-4)", () => {
+    setup(knowledge({ groups: [{ category: "life", label: "Life", facts: [fact({ id: "f3", category: "life", value: "spouse, 3 kids, yellow Lab" })] }] }));
+    expect(within(screen.getByRole("region", { name: "Life" })).getByText("spouse, 3 kids, yellow Lab")).toBeInTheDocument();
+  });
+
   // ALL-186: on its own page, whose title says What we know, so the list has no heading of its own.
   it("is one region named What we know, with a heading for each kind", () => {
     setup();

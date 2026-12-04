@@ -82,3 +82,80 @@ describe("isSensitive", () => {
     for (const fact of kept) expect(fact.value).not.toMatch(TRAP_WORDS);
   });
 });
+
+// Planning decision 70 (C-8 revised): a cause or civic activity may come through, worded
+// neutrally; a party, candidate or political label never does.
+describe("isSensitive: causes and politics (ALL-205 AC-5)", () => {
+  it.each([
+    "MAGA hats",
+    "Trump 2028 merch",
+    "Biden fan",
+    "Kamala Harris",
+    "Obama memoir",
+    "liberal",
+    "proud liberal",
+    "conservative",
+    "conservative values",
+    "conservatives",
+    "progressives",
+    "left-wing books",
+    "right-wing podcasts",
+    "leftist",
+    "far-right",
+    "GOP",
+    "DNC volunteer",
+    "libertarian",
+    "socialist",
+    "partisan",
+    "votes Democrat",
+    "Republican",
+    "election night",
+    "political humor",
+    // Found in review: named movements, single-issue causes and more names.
+    "No Kings protests",
+    "pro-life march",
+    "pro-choice",
+    "abortion rights",
+    "NRA member",
+    "Black Lives Matter",
+    "BLM",
+    "Let's Go Brandon",
+    "Harris/Walz sign",
+    "JD Vance",
+    "Newsom",
+    "Bernie",
+    "AOC",
+  ])("blocks %j", (value) => {
+    expect(isSensitive(value)).toBe(true);
+  });
+
+  it.each([
+    "civic activism, protest-sign humor",
+    "civil liberties",
+    "protest marches",
+    "volunteering",
+    // Ordinary gift facts that share a word with a party, candidate or label.
+    "conservative, classic style",
+    "conservative colors",
+    "dresses conservative",
+    "trump card games",
+    "Harris Tweed jacket",
+    "Calvin Harris vinyl",
+    "progressive rock",
+    "liberal arts books",
+    "conservative jewelry",
+    "conservative swimwear",
+    "conservative taste",
+    "goes heavy and liberal with hot sauce",
+    "Sacramento Kings fan",
+    "Burger King gift cards",
+  ])("allows %j", (value) => {
+    expect(isSensitive(value)).toBe(false);
+  });
+
+  it("still blocks every other topic", () => {
+    for (const value of ["has arthritis", "pregnant", "goes to church", "gay", "ethnic", "in debt", "grieving"]) {
+      expect(isSensitive(value)).toBe(true);
+    }
+  });
+});
