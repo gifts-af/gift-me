@@ -100,11 +100,13 @@ describe("claim offer", () => {
     const first = within(await claimAs("Kettle", "Jordan"));
     await userEvent.click(await first.findByRole("button", { name: "Not now" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByText("Claimed by you")).toBeInTheDocument();
+    // The claim lines under the gifts, not the matching labels over their photos.
+    const claimLines = () => screen.getAllByText("Claimed by you", { ignore: "[aria-hidden='true'] *" });
+    expect(claimLines()).toHaveLength(1);
 
     await claimAs("Socks");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Claimed by you")).toHaveLength(2);
+    expect(claimLines()).toHaveLength(2);
   });
 
   it("offers again after every guest claim if they only closed it with Esc", async () => {

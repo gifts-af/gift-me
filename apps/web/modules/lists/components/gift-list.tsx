@@ -5,7 +5,7 @@ import GiftCard from "./gift-card";
 const DEFAULT_EMPTY_MESSAGE = "Nothing here yet. Paste a link from any store above, or add a gift by hand.";
 
 // Without onRemove the list is read-only, as on a shared list. onView,
-// onEdit, onFavorite, favoriteDisabled and renderActions pass through to each
+// onEdit, onFavorite, favoriteDisabled, renderActions and claimedLabel pass through to each
 // card (see GiftCard).
 export type GiftListProps<G extends Gift = Gift> = {
   gifts: G[];
@@ -15,6 +15,7 @@ export type GiftListProps<G extends Gift = Gift> = {
   onFavorite?: (gift: G) => void;
   favoriteDisabled?: boolean;
   renderActions?: (gift: G) => ReactNode;
+  claimedLabel?: (gift: G) => string | undefined;
   emptyMessage?: string;
 };
 
@@ -26,6 +27,7 @@ export default function GiftList<G extends Gift>({
   onFavorite,
   favoriteDisabled,
   renderActions,
+  claimedLabel,
   emptyMessage = DEFAULT_EMPTY_MESSAGE,
 }: GiftListProps<G>) {
   if (gifts.length === 0) {
@@ -48,6 +50,7 @@ export default function GiftList<G extends Gift>({
             onFavorite={onFavorite}
             favoriteDisabled={favoriteDisabled}
             actions={renderActions?.(gift)}
+            claimedLabel={claimedLabel?.(gift)}
           />
         </li>
       ))}

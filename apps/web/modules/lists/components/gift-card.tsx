@@ -1,4 +1,4 @@
-import { Pencil, Star, X } from "lucide-react";
+import { Check, Pencil, Star, X } from "lucide-react";
 import { useState, type ReactNode, type SyntheticEvent } from "react";
 import type { Gift } from "@/modules/lists/lib/lists";
 import { storeName } from "@/modules/lists/lib/product-link";
@@ -23,6 +23,8 @@ export type GiftCardProps<G extends Gift = Gift> = {
   // favorite can always be un-starred.
   favoriteDisabled?: boolean;
   actions?: ReactNode;
+  // Shared list only: covers the photo so a claimed gift reads as taken at a glance.
+  claimedLabel?: string;
 };
 
 export default function GiftCard<G extends Gift>({
@@ -33,6 +35,7 @@ export default function GiftCard<G extends Gift>({
   onFavorite,
   favoriteDisabled = false,
   actions,
+  claimedLabel,
 }: GiftCardProps<G>) {
   // Never reassign img.src inside onError: if the fallback also fails the
   // handler re-fires on the new src and loops. Track a flag instead.
@@ -52,7 +55,7 @@ export default function GiftCard<G extends Gift>({
       className={`relative flex h-full min-w-0 flex-col gap-1 rounded-lg border px-2 pb-3 pt-2 ${gift.favorite ? "bg-favorite" : "bg-card"}`}
       data-favorite={gift.favorite || undefined}
     >
-      <div className="mb-1 grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-md bg-muted">
+      <div className="relative mb-1 grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-md bg-muted">
         {showImage ? (
           // Decorative: the name is visible text directly below, and alt={name}
           // would make a screen reader announce it twice.
@@ -67,6 +70,15 @@ export default function GiftCard<G extends Gift>({
           // No photo: the GiftsAF tag stands in, so the card never looks broken (owner,
           // 2026-11-28). Decorative: the gift's name is the visible text below.
           <GiftTag className="w-2/5 max-w-24" />
+        )}
+        {/* Hidden from screen readers: the claim line under the details already says it. */}
+        {claimedLabel && (
+          <div data-testid="claimed-overlay" aria-hidden="true" className="absolute inset-0 grid place-items-center bg-background/70">
+            <span className="inline-flex items-center gap-1 rounded-full bg-foreground px-3 py-1 text-[13px] font-semibold text-background">
+              <Check className="size-3.5" aria-hidden="true" />
+              {claimedLabel}
+            </span>
+          </div>
         )}
       </div>
 

@@ -11,6 +11,7 @@ export type ModalProps = {
  * A native <dialog> opened with showModal(): the browser handles the focus
  * trap, Esc, inert background and returning focus to whatever opened it.
  * Rendered only while open, so each opening starts with fresh state.
+ * Focus starts on the first control, or on one marked `data-autofocus`.
  */
 export default function Modal({ labelledBy, describedBy, onClose, children }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -20,7 +21,12 @@ export default function Modal({ labelledBy, describedBy, onClose, children }: Mo
     // No close() on cleanup: unmounting removes it from the top layer anyway,
     // and under StrictMode's re-run a queued `close` event would fire
     // onClose and shut the dialog the moment it opened.
-    if (dialog && !dialog.open) dialog.showModal();
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+      // showModal() focuses the first control; a box whose first control is
+      // the risky one marks a safer starting point.
+      dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    }
   }, []);
 
   return (
