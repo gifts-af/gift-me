@@ -16,6 +16,7 @@ const LOCAL_DB_TESTS = [
   "test/erase-runbook-db.test.ts",
   "modules/concierge/__tests__/add-from-link.test.ts",
   "modules/concierge/__tests__/approval-db.test.ts",
+  "modules/concierge/__tests__/approve-round-totals-db.test.ts",
   "modules/concierge/__tests__/card-db.test.ts",
   "modules/concierge/__tests__/card-placing-db.test.ts",
   "modules/concierge/__tests__/card-payments-history-db.test.ts",
