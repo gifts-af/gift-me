@@ -15,7 +15,11 @@
 --      neither a list gift nor an AI idea, so no reader takes it for one.
 --   4. Double buys: the same store (case-blind; round ideas save `amazon`, list and direct
 --      buys `Amazon`) and product id on one of the buyer's live orders for the person is
---      already_bought, whichever way it was bought. buy_list_gift gains the same check.
+--      already_bought, whichever way it was bought. buy_list_gift and the round approval
+--      (approve_round_orders) gain the same check (product_given).
+--   5. The product bought is the source's (an AI idea's store and product id, a saved gift's
+--      product id), priced live at Buy and Buy now. A product on the person's linked list is
+--      refused (on_list): the app buys it as that list gift, so it's claimed.
 --
 -- A failed direct buy is fixed as a list buy is: drop_failed_order and replace_failed_order
 -- key on orders.list_buy, unchanged.
@@ -50,6 +54,27 @@ comment on column concierge.list_buy_checks.source_id is
 insert into concierge.app_settings (key, value, description) values
   ('direct_buy_enabled', '0', 'Switch for buying an AI idea or a saved gift straight (the direct buy): 1 shows Buy on them and takes the purchases, 0 hides Buy and refuses them. Needs list_buy_enabled 1 too. Gifts already bought carry on.')
 on conflict (key) do nothing;
+
+-- ─── lists.shared_item_matching: a product on the person's linked list ─────────
+-- The gift on the list the person is linked to now that is this product, matched as the
+-- list matches its own gifts (lists.match_key: an Amazon ASIN, else the link without
+-- tracking), or null. Read by buy_direct_gift and the server (T19).
+create function lists.shared_item_matching(p_person_id uuid, p_url text, p_asin text)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select i.id
+    from lists.active_link(p_person_id) a
+    join lists.list_items i on i.list_id = a.list_id
+   where i.match_key = lists.match_key(p_url, p_asin)
+   order by i.position
+   limit 1;
+$$;
+revoke all on function lists.shared_item_matching(uuid, text, text) from public, anon, authenticated;
+grant execute on function lists.shared_item_matching(uuid, text, text) to service_role;
 
 -- ─── product_given: already_bought's product key ──────────────────────────────
 -- The same store (case-blind; an idea saved without one is Amazon's, as excluded_offers
@@ -261,7 +286,14 @@ begin
      -- reads as the buyer's own.
      or (select count(i.list_item_id) <> count(distinct i.list_item_id)
            from jsonb_array_elements(p_orders) e
-           join concierge.gift_ideas i on i.id = (e ->> 'idea_id')::uuid) then
+           join concierge.gift_ideas i on i.id = (e ->> 'idea_id')::uuid)
+     -- New: nor a product already on a live order for this person, however it was bought
+     -- (a direct buy on Gift ideas, then "Buy this" on another occasion's round; T111).
+     or exists (select 1
+                  from jsonb_array_elements(p_orders) e
+                  join concierge.gift_ideas i on i.id = (e ->> 'idea_id')::uuid
+                 where i.retailer_product_id is not null
+                   and concierge.product_given(p_user_id, r.person_id, i.retailer, i.retailer_product_id)) then
     raise exception 'approve_round: already_bought' using errcode = 'P0001';
   end if;
   -- A list pick someone else already claimed isn't bought too, read through
@@ -614,8 +646,8 @@ $$;
 -- gift, as save_ideas takes an idea. p_order: an approve_round element without idea_id.
 -- p_round: planRoundStart's dates for the occasion. Returns {"round_id", "lock",
 -- "order_id"}; the app places the order under that lease and gives it back.
--- Refusals, each raised as P0001 'buy_direct_gift: <code>': off, check, changed,
--- unsupported, not_yours, gone, bad_dates, busy, arrived, closed, generating, wallet,
+-- Refusals, each raised as P0001 'buy_direct_gift: <code>': off, check, unsupported,
+-- changed, not_yours, gone, on_list, bad_dates, busy, arrived, closed, generating, wallet,
 -- past_ship_by, already_bought, price_changed, and the approval's own (replaced,
 -- address_changed, fees_changed, connect_off, no_card).
 -- Locks: the check, then the round, then the account.
@@ -630,10 +662,11 @@ as $$
 declare
   c concierge.list_buy_checks;
   v_minutes integer := concierge.setting_int('list_buy_check_minutes');
-  v_lock_minutes integer := concierge.setting_int('round_lock_minutes');
   q concierge.gift_ideas := jsonb_populate_record(null::concierge.gift_ideas, p_idea);
   v_owner uuid;
   v_person uuid;
+  v_src_retailer text;
+  v_src_product text;
   v_round uuid;
   v_lock timestamptz;
   v_idea concierge.gift_ideas;
@@ -645,8 +678,8 @@ begin
      or concierge.setting_int('direct_buy_enabled') is distinct from 1 then
     raise exception 'buy_direct_gift: off' using errcode = 'P0001';
   end if;
-  if v_minutes is null or v_lock_minutes is null then
-    raise exception 'list_buy_check_minutes or round_lock_minutes is missing' using errcode = '22023';
+  if v_minutes is null then
+    raise exception 'list_buy_check_minutes is missing' using errcode = '22023';
   end if;
 
   -- The check Buy now just used (use_direct_buy_check), for this buyer and gift, not yet
@@ -658,18 +691,15 @@ begin
      or c.bought_at is not null or c.reissued_at is not null then
     raise exception 'buy_direct_gift: check' using errcode = 'P0001';
   end if;
-  -- Today's quote must be for the product the Buy page showed, as buy_list_gift.
-  if q.retailer is distinct from c.retailer
-     or (q.retailer_product_id is not null and c.retailer_product_id is not null
-         and q.retailer_product_id is distinct from c.retailer_product_id)
-     or ((q.retailer_product_id is null or c.retailer_product_id is null)
-         and q.product_url is distinct from c.product_url) then
-    raise exception 'buy_direct_gift: changed' using errcode = 'P0001';
-  end if;
-  -- Priced live only: a store Zinc can only check gives no product id, and the product id
-  -- is the only key against buying the same gift twice (T111, owner decision A).
-  if q.retailer_product_id is null then
+  -- Priced live only, at Buy and at Buy now: a store Zinc can only check gives no product
+  -- id, its price would be one nobody looked up, and the product id is the only key against
+  -- buying the same gift twice (T111, owner decision A).
+  if q.retailer_product_id is null or c.retailer_product_id is null then
     raise exception 'buy_direct_gift: unsupported' using errcode = 'P0001';
+  end if;
+  -- Today's quote must be for the product the Buy page showed: the same store and product id.
+  if q.retailer is distinct from c.retailer or q.retailer_product_id is distinct from c.retailer_product_id then
+    raise exception 'buy_direct_gift: changed' using errcode = 'P0001';
   end if;
 
   -- The buyer's own person and one of that person's occasions, switched on.
@@ -686,16 +716,33 @@ begin
   -- (no round: a round's ideas go through the round approval), or a saved gift. An idea run
   -- replaces the AI ideas, and a saved gift can be removed, between Buy and Buy now.
   if p_source = 'idea' then
-    select i.user_id, i.person_id into v_owner, v_person from concierge.gift_ideas i
+    select i.user_id, i.person_id, i.retailer, i.retailer_product_id into v_owner, v_person, v_src_retailer, v_src_product
+      from concierge.gift_ideas i
      where i.id = p_source_id and i.round_id is null and i.source = 'generated';
   else
-    select g.user_id, g.person_id into v_owner, v_person from concierge.saved_gifts g where g.id = p_source_id;
+    select g.user_id, g.person_id, null, g.retailer_product_id into v_owner, v_person, v_src_retailer, v_src_product
+      from concierge.saved_gifts g where g.id = p_source_id;
   end if;
   if not found then
     raise exception 'buy_direct_gift: gone' using errcode = 'P0001';
   end if;
   if v_owner is distinct from p_user_id or v_person is distinct from p_person_id then
     raise exception 'buy_direct_gift: not_yours' using errcode = 'P0001';
+  end if;
+  -- And the product bought is that gift: an AI idea's own store (case-blind; one saved
+  -- without a store is Amazon's) and product id; a saved gift's product id when it has one
+  -- (a saved gift keeps no store, and one saved without an ASIN takes it from its link).
+  if (p_source = 'idea'
+      and (v_src_product is distinct from q.retailer_product_id
+           or lower(coalesce(v_src_retailer, 'amazon')) <> lower(q.retailer)))
+     or (p_source = 'saved' and v_src_product is not null and v_src_product is distinct from q.retailer_product_id) then
+    raise exception 'buy_direct_gift: changed' using errcode = 'P0001';
+  end if;
+  -- A gift on the list the person is linked to is bought as that list gift, so it's claimed
+  -- (the app turns it into the list buy; this is the backstop, read through lists, T19).
+  if lists.shared_item_matching(p_person_id, q.product_url,
+                                case when lower(q.retailer) = 'amazon' then q.retailer_product_id end) is not null then
+    raise exception 'buy_direct_gift: on_list' using errcode = 'P0001';
   end if;
 
   -- The dates, this year's round, its locks and refusals, and the lease.

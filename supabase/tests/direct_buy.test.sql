@@ -5,7 +5,7 @@
 -- way it was bought. buy_list_gift gains the same product check.
 begin;
 \ir _helpers.psql
-select plan(79);
+select plan(85);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -383,6 +383,18 @@ select * from tests.db_person(:'u') \gset rd2_
 select tests.db_saved(:'u', :'rd2_person_id', 'B0RD') as rd2_saved \gset
 select lives_ok(tests.db_sql(:'u', :'rd2_person_id', :'rd2_occasion_id', 'saved', :'rd2_saved', 'B0RD'),
   'the same product for another person is bought');
+-- The round approval: "Buy this" on another occasion's round for a product bought directly.
+select tests.db_occasion(:'u', :'rd2_person_id', 60) as rd2_occ2 \gset
+select tests.db_round(:'u', :'rd2_person_id', :'rd2_occ2', 'awaiting_approval', 60) as rd2_round \gset
+update concierge.gift_rounds set locked_until = now() + interval '10 minutes' where id = :'rd2_round';
+insert into concierge.gift_ideas (user_id, round_id, person_id, title, retailer, retailer_product_id, price_cents, est_total_cents,
+                                  goods_cents, rank, source, status)
+values (:'u', :'rd2_round', :'rd2_person_id', 'Wool scarf', 'amazon', 'B0RD', 1000, 1180, 1080, 1, 'generated', 'proposed')
+returning id as rd2_idea \gset
+select throws_ok(format('select * from concierge.approve_round(%L, %L, %L, %L)', :'rd2_round', :'u',
+                        (select locked_until from concierge.gift_rounds where id = :'rd2_round'),
+                        jsonb_build_array(tests.db_order() || jsonb_build_object('idea_id', :'rd2_idea'))),
+  'P0001', 'approve_round: already_bought', 'the round approval refuses a product already bought directly for the person');
 
 -- A list buy of a product already bought directly for the person.
 insert into public.people (user_id, name, relationship) values (:'u', 'Jen', 'friend') returning id as l_person \gset
@@ -390,16 +402,23 @@ insert into lists.person_links (person_id, buyer_id, list_id, share_token)
 select :'l_person', :'u', l.id, l.share_token from lists.lists l where l.id = :'list_id';
 select tests.db_occasion(:'u', :'l_person', 40, 'birthday') as l_occ \gset
 select tests.db_occasion(:'u', :'l_person', 60) as l_occ2 \gset
+-- A gift on the person's linked list is bought as the list gift, so it's claimed.
 select tests.db_saved(:'u', :'l_person', 'B0LI') as l_saved \gset
-select tests.db_call(:'u', :'l_person', :'l_occ', 'saved', :'l_saved', 'B0LI') as l_res \gset
-select (concierge.take_list_buy_check(:'u', :'i_k') ->> 'check_id') as l_check \gset
-select concierge.show_list_buy_check(:'u', :'l_check', tests.db_charge(), 'amazon', 'B0LI', 'https://www.amazon.com/dp/B0LI');
-select concierge.use_list_buy_check(:'u', :'i_k', :'l_check');
-select throws_ok(format('select concierge.buy_list_gift(%L, %L, %L, %L, %L, %L, %L, %L, now())', :'u', :'l_person', :'l_occ2', :'i_k',
+select throws_ok(tests.db_sql(:'u', :'l_person', :'l_occ', 'saved', :'l_saved', 'B0LI'),
+  'P0001', 'buy_direct_gift: on_list', 'a product on the person''s linked list isn''t bought directly');
+-- The list's owner adds it after the direct buy: the list buy is refused.
+select tests.db_saved(:'u', :'l_person', 'B0LJ') as l_saved2 \gset
+select tests.db_call(:'u', :'l_person', :'l_occ', 'saved', :'l_saved2', 'B0LJ') as l_res \gset
+insert into lists.list_items (list_id, position, name, price_cents, product_url)
+values (:'list_id', 2, 'Scarf', 1000, 'https://www.amazon.com/dp/B0LJ') returning id as i_lj \gset
+select (concierge.take_list_buy_check(:'u', :'i_lj') ->> 'check_id') as l_check \gset
+select concierge.show_list_buy_check(:'u', :'l_check', tests.db_charge(), 'amazon', 'B0LJ', 'https://www.amazon.com/dp/B0LJ');
+select concierge.use_list_buy_check(:'u', :'i_lj', :'l_check');
+select throws_ok(format('select concierge.buy_list_gift(%L, %L, %L, %L, %L, %L, %L, %L, now())', :'u', :'l_person', :'l_occ2', :'i_lj',
                         :'l_check', tests.db_dates(60),
-                        tests.db_idea('B0LI') || '{"retailer": "amazon", "reason": null}', tests.db_order()),
+                        tests.db_idea('B0LJ') || '{"retailer": "amazon", "reason": null}', tests.db_order()),
   'P0001', 'buy_list_gift: already_bought', 'a list gift whose product is on a live direct order is already bought');
-select is(lists.claim_holder(:'i_k', :'u'), 'none', 'and isn''t claimed');
+select is(lists.claim_holder(:'i_lj', :'u'), 'none', 'and isn''t claimed');
 
 -- ─── refusals: nothing bought, nothing written ─────────────────────────────────────
 -- Not the buyer's, or gone.
@@ -450,6 +469,22 @@ select is((select count(*)::int from concierge.gift_ideas where person_id = :'m_
   '... nor a direct idea');
 select throws_ok(tests.db_sql(:'u', :'m_person_id', :'m_occasion_id', 'idea', :'m_ai', 'B0M', 40, null, null, 'B0OTHER'),
   'P0001', 'buy_direct_gift: changed', 'a quote for another product than the one shown is refused');
+select throws_ok(tests.db_sql(:'u', :'m_person_id', :'m_occasion_id', 'idea', :'m_ai', 'B0OTHER'),
+  'P0001', 'buy_direct_gift: changed', 'a product that isn''t the AI idea''s is refused, even shown and quoted');
+select tests.db_saved(:'u', :'m_person_id', 'B0MS') as m_saved \gset
+select throws_ok(tests.db_sql(:'u', :'m_person_id', :'m_occasion_id', 'saved', :'m_saved', 'B0OTHER'),
+  'P0001', 'buy_direct_gift: changed', 'a product that isn''t the saved gift''s is refused');
+-- A check shown from a price nobody looked up live (no product id), then a live quote.
+select (concierge.take_direct_buy_check(:'u', 'idea', :'m_ai') ->> 'check_id') as m_unl \gset
+select concierge.show_list_buy_check(:'u', :'m_unl', tests.db_charge(), 'Amazon', null, 'https://www.amazon.com/dp/B0M');
+select concierge.use_direct_buy_check(:'u', 'idea', :'m_ai', :'m_unl');
+select throws_ok(format('select concierge.buy_direct_gift(%L, %L, %L, ''idea'', %L, %L, %L, %L, %L, now())', :'u', :'m_person_id',
+                        :'m_occasion_id', :'m_ai', :'m_unl', tests.db_idea('B0M'), tests.db_order(), tests.db_dates()),
+  'P0001', 'buy_direct_gift: unsupported', 'a check that wasn''t priced live is refused');
+select throws_ok(format('select concierge.buy_direct_gift(%L, %L, %L, ''idea'', %L, %L, %L, %L, %L, now())', :'u', :'m_person_id',
+                        :'m_occasion_id', :'m_ai', tests.db_check(:'u', 'idea', :'m_ai', 'B0M'),
+                        tests.db_idea('B0M') || '{"retailer_product_id": null}', tests.db_order(), tests.db_dates()),
+  'P0001', 'buy_direct_gift: unsupported', 'a quote with no product id (a store Zinc can only check) is refused');
 select throws_ok(format('select concierge.buy_direct_gift(%L, %L, %L, ''idea'', %L, %L, %L, %L, %L, now())', :'u', :'m_person_id',
                         :'m_occasion_id', :'m_ai', (concierge.take_direct_buy_check(:'u', 'idea', :'m_ai') ->> 'check_id'),
                         tests.db_idea('B0M'), tests.db_order(), tests.db_dates()),

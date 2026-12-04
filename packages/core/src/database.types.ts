@@ -3089,6 +3089,10 @@ export type Database = {
         Returns: boolean;
       };
       share_preview: { Args: { p_token: string }; Returns: Json };
+      shared_item_matching: {
+        Args: { p_asin: string; p_person_id: string; p_url: string };
+        Returns: string;
+      };
       store_host: { Args: { p_url: string }; Returns: string };
       take_amazon_lookup: {
         Args: Record<PropertyKey, never>;
