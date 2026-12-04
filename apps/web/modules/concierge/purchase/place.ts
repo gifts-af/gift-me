@@ -76,16 +76,18 @@ const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(reso
 /**
  * Each pick's max_price, in order: earlier picks' caps and fees count as committed,
  * later picks' approved totals are held back (AC-15), so together they never pass the
- * ceiling. Throws RangeError when there's no room (maxPriceCents).
+ * ceiling. Throws RangeError when there's no room (maxPriceCents). A pick's `capCents`, when
+ * given, is a tighter cap of its own (a card buyer's price plus the margin, fee included), and
+ * the tighter cap is what counts as committed for the picks after it.
  */
 export function sequentialCaps(
-  picks: { totalCents: number; feeCents: number }[],
+  picks: { totalCents: number; feeCents: number; capCents?: number }[],
   p: { ceilingCents: number; budgetCents: number | null; committedCents: number; marginPct: number },
 ): number[] {
   let committed = p.committedCents;
   return picks.map((pick, i) => {
     const reserved = picks.slice(i + 1).reduce((sum, x) => sum + x.totalCents, 0);
-    const cap = maxPriceCents({
+    const byBudget = maxPriceCents({
       ceilingCents: p.ceilingCents,
       budgetCents: p.budgetCents,
       committedCents: committed,
@@ -94,6 +96,7 @@ export function sequentialCaps(
       pickTotalCents: pick.totalCents,
       marginPct: p.marginPct,
     });
+    const cap = pick.capCents === undefined ? byBudget : Math.min(byBudget, pick.capCents);
     committed += cap + pick.feeCents;
     return cap;
   });

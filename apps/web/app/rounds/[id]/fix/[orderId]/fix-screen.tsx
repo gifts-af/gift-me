@@ -19,7 +19,8 @@ import {
   outcomeWords,
   type BuyResult,
 } from "../../../outcome";
-import { AddCard, BuyingPaused, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, SavedCard, type StartCardResult } from "../../../card-ui";
+import { AddCard, BuyingPaused, CapLine, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, SavedCard, type StartCardResult } from "../../../card-ui";
+import { storeOf } from "../../buy/confirm-screen";
 import {
   EMPTY_ADDRESS,
   OtherAddressForm,
@@ -373,12 +374,12 @@ export function FixScreen(p: FixScreenProps) {
             value={money(total - goods)}
             extra={<FeeInfo fee={c.fee} gifts={1} goodsCents={goods} totalCents={total} capGoodsCents={null} maxChargeCents={max} />}
           />
-          <CostLine label="Estimated total" value={`About ${money(total)}`} strong />
-          {max !== null && <CostLine label="Most you'll pay" value={money(max)} strong />}
+          <CostLine label="Total" value={money(total)} strong />
+          {max !== null && <CapLine store={storeOf(i)} maxCents={max} />}
         </ul>
         {saved}
         <CardMoneyNotice feeLabel={c.fee.label} />
-        {buyButton(target, `${label} · about ${money(total)}`)}
+        {buyButton(target, `${label} · ${money(total)}`)}
       </div>
     );
   }
@@ -519,7 +520,7 @@ export function FixScreen(p: FixScreenProps) {
                 shownTotalCents: check.newCents,
                 maxCents: check.maxCents ?? null,
               },
-              `Buy at about ${money(check.newCents)}`,
+              card ? `Buy at ${money(check.newCents)}` : `Buy at about ${money(check.newCents)}`,
             )
           ) : (
             <p role="status" className="text-[15px]">
@@ -543,7 +544,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "buyer" },
               },
-              `Ship it to me · buy for about ${money(idea.totalCents)}`,
+              `Ship it to me · buy for ${card ? "" : "about "}${money(idea.totalCents)}`,
             )
           ) : (
             <Link href={myAddressHref(p.returnPath)} className={linkCls}>
@@ -567,7 +568,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "recipient" },
               },
-              `Ship to ${possessive(personName)} address in ${place(p.recipient)} · buy for about ${money(idea.totalCents)}`,
+              `Ship to ${possessive(personName)} address in ${place(p.recipient)} · buy for ${card ? "" : "about "}${money(idea.totalCents)}`,
               "outline",
             )}
           {other ? (
@@ -577,7 +578,7 @@ export function FixScreen(p: FixScreenProps) {
               canSave={p.recipient.kind !== "shared"}
               saveToPerson={saveToPerson}
               onSaveToPerson={setSaveToPerson}
-              submitLabel={`Ship it here · buy for about ${money(idea.totalCents)}`}
+              submitLabel={`Ship it here · buy for ${card ? "" : "about "}${money(idea.totalCents)}`}
               onUse={(address) =>
                 attempt({
                   key: "other",
@@ -657,7 +658,7 @@ export function FixScreen(p: FixScreenProps) {
             {error.error === "no_address"
               ? "Check the address, or choose another."
               : error.error === "price_changed" && card && error.neverMoreThanCents !== undefined
-                ? `The most you'll pay is now ${money(error.neverMoreThanCents)}. Nothing was bought. Tap Buy again to agree to it.`
+                ? `The most we'd charge is now ${money(error.neverMoreThanCents)}. Nothing was bought. Tap Buy again to agree to it.`
                 : outcomeWords(error).body}
           </span>
         </div>

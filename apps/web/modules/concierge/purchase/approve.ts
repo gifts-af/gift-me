@@ -102,7 +102,9 @@ export type ApproveResult =
  * Each pick's price cap, and the most the wallet can be charged for them all (caps plus
  * fees, "never more than"). `committedCents` is what the round's other live orders already
  * hold (committedSpendCents); the budget check counts it with the picks. Shared by
- * approveAndBuy, replaceFailedOrder and the confirm page.
+ * approveAndBuy, replaceFailedOrder and the confirm page. `pickCaps`, in the same units as
+ * `totals`, is each pick's own tighter cap when the caller has one (capsForPayer, for a card
+ * buyer); the budget only ever lowers it.
  */
 export function capsFor(
   round: Pick<RoundRow, "budget_cents">,
@@ -111,16 +113,19 @@ export function capsFor(
   confirmed: boolean,
   settings: { feeCents: number; marginPct: number },
   committedCents: number,
+  pickCaps?: number[],
 ): { caps: number[]; neverMoreThanCents: number } | ApproveError {
   const spend = committedCents + totals.reduce((a, b) => a + b, 0);
   const fit = classifyTotal(spend, round.budget_cents, account.over_budget_pct);
   if (fit === "dropped") return "over_budget";
   if (fit === "over" && !confirmed) return "needs_confirmation";
-  // Within the budget the ceiling is the budget; confirmed over it (or no budget), the spend itself.
+  // The budget is room, not the cap: within it, each pick is still capped at its own total plus
+  // the margin (maxPriceCents), or tighter by `pickCaps`. Confirmed over it (or no budget), the
+  // ceiling is the spend itself.
   const ceilingCents = fit === "within" ? (round.budget_cents ?? spend) : spend;
   try {
     const caps = sequentialCaps(
-      totals.map((t) => ({ totalCents: t, feeCents: settings.feeCents })),
+      totals.map((t, i) => ({ totalCents: t, feeCents: settings.feeCents, ...(pickCaps ? { capCents: pickCaps[i] } : {}) })),
       { ceilingCents, budgetCents: round.budget_cents, committedCents, marginPct: settings.marginPct },
     );
     return { caps, neverMoreThanCents: caps.reduce((sum, cap) => sum + cap + settings.feeCents, 0) };

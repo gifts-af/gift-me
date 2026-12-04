@@ -46,10 +46,10 @@ test("Jennifer's cookie butter: Buy, Buy now, and it's claimed by you and ordere
   expect(await checksOf(b.id)).toEqual([]);
   await buyButton(page).click();
   await expect(page.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "What it costs" })).toContainText("Most you'll pay");
+  await expect(page.getByRole("list", { name: "What it costs" })).toContainText("we'll never charge more than");
   expect(await rest(`gift_rounds?select=id&person_id=eq.${b.personId}`)).toEqual([]);
 
-  await page.getByRole("button", { name: /^Buy now · about \$/ }).click();
+  await page.getByRole("button", { name: /^Buy now · \$/ }).click();
   await expect(page.getByRole("status").filter({ hasText: "Ordered for Jennifer's birthday." })).toBeVisible();
   await expect(page.getByRole("link", { name: "See it in Gifts in progress" })).toHaveAttribute("href", "/gifts");
   await expect(page.getByText("Claimed by you · Ordered")).toBeVisible();

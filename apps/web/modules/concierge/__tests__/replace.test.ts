@@ -810,8 +810,9 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     return userId;
   }
 
+  // The price plus the margin, plus the fee at that price; the budget only ever lowers it.
   const most = (goods: number, F: FeeInputs, marginPct = 10, budget = 10000) =>
-    chargeCents(goodsCapCents(Math.min(budget, Math.floor((chargeCents(goods, F) * (100 + marginPct)) / 100)), F), F);
+    chargeCents(goodsCapCents(Math.min(budget, chargeCents(Math.floor((goods * (100 + marginPct)) / 100), F)), F), F);
 
   /** Approved by card, then declined: card_needed, and the account's card cleared. A new card is then saved. */
   async function cardNeeded(userId: string, r: Round, goods: number): Promise<string> {
@@ -878,7 +879,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
       expect(result).toMatchObject({ ok: true });
       expect(offerCalls()).toEqual([]);
       const fresh = (await pg.query("select max_price_cents, max_charge_cents from concierge.orders where round_id = $1 and status = 'held'", [r.roundId])).rows[0];
-      expect(fresh).toEqual({ max_price_cents: goodsCapCents(Math.floor((chargeCents(2259, F) * 110) / 100), F), max_charge_cents: most(2259, F) });
+      expect(fresh).toEqual({ max_price_cents: Math.floor((2259 * 110) / 100), max_charge_cents: most(2259, F) });
       expect((await pg.query("select goods_cents from concierge.gift_ideas where id = $1", [r.ideaIds[0]])).rows[0].goods_cents).toBe(2259);
     });
   });

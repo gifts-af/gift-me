@@ -38,7 +38,7 @@ export default function TermsPage() {
         <p>
           <strong>The short version:</strong> {APP_NAME} helps you keep gift lists and buy gifts for people you care
           about. You approve every gift before we buy it, you pay the gift plus a small at-cost fee, and you never pay
-          more than the <strong>Most you&apos;ll pay</strong> we showed you.
+          more than the <strong>most we&apos;ll charge</strong> we showed you.
         </p>
 
         <Section title="What GiftsAF does">
@@ -71,8 +71,9 @@ export default function TermsPage() {
 
         <Section title="Buying a gift">
           <p>
-            You approve every gift before we buy it. Before you do, we show what the gift costs, our fee, and the{" "}
-            <strong>Most you&apos;ll pay</strong>. You never pay more than that: if the price goes above it, we
+            You approve every gift before we buy it. Before you do, we show what the gift costs, our fee, the total,
+            and the <strong>most we&apos;ll charge</strong> if the store&apos;s price changes before we order. You never
+            pay more than that: if the price goes above it, we
             don&apos;t buy the gift and we tell you, and if a charge ever comes out higher, we refund the difference.
           </p>
           <p>

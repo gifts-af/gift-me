@@ -65,6 +65,43 @@ describe("capsForPayer", () => {
   });
 });
 
+describe("a card buyer's cap: today's price plus the margin, plus the fee at that price", () => {
+  // Today's fee settings: 25 + 20 cents of GiftsAF's own, Zinc's $1, 2.9% + 30 cents for the card.
+  const now: FeeInputs = { marginCents: 45, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
+  const byCard: Payer = { mode: "connect", fees: now };
+  const account = { over_budget_pct: 20 };
+
+  it("a $10.64 gift well within a $100 budget: never more than the fee on $11.70, not the budget", () => {
+    const total = chargeCents(1064, now);
+    expect(total).toBe(1277);
+    const fit = capsForPayer({ budget_cents: 10000 }, [total], account, false, byCard, 10, 0);
+    if (typeof fit === "string") throw new Error(fit);
+    expect(fit.caps).toEqual([1170]);
+    expect(fit.maxCharges).toEqual([chargeCents(1170, now)]);
+    expect(fit.neverMoreThanCents).toBe(1386);
+  });
+
+  it("each of several picks gets its own price plus the margin", () => {
+    const totals = [chargeCents(2259, now), chargeCents(1064, now)];
+    const fit = capsForPayer({ budget_cents: 20000 }, totals, account, false, byCard, 10, 0);
+    if (typeof fit === "string") throw new Error(fit);
+    expect(fit.caps).toEqual([Math.floor((2259 * 110) / 100), 1170]);
+    expect(fit.neverMoreThanCents).toBe(chargeCents(Math.floor((2259 * 110) / 100), now) + chargeCents(1170, now));
+  });
+
+  it("a tight budget still wins over the margin", () => {
+    const total = chargeCents(1064, now);
+    const fit = capsForPayer({ budget_cents: 1300 }, [total], account, false, byCard, 10, 0);
+    if (typeof fit === "string") throw new Error(fit);
+    expect(fit.neverMoreThanCents).toBeLessThanOrEqual(1300);
+    expect(fit.caps[0]).toBeLessThan(1170);
+  });
+
+  it("a list-bought gift is capped the same way", () => {
+    expect(listBuyCapsForPayer(chargeCents(1064, now), byCard, 10, null)).toEqual({ caps: [1170], maxCharges: [1386], neverMoreThanCents: 1386 });
+  });
+});
+
 describe("recheckedCaps for a card order", () => {
   const round: RoundRow = {
     id: "r1",
@@ -181,11 +218,11 @@ describe("recheckedCaps for a card order", () => {
 });
 
 describe("listBuyCapsForPayer: a list-bought gift's own cap (T104)", () => {
-  it("is the charge plus the margin, and a re-quote never goes above the Most you'll pay shown (AC-7)", () => {
+  it("is the price plus the margin, and a re-quote never goes above the Most you'll pay shown (AC-7)", () => {
     const charge = chargeCents(1000, F);
     const free = listBuyCapsForPayer(charge, card, 10, null);
     if (typeof free === "string") throw new Error(free);
-    expect(free.caps).toEqual([goodsCapCents(Math.floor((charge * 110) / 100), F)]);
+    expect(free.caps).toEqual([1100]);
     expect(free.neverMoreThanCents).toBe(chargeCents(free.caps[0], F));
     const later = listBuyCapsForPayer(Math.floor(charge * 1.02), card, 10, free.neverMoreThanCents);
     if (typeof later === "string") throw new Error(later);
@@ -193,7 +230,7 @@ describe("listBuyCapsForPayer: a list-bought gift's own cap (T104)", () => {
   });
 
   it("knows no budget: a $300 gift gets its cap", () => {
-    expect(listBuyCapsForPayer(30000, card, 10, null)).toMatchObject({ caps: [goodsCapCents(33000, F)] });
+    expect(listBuyCapsForPayer(30000, card, 10, null)).toMatchObject({ caps: [Math.floor((goodsCapCents(30000, F) * 110) / 100)] });
   });
 
   it("is the cap less the fee for a wallet buyer", () => {

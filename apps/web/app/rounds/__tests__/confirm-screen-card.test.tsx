@@ -71,16 +71,16 @@ function setup(card: Partial<ConfirmCard> = {}, result: BuyResult = { ok: true, 
 }
 
 describe("ConfirmScreen for a card buyer", () => {
-  it("AC-4, AC-5: the gift, one GiftsAF fee line, the estimate and Most you'll pay; no Zinc anywhere", () => {
+  it("AC-4, AC-5: the gift, one GiftsAF fee line, one Total and the cap line; no Zinc, no estimate", () => {
     setup();
     const lines = screen.getByRole("list", { name: "What it costs" });
     expect(within(lines).getByText("Price, shipping and tax").nextSibling).toHaveTextContent("$22.59");
     expect(within(lines).getByText("GiftsAF fee").closest("li")).toHaveTextContent("$3.05");
-    expect(within(lines).getByText("About $25.64")).toBeInTheDocument();
-    expect(within(lines).getByText("Most you'll pay").nextSibling).toHaveTextContent("$27.97");
+    expect(within(lines).getByText("Total").nextSibling).toHaveTextContent("$25.64");
+    expect(lines).toHaveTextContent("If Amazon's price changes before we order, we'll never charge more than $27.97.");
     // The idea's own price is the goods alone.
     expect(screen.getAllByText("$22.59").length).toBeGreaterThanOrEqual(2);
-    expect(document.body).not.toHaveTextContent(/Zinc|balance|Never more than/);
+    expect(document.body).not.toHaveTextContent(/Zinc|balance|Never more than|Estimated|About|about|Most you'll pay/);
   });
 
   it("1b: a saved card, the card money notice and Buy now, which sends the Most you'll pay shown", async () => {
@@ -88,7 +88,7 @@ describe("ConfirmScreen for a card buyer", () => {
     expect(screen.getByText("Saved card")).toBeInTheDocument();
     expect(screen.getByText("Charged only when you tap Buy now.")).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("Each gift costs its price plus the GiftsAF fee, charged to your card.");
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $25.64" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $25.64" }));
     expect(buyAction.mock.calls[0][1].get("shownMaxCents")).toBe("2797");
     expect(await screen.findByText("Ordered")).toBeInTheDocument();
   });
@@ -113,7 +113,7 @@ describe("ConfirmScreen for a card buyer", () => {
   it("AC-5: a card and no phone asks for the phone above Buy now, which sends it", async () => {
     const { buyAction } = setup({ hasCard: true, needsPhone: true });
     const field = screen.getByLabelText("Your phone");
-    const buy = screen.getByRole("button", { name: "Buy now · about $25.64" });
+    const buy = screen.getByRole("button", { name: "Buy now · $25.64" });
     // Above the button.
     expect(field.compareDocumentPosition(buy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await userEvent.type(field, "(555) 123-4567");
@@ -125,24 +125,24 @@ describe("ConfirmScreen for a card buyer", () => {
   it("AC-5: a refused phone says what to fix and stays on the page, with the button", async () => {
     setup({ hasCard: true, needsPhone: true }, { ok: false, error: "bad_phone" });
     await userEvent.type(screen.getByLabelText("Your phone"), "555");
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $25.64" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $25.64" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter a 10-digit phone number.");
-    expect(screen.getByRole("button", { name: "Buy now · about $25.64" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Buy now · $25.64" })).toBeInTheDocument();
   });
 
   it("a phone that couldn't be saved says nothing was bought and stays on the page, with the phone", async () => {
     setup({ hasCard: true, needsPhone: true }, { ok: false, error: "try_again" });
     await userEvent.type(screen.getByLabelText("Your phone"), "(555) 123-4567");
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $25.64" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $25.64" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was bought. Try again in a minute.");
     expect(screen.getByLabelText("Your phone")).toHaveValue("(555) 123-4567");
-    expect(screen.getByRole("button", { name: "Buy now · about $25.64" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Buy now · $25.64" })).toBeInTheDocument();
   });
 
   it("a phone already saved isn't asked again, and Buy now sends none", async () => {
     const { buyAction } = setup({ hasCard: true, needsPhone: false });
     expect(screen.queryByLabelText("Your phone")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $25.64" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $25.64" }));
     expect(buyAction.mock.calls[0][1].has("phone")).toBe(false);
   });
 
@@ -170,12 +170,12 @@ describe("ConfirmScreen for a card buyer", () => {
     expect(screen.getByText("No card was saved. Nothing was bought.")).toBeInTheDocument();
   });
 
-  it("AC-4: a higher Most you'll pay from the server buys nothing, shows the new figure and asks again", async () => {
+  it("AC-4: a higher cap from the server buys nothing, shows the new figure and asks again", async () => {
     const { buyAction } = setup({}, { ok: false, error: "price_changed", neverMoreThanCents: 2850 });
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $25.64" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The most you'll pay is now $28.50. Nothing was bought.");
-    expect(screen.getByText("Most you'll pay").nextSibling).toHaveTextContent("$28.50");
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $25.64" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $25.64" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The most we'd charge is now $28.50. Nothing was bought.");
+    expect(screen.getByRole("list", { name: "What it costs" })).toHaveTextContent("we'll never charge more than $28.50.");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $25.64" }));
     expect(buyAction.mock.calls[1][1].get("shownMaxCents")).toBe("2850");
   });
 
@@ -187,15 +187,17 @@ describe("ConfirmScreen for a card buyer", () => {
     const row = (name: string) => within(sheet).getByText(name).closest("tr")!;
     expect(row("Ordering")).toHaveTextContent("$1.00");
     expect(row("AI suggestions")).toHaveTextContent("$0.65");
-    expect(row("Running GiftsAF")).toHaveTextContent("$0.35");
+    expect(row("Hosting")).toHaveTextContent("$0.35");
     expect(row("Card fee")).toHaveTextContent("what the card company charges: 2.9% + 30¢ of $25.64$1.05");
-    expect(sheet).toHaveTextContent("If the price goes up (up to $24.85), the card fee goes up with it, to at most $1.12. So the most you'll pay is $27.97.");
+    expect(sheet).toHaveTextContent("If the price goes up before we order (up to $24.85), the card fee goes up with it, to at most $1.12. We'll never charge more than $27.97.");
     expect(sheet).toHaveTextContent(
-      "Every penny of this fee pays for what your gift costs to run: placing the order, the AI ideas, the site and email, and the card company. We add nothing on top.",
+      "Every penny of this fee pays for what your gift costs to run: the ordering service, the AI ideas and store lookups, hosting the site, and the card company. We add nothing on top.",
     );
     expect(sheet).not.toHaveTextContent("We don't make money on the fee yet");
+    expect(row("Ordering")).toHaveTextContent("Paid to the ordering service that buys it from the store. GiftsAF keeps none of it.");
+    expect(row("AI suggestions")).toHaveTextContent("the AI that finds ideas and the store lookups that price them");
     expect(row("AI suggestions")).toHaveTextContent("our estimate per gift");
-    expect(row("Running GiftsAF")).toHaveTextContent("our estimate shared across gifts");
+    expect(row("Hosting")).toHaveTextContent("the website's servers (Vercel), our estimate per gift");
     await userEvent.click(within(sheet).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

@@ -321,13 +321,13 @@ describe("FixScreen: a failed list gift (AC-22, AC-23)", () => {
 
   it("priced from the list, a card that couldn't be charged still offers Buy again at the saved estimate", () => {
     fix({ order: { failureType: "card_needed", fundingMode: "connect" }, idea: { livePrice: false }, props: { card: CARD } });
-    expect(screen.getByRole("button", { name: /^Buy again · about/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Buy again · \$/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove this gift" })).toBeInTheDocument();
   });
 
   it("priced from the list, a store failure that may be tried again still offers Try this gift again", () => {
     fix({ order: { failureType: "failed", fundingMode: "connect", canRetry: true }, idea: { livePrice: false }, props: { card: CARD } });
-    expect(screen.getByRole("button", { name: /^Try this gift again · about/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Try this gift again · \$/ })).toBeInTheDocument();
   });
 
   it("a list buy alone on a round with other ideas: Remove goes back to choosing, no Pick or Skip", () => {

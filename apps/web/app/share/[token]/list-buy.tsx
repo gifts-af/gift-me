@@ -13,7 +13,7 @@ import { OCCASION_NAMES, shortDate } from "@/lib/occasion-format";
 import { cn } from "@/lib/utils";
 import { money } from "@/app/people/[id]/money";
 import { startCardAction } from "@/app/rounds/actions";
-import { AddCard, CardMoneyNotice, CostLine, FeeInfo, PhoneField, SavedCard } from "@/app/rounds/card-ui";
+import { AddCard, CapLine, CardMoneyNotice, CostLine, FeeInfo, PhoneField, SavedCard } from "@/app/rounds/card-ui";
 import { outcomeWords } from "@/app/rounds/outcome";
 import { personAddressHref } from "@/app/rounds/ship-to";
 import type { ListBuyView } from "@/modules/concierge";
@@ -204,7 +204,7 @@ type BuyViewProps = {
   token: string;
   personId: string;
   opened: BuyOpened;
-  /** The total shown before the price went up, for "Was about". */
+  /** The total shown before the price went up, for "Was". */
   wasCents: number | null;
   alert: string | null;
   buyAction: Buy;
@@ -227,7 +227,7 @@ function BuyView({ back, name, token, personId, opened, wasCents, alert, buyActi
   const blocked = chosen.blocked ? (opened.blockedText[chosen.occasionId] ?? null) : null;
   const over = chosen.overBudgetCents !== null;
   const total = money(v.quote.totalCents);
-  const label = over ? `Buy anyway · about ${total}` : wasCents !== null ? `Buy at about ${total}` : `Buy now · about ${total}`;
+  const label = over ? `Buy anyway · ${total}` : wasCents !== null ? `Buy at ${total}` : `Buy now · ${total}`;
   const w = word(chosen.kind);
   const inTimeFor = chosen.kind === "birthday" || chosen.kind === "anniversary" ? `${possessive(name)} ${w}` : w;
 
@@ -298,8 +298,8 @@ function BuyView({ back, name, token, personId, opened, wasCents, alert, buyActi
       <ul aria-label="What it costs" className="flex flex-col gap-1.5 rounded-xl border border-border p-3 text-[15px]">
         {wasCents !== null ? (
           <>
-            <CostLine label="Was about" value={money(wasCents)} />
-            <CostLine label="Now about" value={total} strong />
+            <CostLine label="Was" value={money(wasCents)} />
+            <CostLine label="Now" value={total} strong />
           </>
         ) : (
           <>
@@ -309,10 +309,10 @@ function BuyView({ back, name, token, personId, opened, wasCents, alert, buyActi
               value={money(v.quote.totalCents - v.quote.goodsCents)}
               extra={<FeeInfo fee={v.fee} gifts={1} goodsCents={v.quote.goodsCents} totalCents={v.quote.totalCents} capGoodsCents={null} maxChargeCents={v.neverMoreThanCents} />}
             />
-            <CostLine label="Estimated total" value={`About ${total}`} strong />
+            <CostLine label="Total" value={total} strong />
           </>
         )}
-        <CostLine label="Most you'll pay" value={money(v.neverMoreThanCents)} strong />
+        <CapLine store={v.gift.store} maxCents={v.neverMoreThanCents} />
       </ul>
       {wasCents !== null && <p className="text-[15px] text-muted-foreground">Nothing was bought and your card wasn&apos;t charged.</p>}
 

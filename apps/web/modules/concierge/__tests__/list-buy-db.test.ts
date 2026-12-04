@@ -267,7 +267,8 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     expect(v.gift).toMatchObject({ listItemId: itemIds[0], store: "Amazon", priced: "live" });
     const charge = chargeCents(v.quote.goodsCents, fees);
     expect(v.quote.totalCents).toBe(charge);
-    expect(v.neverMoreThanCents).toBe(chargeCents(goodsCapCents(Math.floor((charge * 110) / 100), fees), fees));
+    // The price plus the 10% margin, plus the fee at that price.
+    expect(v.neverMoreThanCents).toBe(chargeCents(Math.floor((v.quote.goodsCents * 110) / 100), fees));
     // The budget line for every offered occasion, so the picker needs no server call (AC-13).
     expect(v.occasions.map((o) => o.occasionId)).toEqual([j.birthday, j.anniversary]);
     const birthday = v.occasions[0];
@@ -850,7 +851,7 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     // A budget the whisk fits alone, but not beside the list buy: counting it would lower the whisk's cap.
     await pg.query("update concierge.gift_rounds set budget_cents = $2 where id = $1", [cake.roundId, whiskTotal + v.quote.totalCents - 1]);
     const input = { userId: buyer.id, roundId: cake.roundId, failedOrderId: cake.orderId, totalCents: whiskTotal };
-    const own = chargeCents(goodsCapCents(Math.floor((whiskTotal * 110) / 100), fees), fees);
+    const own = chargeCents(Math.floor((1800 * 110) / 100), fees);
     const before = await replacementMaxCents(deps(), input);
     expect(before).toBe(own);
 
@@ -881,7 +882,7 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     await pg.query("update concierge.accounts set stripe_payment_method_id = $2 where user_id = $1", [buyer.id, `pm_new_${buyer.id}`]);
     const total = v.quote.totalCents;
     const max = await replacementMaxCents(deps(), { userId: buyer.id, roundId: result.roundId, failedOrderId: o.id, totalCents: total });
-    expect(max).toBe(chargeCents(goodsCapCents(Math.floor((total * 110) / 100), fees), fees));
+    expect(max).toBe(chargeCents(Math.floor((v.quote.goodsCents * 110) / 100), fees));
     const replaced = await replaceFailedOrder(
       { userId: buyer.id, roundId: result.roundId, failedOrderId: o.id, ideaId: o.idea_id, shownMaxCents: max! },
       { ...deps(), lookup: null },

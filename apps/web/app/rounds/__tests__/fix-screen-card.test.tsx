@@ -138,16 +138,17 @@ describe("FixScreen for a card that couldn't be charged", () => {
     expect(document.body).not.toHaveTextContent(/Zinc/);
   });
 
-  it("AC-4, AC-6 (3c): after the check, today's price and fee, Most you'll pay, and Buy again sending it", async () => {
+  it("AC-4, AC-6 (3c): after the check, today's price and fee, one Total, the cap line, and Buy again sending it", async () => {
     const { replaceAction } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
     const lines = await screen.findByRole("list", { name: "What it costs" });
     expect(within(lines).getByText("Today's price, shipping and tax").nextSibling).toHaveTextContent("$22.59");
     expect(within(lines).getByText("GiftsAF fee").closest("li")).toHaveTextContent("$3.05");
-    expect(within(lines).getByText("About $25.64")).toBeInTheDocument();
-    expect(within(lines).getByText("Most you'll pay").nextSibling).toHaveTextContent("$27.97");
+    expect(within(lines).getByText("Total").nextSibling).toHaveTextContent("$25.64");
+    expect(lines).toHaveTextContent("price changes before we order, we'll never charge more than $27.97.");
+    expect(lines).not.toHaveTextContent(/Estimated|About|Most you'll pay/);
     expect(screen.getByText("Each gift costs its price plus the GiftsAF fee, charged to your card.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Buy again · about $25.64" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy again · $25.64" }));
     const form = replaceAction.mock.calls[0][2];
     expect(form.get("ideaId")).toBe("i1");
     expect(form.get("shownMaxCents")).toBe("2797");
@@ -157,7 +158,7 @@ describe("FixScreen for a card that couldn't be charged", () => {
     const { replaceAction } = setup({}, {}, { check: { ok: false, error: "unavailable" } });
     await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
     expect(await screen.findByText("Price, shipping and tax")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Buy again · about $25.64" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy again · $25.64" }));
     expect(replaceAction.mock.calls[0][2].get("shownMaxCents")).toBe("2797");
   });
 
@@ -190,15 +191,15 @@ describe("FixScreen for a card gift the store couldn't take", () => {
     expect(document.body).not.toHaveTextContent(/Zinc/);
   });
 
-  it("AC-2: Try this gift again checks today's price on a tap, then sends Most you'll pay for the same gift", async () => {
+  it("AC-2: Try this gift again checks today's price on a tap, then sends the cap for the same gift", async () => {
     const { checkPriceAction, replaceAction } = setup({}, failed(), { check: { ok: true, oldCents: 2564, newCents: 2600, maxCents: 2840 } });
     expect(checkPriceAction).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
     expect(checkPriceAction).toHaveBeenCalledWith("r1", "o1");
-    expect(screen.getByText("Most you'll pay").parentElement).toHaveTextContent("$28.40");
+    expect(screen.getByRole("list", { name: "What it costs" })).toHaveTextContent("we'll never charge more than $28.40.");
     // The next-best gift is still there as the other way.
     expect(screen.getByRole("button", { name: "Buy this instead" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Try this gift again · about $26" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try this gift again · $26" }));
     const form = replaceAction.mock.calls[0][2];
     expect(form.get("ideaId")).toBe("i1");
     expect(form.get("shownMaxCents")).toBe("2840");

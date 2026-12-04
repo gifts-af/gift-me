@@ -150,8 +150,9 @@ test("AC-1, AC-3, AC-4, AC-17: add a card, come back, nothing bought; the phone 
   await page.goto(`/rounds/${r.roundId}/buy?ideas=${r.ideaId}`);
 
   const cost = page.getByRole("list", { name: "What it costs" });
-  await expect(cost).toContainText(/GiftsAF fee\W*i?\$3\.05/);
-  await expect(cost).toContainText("Most you'll pay");
+  await expect(cost).toContainText(/GiftsAF fee\W*i?\$2\.48/);
+  await expect(cost).toContainText("Total$25.07");
+  await expect(cost).toContainText("price changes before we order, we'll never charge more than");
   await expect(page.getByRole("button", { name: /Buy now/ })).toHaveCount(0);
   // No phone is asked for to add a card (ALL-193 AC-5).
   await expect(page.getByLabel("Your phone")).toHaveCount(0);
@@ -167,7 +168,7 @@ test("AC-1, AC-3, AC-4, AC-17: add a card, come back, nothing bought; the phone 
 
   // With a card and no phone, the phone is asked above Buy now, and Buy now saves it.
   await page.getByLabel("Your phone").fill("(555) 123-4567");
-  await page.getByRole("button", { name: "Buy now · about $25.64" }).click();
+  await page.getByRole("button", { name: "Buy now · $25.07" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Ordered" })).toBeVisible();
   const orders = await ordersOf(r.roundId);
   expect(orders).toHaveLength(1);
@@ -232,7 +233,7 @@ test("AC-6, AC-13: a declined card fails the gift as card needed; a new card buy
 
   // Only Buy again buys, at today's price.
   await page.getByRole("button", { name: "Check today's price" }).click();
-  await page.getByRole("button", { name: /^Buy again · about/ }).click();
+  await page.getByRole("button", { name: /^Buy again · \$/ }).click();
   // Until the store confirms, the fix page says it's being ordered (ALL-197).
   await expect(page.getByRole("status")).toHaveText(`We're ordering it: ${FAKE_PRODUCTS.cardDecline.title}. We'll email you when the store confirms.`);
   orders = await ordersOf(r.roundId);
@@ -404,8 +405,8 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
   await expect(page.getByText(/Zinc/)).toHaveCount(0);
   await fitsAndShoot(page, "5b-fix-store-failed");
   await page.getByRole("button", { name: "Check today's price" }).click();
-  await expect(page.getByRole("button", { name: /^Try this gift again · about/ })).toBeVisible();
-  await expect(page.getByText("Most you'll pay")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Try this gift again · \$/ })).toBeVisible();
+  await expect(page.getByText(/we'll never charge more than/)).toBeVisible();
   await fitsAndShoot(page, "5c-fix-store-failed-checked");
 
   // The same failure with Zinc's code saved: a known code says why (ALL-197 AC-7).

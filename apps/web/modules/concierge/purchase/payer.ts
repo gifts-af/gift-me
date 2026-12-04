@@ -47,10 +47,23 @@ export function savedFees(o: { margin_cents: number | null; zinc_fee_cents: numb
 }
 
 /**
+ * A card buyer's own cap on one gift's whole charge: its goods (price, shipping and tax) plus the
+ * price margin, rounded down, plus the fee at that price. `totalCents` is the charge at today's
+ * goods; goodsCapCents turns it back into those goods exactly, since chargeCents rounds up by less
+ * than a cent of goods. Throws RangeError when the charge can't cover the fees.
+ */
+function cardPickCap(totalCents: number, fees: FeeInputs, marginPct: number): number {
+  const goods = goodsCapCents(totalCents, fees);
+  return chargeCents(Math.floor((goods * (100 + marginPct)) / 100), fees);
+}
+
+/**
  * Each pick's goods cap (max_price) and the most the buyer can be charged. `totals` are
  * ideaTotalCents for this payer. A card buyer runs the same budget math on whole charges with
- * no separate fee, then each charge becomes a goods cap; `maxCharges` is what approve_round
- * saves for each (card_charge_cents of the cap), so the figure shown is the one saved.
+ * no separate fee, each capped at its price plus the margin plus the fee at that price
+ * (cardPickCap), so the budget is room, never the cap; then each charge becomes a goods cap.
+ * `maxCharges` is what approve_round saves for each (card_charge_cents of the cap), so the
+ * figure shown is the one saved.
  */
 export function capsForPayer(
   round: Pick<RoundRow, "budget_cents">,
@@ -65,7 +78,14 @@ export function capsForPayer(
     const fit = capsFor(round, totals, account, confirmed, { feeCents: p.feeCents, marginPct }, committedCents);
     return typeof fit === "string" ? fit : { ...fit, maxCharges: null };
   }
-  const fit = capsFor(round, totals, account, confirmed, { feeCents: 0, marginPct }, committedCents);
+  let pickCaps: number[];
+  try {
+    pickCaps = totals.map((t) => cardPickCap(t, p.fees, marginPct));
+  } catch (e) {
+    if (e instanceof RangeError) return "over_budget";
+    throw e;
+  }
+  const fit = capsFor(round, totals, account, confirmed, { feeCents: 0, marginPct }, committedCents, pickCaps);
   if (typeof fit === "string") return fit;
   try {
     const caps = fit.caps.map((charge) => goodsCapCents(charge, p.fees));
@@ -82,7 +102,8 @@ export function capsForPayer(
  * A list-bought gift's goods cap and most it can cost, on its own budget (T104): its total plus
  * the price margin, never above `shownMaxCents`, the "Most you'll pay" the buyer saw (null when
  * nothing was shown yet). No round budget and no other order counts. Units as capsForPayer: a card
- * buyer's cap is worked on the whole charge with fee 0, then turned into a goods cap.
+ * buyer's cap is worked on the whole charge with fee 0, no more than its price plus the margin plus
+ * the fee at that price (cardPickCap), then turned into a goods cap.
  */
 export function listBuyCapsForPayer(
   totalCents: number,
@@ -99,7 +120,8 @@ export function listBuyCapsForPayer(
       const cap = listBuyCapCents({ totalCents, feeCents: p.feeCents, marginPct, shownCapCents: shown });
       return { caps: [cap], maxCharges: null, neverMoreThanCents: cap + p.feeCents };
     }
-    const charge = listBuyCapCents({ totalCents, feeCents: 0, marginPct, shownCapCents: shownMaxCents ?? Number.MAX_SAFE_INTEGER });
+    const shown = shownMaxCents ?? Number.MAX_SAFE_INTEGER;
+    const charge = Math.min(listBuyCapCents({ totalCents, feeCents: 0, marginPct, shownCapCents: shown }), cardPickCap(totalCents, p.fees, marginPct));
     const cap = goodsCapCents(charge, p.fees);
     const maxCharge = chargeCents(cap, p.fees);
     return { caps: [cap], maxCharges: [maxCharge], neverMoreThanCents: maxCharge };

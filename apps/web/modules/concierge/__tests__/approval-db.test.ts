@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { chargeCents, goodsCapCents, type Database, type FeeInputs } from "@gifts-af/core";
+import { chargeCents, type Database, type FeeInputs } from "@gifts-af/core";
 import { LOCAL_DB, localStack } from "../../../test/local-db";
 import type { PurchaseDeps } from "../purchase/store";
 import type { ZincDeps } from "../zinc/types";
@@ -930,8 +930,8 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
       const u = await buyer({ card: true });
       const r = await buyableRound(u);
       const F = await todaysFees();
-      // $22.59 of goods: the charge plus the 10% margin within the $100 budget, then the goods cap.
-      const cap = goodsCapCents(Math.floor((chargeCents(2259, F) * 110) / 100), F);
+      // $22.59 of goods: the price plus the 10% margin, plus the fee at that price; the $100 budget is only room.
+      const cap = Math.floor((2259 * 110) / 100);
       const most = chargeCents(cap, F);
       const result = await approveAndBuy({ userId: u.id, roundId: r.roundId, ideaIds: [r.ideaId], shownMaxCents: most }, purchaseDeps());
       expect(result).toMatchObject({ ok: true });
@@ -958,7 +958,7 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
       const u = await buyer({ card: true });
       const r = await buyableRound(u);
       const F = await todaysFees();
-      const most = chargeCents(goodsCapCents(Math.floor((chargeCents(2259, F) * 110) / 100), F), F);
+      const most = chargeCents(Math.floor((2259 * 110) / 100), F);
       const input = { userId: u.id, roundId: r.roundId, ideaIds: [r.ideaId] };
       expect(await approveAndBuy({ ...input, shownMaxCents: most - 1 }, purchaseDeps())).toEqual({ ok: false, error: "price_changed", neverMoreThanCents: most });
       expect(await approveAndBuy(input, purchaseDeps())).toEqual({ ok: false, error: "price_changed", neverMoreThanCents: most });
@@ -971,7 +971,7 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
       const u = await buyer({ card: true });
       const r = await buyableRound(u);
       const F = await todaysFees();
-      const shown = chargeCents(goodsCapCents(Math.floor((chargeCents(2259, F) * 110) / 100), F), F);
+      const shown = chargeCents(Math.floor((2259 * 110) / 100), F);
       await pg.query("update concierge.app_settings set value = $1 where key = 'card_fee_fixed_cents'", [String(F.cardFeeFixedCents + 50)]);
       const result = await approveAndBuy({ userId: u.id, roundId: r.roundId, ideaIds: [r.ideaId], shownMaxCents: shown }, purchaseDeps());
       expect(result).toMatchObject({ ok: false, error: "price_changed" });
@@ -985,7 +985,7 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
       const u = await buyer({ card: true });
       const r = await buyableRound(u);
       const F = await todaysFees();
-      const shown = chargeCents(goodsCapCents(Math.floor((chargeCents(2259, F) * 110) / 100), F), F);
+      const shown = chargeCents(Math.floor((2259 * 110) / 100), F);
       const raise = async () => {
         await pg.query("update concierge.app_settings set value = $1 where key = 'card_fee_fixed_cents'", [String(F.cardFeeFixedCents + 50)]);
       };

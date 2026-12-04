@@ -5,6 +5,11 @@ begin;
 \ir _helpers.psql
 select plan(125);
 
+-- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
+-- a later change to the settings doesn't move them.
+update concierge.app_settings set value = '65' where key = 'fee_part_ai_cents';
+update concierge.app_settings set value = '35' where key = 'fee_part_running_cents';
+
 update concierge.app_settings set value = '1' where key in ('zinc_ordering_enabled', 'connect_enabled', 'cost_tracking_enabled');
 
 -- A round waiting on approval with one idea per title given, goods 2259 each.

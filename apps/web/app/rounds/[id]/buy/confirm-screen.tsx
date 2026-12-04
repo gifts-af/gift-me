@@ -15,7 +15,7 @@ import type { FeeSheet, RoundPageIdea } from "@/modules/concierge";
 import { money } from "@/app/people/[id]/money";
 import { listPriceNote } from "../round-screen";
 import { MoneyNotice, Outcome, UNKNOWN, outcomeWords, type BuyResult } from "../../outcome";
-import { AddCard, BuyingPaused, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, PhoneField, SavedCard, type StartCardResult } from "../../card-ui";
+import { AddCard, BuyingPaused, CapLine, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, PhoneField, SavedCard, type StartCardResult } from "../../card-ui";
 import {
   EMPTY_ADDRESS,
   OtherAddressForm,
@@ -88,12 +88,19 @@ export type ConfirmScreenProps = {
 /** Errors that leave the page as it was, with the button, so the buyer can act and try again. */
 const STAY = new Set(["busy", "needs_confirmation", "gift_message_too_long", "no_address", "session", "price_changed", "no_card", "bad_phone", "try_again"]);
 
-function storeOf(i: RoundPageIdea): string | null {
+/** The store a gift comes from, as people read it ("Amazon"); null when unknown. */
+export function storeOf(i: Pick<RoundPageIdea, "productUrl" | "retailer">): string | null {
   if (i.productUrl) {
     const name = storeName(i.productUrl);
     if (name) return storeLabel(name);
   }
   return storeLabel(i.retailer);
+}
+
+/** The store every pick comes from, or null when they differ or it's unknown. */
+export function oneStore(ideas: Pick<RoundPageIdea, "productUrl" | "retailer">[]): string | null {
+  const stores = new Set(ideas.map(storeOf));
+  return stores.size === 1 ? [...stores][0] : null;
 }
 
 function Line({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
@@ -179,7 +186,8 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
 
   const over = fit === "over" || overNow;
   const buyable = fit !== "dropped" && p.neverMoreThanCents !== null;
-  const label = over ? `Buy anyway · ${money(total)}` : `Buy now · about ${money(total)}`;
+  // A card buyer sees one Total, so the button says it plainly; a wallet total is still an estimate.
+  const label = over ? `Buy anyway · ${money(total)}` : card ? `Buy now · ${money(total)}` : `Buy now · about ${money(total)}`;
 
   function buy() {
     const form = new FormData();
@@ -234,8 +242,8 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
               />
             }
           />
-          <CostLine label="Estimated total" value={`About ${money(total)}`} strong />
-          {neverMoreThan !== null && <CostLine label="Most you'll pay" value={money(neverMoreThan)} strong />}
+          <CostLine label="Total" value={money(total)} strong />
+          {neverMoreThan !== null && <CapLine store={oneStore(ideas)} maxCents={neverMoreThan} />}
         </ul>
       ) : (
         <ul aria-label="What it costs" className="flex flex-col gap-1.5 rounded-xl border border-border p-3 text-[15px]">
@@ -320,7 +328,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
         <div role="alert" className="flex flex-col gap-1 text-[13px] text-destructive">
           <span className="font-semibold">{outcomeWords(error).title}</span>
           {error.error === "price_changed" && maxNow !== null ? (
-            <span>{`The most you'll pay is now ${money(maxNow)}. Nothing was bought. Tap Buy now again to agree to it.`}</span>
+            <span>{`The most we'd charge is now ${money(maxNow)}. Nothing was bought. Tap Buy now again to agree to it.`}</span>
           ) : error.error === "no_address" ? (
             <AddressFix choice={choice} personId={p.personId} personName={personName} next={p.returnPath} />
           ) : error.error === "gift_message_too_long" ? (

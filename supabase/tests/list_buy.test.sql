@@ -6,6 +6,11 @@ begin;
 \ir _helpers.psql
 select plan(126);
 
+-- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
+-- a later change to the settings doesn't move them.
+update concierge.app_settings set value = '65' where key = 'fee_part_ai_cents';
+update concierge.app_settings set value = '35' where key = 'fee_part_running_cents';
+
 -- ─── settings, seeded off ──────────────────────────────────────────────────────
 select is(
   (select array_agg(key || '=' || (value #>> '{}') order by key) from concierge.app_settings
