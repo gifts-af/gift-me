@@ -2,7 +2,7 @@ import { unstable_rethrow } from "next/navigation";
 import { errorFields, logEvent } from "@/lib/log";
 import type { SharedListData } from "@/modules/lists";
 
-// Who sees Buy on a shared list (T104, AC-1, AC-2) and which gifts read "Claimed by you ·
+// Who sees Buy on a shared list (T104, T111 B, AC-1, AC-2) and which gifts read "Claimed by you ·
 // Ordered" (AC-14a). The page passes the two concierge reads in (listBuyOpen and
 // orderedListItems), so the lists module never imports the concierge (T19). Neither looks a
 // price up: that waits for a tap on Buy (T80).
@@ -15,8 +15,11 @@ export type ListBuyReads = {
 };
 
 export type ListBuyFor = {
-  /** The linked person a buy is for, and the gifts that show Buy; null when none do. */
-  buy: { personId: string; ids: string[] } | null;
+  /**
+   * The linked person a buy is for, and the gifts that show Buy; null when none do. `personId` is
+   * null on a list not linked to one of the buyer's people: Buy shows and says to add them (T111 B).
+   */
+  buy: { personId: string | null; ids: string[] } | null;
   ordered: string[];
 };
 
@@ -39,7 +42,9 @@ async function read(list: SharedListData, userId: string, reads: ListBuyReads): 
   // Only the viewer's own claims can be on their orders: an order takes over the claim.
   const mine = list.items.filter((g) => g.claim?.mine).map((g) => g.id);
   const ordered = mine.length > 0 ? await reads.ordered(userId, mine) : [];
-  if (!list.linkedPerson || !(await reads.open(userId))) return { buy: null, ordered };
+  // Unlinked, Buy can only point to the add card above the list, so none when that card is off.
+  if (!list.linkedPerson && !list.cardEnabled) return { buy: null, ordered };
+  if (!(await reads.open(userId))) return { buy: null, ordered };
   const ids = list.items.filter((g) => g.productUrl && (!g.claim || g.claim.mine) && !ordered.includes(g.id)).map((g) => g.id);
-  return { buy: { personId: list.linkedPerson.id, ids }, ordered };
+  return { buy: { personId: list.linkedPerson?.id ?? null, ids }, ordered };
 }

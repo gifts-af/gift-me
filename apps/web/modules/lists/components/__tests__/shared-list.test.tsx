@@ -483,6 +483,61 @@ describe("Buy and Ordered (ALL-196)", () => {
     expect(screen.queryByRole("button", { name: "Claim Kettle" })).toBeNull();
   });
 
+  describe("the Going to buy it? box (ALL-207 AC-4)", () => {
+    const url = "https://www.amazon.com/dp/B0TEST";
+    const boxList = () => list({ items: [{ ...item("a", "Kettle"), productUrl: url }, { ...item("e", "Bowl"), productUrl: url }] });
+    const openBox = (name: string) =>
+      userEvent.click(within(screen.getByRole("heading", { level: 3, name }).closest("article") as HTMLElement).getByRole("link", { name: /View on/ }));
+
+    it("shows Buy first when the gift's row has Buy, then the store link", async () => {
+      render(withBuy(<SharedList token="t" list={boxList()} />, { ids: ["a"] }));
+      await openBox("Kettle");
+      const dialog = within(screen.getByRole("dialog"));
+      const buy = dialog.getByRole("button", { name: "Buy Kettle" });
+      const store = dialog.getByRole("link", { name: /Open on Amazon, and I’ll claim it/ });
+      expect(buy).toBeVisible();
+      expect(store).toHaveAttribute("href", url);
+      expect(buy.compareDocumentPosition(store) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // A button, never a link a prefetch could load (T80).
+      expect(dialog.queryByRole("link", { name: /^Buy/ })).toBeNull();
+      // The line names both ways to buy it.
+      expect(dialog.getByText(/^Buy it through/)).toHaveTextContent("Buy it through GiftsAF, or on Amazon and claim it here so nobody else buys it too.");
+      expect(dialog.queryByText(/come back and claim it/)).toBeNull();
+    });
+
+    it("Buy closes the box and runs the row's Buy, from the box", async () => {
+      const onBuy = vi.fn();
+      render(withBuy(<SharedList token="t" list={boxList()} />, { ids: ["a"], onBuy }));
+      await openBox("Kettle");
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Buy Kettle" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(onBuy).toHaveBeenCalledWith("a", expect.any(Function), "box");
+    });
+
+    it("no Buy in the box for a gift whose row has none", async () => {
+      render(withBuy(<SharedList token="t" list={boxList()} />, { ids: ["a"] }));
+      await openBox("Bowl");
+      expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Going to buy it?" })).toBeVisible();
+      expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /^Buy/ })).toBeNull();
+    });
+
+    it("no Buy in the box without the page's offer", async () => {
+      render(<SharedList token="t" list={boxList()} />);
+      await openBox("Kettle");
+      expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Going to buy it?" })).toBeVisible();
+      expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /^Buy/ })).toBeNull();
+      // Without Buy, the line is about the store only, as before.
+      expect(within(screen.getByRole("dialog")).getByText("If you buy Kettle, come back and claim it, so nobody else buys it too.")).toBeVisible();
+      expect(within(screen.getByRole("dialog")).queryByText(/through GiftsAF/)).toBeNull();
+    });
+
+    it("Buy in the box waits while another gift's price is being checked", async () => {
+      render(withBuy(<SharedList token="t" list={boxList()} />, { ids: ["a", "e"], pendingId: "e" }));
+      await openBox("Kettle");
+      expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Buy Kettle" })).toBeDisabled();
+    });
+  });
+
   describe("favorites and sorting (ALL-190)", () => {
     const member = { signedIn: true, name: "Pat" };
     const priced = (id: string, name: string, priceCents: number, favorite = false, claim: GiftClaim | null = null) => ({

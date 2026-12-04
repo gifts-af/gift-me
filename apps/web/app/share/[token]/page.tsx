@@ -65,8 +65,8 @@ async function SharedListLoader({ params }: PageProps<"/share/[token]">) {
   if (!list) notFound();
   // Only signed-out visitors see the season's wording; everyone else's page is unchanged.
   const season = list.viewer.signedIn || list.isOwner ? null : await shareSeason(createAdminClient(), await todayForRequest());
-  // Buy (T104): only for a card buyer on a list linked to one of their people; nothing is looked
-  // up until Buy is tapped. The user comes from the session (list-buy-gate.ts).
+  // Buy (T104, T111): only for a card buyer, on a list linked to one of their people or one they
+  // could add; nothing is looked up until Buy is tapped. The user comes from the session (list-buy-gate.ts).
   const userId = list.viewer.signedIn && !list.isOwner ? await sessionUserId() : null;
   const deps = { db: createAdminClient(), now: new Date() };
   const gate = await listBuyFor(list, userId, {
@@ -86,19 +86,28 @@ async function SharedListLoader({ params }: PageProps<"/share/[token]">) {
       ordered={gate.ordered}
     />
   );
-  if (!gate.buy || !list.linkedPerson) return shared;
+  if (!gate.buy) return shared;
+  // Not linked to one of the buyer's people yet: Buy says to add them, with the same add or link
+  // card as above the list, and looks nothing up (T111 B).
+  const name = list.linkedPerson?.name ?? list.ownerName;
+  const explain = gate.buy.personId
+    ? undefined
+    : { text: `Add ${name ?? "them"} to your people to buy this.`, body: <Card list={list} token={token} season={season} /> };
   return (
     <BuySheet
+      // Linking from the explain view remounts the sheet, so the list comes back with Buy that buys.
+      key={gate.buy.personId ?? "unlinked"}
       personId={gate.buy.personId}
-      personName={list.linkedPerson.name}
+      personName={name ?? "them"}
       gifts={list.items}
       buyable={gate.buy.ids}
       ordered={gate.ordered}
       checkAction={checkGiftAction}
       buyAction={buyGiftAction}
       entry="share"
-      backLabel={`${possessive(list.linkedPerson.name)} list`}
+      backLabel={name ? `${possessive(name)} list` : "Their list"}
       returnPath={`/share/${token}`}
+      {...(explain ? { explain } : {})}
     >
       {shared}
     </BuySheet>
