@@ -86,8 +86,10 @@ components use `lib/supabase/client.ts`.
   when the clipboard is blocked). Anyone with it sees the list read-only.
 - **Claim a gift** — visitors to a shared list claim what they'll buy, so nobody buys it
   twice. Everyone with the link sees "Claimed by <name>". Signed-in visitors claim under
-  their email and can unclaim; guests type a name and can't undo it. Opening an unclaimed
-  gift's link first asks "Going to buy it?". The owner sees no claims and can't claim (product
+  their email and can unclaim; guests type a name and can't undo it. A claimed gift's photo
+  is covered by "Claimed" ("Claimed by you" for your own). Opening an unclaimed gift's link
+  first asks "Going to buy it?"; one someone else claimed first warns that it's already
+  claimed. The owner sees no claims and can't claim (product
   decision 39); a claim that loses a race says so in the dialog.
 
 A signed-in user's list is saved with *Save*, which appears when there are unsaved changes;
