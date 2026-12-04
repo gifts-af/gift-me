@@ -9,7 +9,7 @@
 // product's details. A gift priced from its list (no product id) can't be re-quoted. Events
 // carry ids, cents and reason codes only (E6); a Zinc failure logs only its kind, never its
 // message (a Shopify path holds the handle).
-import { capOrders, committedSpendCents, estimatedTotalCents, goodsCapCents, isShippableAddress, pickOffer, type ZincOffer } from "@gifts-af/core";
+import { capOrders, committedSpendCents, estimatedTotalCents, goodsCapCents, isShippableAddress, pickOffer, taxCentsAt, type TaxRate, type ZincOffer } from "@gifts-af/core";
 import { logEvent } from "@/lib/log";
 import type { Cost, RecordCost } from "../costs/record";
 import { hasPaidFeatures } from "../paid-features";
@@ -54,6 +54,7 @@ import {
   type RoundRow,
   withLease,
 } from "./store";
+import { destinationPlace, taxRateFor } from "./tax-rate";
 
 /**
  * Our database and clock plus the app's own lookup key, as the idea run uses it (ZINC_API_KEY, T17),
@@ -149,8 +150,8 @@ function isCurrentFailure(o: FailedOrderRow | null, userId: string, roundId: str
 }
 
 /**
- * Today's estimated total for an idea (price, shipping, the tax estimate and the order fee,
- * as the idea run works it out) and its goods alone (the same without the fee), or null when
+ * Today's estimated total for an idea (price, shipping, the tax estimate at `rate` and the order
+ * fee, as the idea run works it out) and its goods alone (the same without the fee), or null when
  * it can't be had. One paid lookup, logged as
  * `order.requote` with its cost, which is also recorded for the failed order and its buyer
  * whenever a call was made, whatever way it ends.
@@ -159,11 +160,11 @@ async function requote(
   deps: QuoteDeps,
   idea: IdeaRow,
   feeCents: number,
+  rate: TaxRate,
   ids: Record<string, string>,
   bill: { userId: string; orderId: string },
 ): Promise<{ totalCents: number; goodsCents: number } | null> {
-  const [taxPct, lookupCents, amazonFreeShippingFromCents, amazonShippingCents] = await Promise.all([
-    setting(deps, "idea_tax_estimate_pct"),
+  const [lookupCents, amazonFreeShippingFromCents, amazonShippingCents] = await Promise.all([
     setting(deps, "zinc_lookup_cents"),
     setting(deps, "amazon_free_shipping_from_cents"),
     setting(deps, "amazon_shipping_estimate_cents"),
@@ -203,7 +204,7 @@ async function requote(
     ? estimatedTotalCents({
         priceCents: offer.priceCents,
         shippingCents: offer.shippingCents,
-        taxCents: Math.round((offer.priceCents * taxPct) / 100),
+        taxCents: taxCentsAt(offer.priceCents, rate.bps),
         feeCents,
       })
     : null;
@@ -213,6 +214,7 @@ async function requote(
     outcome,
     lookups: calls,
     cents: calls * lookupCents,
+    tax_source: rate.source,
     ...(newCents !== null ? { old_cents: idea.est_total_cents, new_cents: newCents } : {}),
   });
   return newCents === null ? null : { totalCents: newCents, goodsCents: newCents - feeCents };
@@ -301,7 +303,11 @@ export async function quoteFailedOrder(input: { userId: string; roundId: string;
   }
   const idea = (await readIdeas(deps, [failed.idea_id])).get(failed.idea_id);
   if (!idea) return "unavailable";
-  const today = await requote(deps, idea, feeCents, ids, { userId, orderId });
+  // Taxed where the re-buy would ship, as Buy prices it, so what's shown is what Buy checks. With
+  // no address left Buy can't go ahead, but the flat rate still gives the page a figure.
+  const dest = await failedOrderDestination(deps, failed, round.person_id);
+  const rate = await taxRateFor(deps, userId, dest ? destinationPlace(dest) : null);
+  const today = await requote(deps, idea, feeCents, rate, ids, { userId, orderId });
   if (today === null) return "unavailable";
   return { oldCents: ideaTotalCents(idea, payer), newCents: totalFor(today, payer), byCard: payer.mode === "connect" };
 }
@@ -393,17 +399,22 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
     // A price-rise re-buy: once per gift (S2), whatever the page sent.
     if (priceUp && (await priceRiseFixed(deps, idea.id, failed.id))) return { ok: false, error: "once" };
     if (atToday && input.shownTotalCents === undefined) return { ok: false, error: "price_changed" };
+    // Where it ships sets the tax in today's price, so it's read first; with nowhere to ship it,
+    // nothing is looked up or paid for.
+    const dest = await replacementDestination(deps, failed, round.person_id, addressFailure, input.shipTo);
+    if (!dest) return { ok: false, error: "no_address" };
+    const rate = atToday && deps.lookup ? await taxRateFor(deps, userId, destinationPlace(dest)) : null;
     // ...and only at a price looked up today (S1).
     if (priceUp) {
-      if (!deps.lookup) return { ok: false, error: "unavailable" };
-      requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, ids, { userId, orderId: failed.id });
+      if (!deps.lookup || !rate) return { ok: false, error: "unavailable" };
+      requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, rate, ids, { userId, orderId: failed.id });
       if (requoted === null) return { ok: false, error: "unavailable" };
       total = totalFor(requoted, payer);
     }
     // A card that couldn't be charged (any number of times), or a gift the store couldn't take. One
     // that can't be quoted today keeps its saved estimate, which is then what the page showed.
-    if ((cardNeeded || storeRetry) && deps.lookup) {
-      requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, ids, { userId, orderId: failed.id });
+    if ((cardNeeded || storeRetry) && deps.lookup && rate) {
+      requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, rate, ids, { userId, orderId: failed.id });
       if (requoted !== null) total = totalFor(requoted, payer);
     }
     if (atToday && input.shownTotalCents !== undefined) {
@@ -430,9 +441,6 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
       logEvent("order.replace_refused", { ...ids, reason: "price_changed", shown_cents: input.shownMaxCents ?? null, cents: fit.neverMoreThanCents });
       return changed;
     }
-
-    const dest = await replacementDestination(deps, failed, round.person_id, addressFailure, input.shipTo);
-    if (!dest) return { ok: false, error: "no_address" };
 
     const { data, error } = await concierge(deps).rpc("replace_failed_order", {
       p_round_id: roundId,
@@ -552,7 +560,18 @@ async function replacementDestination(
     return { ship_to: "other", address_source: "own", address_owner_id: null, address: own.snapshot };
   }
   if (shipTo) return destinationFor(deps, userId, personId, shipTo);
-  if (failed.ship_to === "recipient") return destinationFor(deps, userId, personId, { kind: "recipient" });
+  return failedOrderDestination(deps, failed, personId);
+}
+
+/**
+ * Where a re-buy goes when no other address is chosen: the person's address read now (a list
+ * owner's shared one first, T61), or the failed order's own saved snapshot.
+ */
+async function failedOrderDestination(deps: DbDeps, failed: FailedOrderRow, personId: string): Promise<Destination | null> {
+  if (failed.ship_to === "recipient") {
+    const a = await recipientAddress(deps, personId);
+    return a && isShippableAddress(a.draft) ? { ship_to: "recipient", address_source: a.source, address_owner_id: a.ownerId, address: a.snapshot } : null;
+  }
   const saved = (await savedSnapshots(deps, [failed.id])).get(failed.id);
   return saved
     ? {
