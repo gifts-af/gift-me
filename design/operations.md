@@ -170,33 +170,76 @@ So leftovers from a killed run, a switch a test left flipped, or another session
   No row back means the email is mistyped or the person has no account row, and nothing changed. The person can sign in as before, and can come back on later by running the turn-on statement.
 - `pg_cron` and `pg_net` are on in `dev` only and aren't used: Vercel Cron runs the round tick (T49).
 
-## Concierge access (ALL-179)
+## Concierge access (ALL-179, ALL-193)
 
-Anyone can sign up, keep a list and add people. Gift ideas and the concierge settings need `concierge.accounts.concierge_access`, which an admin turns on one account at a time. It spends nothing by itself: anything that costs money also needs `paid_features` (Environments, above). Everything here is run in the prod Supabase SQL editor, signed in as allensforever711.
+**It's open (ALL-193, T103).** While `concierge_open` is 1, anyone who signs up has the concierge straight away: Give, their people, Gift ideas and the concierge settings, with nothing to request. That spends nothing by itself. What costs money (gift ideas, rounds, buying, price checks) also needs paid features, and **saving a card is what turns them on**: `concierge.has_paid_features` says yes to an account on card payments (`funding_mode` `connect`) with a saved card, or with the admin flag `paid_features` (the owner's, QA and Jim's). Removing the card, or a decline that clears it, turns them off at that moment; the next daily tick starts or stops rounds to match. Nothing is copied or kept in step with Stripe: both checks are worked out each time from the setting, the account's own `concierge_access` flag and its saved card.
 
-### Letting someone in
+**On production:** `concierge_open` stays 0 until launch day (**Launch day: opening the concierge (ALL-193)** under Card payments). Everything here is run in the prod Supabase SQL editor, signed in as allensforever711.
 
-The request arrives as an email to the owner, with their account email in it. Requests from the public form (the home page, the tour and /request-access) arrive by email only, with the `+waitlist` tag, and aren't in this query; check that person has a confirmed account with that email first. Who is waiting, from signed-in accounts:
+### The settings
+
+Rows in `concierge.app_settings`; change one with an `update`, no deploy. Every daily limit counts a UTC day (it resets at 7 p.m. Eastern) and refuses before anything is spent. What to do when a total is hit: **Daily spend limits** under **Round fan-out**.
+
+| Setting | Live value | What it does |
+|---|---|---|
+| `concierge_open` | 0 until launch day, then 1 | 1: everyone has the concierge. 0: only accounts with their own flag or a saved card (the off switch, below) |
+| `idea_ondemand_runs_per_day` | 3 | Suggest ideas runs one account may start a day, across all its people |
+| `idea_ondemand_runs_per_day_total` | 50 | The same, everyone together |
+| `idea_round_runs_per_day` | 5 | Idea runs for gift rounds, everyone together (unchanged, T93); there's no per-account cap (planning 67 (3)) |
+| `capture_reads_per_day` | 30 | Captures and emailed notes one account may have read by AI a day; past it they're saved unread |
+| `capture_reads_per_day_total` | 500 | The same, everyone together |
+| `card_sessions_per_day` | 5 | Visits to Stripe's card page one account may start a day (against card testing) |
+| `card_sessions_per_day_total` | 200 | The same, everyone together (50 at first; the owner raised it, 2026-11-29) |
+| `storage_files_per_account` | 100 | Files an account without paid features may keep in each photo bucket |
+| `storage_files_per_paid_account` | 500 | The same for an account with a saved card; admin-flag accounts have no cap |
+
+### Turning the concierge off
+
+```sql
+update concierge.app_settings set value = '0' where key = 'concierge_open';
+```
+
+No new people get the concierge. Access falls back to the account's own flag or a saved card, so **everyone with a card carries on**: their rounds, ideas and held gifts are untouched. People without access see "The concierge isn't taking new people right now. Your people and lists are free as always." on Give and the concierge pages, with no form; the home page's button reads **Start a list free**; and Add a card is offered only to accounts that already have paid features, so newcomers can't add one. Lists and people stay free for everyone. Nothing already ordered changes. Set it back to 1 to reopen. To stop spending as well, see **Stop card payments** (`connect_enabled` 0 with `idea_engine_enabled` 0).
+
+### Rolling back the ALL-193 deploy
+
+Vercel's instant rollback works, but code from before ALL-193 reads only each account's own `concierge_access` flag, so everyone let in by the switch would lose Give. **First** turn their flag on, then roll back:
+
+```sql
+insert into concierge.accounts (user_id, concierge_access)
+select id, true from auth.users where email_confirmed_at is not null
+on conflict (user_id) do update set concierge_access = true;
+```
+
+**This can't be undone.** Nothing records who had the flag before, and afterwards `concierge_open` 0 no longer closes those accounts; each would have to be turned off one at a time (below). The database itself needs no change: the new checks and limits keep working under older code.
+
+### People who asked before it opened
+
+They're in once `concierge_open` is 1, like everyone, and the owner emails each by hand: "You're in. Add a card when you want gift ideas." Who asked from a signed-in account:
 
 ```sql
 select u.email, u.email_confirmed_at is not null as confirmed, a.access_requested_at
 from concierge.accounts a join auth.users u on u.id = a.user_id
 where a.access_requested_at is not null and not a.concierge_access
-order by 2;
+order by a.access_requested_at;
 ```
 
-1. Turn it on, and check that one row came back. None means the email doesn't match an account, or they haven't confirmed it (someone could sign up with an address that isn't theirs). Ask them to confirm first:
+People who asked through the old public form have no account and aren't in this query: their requests are the `+waitlist` emails in the owner's inbox. Reply with the sign-up link, `https://giftsaf.com/auth/sign-up?next=/give`.
 
-   ```sql
-   insert into concierge.accounts (user_id, concierge_access)
-   select id, true from auth.users where email = 'PERSON_EMAIL' and email_confirmed_at is not null
-   on conflict (user_id) do update set concierge_access = true
-   returning user_id;
-   ```
+### Letting someone in by hand
 
-2. Reply to their request email to say they're in. Nothing else tells them.
+Only needed while `concierge_open` is 0. Turn their flag on, and check that one row came back. None means the email doesn't match an account, or they haven't confirmed it (someone could sign up with an address that isn't theirs). Ask them to confirm first:
 
-**Paid features are a separate step,** and can start gift rounds, with their emails, for everyone they've already added. Count first, and tell them if there are many:
+```sql
+insert into concierge.accounts (user_id, concierge_access)
+select id, true from auth.users where email = 'PERSON_EMAIL' and email_confirmed_at is not null
+on conflict (user_id) do update set concierge_access = true
+returning user_id;
+```
+
+Nothing tells them; reply to them yourself.
+
+**The admin flag for paid features** is for test and admin accounts only; everyone else gets paid features by saving a card. It can start gift rounds, with their emails, for everyone they've already added. Count first, and tell them if there are many:
 
 ```sql
 select p.name, o.kind, o.month, o.day
@@ -211,6 +254,8 @@ Near means within about `round_lead_days` + `planning_delivery_days` + `safety_b
 
 ### Turning access off
 
+Only matters while `concierge_open` is 0: while it's 1, everyone has access whatever their flag says.
+
 ```sql
 select concierge.turn_off_concierge_access(id) from auth.users where email = 'PERSON_EMAIL';
 ```
@@ -221,7 +266,7 @@ A mistyped email returns no rows and changes nothing. The right one returns one 
 select u.email, a.concierge_access from auth.users u join concierge.accounts a on a.user_id = u.id where u.email = 'PERSON_EMAIL';
 ```
 
-It refuses when they have paid features, a saved Zinc key or a gift round in progress, so nobody loses the pages they need to finish a purchase. It also clears their request date, so they can ask again. Their people and lists stay. No record is kept of it.
+It refuses when they have paid features (a saved card or the admin flag), a saved Zinc key or a gift round in progress, so nobody loses the pages they need to finish a purchase. It also clears their old request date. Their people and lists stay. No record is kept of it.
 
 ### Accounts the second backfill lets in
 
@@ -239,13 +284,13 @@ None needs a deploy. Settings are rows in `concierge.app_settings`.
 | Switch | Effect |
 |---|---|
 | Supabase > Authentication > Sign In / Providers > "Allow new users to sign up", off | No new accounts. Existing ones still sign in |
-| `concierge_requests_per_day` = 0 (10) | No access requests taken: the card says to try again tomorrow |
+| `concierge_open` = 0 (1 once open) | No new people get the concierge; card holders carry on (**Turning the concierge off**, above) |
 | `google_import_enabled` = 0 (as shipped; 1 since 2026-11-25, owner) | Google import isn't offered, and Import says to add people by hand. On only when exactly 1; if it can't be read, it counts as off (`google_import_check_failed` in the logs) |
 | `amazon_paste_lookup_enabled` = 0 (1) | No Amazon lookups |
 | `store_page_read_enabled` = 0 (1) | Pasted links' store pages aren't read |
-| `storage_files_per_account` = 0 (100) | Accounts without access can't upload photos or captures |
+| `storage_files_per_account` = 0 (100) | Accounts without paid features can't upload photos or captures |
 
-**Storage limits.** The `person-photos` bucket takes JPEG, PNG and WebP up to 1 MB, and `captures` takes those and GIF up to 3 MB, whoever uploads. No signed upload link is given for either bucket, because using one skips every check. Keep `person_photo_stored_max_bytes` (1,000,000) and `capture_screenshot_max_bytes` (2,500,000) below those. An account without access may keep `storage_files_per_account` files in each bucket. At the cap its uploads fail with the usual message, replacing a photo included, until access is turned on or the setting is raised. It's a soft cap: uploads at the same moment can go over it. Who stores the most:
+**Storage limits.** The `person-photos` bucket takes JPEG, PNG and WebP up to 1 MB, and `captures` takes those and GIF up to 3 MB, whoever uploads. No signed upload link is given for either bucket, because using one skips every check. Keep `person_photo_stored_max_bytes` (1,000,000) and `capture_screenshot_max_bytes` (2,500,000) below those. An account without paid features may keep `storage_files_per_account` (100) files in each bucket, one with a saved card `storage_files_per_paid_account` (500), and an admin-flag account any number. At the cap its uploads fail with the usual message, replacing a photo included, until the account saves a card or the setting is raised. It's a soft cap: uploads at the same moment can go over it. Who stores the most:
 
 ```sql
 select u.email, o.bucket_id, count(*) as files, pg_size_pretty(sum((o.metadata->>'size')::bigint)) as size
@@ -256,9 +301,9 @@ group by 1, 2 order by count(*) desc limit 20;
 
 **Turning Google import back on:** the owner set `google_import_enabled` to 1 on 2026-11-25, before Google's approval, accepting the unverified-app screen and the 100-user cap until Google approved the scope on 2026-11-27. The live check went back with it: `google-import-off.spec.ts` is gone and `apps/web/e2e-live/all-104-connect-button.spec.ts` is back. Turning it off again: set 0, and restore the off check from git history (`git log --diff-filter=D -- apps/web/e2e-live/google-import-off.spec.ts`).
 
-**How we see it working:** `concierge_access.requested` is logged for each request the owner was emailed about, and `concierge_access.busy` when the day is used up (user ids only). `concierge_access.request_failed`, `request_email_failed` and `check_failed` are the failures.
+**How we see it working:** `card.saved` and `card.removed` (user ids only) count who has committed with a card; the daily limits log `ideas.ondemand_limit_reached`, `capture.read_limit` and `card.session_refused` (**Daily spend limits**). `concierge_access.check_failed` means a concierge page couldn't read the check and asked the person to refresh.
 
-### After a rollback
+### After a rollback past ALL-179's gate
 
 Vercel's instant rollback past the gate shows Give and all its pages to every account again, and offers Google import whatever its setting says. Nobody can spend more: paid features and the lookup caps are still checked. In this order:
 
@@ -733,7 +778,7 @@ update concierge.app_settings set value = '0' where key = 'idea_engine_enabled';
 
 1. The owner's wallet orders are delivered or closed; the owner disconnects Zinc in Settings.
 2. Set the app webhook on that Zinc account to `https://giftsaf.com/api/zinc/webhook/app` and check it with `GET /webhooks/endpoint`.
-3. Keep that Zinc account's wallet at $0 with auto top-up off (planning 66), so an order sent without a card fails instead of spending it.
+3. The Zinc account's wallet stays funded with auto top-up on (planning 66 (3) as revised, owner 2026-11-29): every live Zinc lookup costs 1¢ from it, so idea runs need it. Card orders always carry the card payment, and the app key refuses any order without one.
 4. In Stripe's dashboard (owner, as the account holder; these are account settings the API can't set for us):
    - **Radar:** a rule that blocks cards from outside the US (planning 66).
    - **Statement descriptor:** `GIFTSAF` (Settings > Public details).
@@ -752,10 +797,10 @@ Step 1 of the launch (planning 66): the owner's account alone moves to card, the
 
 **Owner's calls for step 1 (2026-11-29):**
 - **Support email** on Stripe is `support@giftsaf.com` (2026-11-30). Mail to giftsaf.com addresses goes through ImprovMX (free plan, root MX); see Mail on giftsaf.com.
-- **No terms link** on Stripe: there's no terms page yet. Privacy is linked.
+- **Terms link** on Stripe: none at first, because there was no terms page. `https://giftsaf.com/terms` exists since ALL-193; adding it is an owner step when the concierge opens (below). Privacy is linked.
 - **The US-only Radar rule is off** (planning 67): it needs paid Radar (the account is on Radar Lite), and the owner wants it only once card fraud is a real problem.
 - **The Zinc wallet stays funded, with auto top-up on** (owner, 2026-11-29, ALL-193 decision 4): below $50 it adds $100, at most $500 a day. Every live Zinc Data API lookup costs 1¢ from it, so idea runs need it. Trade-off accepted: an order sent without a card would spend wallet money instead of failing, up to that daily maximum. Card orders always carry the card payment.
-- Done in the dashboard: statement descriptor `GIFTSAF`, public name `GiftsAF`, privacy URL, branding (icon, logo, `#0f766e`), Link off. Auto top-up is off and Zinc's Stripe Connect shows Connected.
+- Done in the dashboard: statement descriptor `GIFTSAF`, public name `GiftsAF`, privacy URL, branding (icon, logo, `#0f766e`), Link off. Zinc's Stripe Connect shows Connected. (The Zinc wallet's auto top-up was off at first; it's on now, as above.)
 
 1. **Wait for every one of the owner's wallet gifts to finish.** The loaf pan (order `48bd263a`) and any other wallet gift is delivered or closed: none held, placing, unconfirmed, placed or shipped (a gift on its way would send its tracking, cancel and refund events to the app webhook after step 3, which ignores wallet orders), and no failure unresolved. Also check that the owner's is the only account connected to Zinc (`select count(*) from concierge.accounts where zinc_connected_at is not null` is 1; on 2026-11-27 it was):
    ```sql
@@ -767,7 +812,7 @@ Step 1 of the launch (planning 66): the owner's account alone moves to card, the
    No rows means ready.
 2. **The owner disconnects Zinc** in GiftsAF Settings > Paying for gifts. This removes the owner's wallet webhook from the Zinc account (a Zinc account has one webhook).
 3. **Set the app webhook** on that Zinc account to `https://giftsaf.com/api/zinc/webhook/app`, signed with the secret in `ZINC_CONNECT_WEBHOOK_SECRET`. Check it with `GET /webhooks/endpoint` on the app key: the URL must be exactly that one. Production's env vars `ZINC_CONNECT_API_KEY` (live key, not `zn_test_`), `ZINC_CONNECT_WEBHOOK_SECRET` and `STRIPE_SECRET_KEY` (`sk_live_`) are set, and `ZINC_ENV=live`.
-4. **The shared Zinc wallet** (Zinc dashboard): originally planned at $0 with auto top-up off; since 2026-11-29 it stays funded with auto top-up on (see the owner's calls above). An order sent without a card then fails instead of spending it. A refund or return on an older wallet order can put money back later, so check it again at step 8.
+4. **The shared Zinc wallet** (Zinc dashboard): originally planned at $0 with auto top-up off; since 2026-11-29 it stays funded with auto top-up on (see the owner's calls above). Check auto top-up is on and the balance is above its $50 floor.
 5. **Stripe dashboard checklist** (owner): everything under **Before the first real card order**, step 4 above: the US-only Radar rule, statement descriptor `GIFTSAF`, business name, public details with the support inbox, branding, Link off.
 6. **Merge the step-1 PR** (the `20261201120000_card_launch_owner.sql` migration). Right before merging, repeat step 3's `GET /webhooks/endpoint` check. A green CI run doesn't mean the owner was switched (the migration only reports in its log), so after CI's `migrate` job on main, check it switched the owner and nobody else:
    ```sql
@@ -778,7 +823,7 @@ Step 1 of the launch (planning 66): the owner's account alone moves to card, the
    ```sql
    update concierge.app_settings set value = '1' where key = 'connect_enabled';
    ```
-8. **Check the shared Zinc wallet is still $0**, then **one real gift under $25 on the owner's card**, a gift the owner wants to give, agreed beforehand (the QA account never buys). Add a card on Stripe's page, come back, check the Buy page's "Most you'll pay", tap Buy now.
+8. **One real gift under $25 on the owner's card**, a gift the owner wants to give, agreed beforehand (the QA account never buys). Add a card on Stripe's page, come back, check the Buy page's "Most you'll pay", tap Buy now.
 9. **Evidence checks** (post each on ALL-98):
    - The charge in Stripe is at most the "Most you'll pay" shown, and `orders.final_charge_cents` matches it (assumptions A2 and A7).
    - The Stripe payment settles, and its fees are as expected (who pays Stripe's fee: the open question in the plan).
@@ -811,6 +856,23 @@ Step 2 of the launch (planning 66): every other account, Jim's included, moves t
 4. **Later, the accounts that stayed behind:** once a skipped account's wallet gift is delivered, its failure is dealt with, or it disconnects Zinc in Settings, run `select concierge.switch_everyone_to_card();` again. It only touches wallet accounts that are now ready, and returns how many got each answer. **A `still_connected` account connected to the owner's Zinc account (the one the app's key is on) must not disconnect without redoing Launch day step 3 straight after:** disconnecting deletes that account's one webhook, the app's included, and card orders then get no tracking, cancel or refund events.
 
 **Turning it off:** `connect_enabled` 0 (**Stop card payments**). Card accounts' held gifts then read "paused" and nobody is asked for a card. Putting an account back on the wallet means setting its `funding_mode` and the buyer connecting their own Zinc account, so the switch is the rollback; to have new accounts start on the wallet again, run `alter table concierge.accounts alter column funding_mode set default 'zinc_wallet';` and record it in a follow-up migration.
+
+### Launch day: opening the concierge (ALL-193)
+
+Passed so far: step 1's first real card order (2026-12-03, 7:24 PM ET) and step 2. This opens the concierge to everyone (**Concierge access** above). Do these in order; stop at the first one that fails.
+
+1. **Before switching on,** check each of these:
+   - ALL-207 (a Buy button everywhere GiftsAF can buy a gift) is merged and on production.
+   - Card payments and ordering are on: `select key, value from concierge.app_settings where key in ('connect_enabled', 'zinc_ordering_enabled', 'idea_engine_enabled', 'concierge_open');` gives `connect_enabled` 1, `zinc_ordering_enabled` 1 and `idea_engine_enabled` 1, and `concierge_open` 0.
+   - The Zinc wallet has auto top-up on (step 4 above).
+   - The owner has read `https://giftsaf.com/terms` and added it as the terms URL in Stripe (Settings > Public details).
+2. **Switch it on:**
+   ```sql
+   update concierge.app_settings set value = '1' where key = 'concierge_open';
+   ```
+3. **Live check with a fresh production account, not QA** (QA's admin flag would hide the change). Sign up from the home page's **Get started free**: it lands on Give with "Add a card to start getting gift ideas" and no request step. Save a card on Stripe's page (it buys nothing), come back, and see "Card saved" and Suggest ideas offered on a person's Gift ideas screen. Remove the card in Settings and see the Add a card prompts again. Post the result on ALL-193.
+4. **Email the people who asked before** (query in **Concierge access > People who asked before it opened**): "You're in. Add a card when you want gift ideas." Reply to the old public-form requests with the sign-up link.
+5. **If anything is wrong,** set `concierge_open` back to 0 (**Turning the concierge off**). Card holders carry on; nobody new gets in. For trouble with money, also **Stop card payments**.
 
 ### After a store cancel
 
