@@ -2418,6 +2418,10 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      reprice_person_ideas: {
+        Args: { p_person_id: string; p_rate_bps: number; p_user_id: string };
+        Returns: number;
+      };
       reserve_card_session: { Args: { p_user_id: string }; Returns: string };
       restore_rejected_ideas: {
         Args: { p_lock: string; p_now: string; p_round_id: string };
