@@ -4,6 +4,14 @@ The written source for where the platform is headed and how it reaches people. T
 
 **Status:** draft direction from the owner and Jim (2026-10-24 to 2026-10-25), recorded as D31–D35. Progress last brought up to date 2026-11-29. Nothing beyond the Gift Concierge MVP is committed. Raw ideas live in [`ideas.md`](ideas.md).
 
+## The message (owner, 2026-12-04)
+
+Every page, deck, post and README carries the same three points:
+
+1. **GiftsAF makes agentic ecommerce real for everyday people.** An AI agent remembers your people, finds the gift, and buys it with your approval.
+2. **Safe by design.** Jim and Aaron built it around Aaron's security-first mindset and technical expertise, so anyone can let an agent shop for them safely: you approve every purchase, see the most you'll pay before you buy, and your card stays with Stripe.
+3. **Real costs only.** We pass through what it actually costs (the store, shipping and tax, the ordering service, the card fee, the AI), the same costs you'd pay if you had the expertise to do it yourself. No markup, no subscription.
+
 ## 1. One platform, three products
 
 | Product | For | Job in the funnel | Status | Lead |
