@@ -137,9 +137,19 @@ export async function setBudgetAction(roundId: string, form: FormData): Promise<
 // ─── buying (the confirm and fix pages) ──────────────────────────────────────
 
 const Text = z.string().max(200);
+// An address typed on the buy screen for someone who has none; `line1` marks it typed.
+const Typed = {
+  firstName: Text.nullable(),
+  lastName: Text.nullable(),
+  line1: Text.nullable(),
+  line2: Text.nullable(),
+  city: Text.nullable(),
+  state: Text.nullable(),
+  zip: Text.nullable(),
+};
 const ShipToForm = z.discriminatedUnion("shipTo", [
-  z.object({ shipTo: z.literal("recipient") }),
-  z.object({ shipTo: z.literal("buyer") }),
+  z.object({ shipTo: z.literal("recipient"), ...Typed }),
+  z.object({ shipTo: z.literal("buyer"), ...Typed }),
   z.object({
     shipTo: z.literal("other"),
     firstName: Text,
@@ -160,8 +170,13 @@ function shipToOf(form: FormData): ShipTo | undefined | null {
   const parsed = ShipToForm.safeParse(Object.fromEntries(keys.map((k) => [k, field(form, k)])));
   if (!parsed.success) return null;
   const d = parsed.data;
-  if (d.shipTo !== "other") return { kind: d.shipTo };
   // The address itself is checked in the module (checkAddress); a bad one is no_address.
+  if (d.shipTo !== "other") {
+    if (d.line1 === null) return { kind: d.shipTo };
+    const text = (v: string | null) => v ?? "";
+    const address = { firstName: text(d.firstName), lastName: text(d.lastName), line1: d.line1, line2: text(d.line2), city: text(d.city), state: text(d.state), zip: text(d.zip) };
+    return { kind: d.shipTo, address };
+  }
   const { firstName, lastName, line1, line2, city, state, zip } = d;
   return { kind: "other", address: { firstName, lastName, line1, line2, city, state, zip }, saveToPerson: d.saveToPerson === "1" };
 }
@@ -268,7 +283,10 @@ export async function replaceAction(roundId: string, orderId: string, form: Form
   const shown = shownRaw === null ? null : z.coerce.number().int().min(0).safeParse(shownRaw);
   const shipTo = shipToOf(form);
   const shownMax = shownMaxOf(form);
-  if (!id.success || !order.success || !idea.success || (shown !== null && !shown.success) || shipTo === null || shownMax === null) {
+  // The fix page never sends a typed address for the person or the buyer, and taking one here
+  // would save it on them from a page that never said so.
+  const typed = shipTo != null && shipTo.kind !== "other" && shipTo.address !== undefined;
+  if (!id.success || !order.success || !idea.success || (shown !== null && !shown.success) || shipTo === null || typed || shownMax === null) {
     return { ok: false, error: "bad_form" };
   }
   const user = await signedIn();

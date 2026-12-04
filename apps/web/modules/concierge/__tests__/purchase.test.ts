@@ -1246,6 +1246,196 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     expect(await orders(t.roundId)).toHaveLength(0);
   });
 
+  // ─── an address typed at the buy ──────────────────────────────────────────
+
+  const TYPED = { firstName: "Ann", lastName: "Lee", line1: "7 Lake Ave", line2: null, city: "Toledo", state: "OH", zip: "43604" };
+  const forgetAddress = (personId: string) =>
+    pg.query(
+      `update public.people set recipient_first_name = null, recipient_last_name = null, address_line1 = null, city = null, state = null, zip = null
+        where id = $1`,
+      [personId],
+    );
+  const personAddress = async (personId: string) =>
+    (await pg.query("select recipient_first_name, address_line1, city, zip from public.people where id = $1", [personId])).rows[0];
+  const settingsAddress = async (userId: string) =>
+    (await pg.query("select address_line1, city, share_for_gifts from public.account_addresses where user_id = $1", [userId])).rows;
+
+  /** Runs `run` with console.log captured, and returns its events too. */
+  async function withEvents<T>(run: () => Promise<T>): Promise<{ result: T; events: Record<string, unknown>[]; written: string }> {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const result = await run();
+      const lines = log.mock.calls.map((c) => String(c[0]));
+      return { result, events: lines.map((l) => JSON.parse(l)), written: lines.join("\n") };
+    } finally {
+      log.mockRestore();
+    }
+  }
+  /** No street, city, ZIP or name from the typed address in any event (E6). */
+  const expectNoAddressIn = (written: string) => {
+    for (const text of ["Lake", "Toledo", "43604", "Ann", "Lee"]) expect(written).not.toContain(text);
+  };
+
+  it("a person with no address, shipped to them, is refused no_address and nothing is ordered (AC-7)", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    await forgetAddress(r.personId);
+    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "no_address" });
+    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient" } }, deps())).toEqual({
+      ok: false,
+      error: "no_address",
+    });
+    expect(await orders(r.roundId)).toHaveLength(0);
+    expect(zinc.calls).toEqual([]);
+  });
+
+  it("an address typed for the person is ordered to them, recorded as theirs, and saved on them before placing (AC-6c)", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    await forgetAddress(r.personId);
+    const { result, written } = await withEvents(() =>
+      approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps()),
+    );
+    expect(result).toEqual(ORDERED);
+    const [o] = await orders(r.roundId);
+    expect(await destination(o.id)).toEqual({ ship_to: "recipient", address_source: "own", ship_city: "Toledo", address_line1: "7 Lake Ave", city: "Toledo" });
+    // Placing reads a recipient order's address from the person, so this post proves it was saved first.
+    expect(zinc.posts).toEqual([expect.objectContaining({ city: "Toledo" })]);
+    expect(await personAddress(r.personId)).toEqual({ recipient_first_name: "Ann", address_line1: "7 Lake Ave", city: "Toledo", zip: "43604" });
+    expect(await settingsAddress(u.userId)).toEqual([]);
+    expectNoAddressIn(written);
+  });
+
+  it("if saving the typed address on the person fails, the gift is held for an address and ships nowhere (AC-6c)", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    await forgetAddress(r.personId);
+    const real = deps().db;
+    const refused = { data: null, error: { code: "XX000", message: "down" } };
+    const failedUpdate: Record<string, unknown> = {
+      eq: () => failedUpdate,
+      is: () => failedUpdate,
+      then: (resolve: (v: typeof refused) => unknown) => Promise.resolve(refused).then(resolve),
+    };
+    const peopleWontSave = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop !== "from") return Reflect.get(target, prop, receiver);
+        return (table: string) => {
+          const builder = (target.from as (t: string) => object).call(target, table);
+          if (table !== "people") return builder;
+          return new Proxy(builder, { get: (b, p, rb) => (p === "update" ? () => failedUpdate : Reflect.get(b, p, rb)) });
+        };
+      },
+    });
+
+    const { result, events, written } = await withEvents(() =>
+      approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps({ db: peopleWontSave })),
+    );
+
+    expect(result).toEqual({ ok: true, status: "held", reason: "address" });
+    expect(zinc.calls).toEqual([]);
+    expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "address" });
+    expect((await destination((await orders(r.roundId))[0].id)).ship_to).toBe("recipient");
+    expect(await personAddress(r.personId)).toMatchObject({ address_line1: null });
+    // The buyer is told, as for any gift held for an address.
+    expect(advanceRound).toHaveBeenCalledWith(r.roundId);
+    expect(events.find((e) => e.event === "order.address_save_failed")).toMatchObject({ round_id: r.roundId, user_id: u.userId, to: "person" });
+    expectNoAddressIn(written);
+  });
+
+  it("a typed person address Zinc rejects is held as the person's, and saving a new one places it (AC-10)", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    await forgetAddress(r.personId);
+    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual(ORDERED);
+    const [first] = await orders(r.roundId);
+    await pg.query("select concierge.settle_order($1, $2, 'failed', 'invalid_shipping_address', null)", [u.userId, first.id]);
+    expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "address" });
+    const [, held] = await orders(r.roundId);
+    expect(held).toMatchObject({ status: "held", hold_reason: "address" });
+    expect((await destination(held.id)).ship_to).toBe("recipient");
+
+    await pg.query("update public.people set address_line1 = '9 Elm St', city = 'Columbus' where id = $1", [r.personId]);
+    zinc.posts = [];
+    await placeAddressHeld(u.userId, r.personId, deps());
+    expect(zinc.posts).toEqual([expect.objectContaining({ ref: held.id, city: "Columbus" })]);
+  });
+
+  it("a refusal from approve_round saves no typed address, to the person or to Settings (AC-6c, AC-6d)", async () => {
+    const u = await newUser();
+    const owner = await newUser();
+    const list = await pg.query("insert into lists.lists (owner_id, title) values ($1, 'List') returning id", [owner.userId]);
+    const taken = await pg.query("insert into lists.list_items (list_id, position, name, price_cents) values ($1, 0, 'Lamp', 4000) returning id", [list.rows[0].id]);
+    await pg.query("insert into lists.gift_claims (item_id, claimer_id, claimer_name) values ($1, $2, 'Bea')", [taken.rows[0].id, owner.userId]);
+    const s = await newRound(u, { listItems: [taken.rows[0].id] });
+    await forgetAddress(s.personId);
+
+    for (const shipTo of [{ kind: "recipient" as const, address: TYPED }, { kind: "buyer" as const, address: TYPED }]) {
+      expect(await approveAndBuy({ userId: u.userId, roundId: s.roundId, ideaIds: s.ideaIds, shipTo }, deps())).toEqual({ ok: false, error: "claimed" });
+    }
+    expect(await orders(s.roundId)).toHaveLength(0);
+    expect(await personAddress(s.personId)).toMatchObject({ address_line1: null, city: null });
+    expect(await settingsAddress(u.userId)).toEqual([]);
+    expect(zinc.calls).toEqual([]);
+  });
+
+  it("a typed person address is refused while a list owner shares one, and Another address isn't saved on them then (T61)", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    await shareWith(r, u);
+    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual({
+      ok: false,
+      error: "no_address",
+    });
+    expect(await orders(r.roundId)).toHaveLength(0);
+    expect(zinc.calls).toEqual([]);
+
+    const s = await newRound(u);
+    await shareWith(s, u);
+    expect(
+      await approveAndBuy({ userId: u.userId, roundId: s.roundId, ideaIds: s.ideaIds, shipTo: { kind: "other", address: TYPED, saveToPerson: true } }, deps()),
+    ).toEqual(ORDERED);
+    expect(zinc.posts).toEqual([expect.objectContaining({ city: "Toledo" })]);
+    expect(await personAddress(s.personId)).toEqual({ recipient_first_name: "Mary", address_line1: "12 Oak St", city: "Dayton", zip: "45402" });
+  });
+
+  it("My address typed with none in Settings: ordered to the buyer and saved to Settings (AC-6d)", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    const { result, written } = await withEvents(() =>
+      approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "buyer", address: TYPED } }, deps()),
+    );
+    expect(result).toEqual(ORDERED);
+    const [o] = await orders(r.roundId);
+    expect(await destination(o.id)).toEqual({ ship_to: "buyer", address_source: "own", ship_city: "Toledo", address_line1: "7 Lake Ave", city: "Toledo" });
+    expect(zinc.posts).toEqual([expect.objectContaining({ city: "Toledo" })]);
+    expect(await settingsAddress(u.userId)).toEqual([{ address_line1: "7 Lake Ave", city: "Toledo", share_for_gifts: false }]);
+    // The person's own entry is untouched.
+    expect(await personAddress(r.personId)).toMatchObject({ address_line1: "12 Oak St" });
+    expectNoAddressIn(written);
+  });
+
+  it("My address typed while Settings already has one: ordered there, Settings untouched, one ids-only event", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    await pg.query(
+      `insert into public.account_addresses (user_id, recipient_first_name, recipient_last_name, address_line1, city, state, zip)
+       values ($1, 'Bo', 'Buyer', '5 Home Rd', 'Columbus', 'OH', '43215')`,
+      [u.userId],
+    );
+    const { result, events, written } = await withEvents(() =>
+      approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "buyer", address: TYPED } }, deps()),
+    );
+    expect(result).toEqual(ORDERED);
+    expect(zinc.posts).toEqual([expect.objectContaining({ city: "Toledo" })]);
+    expect(await settingsAddress(u.userId)).toEqual([{ address_line1: "5 Home Rd", city: "Columbus", share_for_gifts: false }]);
+    const kept = events.filter((e) => e.event === "order.buyer_address_kept");
+    expect(kept).toHaveLength(1);
+    expect(Object.keys(kept[0]).sort()).toEqual(["at", "event", "round_id", "user_id"]);
+    expect(kept[0]).toMatchObject({ round_id: r.roundId, user_id: u.userId });
+    expectNoAddressIn(written);
+  });
+
   it("a stale link after None of these returns replaced and places nothing", async () => {
     const u = await newUser();
     const r = await newRound(u);
