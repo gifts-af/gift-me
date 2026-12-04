@@ -77,6 +77,8 @@ test.describe("which bar each page gets", () => {
       ["/people/new", "Give"],
       ["/people/import", "Give"],
       ["/settings", null],
+      // Paying for gifts is money spent on others, so it sits under Give.
+      ["/settings/paying", "Give"],
       ["/extension/connect", null],
     ] as const) {
       await test.step(path, async () => {
@@ -95,6 +97,7 @@ test.describe("which bar each page gets", () => {
   });
 
   // T78 (ALL-123) revises T58: signed in, a shared list gets Get and Give; signed out, the plain bar.
+  // The owner's own list marks Get; anyone else's marks Give.
   test("a shared list has Get and Give signed in, and the plain bar signed out", async ({ page }) => {
     const owner = await createFreshUser();
     await signIn(page, owner);
@@ -109,11 +112,20 @@ test.describe("which bar each page gets", () => {
     const url = await page.getByLabel("Share link").inputValue();
     const path = new URL(url).pathname;
 
+    const tab = (name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true });
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Wool socks" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Get", exact: true })).toBeVisible();
+    await expect(tab("Get")).toHaveAttribute("aria-current", "page");
+    await expect(tab("Give")).not.toHaveAttribute("aria-current");
     await expect(page.getByRole("button", { name: "Account" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Switch to/ })).toHaveCount(0);
+
+    await page.context().clearCookies();
+    await signIn(page, await createFreshUser());
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: "Wool socks" })).toBeVisible();
+    await expect(tab("Give")).toHaveAttribute("aria-current", "page");
+    await expect(tab("Get")).not.toHaveAttribute("aria-current");
 
     await page.context().clearCookies();
     await page.goto(path);

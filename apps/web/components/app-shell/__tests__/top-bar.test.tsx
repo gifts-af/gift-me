@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { ProductTabs } from "../product-tabs";
+import { ProductTabs, sharedListTab } from "../product-tabs";
 import { BackLink } from "../page-frame";
 import { TopBar } from "../top-bar";
 
@@ -43,6 +43,16 @@ describe("ProductTabs", () => {
     render(<ProductTabs />);
     expect(screen.getByRole("link", { name: "Get" })).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("link", { name: "Give" })).not.toHaveAttribute("aria-current");
+  });
+});
+
+describe("sharedListTab", () => {
+  it.each([
+    ["their own list", { signedIn: true, isOwner: true }, "get"],
+    ["someone else's list", { signedIn: true, isOwner: false }, "give"],
+    ["a signed-out visitor", { signedIn: false, isOwner: false }, undefined],
+  ] as const)("marks the right tab on %s", (_, viewer, tab) => {
+    expect(sharedListTab(viewer)).toBe(tab);
   });
 });
 

@@ -8,6 +8,13 @@ const TABS = [
   { key: "give", href: "/give", label: "Give", Icon: HeartHandshake },
 ] as const;
 
+// A shared list sits under Get for its owner and under Give for anyone else
+// signed in. Signed out, the bar has no tabs, so nothing is marked.
+export function sharedListTab(viewer: { signedIn: boolean; isOwner: boolean }): ProductTab | undefined {
+  if (!viewer.signedIn) return undefined;
+  return viewer.isOwner ? "get" : "give";
+}
+
 // Get (your list) and Give (your people), the same at every width (ALL-95).
 // Sized to fit a 320 px screen beside the logo and the account menu.
 export function ProductTabs({ current }: { current?: ProductTab }) {

@@ -6,6 +6,7 @@ for (const [path, current] of [
   ["/give", "Give"],
   ["/lists", "Get"],
   ["/settings", null],
+  ["/settings/paying", "Give"],
 ] as const) {
   test(`${path} shows the signed-in bar`, async ({ page }) => {
     await page.goto(path);
@@ -26,4 +27,19 @@ test("it's the test account, not a real person's", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Account" }).click();
   await expect(page.getByRole("menu")).toContainText("allensforever711+qa@gmail.com");
+});
+
+// Your own shared list sits under Get; someone else's would mark Give (unit and e2e tests cover that).
+test("the account's own shared list marks Get", async ({ page }) => {
+  await page.goto("/lists");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  await page.getByRole("button", { name: /Share/ }).click();
+  const menu = page.getByRole("dialog", { name: "Share your list" });
+  if ((await menu.count()) > 0) await menu.getByRole("button", { name: "Copy link" }).click();
+  const field = page.getByLabel("Share link");
+  await expect(field).toHaveValue(/\/share\//);
+  await page.goto(new URL(await field.inputValue()).pathname);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByRole("link", { name: "Get", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Give", exact: true })).not.toHaveAttribute("aria-current");
 });
