@@ -51,6 +51,52 @@ describe("buyAction input", () => {
   });
 });
 
+describe("an address typed on the buy screen (ALL-213 AC-6c, AC-6d)", () => {
+  const signedIn = () => createClient.mockResolvedValue({ auth: { getClaims: async () => ({ data: { claims: { sub: "u1" } } }) } });
+  const TYPED = { firstName: "Sam", lastName: "Rivera", line1: "44 Elm St", line2: "", city: "Austin", state: "TX", zip: "78701" };
+
+  it("buyAction passes a typed address for the person and for me", async () => {
+    signedIn();
+    buyingWiring.mockResolvedValue({ engine: {}, purchase: {} });
+    approveAndBuy.mockResolvedValue({ ok: false, error: "busy" });
+    for (const shipTo of ["recipient", "buyer"] as const) {
+      approveAndBuy.mockClear();
+      await buyAction(ROUND, form({ ideas: id(2), shipTo, ...TYPED }));
+      expect(approveAndBuy.mock.calls[0][0].shipTo).toEqual({ kind: shipTo, address: TYPED });
+      // Without the fields it's the saved address, as before.
+      approveAndBuy.mockClear();
+      await buyAction(ROUND, form({ ideas: id(2), shipTo }));
+      expect(approveAndBuy.mock.calls[0][0].shipTo).toEqual({ kind: shipTo });
+    }
+    // A missing field is sent empty, for the module's address check to refuse.
+    approveAndBuy.mockClear();
+    const noZip = form({ ideas: id(2), shipTo: "recipient", ...TYPED });
+    noZip.delete("zip");
+    await buyAction(ROUND, noZip);
+    expect(approveAndBuy.mock.calls[0][0].shipTo).toEqual({ kind: "recipient", address: { ...TYPED, zip: "" } });
+  });
+
+  it("replaceAction refuses a forged typed address for the person or me, before the session", async () => {
+    for (const shipTo of ["recipient", "buyer"]) {
+      expect(await replaceAction(ROUND, id(2), form({ ideaId: id(3), shipTo, ...TYPED }))).toEqual({ ok: false, error: "bad_form" });
+    }
+    expect(createClient).not.toHaveBeenCalled();
+    expect(replaceFailedOrder).not.toHaveBeenCalled();
+
+    // The fix page's own choices still go through.
+    signedIn();
+    buyingWiring.mockResolvedValue({ engine: {}, purchase: {} });
+    lookupWiring.mockResolvedValue({ key: "k" });
+    replaceFailedOrder.mockResolvedValue({ ok: false, error: "busy" });
+    await replaceAction(ROUND, id(2), form({ ideaId: id(3), shipTo: "recipient" }));
+    await replaceAction(ROUND, id(2), form({ ideaId: id(3), shipTo: "other", ...TYPED, saveToPerson: "1" }));
+    expect(replaceFailedOrder.mock.calls.map((c) => c[0].shipTo)).toEqual([
+      { kind: "recipient" },
+      { kind: "other", address: TYPED, saveToPerson: true },
+    ]);
+  });
+});
+
 describe("checkPriceAction", () => {
   it("with buying off here (no Zinc wiring) it says zinc_off and looks nothing up", async () => {
     createClient.mockResolvedValue({ auth: { getClaims: async () => ({ data: { claims: { sub: "u1" } } }) } });
