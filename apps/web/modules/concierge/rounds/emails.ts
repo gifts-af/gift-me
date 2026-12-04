@@ -26,11 +26,21 @@ export function occasionWord(kind: OccasionKind): string {
   return kind === "birthday" || kind === "anniversary" ? OCCASION_NAMES[kind].toLowerCase() : OCCASION_NAMES[kind];
 }
 
-// A renamed key (heads_up@1) is only read, never sent.
+// A renamed key (heads_up@1) is only read, never sent. So are the address request and its
+// reminders: ideas no longer wait for an address (T115), and only old rounds' records have them.
 type TrackingStep = "delivered" | `${"late" | "ontime" | "cancel_late"}:${string}`;
+type OldAddressStep = "address_request" | "address_reminder_1" | "address_reminder_2" | "address_final_notice";
 type PlainStep = Exclude<
   StepKey,
-  `hold:${string}` | `fail:${string}` | `ordered:${string}` | `late_fail:${string}` | "shared_address" | RenamedStepKey | TrackingStep | "reaction_prompt"
+  | `hold:${string}`
+  | `fail:${string}`
+  | `ordered:${string}`
+  | `late_fail:${string}`
+  | "shared_address"
+  | RenamedStepKey
+  | TrackingStep
+  | "reaction_prompt"
+  | OldAddressStep
 >;
 /** Which email a step key sends; the numbered keys group by kind. Failures are told by tellFailures. */
 type EmailStep = PlainStep | "hold" | "hold_short" | "hold_deadline" | "fail" | "ordered" | "tracking" | "reaction";
@@ -74,7 +84,7 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
     ...Object.fromEntries(ctx.ideas.map((i, n) => [`buy${n}`, { path: buyPath(round.id, i.id) }])),
   };
   const link = { action: "open_person" as const, expiresAt: new Date(`${round.shipByDeadline}T23:59:00Z`) };
-  // The address emails open the person's address form instead (ALL-81).
+  // The address hold's emails open the person's address form instead (ALL-81).
   const addressLink = { ...link, action: "add_address" as const };
   // Open guided questions, when there are any (ALL-26, design §6.7).
   const asks = ctx.openQuestions > 0 ? { questions: ctx.openQuestions } : {};
@@ -95,7 +105,8 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
         {
           ...base,
           kind: "heads_up",
-          data: { ...occasion, ...asks, mode: "reminder", ideas, allFromList: ctx.ideas.every((i) => i.fromList), late: round.late, ...(ctx.restored ? { restored: ctx.restored } : {}), ...(extra.funding ? { funding: extra.funding } : {}) },
+          // With no address yet, the heads-up says it's asked for at the pick (T115).
+          data: { ...occasion, ...asks, mode: "reminder", ideas, allFromList: ctx.ideas.every((i) => i.fromList), late: round.late, ...(ctx.restored ? { restored: ctx.restored } : {}), ...(extra.funding ? { funding: extra.funding } : {}), ...(ctx.hasAddress ? {} : { askAddress: true }) },
           links: { ...approval, ...questionsLink },
         },
         notifyDeps,
@@ -132,15 +143,6 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
           // With another gift coming the round's page has it; with none it only repeats the email.
           links: { open: extra.partial?.coming ? { path: roundPath(round.id) } : link },
         },
-        notifyDeps,
-      );
-    case "address_request":
-      return notify({ ...base, kind: "needs_address", data: occasion, links: { addAddress: addressLink } }, notifyDeps);
-    case "address_reminder_1":
-    case "address_reminder_2":
-    case "address_final_notice":
-      return notify(
-        { ...base, kind: "needs_address", data: { ...occasion, reminder: true }, links: { addAddress: addressLink } },
         notifyDeps,
       );
     case "missed_on_us":

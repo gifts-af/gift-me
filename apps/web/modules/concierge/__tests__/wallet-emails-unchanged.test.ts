@@ -8,7 +8,9 @@ import { sampleEmails } from "../notify/samples";
 
 // The shared footer every customer email now ends with (support address, Terms, Privacy) is left out,
 // so this still proves each wallet email's own content is unchanged.
-const WALLET_HASH = "aefe7f2934782a8247b5f14659928a42860c49e2bcd91da0f0a511851c533c37";
+// Last changed when the address request email went and the heads-up's no-address sample came (T115):
+// every other sample was checked to render exactly as before.
+const WALLET_HASH = "a91a05086c659bc34feae17671076232d65aa2b5a5b13598b7fca5154e88a7db";
 
 describe("wallet emails", () => {
   it("AC-16: a wallet buyer's emails are byte-for-byte what they were before card payments", () => {

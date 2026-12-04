@@ -4,7 +4,7 @@ import { tellOrdered, tellOwnerOfRejection, tellOwnersOfRejections } from "../ro
 import { createSupabaseIdeaStore } from "../ideas/store";
 import { createSupabaseRoundStore } from "../rounds/store";
 import { heldRounds, type User } from "./round-engine-held";
-import { captureLog } from "./round-engine-fakes";
+import { captureLog, named } from "./round-engine-fakes";
 
 vi.mock("server-only", () => ({}));
 
@@ -61,8 +61,9 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
   // ─── a list owner's shared address (ALL-112, T61) ─────────────────────────
 
   describe("whether a round has an address (ALL-63)", () => {
+    // Read for the heads-up, which a generating round sends.
     const hasAddress = async (roundId: string) => {
-      await held.pg.query("update concierge.gift_rounds set status = 'needs_address' where id = $1", [roundId]);
+      await held.pg.query("update concierge.gift_rounds set status = 'generating' where id = $1", [roundId]);
       return (await createSupabaseRoundStore(client()).roundContext(roundId)).hasAddress;
     };
     const personOf = async (roundId: string) =>
@@ -113,6 +114,40 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
         },
       });
       await expect(createSupabaseRoundStore(broken).roundContext(r.roundId)).resolves.toMatchObject({ hasAddress: true, hasSharedAddress: false });
+    });
+
+    /** The client with only the shared-address read failing. */
+    const sharedReadDown = () => {
+      const real = client();
+      return new Proxy(real, {
+        get(target, prop, receiver) {
+          const value = Reflect.get(target, prop, receiver);
+          if (prop !== "rpc") return value;
+          return (fn: string, args: unknown) =>
+            fn === "shared_address_for_person"
+              ? Promise.resolve({ data: null, error: { code: "XX000", message: "down" } })
+              : value.call(target, fn, args);
+        },
+      });
+    };
+
+    it("a failed read of the shared address leaves the line out and never stops the heads-up (AC-5b)", async () => {
+      const u = await newUser();
+      const r = await newRound(u);
+      await clearOwnEntry(r.roundId);
+      await held.pg.query("update concierge.gift_rounds set status = 'generating' where id = $1", [r.roundId]);
+      await expect(createSupabaseRoundStore(sharedReadDown()).roundContext(r.roundId)).resolves.toMatchObject({ hasAddress: true });
+      // Ids only (E6).
+      expect(named("round_shared_address_failed")).toEqual([
+        { event: "round_shared_address_failed", at: expect.any(String), round_id: r.roundId, person_id: await personOf(r.roundId) },
+      ]);
+    });
+
+    it("an address hold still fails the step when the shared address can't be read (AC-10)", async () => {
+      const u = await newUser();
+      const r = await newRound(u);
+      await held.pg.query("update concierge.gift_rounds set status = 'needs_attention', attention_reason = 'address' where id = $1", [r.roundId]);
+      await expect(createSupabaseRoundStore(sharedReadDown()).roundContext(r.roundId)).rejects.toThrow();
     });
 
     it("with nothing shared, the buyer's own entry counts as before", async () => {

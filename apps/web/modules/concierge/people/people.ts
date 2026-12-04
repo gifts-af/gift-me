@@ -48,8 +48,7 @@ export function removeDatedOccasion(id: string, kind: service.DatedKind): Promis
 
 /**
  * Saves a checked address (ALL-81), and this person's gifts held for an address are placed
- * through `placeAddressHeld` (ALL-32). A round waiting in needs_address goes on at the next
- * daily tick, which has the time for its idea run (ALL-27).
+ * through `placeAddressHeld` (ALL-32).
  */
 export async function saveAddress(id: string, address: Address, wiring: { placeAddressHeld: PlaceAddressHeld }): Promise<SaveResult> {
   return service.saveAddress(createSupabasePeopleStore(), id, address, new Date(), wiring.placeAddressHeld);
