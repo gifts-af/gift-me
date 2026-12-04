@@ -70,6 +70,14 @@ test("About saves the name, relationship and birthday as you go", async ({ page 
 const saveStatus = (page: Page) => page.getByRole("status", { name: "Save status" });
 const gift = (page: Page, name: string) => page.getByRole("heading", { level: 3, name, exact: true });
 
+// The list renders once the page has loaded its data, so wait for that before
+// counting gifts: counting a page still loading finds none, and the cleanup
+// below used to skip its removes that way and leave "Live check B" behind.
+async function openList(page: Page) {
+  await page.goto("/lists");
+  await expect(page.getByRole("button", { name: "Add by hand" })).toBeEnabled();
+}
+
 async function addGift(page: Page, name: string) {
   await page.getByRole("button", { name: "Add by hand" }).click();
   await page.getByLabel("Gift name").fill(name);
@@ -81,8 +89,7 @@ async function addGift(page: Page, name: string) {
 test("My list saves an add, Undo keeps a gift, and a stale tab can't overwrite it", async ({ page, context }) => {
   const one = `Live check A ${Date.now()}`;
   const two = `Live check B ${Date.now()}`;
-  await page.goto("/lists");
-  await expect(page.getByRole("button", { name: "Add by hand" })).toBeEnabled();
+  await openList(page);
   await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
 
   await addGift(page, one);
@@ -116,7 +123,7 @@ test("My list saves an add, Undo keeps a gift, and a stale tab can't overwrite i
     await expect(gift(page, two)).toBeVisible();
     await expect(gift(page, one)).toHaveCount(0);
   } finally {
-    await page.goto("/lists");
+    await openList(page);
     for (const name of [one, two]) {
       const remove = page.getByRole("button", { name: `Remove ${name} from your list` });
       if ((await remove.count()) === 0) continue;
@@ -125,7 +132,8 @@ test("My list saves an add, Undo keeps a gift, and a stale tab can't overwrite i
       await expect(page.getByText(`Removed ${name}`, { exact: true })).toHaveCount(0, { timeout: 15_000 });
     }
     await expect(saveStatus(page)).toHaveText("Saved");
-    await page.reload();
+    // A fresh load shows what the server kept.
+    await openList(page);
     await expect(gift(page, one)).toHaveCount(0);
     await expect(gift(page, two)).toHaveCount(0);
   }
