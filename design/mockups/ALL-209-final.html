@@ -254,7 +254,7 @@ document.querySelectorAll("[data-page]").forEach(page => {
   const ul = page.querySelector("[data-shots]");
   {
     const demo = document.createElement("div"); demo.className = "demo";
-    demo.innerHTML = `<video controls muted playsinline preload="none" poster="ALL-209-media/giftsaf-demo-poster.jpg" aria-label="GiftsAF in 45 seconds"><source src="ALL-209-media/giftsaf-demo-1080x1350.mp4" type="video/mp4"></video>
+    demo.innerHTML = `<video controls muted playsinline preload="none" poster="../../apps/web/public/home/demo-poster.webp" aria-label="GiftsAF in 45 seconds"><source src="../../apps/web/public/home/demo.mp4" type="video/mp4"></video>
       <div class="cap"><b>GiftsAF in 45 seconds</b><span>A short walk through the real app. Tap to play; it starts muted.</span></div>`;
     ul.before(demo);
   }
