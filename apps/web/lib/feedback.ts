@@ -1,4 +1,4 @@
-import { APP_NAME, inboxFor } from "@/lib/brand";
+import { APP_NAME, SUPPORT_EMAIL } from "@/lib/brand";
 import { renderEmail } from "@/lib/email-layout";
 import { NOT_HUMAN, TURNSTILE_FIELD } from "@/lib/turnstile";
 import { sendEmail } from "@/lib/resend";
@@ -38,7 +38,7 @@ export async function sendFeedback(
     footer: email ? `From ${email}. Reply to answer.` : "No email left.",
   });
   const sent = await sendEmail(
-    { to: inboxFor("feedback"), subject: `${APP_NAME} feedback`, html, text, replyTo: email || undefined },
+    { to: SUPPORT_EMAIL, subject: `${APP_NAME} feedback`, html, text, replyTo: email || undefined },
     deps,
   );
   return sent.ok ? { status: "sent" } : { status: "error", message: SEND_FAILED };
