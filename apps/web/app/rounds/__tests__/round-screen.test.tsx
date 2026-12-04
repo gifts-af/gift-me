@@ -2,13 +2,18 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { RejectionOutlook, RoundPageIdea, RoundPageOrder, RoundPageView } from "@/modules/concierge";
+import type { BuyYourself, RejectionOutlook, RoundPageIdea, RoundPageOrder, RoundPageView } from "@/modules/concierge";
 import { IdeaPhoto } from "@/components/idea-photo";
 import { RoundScreen, type BudgetResult, type RejectResult } from "../[id]/round-screen";
 import type { PickAgainResult, SkipResult } from "../ways-out";
+import { RoundBuy } from "../[id]/round-buy";
+import type { BuyDone, BuyEntry, BuyOpened, BuyRefused, BuyTarget } from "@/app/_buy/actions";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
+// The Buy sheet's card button reaches the round actions; only the round's Buy tests open it.
+vi.mock("server-only", () => ({}));
+vi.mock("@/app/rounds/actions", () => ({ startCardAction: vi.fn() }));
 
 // The round screen (ALL-29 Task 11). The server actions are faked here; the real ones run in the
 // round journeys (Task 13) against local Supabase, and their module logic in approval-db.test.ts.
@@ -67,6 +72,7 @@ function view(o: Partial<RoundPageView> = {}, round: Partial<RoundPageView["roun
     restored: null,
     nextBestIdeaId: null,
     buyYourself: [],
+    listBuy: { open: false },
     inPlayOrderIds: [...(o.liveOrders ?? []), ...(o.failedOrders ?? [])].map((x) => x.id),
     ...o,
   };
@@ -254,6 +260,7 @@ describe("RoundScreen: picking", () => {
             imageUrl: null,
             claimed: false,
             claimedByMe: false,
+            onMyOrder: false,
           },
         ],
       }),
@@ -966,5 +973,126 @@ describe("RoundScreen: a failed gift's ways out (ALL-185)", () => {
     expect(screen.getByText("Couldn't be bought")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Mug" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "None of these" })).toBeInTheDocument();
+  });
+});
+
+describe("RoundScreen: Buy on the list gifts under From their list (ALL-207)", () => {
+  const item = (o: Partial<BuyYourself> = {}): BuyYourself => ({
+    itemId: "li1",
+    name: "Pottery class",
+    productUrl: "https://www.etsy.com/listing/1",
+    storeName: "etsy.com",
+    priceCents: 8000,
+    imageUrl: null,
+    claimed: false,
+    claimedByMe: false,
+    onMyOrder: false,
+    ...o,
+  });
+  const listView = (items: BuyYourself[], o: Partial<RoundPageView> = {}, round: Partial<RoundPageView["round"]> = {}) =>
+    view({ ideas: [idea({ title: "Orchid" })], buyYourself: items, listBuy: { open: true }, ...o }, { occasionKind: "christmas", ...round });
+
+  const FEE = { label: "GiftsAF fee", pricingNote: "At cost", zincFeeCents: 100, aiCents: 50, runningCents: 25, cardFeeBps: 290, cardFeeFixedCents: 30 };
+  const opened = (occasionId: string): BuyOpened => ({
+    ok: true,
+    personName: "Mom",
+    blockedText: {},
+    giftMessageMax: 200,
+    view: {
+      checkId: "check-1",
+      gift: { listItemId: "li1", title: "Pottery class", store: "Etsy", imageUrl: null, productUrl: "https://www.etsy.com/listing/1", priced: "live", arriveBy: "2026-12-12" },
+      quote: { priceCents: 8000, shippingCents: 0, taxCents: 600, goodsCents: 8600, feeCents: 300, totalCents: 8900 },
+      fee: FEE,
+      neverMoreThanCents: 9500,
+      occasions: [{ occasionId, kind: "birthday", occasionDate: "2027-03-02", roundId: null, firstGift: true, blocked: null, budget: null, overBudgetCents: null }],
+      occasionId,
+      budget: null,
+      overBudgetCents: null,
+      shipTo: { recipient: { city: "Columbus", state: "OH" }, buyer: null },
+      needsPhone: false,
+    },
+  });
+
+  function setupBuy(v: RoundPageView, checked: BuyOpened | BuyRefused = opened("o1")) {
+    const check = vi.fn(async (target: BuyTarget, occasionId: string | undefined, entry: BuyEntry) => (void target, void occasionId, void entry, checked));
+    const buy = vi.fn(async (form: FormData): Promise<BuyDone | BuyRefused> => (void form, { ok: false, error: "off", text: "off" }));
+    const actions = {
+      rejectAction: vi.fn(async (...a: [string, FormData]): Promise<RejectResult> => (void a, { ok: true, more: true, saved: true })),
+      setBudgetAction: vi.fn(async (...a: [string, FormData]): Promise<BudgetResult> => (void a, { ok: true })),
+      outlookAction: vi.fn(async (...a: [string, { code: string; ownedIdeaId: string | null; text: string | null }]) => (void a, OUTLOOK)),
+    };
+    render(
+      <RoundBuy view={v} checkAction={check} buyAction={buy}>
+        <h1>Gift for Mom</h1>
+        <RoundScreen view={v} {...actions} arrivedAction={null} reactionsOpen={false} />
+      </RoundBuy>,
+    );
+    return { check, buy };
+  }
+  const row = (name: string) => screen.getByText(name).closest("li")!;
+
+  it("AC-1: a card buyer gets Buy beside Buy it yourself, and the section says so", () => {
+    setupBuy(listView([item()]));
+    expect(within(row("Pottery class")).getByRole("button", { name: "Buy Pottery class" })).toBeEnabled();
+    expect(within(row("Pottery class")).getByRole("link", { name: "Buy it yourself" })).toHaveAttribute("href", "https://www.etsy.com/listing/1");
+    expect(screen.getByText("Buy here, or at the store.")).toBeInTheDocument();
+    expect(screen.queryByText(/Buy one on the store's site/)).toBeNull();
+  });
+
+  it("no Buy when this buyer can't buy (a wallet buyer, or a switch off)", () => {
+    setupBuy(listView([item()], { listBuy: { open: false } }));
+    expect(screen.queryByRole("button", { name: /^Buy Pottery/ })).toBeNull();
+    expect(within(row("Pottery class")).getByRole("link", { name: "Buy it yourself" })).toBeInTheDocument();
+    expect(screen.getByText("Also on their list. Buy one on the store's site, then claim it so nobody doubles up.")).toBeInTheDocument();
+  });
+
+  it("no Buy for someone else's claim, a gift on one of the buyer's orders, or a gift with no link", () => {
+    setupBuy(
+      listView([
+        item({ itemId: "a", name: "Taken", claimed: true }),
+        item({ itemId: "b", name: "Bought", claimedByMe: true, onMyOrder: true }),
+        item({ itemId: "c", name: "No link", productUrl: null, storeName: null }),
+      ]),
+    );
+    expect(screen.queryByRole("button", { name: /^Buy (Taken|Bought|No link)$/ })).toBeNull();
+    expect(within(row("Taken")).getByText("Someone else is getting this")).toBeInTheDocument();
+    expect(within(row("Bought")).getByText("Already on one of your orders")).toBeInTheDocument();
+    expect(screen.getByText("Also on their list. Buy one on the store's site, then claim it so nobody doubles up.")).toBeInTheDocument();
+  });
+
+  it("AC-1: a gift the buyer claimed by hand reads You claimed this, with Buy", () => {
+    setupBuy(listView([item({ claimedByMe: true })]));
+    expect(within(row("Pottery class")).getByText("You claimed this")).toBeInTheDocument();
+    expect(screen.queryByText("Already on one of your orders")).toBeNull();
+    expect(within(row("Pottery class")).getByRole("button", { name: "Buy Pottery class" })).toBeEnabled();
+  });
+
+  it("AC-2: Buy checks the gift for this round's occasion, from the round page, and opens the Buy page in place", async () => {
+    const { check } = setupBuy(listView([item()]));
+    await userEvent.click(screen.getByRole("button", { name: "Buy Pottery class" }));
+    expect(check).toHaveBeenCalledWith({ kind: "list", personId: "p1", itemId: "li1" }, "o1", "round");
+    expect(screen.getByRole("heading", { name: "Buy this for Mom?" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Gift for Mom", hidden: true })).not.toBeVisible();
+    expect(screen.queryByText(/Too late for/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "‹ Mom's Christmas" }));
+    expect(screen.getByRole("heading", { name: "Gift for Mom" })).toBeVisible();
+  });
+
+  it("AC-2: when this round's occasion can't take it, the Buy page names it as too late", async () => {
+    setupBuy(listView([item()]), opened("o-other"));
+    await userEvent.click(screen.getByRole("button", { name: "Buy Pottery class" }));
+    expect(screen.getByText("Too late for Mom's Christmas.")).toBeVisible();
+  });
+
+  it("a birthday round names it in lower case", async () => {
+    setupBuy(listView([item()], {}, { occasionKind: "birthday" }), opened("o-other"));
+    await userEvent.click(screen.getByRole("button", { name: "Buy Pottery class" }));
+    expect(screen.getByText("Too late for Mom's birthday.")).toBeVisible();
+  });
+
+  it("no Buy on a closed round: the section isn't shown", () => {
+    setupBuy(listView([item()], { closedText: "This gift round was stopped" }));
+    expect(screen.queryByRole("button", { name: "Buy Pottery class" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "From their list" })).toBeNull();
   });
 });

@@ -442,6 +442,44 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     ]);
   });
 
+  it("a Buy it yourself row tells a hand claim from a gift on one of the buyer's orders", async () => {
+    const u = await newUser();
+    const owner = await newUser();
+    const { listId, itemIds } = await newList(owner, [
+      { name: "Vase", url: "https://www.etsy.com/listing/1" },
+      { name: "Lamp", url: "https://www.etsy.com/listing/2" },
+      { name: "Mug", url: "https://www.etsy.com/listing/3" },
+    ]);
+    const r = await newRound(u, { listId, ideas: [{ title: "Fly rod" }] });
+    // The vase is on a live order of this buyer's in another round, which holds its claim.
+    const other = await newRound(u, { listId, ideas: [{ title: "Vase", listItem: itemIds[0] }] });
+    await placedOrder(u, other, 0);
+    await pg.query("insert into lists.gift_claims (item_id, claimer_id, claimer_name, for_order) values ($1, $2, 'Me', true)", [itemIds[0], u.id]);
+    // The lamp is only claimed by hand.
+    await pg.query("insert into lists.gift_claims (item_id, claimer_id, claimer_name) values ($1, $2, 'Me')", [itemIds[1], u.id]);
+    const view = await roundView(r.roundId, await signedIn(u), new Date());
+    expect(view?.buyYourself.map((i) => [i.name, i.claimedByMe, i.onMyOrder])).toEqual([
+      ["Vase", true, true],
+      ["Lamp", true, false],
+      ["Mug", false, false],
+    ]);
+  });
+
+  it("roundView says whether this buyer can buy from the list, by the reads it's given", async () => {
+    const u = await newUser();
+    const owner = await newUser();
+    const { listId } = await newList(owner, [{ name: "Mug", url: "https://www.etsy.com/listing/3" }]);
+    const r = await newRound(u, { listId, ideas: [{ title: "Fly rod" }] });
+    expect((await roundView(r.roundId, await signedIn(u), new Date()))?.listBuy).toEqual({ open: false });
+    const open = vi.fn(async () => true);
+    expect((await roundView(r.roundId, await signedIn(u), new Date(), undefined, open))?.listBuy).toEqual({ open: true });
+    expect(open).toHaveBeenCalledOnce();
+    // Nothing under From their list: not even asked.
+    const bare = await newRound(u);
+    expect((await roundView(bare.roundId, await signedIn(u), new Date(), undefined, open))?.listBuy).toEqual({ open: false });
+    expect(open).toHaveBeenCalledOnce();
+  });
+
   it("after the link is cut, roundView marks the round's list ideas no longer shared", async () => {
     const u = await newUser();
     const owner = await newUser();
