@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { NextResponse } from "next/server";
 import { homeRewrite, isPublicPath, signInRedirect, withCookies } from "@/lib/supabase/proxy";
+import { config } from "@/proxy";
 
 describe("isPublicPath", () => {
   it.each([
@@ -102,5 +103,16 @@ describe("withCookies", () => {
     from.cookies.set("sb-token", "fresh");
     const to = withCookies(from, NextResponse.rewrite(new URL("https://app.test/welcome")));
     expect(to.cookies.get("sb-token")?.value).toBe("fresh");
+  });
+});
+
+describe("the proxy's matcher", () => {
+  // Static files skip the proxy, so a signed-out visitor gets them with no session check.
+  const runs = (p: string) => new RegExp(`^${config.matcher[0]}$`).test(p);
+  it.each(["/home/screens/s1-give-light.webp", "/home/demo-poster.webp", "/home/demo.mp4"])("skips %s", (p) => {
+    expect(runs(p)).toBe(false);
+  });
+  it("still runs on pages", () => {
+    expect(runs("/give")).toBe(true);
   });
 });

@@ -27,6 +27,22 @@ describe("the real app screens", () => {
     }
   });
 
+  it("opens with the launch video: its poster until tapped, muted, and nothing loaded until then", () => {
+    render(<AppScreens />);
+    const section = screen.getByRole("region", { name: "See it at work." });
+    const video = within(section).getByLabelText("GiftsAF in 45 seconds") as HTMLVideoElement;
+    expect(video.tagName).toBe("VIDEO");
+    expect(video).toHaveAttribute("poster", "/home/demo-poster.webp");
+    expect(video).toHaveAttribute("preload", "none");
+    expect(video).toHaveAttribute("controls");
+    expect(video).toHaveAttribute("playsinline");
+    expect(video.muted).toBe(true);
+    expect(video.autoplay).toBe(false);
+    expect(video.querySelector("source")).toHaveAttribute("src", "/home/demo.mp4");
+    // Above the six screens.
+    expect(video.compareDocumentPosition(within(section).getAllByRole("figure")[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("loads the pictures lazily", () => {
     render(<AppScreens />);
     for (const img of screen.getAllByRole("img")) expect(img).toHaveAttribute("loading", "lazy");

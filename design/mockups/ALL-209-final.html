@@ -167,7 +167,7 @@ footer.f .links{display:flex;gap:18px;align-items:start}
 
 <div class="wrap">
 <h1 class="doc">ALL-209 final: the new home page, for approval</h1>
-<p class="lede">The whole signed-out home page with first screen C, as it will ship. The agent message leads with one button (Get started free; Take the tour is gone to save space), Jenn's real shared list sits beside it, the four promises follow in full, then six real screens from the owner's account. Shown on a computer and a phone, light and dark. The dashed red line marks the fold only.</p>
+<p class="lede">The whole signed-out home page with first screen C, as it will ship. The agent message leads with one button (Get started free; Take the tour is gone to save space), Jenn's real shared list sits beside it, the four promises follow in full, then "See it at work": the 45-second launch video (poster first, plays muted on a tap, loads nothing until then) and six real screens from the owner's account. Shown on a computer and a phone, light and dark. The dashed red line marks the fold only.</p>
 
 <h2 class="part">Computer (1240 px wide)</h2>
 <div class="views4">
@@ -180,15 +180,6 @@ footer.f .links{display:flex;gap:18px;align-items:start}
 <div class="views">
   <div><p class="vlabel">Light</p><div class="mobile fold"><div class="page" data-page></div></div></div>
   <div><p class="vlabel">Dark</p><div class="mobile fold"><div class="page dk" data-page></div></div></div>
-</div>
-
-<h2 class="part">Open question: video + screens</h2>
-<div class="variant">
-<p class="q"><b>Owner question, not built:</b> put the 45-second launch video at the top of "See it at work", above the six screens? It shows its poster until tapped, starts muted, and loads nothing until played (preload none, 4.4 MB). Light only. Everything else is the same as above.</p>
-<div class="views">
-  <div><p class="vlabel">Computer, light</p><div class="desk"><div class="chrome"><i></i><i></i><i></i><span>giftsaf.com</span></div><div class="page" data-page data-video></div></div></div>
-  <div><p class="vlabel">Phone, light</p><div class="mobile"><div class="page" data-page data-video></div></div></div>
-</div>
 </div>
 
 <h2 class="part">Terms and Privacy, where someone commits</h2>
@@ -261,7 +252,7 @@ const shots = [
 document.querySelectorAll("[data-page]").forEach(page => {
   page.appendChild(document.getElementById("page-tpl").content.cloneNode(true));
   const ul = page.querySelector("[data-shots]");
-  if (page.hasAttribute("data-video")) {
+  {
     const demo = document.createElement("div"); demo.className = "demo";
     demo.innerHTML = `<video controls muted playsinline preload="none" poster="ALL-209-media/giftsaf-demo-poster.jpg" aria-label="GiftsAF in 45 seconds"><source src="ALL-209-media/giftsaf-demo-1080x1350.mp4" type="video/mp4"></video>
       <div class="cap"><b>GiftsAF in 45 seconds</b><span>A short walk through the real app. Tap to play; it starts muted.</span></div>`;

@@ -59,6 +59,31 @@ function Screen({ s }: { s: (typeof SCREENS)[number] }) {
   );
 }
 
+// The 45-second launch video, re-encoded to 720 x 900 with no sound (it has
+// none to lose) so it's small enough for public/. It loads nothing until someone
+// taps play, so the home page costs no more for everyone else.
+function DemoVideo() {
+  return (
+    <div className="mb-8 grid items-center gap-3 md:grid-cols-[360px_1fr] md:gap-7">
+      <video
+        controls
+        muted
+        playsInline
+        preload="none"
+        poster="/home/demo-poster.webp"
+        aria-label="GiftsAF in 45 seconds"
+        className="aspect-[1080/1350] w-full rounded-[18px] border bg-black"
+      >
+        <source src="/home/demo.mp4" type="video/mp4" />
+      </video>
+      <div>
+        <b className="block text-[20px] font-extrabold">GiftsAF in 45 seconds</b>
+        <span className="text-[15px] text-muted-foreground">A short walk through the real app. Tap to play; it starts muted.</span>
+      </div>
+    </div>
+  );
+}
+
 export function AppScreens() {
   return (
     <section aria-labelledby="app-screens-heading" className="border-y">
@@ -68,6 +93,7 @@ export function AppScreens() {
           See it at work.
         </h2>
         <p className="mb-6 text-[16px] text-muted-foreground">These are screens from our own account, the way they look today.</p>
+        <DemoVideo />
         {/* One at a time on a phone, swiped sideways; three across from md. */}
         <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:gap-x-7 md:gap-y-9 md:overflow-visible md:px-0">
           {SCREENS.map((s) => (

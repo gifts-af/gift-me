@@ -1511,6 +1511,15 @@ The signed-out home page shows six real screens from the owner's account (`compo
 
 **To change which screens show:** edit `home-shots.json` (the page each picture comes from) and `SCREENS` in `app-screens.tsx` (the captions), together. A picture that's missing or fails to load shows a plain card with the screen's title instead of a broken image.
 
+**The launch video** above the screens is `apps/web/public/home/demo.mp4` with its poster `demo-poster.webp` (owner, 2026-12-04). It's kept small enough for `public/` (about 1.2 MB): 720 × 900, H.264, no sound track, ready to stream. To swap in a new cut, re-encode it the same way and keep it under about 2 MB:
+
+```
+ffmpeg -i new.mp4 -vf scale=720:900 -c:v libx264 -preset slow -crf 26 -pix_fmt yuv420p -movflags +faststart -an apps/web/public/home/demo.mp4
+ffmpeg -i new-poster.jpg -vf scale=720:900 -c:v libwebp -quality 80 apps/web/public/home/demo-poster.webp
+```
+
+The page loads nothing from it until someone taps play.
+
 ## Production test account
 
 To check a change on giftsaf.com while signed in, use **`allensforever711+qa@gmail.com`** (T60). Don't create another account for this, and don't use a real person's.
