@@ -64,6 +64,7 @@ export type BuySheetProps = {
   /**
    * What the page's gifts are: gifts on the person's list (the default), AI ideas on Gift ideas or
    * saved gifts (the direct buy). `gifts[].id` is the list gift's, the idea's or the saved gift's id.
+   * A gift's own `kind` wins, so Gift ideas can show list gifts and AI ideas on one page.
    */
   kind?: BuyTarget["kind"];
   /** The page, which reads Buy from the slot this provides. */
@@ -116,7 +117,7 @@ export function BuySheet(p: BuySheetProps) {
     setNotice(null);
     let r: BuyOpened | BuyRefused;
     try {
-      r = await p.checkAction(targetOf(p.kind ?? "list", p.personId, gift.id), p.occasion?.id, entry);
+      r = await p.checkAction(targetOf(gift.kind ?? p.kind ?? "list", p.personId, gift.id), p.occasion?.id, entry);
     } catch {
       r = { ok: false, error: "unavailable", text: CHECK_FAILED };
     }

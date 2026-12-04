@@ -65,9 +65,10 @@ test("Jennifer's cookie butter among her gift ideas: Buy, Buy now, and it's orde
   await signIn(page, b.creds);
   await page.goto(`/people/${b.personId}/ideas`);
 
-  // Buy on the list gift only, and loading the screen checks no price (T80).
+  // Buy on the list gift, and on the AI idea too while the direct buy is on (global-setup.ts);
+  // loading the screen checks no price (T80).
   await expect(buyButton(page)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Buy Cake tester" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Buy Cake tester" })).toBeVisible();
   expect(await rest(`list_buy_checks?select=id&user_id=eq.${b.id}`)).toEqual([]);
 
   await buyButton(page).click();

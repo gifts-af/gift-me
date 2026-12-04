@@ -44,6 +44,9 @@ const RUN_SETTINGS: Record<string, number> = {
   // Buying from a list on (ALL-196), as it will be on production: only card buyers with a saved
   // card see Buy, and only list-buy.spec.ts and the gallery make them.
   list_buy_enabled: 1,
+  // Buying an AI idea or a saved gift straight (ALL-207), off on production until the owner's live
+  // buy: on for the run so direct-buy.spec.ts can buy. Again only card buyers with a saved card see Buy.
+  direct_buy_enabled: 1,
 };
 // suggest-ideas.spec.ts, round-engine.spec.ts and approval.spec.ts switch the engines on, and run
 // at the same time, so none switches them back: the teardown does, once every spec has finished.

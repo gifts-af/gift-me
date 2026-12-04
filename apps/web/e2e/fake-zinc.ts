@@ -63,6 +63,8 @@ export const FAKE_PRODUCTS = {
   },
   /** card-payments.spec.ts: bought by card. */
   cardBuy: { retailer: "amazon", productId: "B0E2ECARD1", url: "https://www.amazon.com/dp/B0E2ECARD1", title: "Mouse pad", priceCents: 2259 },
+  /** direct-buy.spec.ts (ALL-207): a saved gift, saved with its link only, bought straight. */
+  directBuy: { retailer: "amazon", productId: "B0E2ETRIVT", url: "https://www.amazon.com/dp/B0E2ETRIVT", title: "Cast-iron trivet", priceCents: 1999 },
   /** list-buy.spec.ts and the gallery (ALL-196): bought by card straight from Jennifer's list. */
   listBuy: {
     retailer: "amazon",
