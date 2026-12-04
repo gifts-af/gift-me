@@ -16,11 +16,11 @@ import { listPriceNote } from "../round-screen";
 import { MoneyNotice, Outcome, UNKNOWN, outcomeWords, type BuyResult } from "../../outcome";
 import { AddCard, BuyingPaused, CapLine, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, PhoneField, SavedCard, type StartCardResult } from "../../card-ui";
 import { LegalLine } from "@/components/legal-line";
+import { ChevronRight } from "lucide-react";
 import {
   EMPTY_ADDRESS,
   OtherAddressForm,
-  myAddressHref,
-  personAddressHref,
+  needsAddress,
   place,
   putShipTo,
   shipsToLabel,
@@ -60,7 +60,6 @@ export type ConfirmCard = {
 
 export type ConfirmScreenProps = {
   roundId: string;
-  personId: string;
   personName: string;
   /** The picks, in rank order. */
   ideas: RoundPageIdea[];
@@ -78,8 +77,8 @@ export type ConfirmScreenProps = {
   balanceCents: number | null;
   recipient: RecipientAddress;
   buyerAddress: Place | null;
-  /** This page, for the address forms' `next`. */
-  returnPath: string;
+  /** Settings couldn't be read: it may hold an address, so typing one here promises no save. */
+  buyerAddressUnread: boolean;
   buyAction: (roundId: string, form: FormData) => Promise<BuyResult>;
   /** Set for a card buyer; a wallet buyer sees the page as it was before cards. */
   card?: ConfirmCard;
@@ -103,7 +102,11 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
   const fit = classifyTotal(total, budgetCents, p.overBudgetPct);
 
   const [choice, setChoice] = useState<ShipChoice>({ kind: "recipient" });
-  const [shipOpen, setShipOpen] = useState(false);
+  // Each opening remounts the dialog (`n`), so it starts on the choice it was opened for; `ask`
+  // shows that choice's address form even when one was on file, after the server found none.
+  const [ship, setShip] = useState<{ open: boolean; n: number; kind: ShipChoice["kind"]; ask: boolean }>({ open: false, n: 0, kind: "recipient", ask: false });
+  const openShip = (kind: ShipChoice["kind"], ask = false) => setShip((s) => ({ open: true, n: s.n + 1, kind, ask }));
+  const noAddress = needsAddress(choice, p.recipient, p.buyerAddress);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
   // The server found it over a budget set since the page loaded (needs_confirmation).
@@ -175,6 +178,11 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
   const label = over ? `Buy anyway · ${money(total)}` : card ? `Buy now · ${money(total)}` : `Buy now · about ${money(total)}`;
 
   function buy() {
+    // Nowhere to ship yet: ask on this page, so the gift note typed so far stays, and send nothing.
+    if (noAddress) {
+      openShip(choice.kind);
+      return;
+    }
     const form = new FormData();
     form.set("ideas", ideas.map((i) => i.id).join(","));
     if (note.trim()) form.set("note", note);
@@ -196,6 +204,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
       }
       if (!r.ok && r.error === "needs_confirmation") setOverNow(true);
       if (!r.ok && r.error === "price_changed" && r.neverMoreThanCents !== undefined) setMaxNow(r.neverMoreThanCents);
+      if (!r.ok && r.error === "no_address") openShip(choice.kind, true);
       if (!r.ok && STAY.has(r.error)) setError(r);
       else setResult(r);
     });
@@ -252,13 +261,24 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
 
       {!paused && (
       <div className="flex flex-col rounded-xl border border-border">
+        {/* With no address yet the row is the next thing to do, so it reads as one: filled, underlined, with a chevron. */}
         <button
           type="button"
-          onClick={() => setShipOpen(true)}
-          className="flex min-h-12 items-center justify-between gap-3 px-3 text-left text-[15px]"
+          onClick={() => openShip(choice.kind)}
+          className={cn("flex min-h-12 items-center justify-between gap-3 px-3 text-left text-[15px]", noAddress && "rounded-t-[11px] bg-accent")}
         >
           <span className="text-muted-foreground">Ships to</span>
-          <span className="min-w-0 [overflow-wrap:anywhere]">{shipsToLabel(choice, personName, p.recipient, p.buyerAddress)}</span>
+          <span className="flex min-w-0 items-center gap-1">
+            <span
+              className={cn(
+                "min-w-0 [overflow-wrap:anywhere]",
+                noAddress && "font-semibold text-accent-foreground underline underline-offset-[3px]",
+              )}
+            >
+              {shipsToLabel(choice, personName, p.recipient, p.buyerAddress)}
+            </span>
+            <ChevronRight aria-hidden="true" className={cn("size-4 flex-none", noAddress ? "text-accent-foreground" : "text-muted-foreground")} />
+          </span>
         </button>
         <div className="border-t border-border">
           {noteOpen ? (
@@ -314,8 +334,6 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
           <span className="font-semibold">{outcomeWords(error).title}</span>
           {error.error === "price_changed" && maxNow !== null ? (
             <span>{`The most we'd charge is now ${money(maxNow)}. Nothing was bought. Tap Buy now again to agree to it.`}</span>
-          ) : error.error === "no_address" ? (
-            <AddressFix choice={choice} personId={p.personId} personName={personName} next={p.returnPath} />
           ) : error.error === "gift_message_too_long" ? (
             <span>{`Keep it under ${p.giftMessageMax} characters.`}</span>
           ) : (
@@ -343,147 +361,150 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
       )}
 
       <ShipToDialog
-        open={shipOpen}
-        onOpenChange={setShipOpen}
+        key={ship.n}
+        open={ship.open}
+        onOpenChange={(open) => setShip((s) => ({ ...s, open }))}
+        startKind={ship.kind}
+        ask={ship.ask}
         choice={choice}
         onChoose={setChoice}
-        personId={p.personId}
         personName={personName}
         recipient={p.recipient}
         buyerAddress={p.buyerAddress}
-        returnPath={p.returnPath}
+        buyerAddressUnread={p.buyerAddressUnread}
       />
     </>
   );
 }
 
-/** What to do about a missing address, for the choice that needed one. */
-function AddressFix({ choice, personId, personName, next }: { choice: ShipChoice; personId: string; personName: string; next: string }) {
-  const cls = "inline-flex min-h-11 items-center text-primary underline underline-offset-[3px]";
-  if (choice.kind === "recipient")
-    return (
-      <Link href={personAddressHref(personId, next)} className={cls}>
-        {`Add ${possessive(personName)} address`}
-      </Link>
-    );
-  if (choice.kind === "buyer")
-    return (
-      <Link href={myAddressHref(next)} className={cls}>
-        Add your address
-      </Link>
-    );
-  return <span>Check the address under Ships to.</span>;
-}
-
-/** ALL-41's "Where it goes": the recipient (default), me, or another address. */
+/**
+ * ALL-41's "Where it goes": the recipient (default), me, or another address. A choice with no
+ * address on file shows the address form under it, so the buyer adds one without leaving the
+ * page (T42: asked at the pick, saved only with the purchase).
+ */
 function ShipToDialog({
   open,
   onOpenChange,
+  startKind,
+  ask,
   choice,
   onChoose,
-  personId,
   personName,
   recipient,
   buyerAddress,
-  returnPath,
+  buyerAddressUnread,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  startKind: ShipChoice["kind"];
+  ask: boolean;
   choice: ShipChoice;
   onChoose: (c: ShipChoice) => void;
-  personId: string;
   personName: string;
   recipient: RecipientAddress;
   buyerAddress: Place | null;
-  returnPath: string;
+  buyerAddressUnread: boolean;
 }) {
-  const [kind, setKind] = useState<ShipChoice["kind"]>(choice.kind);
-  const [saveToPerson, setSaveToPerson] = useState(recipient.kind === "none");
-  const start = choice.kind === "other" ? choice.address : EMPTY_ADDRESS;
-  const link = "inline-flex min-h-11 items-center text-[13px] text-primary underline underline-offset-[3px]";
+  const [kind, setKind] = useState<ShipChoice["kind"]>(startKind);
+  // Unticked even for a person with no address, so the buyer's own or a one-off address isn't
+  // saved as theirs by accident.
+  const [saveToPerson, setSaveToPerson] = useState(false);
+  const name = possessive(personName);
 
-  const option = (k: ShipChoice["kind"], title: string, sub: React.ReactNode, disabled = false) => (
-    <label
-      className={cn(
-        "flex min-h-11 items-start gap-3 rounded-xl border border-border p-3",
-        disabled ? "opacity-60" : "cursor-pointer",
-        kind === k && "border-primary ring-1 ring-primary",
-      )}
-    >
-      <input
-        type="radio"
-        name="ship-to"
-        value={k}
-        checked={kind === k}
-        disabled={disabled}
-        onChange={() => setKind(k)}
-        aria-label={title}
-        className="mt-1 size-5 flex-none accent-primary"
-      />
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[15px] font-semibold">{title}</span>
-        <span className="text-[13px] text-muted-foreground">{sub}</span>
-      </span>
-    </label>
+  const typed = (k: ShipChoice["kind"]) => (choice.kind === k ? choice.address : undefined);
+  // Whether a choice shows an address form: "Another address" always; the person's or mine
+  // when none is on file, one was typed already, or the server just found none.
+  const asks = (k: ShipChoice["kind"]) =>
+    k === "other" || typed(k) !== undefined || (ask && startKind === k) || (k === "recipient" ? recipient.kind === "none" : buyerAddress === null);
+  // Settings unread: it may hold an address, so nothing here may say it's missing or will be saved.
+  const buyerNone = buyerAddress === null && !buyerAddressUnread;
+
+  const note =
+    kind === "recipient" && recipient.kind === "none"
+      ? `${personName} doesn't have an address yet. Add it once and we'll remember it.`
+      : kind === "buyer" && buyerNone
+        ? "You don't have an address saved yet. Add it once and we'll remember it."
+        : "Choose where the gift ships.";
+
+  const typedForm = (k: "recipient" | "buyer") => (
+    <OtherAddressForm
+      start={typed(k) ?? EMPTY_ADDRESS}
+      personName={personName}
+      canSave={false}
+      saveToPerson={false}
+      onSaveToPerson={() => {}}
+      saveLine={
+        k === "recipient"
+          ? recipient.kind === "shared"
+            ? null
+            : `We'll save this as ${name} address when you buy`
+          : buyerNone
+            ? "We'll save this as your address in Settings when you buy"
+            : null
+      }
+      submitLabel="Ship here"
+      onUse={(address) => {
+        onChoose({ kind: k, address });
+        onOpenChange(false);
+      }}
+      onCancel={() => onOpenChange(false)}
+    />
+  );
+
+  const otherForm = (
+    <OtherAddressForm
+      start={choice.kind === "other" ? choice.address : EMPTY_ADDRESS}
+      personName={personName}
+      canSave={recipient.kind !== "shared"}
+      saveToPerson={saveToPerson}
+      onSaveToPerson={setSaveToPerson}
+      submitLabel="Ship here"
+      onUse={(address) => {
+        onChoose({ kind: "other", address, saveToPerson: recipient.kind !== "shared" && saveToPerson });
+        onOpenChange(false);
+      }}
+      onCancel={() => setKind(choice.kind)}
+    />
+  );
+
+  const option = (k: ShipChoice["kind"], title: string, sub: string | null) => (
+    <div className={cn("flex flex-col gap-3 rounded-xl border border-border p-3", kind === k && "border-primary ring-1 ring-primary")}>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3">
+        <input
+          type="radio"
+          name="ship-to"
+          value={k}
+          checked={kind === k}
+          onChange={() => setKind(k)}
+          aria-label={title}
+          className="mt-1 size-5 flex-none accent-primary"
+        />
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-[15px] font-semibold">{title}</span>
+          {sub && <span className="text-[13px] text-muted-foreground">{sub}</span>}
+        </span>
+      </label>
+      {kind === k && asks(k) && (k === "other" ? otherForm : typedForm(k))}
+    </div>
   );
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (o) setKind(choice.kind);
-        onOpenChange(o);
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Where should it go?</DialogTitle>
-          <DialogDescription>Choose where the gift ships.</DialogDescription>
+          <DialogDescription>{note}</DialogDescription>
         </DialogHeader>
         <div role="radiogroup" aria-label="Ship to" className="flex flex-col gap-2">
           {option(
             "recipient",
-            `${possessive(personName)} address`,
-            recipient.kind === "shared" ? (
-              `Shared through their list · ${place(recipient)}`
-            ) : recipient.kind === "own" ? (
-              place(recipient)
-            ) : (
-              <Link href={personAddressHref(personId, returnPath)} className={link}>
-                {`Not saved yet. Add ${possessive(personName)} address`}
-              </Link>
-            ),
-            recipient.kind === "none",
+            `${name} address`,
+            recipient.kind === "shared" ? `Shared through their list · ${place(recipient)}` : recipient.kind === "own" ? place(recipient) : "Not saved yet",
           )}
-          {option(
-            "buyer",
-            "My address",
-            buyerAddress ? (
-              `${place(buyerAddress)} · from Settings`
-            ) : (
-              <Link href={myAddressHref(returnPath)} className={link}>
-                Not saved yet. Add your address
-              </Link>
-            ),
-            buyerAddress === null,
-          )}
+          {option("buyer", "My address", buyerAddress ? `${place(buyerAddress)} · from Settings` : buyerNone ? "Not saved yet" : null)}
           {option("other", "Another address", "A party, an office, a neighbour")}
         </div>
-        {kind === "other" ? (
-          <OtherAddressForm
-            start={start}
-            personName={personName}
-            canSave={recipient.kind !== "shared"}
-            saveToPerson={saveToPerson}
-            onSaveToPerson={setSaveToPerson}
-            submitLabel="Ship here"
-            onUse={(address) => {
-              onChoose({ kind: "other", address, saveToPerson: recipient.kind !== "shared" && saveToPerson });
-              onOpenChange(false);
-            }}
-            onCancel={() => setKind(choice.kind)}
-          />
-        ) : (
+        {!asks(kind) && (
           <Button
             type="button"
             onClick={() => {

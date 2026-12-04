@@ -136,7 +136,6 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
       <BackLink href={`/rounds/${id}`} label={view.round.personName ? `Gift for ${view.round.personName}` : "Gift"} />
       <ConfirmScreen
         roundId={id}
-        personId={view.round.personId}
         personName={name}
         ideas={picks}
         blocked={blockedText(view, picks)}
@@ -148,7 +147,7 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
         balanceCents={balance}
         recipient={choices.recipient}
         buyerAddress={choices.buyerAddress}
-        returnPath={`/rounds/${id}/buy?ideas=${ids.join(",")}`}
+        buyerAddressUnread={choices.buyerAddressUnread}
         buyAction={buyAction}
         card={card}
       />
