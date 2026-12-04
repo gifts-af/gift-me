@@ -197,8 +197,16 @@ export async function destinationFor(deps: PurchaseDeps, userId: string, personI
   const checked = checkAddress(shipTo.address);
   if (!checked.ok) return null;
   const a = checked.value;
-  // Saved on a person whose list owner shares an address, it would never be used (T61).
-  const keep = shipTo.saveToPerson && (await recipientAddress(deps, personId))?.source !== "shared";
+  // Saved on a person whose list owner shares an address, it would never be used (T61). The read
+  // only decides the save, so when it fails the gift still goes and nothing is saved.
+  let keep = false;
+  if (shipTo.saveToPerson) {
+    try {
+      keep = (await recipientAddress(deps, personId))?.source !== "shared";
+    } catch (e) {
+      logEvent("order.person_address_not_saved", { user_id: userId, person_id: personId, ...errorFields(e) });
+    }
+  }
   return { ship_to: "other", address_source: "own", address_owner_id: null, address: typedSnapshot(a), ...(keep ? { saveToPerson: a } : {}) };
 }
 

@@ -1399,6 +1399,50 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     expect(await personAddress(s.personId)).toEqual({ recipient_first_name: "Mary", address_line1: "12 Oak St", city: "Dayton", zip: "45402" });
   });
 
+  /** Our real database, with the shared-address read failing, like a dropped connection would. */
+  function sharedReadFails() {
+    const real = deps().db;
+    return new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop !== "rpc") return Reflect.get(target, prop, receiver);
+        return (fn: string, args: Record<string, unknown>) =>
+          fn === "shared_address_for_person"
+            ? Promise.resolve({ data: null, error: { code: "XX000", message: "down" } })
+            : (target.rpc as (f: string, a: unknown) => unknown).call(target, fn, args);
+      },
+    });
+  }
+
+  it("Another address still goes when the shared address can't be read; it just isn't saved on the person", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    const { result, events, written } = await withEvents(() =>
+      approveAndBuy(
+        { userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "other", address: TYPED, saveToPerson: true } },
+        deps({ db: sharedReadFails() }),
+      ),
+    );
+    expect(result).toEqual(ORDERED);
+    expect(zinc.posts).toEqual([expect.objectContaining({ city: "Toledo" })]);
+    expect(await personAddress(r.personId)).toEqual({ recipient_first_name: "Mary", address_line1: "12 Oak St", city: "Dayton", zip: "45402" });
+    expect(events.find((e) => e.event === "order.person_address_not_saved")).toMatchObject({ user_id: u.userId, person_id: r.personId });
+    expectNoAddressIn(written);
+  });
+
+  it("an address typed for the person is refused when the shared address can't be read: it decides where the gift ships", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    await forgetAddress(r.personId);
+    const outcome = await approveAndBuy(
+      { userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } },
+      deps({ db: sharedReadFails() }),
+    ).catch((e: unknown) => e);
+    expect(outcome).not.toEqual(ORDERED);
+    expect(await orders(r.roundId)).toHaveLength(0);
+    expect(zinc.calls).toEqual([]);
+    expect(await personAddress(r.personId)).toMatchObject({ address_line1: null });
+  });
+
   it("My address typed with none in Settings: ordered to the buyer and saved to Settings (AC-6d)", async () => {
     const u = await newUser();
     const r = await newRound(u);
