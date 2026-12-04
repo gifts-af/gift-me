@@ -53,6 +53,14 @@ describe("the terms page", () => {
     expect(fee).not.toHaveTextContent(/exact/i);
   });
 
+  it("names the fee breakdown's parts, as the fee box does", () => {
+    render(<TermsPage />);
+    const fee = section("The fee");
+    for (const part of ["Ordering", "AI suggestions", "Hosting", "Card fee"]) expect(fee).toHaveTextContent(part);
+    expect(fee).toHaveTextContent("GiftsAF keeps none of it");
+    expect(fee).not.toHaveTextContent("share of running");
+  });
+
   it("says who sells the goods, and links privacy and the support address", () => {
     render(<TermsPage />);
     expect(section("Buying a gift")).toHaveTextContent("charges your card and places the order with the store, which ships the gift");
