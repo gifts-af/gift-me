@@ -1387,7 +1387,7 @@ Users email a note to `notes@in.giftsaf.com` and it is filed on the right person
 
 ## Cost tracking (ALL-144)
 
-The Monday health email shows what a completed gift costs: AI, product lookups, and running the service. The numbers come from `concierge.cost_events` (one row per costed call, recorded by the app) and `concierge.monthly_bills` (what you enter by hand). Both tables are server only, so use the SQL editor.
+The Monday health email shows what a completed gift costs: AI, product lookups, and running the service. It also shows, on their own line, what Amazon lookups for lists cost (pasted links and the daily photo repair). The numbers come from `concierge.cost_events` (one row per costed call, recorded by the app) and `concierge.monthly_bills` (what you enter by hand). Both tables are server only, so use the SQL editor.
 
 **Settings** (rows in `concierge.app_settings`):
 
