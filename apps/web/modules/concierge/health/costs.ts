@@ -14,6 +14,8 @@ const costSchema = z.object({
   gifts: count,
   aiCents: cents,
   lookupCents: cents,
+  // Lookups for lists (pasted Amazon links, photo repair): Zinc spend, but not part of a gift.
+  listLookupCents: cents,
   aiRecords: count,
   aiEstimated: count,
   bills: z.array(z.object({ month: z.iso.date(), vendors: z.array(z.string()) })),
@@ -107,6 +109,7 @@ export function costLines(c: CostPerGift): EmailRow[] {
     { title: title("Running the service", running), detail: bills },
     fixed,
     ...card,
+    { title: `Amazon lookups for lists: ${dollars(c.listLookupCents)}`, detail: "Pasted links and photo repair. Not in the fixed part above." },
     { title: `QA account: ${dollars(c.excludedCents)}`, detail: "Not counted above" },
   ];
 }

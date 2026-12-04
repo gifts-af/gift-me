@@ -5,10 +5,12 @@ import "server-only";
 import { errorFields, logEvent } from "@/lib/log";
 import type { AdminDb } from "../ideas/store";
 
-export type CostKind = "ai_ideas" | "lookup_ideas" | "ai_capture" | "lookup_price_check";
+export type CostKind = "ai_ideas" | "lookup_ideas" | "ai_capture" | "lookup_price_check" | "lookup_paste" | "lookup_photo_repair";
 
 export type Cost = {
-  userId: string;
+  // Null when no one person's action caused the cost (the daily photo repair); it's then never
+  // left out of the averages.
+  userId: string | null;
   kind: CostKind;
   cents: number; // fractions allowed; the caller always knows it
   estimated: boolean;
@@ -37,7 +39,8 @@ export function costRecorder(makeDb: () => AdminDb, timeoutMs?: number): RecordC
       const { error } = await db
         .schema("concierge")
         .rpc("record_cost", {
-          p_user_id: cost.userId,
+          // record_cost takes a null user; the generated types mark every argument required.
+          p_user_id: cost.userId as string,
           p_kind: cost.kind,
           p_cents: cost.cents,
           p_estimated: cost.estimated,
@@ -66,7 +69,7 @@ function fail(cost: Cost, reason: Reason, e: unknown): void {
     const { code, status } = errorFields(e);
     logEvent("cost.record_failed", {
       kind: cost.kind,
-      user_id: cost.userId,
+      ...(cost.userId ? { user_id: cost.userId } : {}),
       ...(cost.ideaRunId ? { idea_run_id: cost.ideaRunId } : {}),
       ...(cost.orderId ? { order_id: cost.orderId } : {}),
       reason,

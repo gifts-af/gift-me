@@ -4,7 +4,7 @@
 -- a window, and every row here rolls back with the transaction.
 begin;
 \ir _helpers.psql
-select plan(80);
+select plan(84);
 
 -- ─── Settings, as shipped ────────────────────────────────────────────────────
 -- Checked first, before any test changes a setting. db:test runs db-clean first, which puts
@@ -109,6 +109,12 @@ select is((select excluded from concierge.cost_events where id = :'c4'), false, 
 select concierge.record_cost(gen_random_uuid(), 'lookup_price_check', 1, true);
 select tests.ct_last() as c5 \gset
 select is((select excluded from concierge.cost_events where id = :'c5'), false, 'an unknown user id is recorded, not excluded');
+select concierge.record_cost(:'a', 'lookup_paste', 1, true);
+select tests.ct_last() as c7 \gset
+select is((select kind from concierge.cost_events where id = :'c7'), 'lookup_paste', 'a pasted Amazon link''s lookup is a kind on the list');
+select concierge.record_cost(null, 'lookup_photo_repair', 1, true);
+select tests.ct_last() as c8 \gset
+select is((select excluded from concierge.cost_events where id = :'c8'), false, 'a photo repair''s lookup is recorded with no user, not excluded');
 
 -- Flipping the flag later leaves the old row alone, and new rows follow the new flag.
 select tests.reset_role();
@@ -197,6 +203,9 @@ select tests.ct_cost('ai_ideas',          100,  false, true,  '2090-05-04 00:00+
 select tests.ct_cost('ai_ideas',          50,   false, false, '2090-03-01 00:00+00');  -- before the window
 select tests.ct_cost('ai_ideas',          7,    false, false, '2090-04-01 12:00+00');  -- exactly the window start
 select tests.ct_cost('ai_capture',        999,  false, false, '2090-06-30 12:00:01+00');
+select tests.ct_cost('lookup_paste',        1,  true,  false, '2090-05-05 00:00+00');
+select tests.ct_cost('lookup_photo_repair', 0.5, true, false, '2090-05-06 00:00+00');
+select tests.ct_cost('lookup_paste',        20, true,  true,  '2090-05-07 00:00+00');  -- excluded
 
 select tests.act_as_server();
 insert into concierge.monthly_bills (month, vendor, cents) values
@@ -211,7 +220,7 @@ select tests.reset_role();
 
 select is(
   (select array_agg(k order by k) from jsonb_object_keys(:'r1'::jsonb) k),
-  array['aiCents', 'aiEstimated', 'aiRecords', 'billCents', 'billGifts', 'bills', 'cardFeeCents', 'cardFeeOrders', 'cardGifts', 'excludedCents', 'gifts', 'lookupCents', 'orderFeeCents', 'since', 'windowDays', 'zincFeeCents'],
+  array['aiCents', 'aiEstimated', 'aiRecords', 'billCents', 'billGifts', 'bills', 'cardFeeCents', 'cardFeeOrders', 'cardGifts', 'excludedCents', 'gifts', 'listLookupCents', 'lookupCents', 'orderFeeCents', 'since', 'windowDays', 'zincFeeCents'],
   'cost_per_gift returns exactly the CostPerGift keys');
 select is((:'r1'::jsonb ->> 'gifts')::int, 5, 'gifts counts placed, shipped and delivered orders in the window, start excluded and p_now included, not excluded accounts');
 select is((:'r1'::jsonb ->> 'windowDays')::int, 90, 'windowDays comes from the setting');
@@ -221,7 +230,8 @@ select is((:'r1'::jsonb ->> 'aiCents')::numeric, 15.75::numeric, 'aiCents adds a
 select is((:'r1'::jsonb ->> 'lookupCents')::numeric, 5::numeric, 'lookupCents adds lookup_ideas and lookup_price_check');
 select is((:'r1'::jsonb ->> 'aiRecords')::int, 3, 'aiRecords counts the AI rows counted');
 select is((:'r1'::jsonb ->> 'aiEstimated')::int, 1, 'aiEstimated counts those marked estimated');
-select is((:'r1'::jsonb ->> 'excludedCents')::numeric, 100::numeric, 'excluded rows are only in excludedCents');
+select is((:'r1'::jsonb ->> 'listLookupCents')::numeric, 1.5::numeric, 'listLookupCents adds lookup_paste and lookup_photo_repair, not excluded');
+select is((:'r1'::jsonb ->> 'excludedCents')::numeric, 120::numeric, 'excluded rows, list lookups too, are only in excludedCents');
 select is((:'r1'::jsonb ->> 'billCents')::int, 1500, 'billCents counts only whole months that ended, started on or after the counting start, and have a bill');
 select is((:'r1'::jsonb ->> 'billGifts')::int, 3, 'billGifts counts the gifts placed in the counted months');
 select is(:'r1'::jsonb -> 'bills', '[{"month": "2090-05-01", "vendors": ["supabase", "vercel"]}]'::jsonb, 'each counted month lists its vendors');
@@ -235,6 +245,7 @@ select is(:'r2'::jsonb ->> 'since', '2090-05-15T00:00:00.000Z', 'since shows the
 select is((:'r2'::jsonb ->> 'gifts')::int, 4, 'orders before cost_tracking_since are not counted, even inside the window');
 select is((:'r2'::jsonb ->> 'aiCents')::numeric, 1::numeric, 'costs before cost_tracking_since are not counted');
 select is((:'r2'::jsonb ->> 'lookupCents')::numeric, 2::numeric, 'lookup costs before cost_tracking_since are not counted');
+select is((:'r2'::jsonb ->> 'listLookupCents')::numeric, 0::numeric, 'list lookups before cost_tracking_since are not counted');
 select is((:'r2'::jsonb ->> 'aiRecords')::int, 1, 'aiRecords follows the counting start');
 select is((:'r2'::jsonb ->> 'excludedCents')::numeric, 0::numeric, 'excluded costs before cost_tracking_since are not counted');
 select is((:'r2'::jsonb ->> 'billCents')::int, 0, 'a bill month starting before cost_tracking_since is not counted');

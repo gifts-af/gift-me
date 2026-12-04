@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@gifts-af/core";
 import { appSettingInt } from "@/lib/app-settings";
 import { logEvent } from "@/lib/log";
-import { amazonPasteDetails } from "@/modules/concierge";
+import { amazonPasteDetails, costRecorder } from "@/modules/concierge";
 import { lookUpAmazonProduct } from "./amazon-lookup";
 import { toListPhotoJpeg } from "./photo-jpeg";
 import { repairMissingPhotos } from "./photo-repair";
@@ -12,7 +12,7 @@ import { fetchStoreImage, lookupStorePage, type StorePageDeps } from "./store-pa
 /**
  * The daily tick's photo repair with its real parts: the paste lookup's Zinc call and event
  * (each lookup counted against amazon_paste_lookups_per_day_total and logged at
- * zinc_lookup_cents), the store-page reader with its guards, and the list-photos bucket. The
+ * zinc_lookup_cents, its cost recorded with no user), the store-page reader with its guards, and the list-photos bucket. The
  * route passes the service-role client and the app's Zinc key (E3).
  */
 export async function runPhotoRepair(
@@ -20,6 +20,7 @@ export async function runPhotoRepair(
   zinc: { base: string; key: string } | null,
 ): Promise<{ repaired: number; failed: number }> {
   const read = (key: string) => appSettingInt(key, admin);
+  const recordCost = costRecorder(() => admin);
   const web: StorePageDeps = {
     fetch: (target, init) => fetch(target, init),
     resolve: async (hostname) => (await lookup(hostname, { all: true })).map((entry) => entry.address),
@@ -52,6 +53,8 @@ export async function runPhotoRepair(
             return data === true;
           },
           details: http && zinc ? (id, takeQuota, signal) => amazonPasteDetails(http, zinc.key, id, takeQuota, signal) : null,
+          // The app's own repair, not the owner's action: no user on the cost.
+          recordCost: (cents) => recordCost({ userId: null, kind: "lookup_photo_repair", cents, estimated: true }),
           log: logEvent,
           now: Date.now,
         },

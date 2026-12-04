@@ -1,9 +1,11 @@
 "use server";
 
+import { after } from "next/server";
 import { appSettingInt } from "@/lib/app-settings";
 import { logEvent } from "@/lib/log";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { amazonPasteDetails } from "@/modules/concierge";
+import { amazonPasteDetails, costRecorder } from "@/modules/concierge";
 import { lookUpAmazonProduct, type AmazonLookupResult } from "@/modules/lists/lib/amazon-lookup";
 
 /**
@@ -32,6 +34,7 @@ export async function lookUpAmazon(asin: unknown): Promise<AmazonLookupResult> {
   const base = process.env.ZINC_API_BASE;
   const key = process.env.ZINC_API_KEY;
   const http = base && key ? { base, timeoutMs, fetch } : null;
+  const recordCost = costRecorder(createAdminClient);
 
   return lookUpAmazonProduct(
     { asin, userId },
@@ -43,6 +46,8 @@ export async function lookUpAmazon(asin: unknown): Promise<AmazonLookupResult> {
         return data === true;
       },
       details: http && key ? (id, takeQuota, signal) => amazonPasteDetails(http, key, id, takeQuota, signal) : null,
+      // Written after the response, so the person never waits on bookkeeping (T90 (5)).
+      recordCost: async (cents) => after(() => recordCost({ userId, kind: "lookup_paste", cents, estimated: true })),
       log: logEvent,
       now: Date.now,
     },

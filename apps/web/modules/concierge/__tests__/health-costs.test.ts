@@ -18,6 +18,7 @@ describe("costLines", () => {
       ["Product lookups: $0.21", "$2.52 in total"],
       ["Running the service: $0.83", "$5.00 of bills over 6 gifts. Dec: Resend, domain. Jan: Resend, domain"],
       ["Fixed part of the fee: $1.52, or $2.35 with running the service", "Includes Zinc's $1.00 order fee. The card fee is added per gift."],
+      ["Amazon lookups for lists: $0.37", "Pasted links and photo repair. Not in the fixed part above."],
       ["QA account: $0.42", "Not counted above"],
     ]);
   });
@@ -41,7 +42,7 @@ describe("costLines", () => {
     expect(rows[2][0]).toBe("Product lookups: $0.10");
     expect(rows[4][0]).toContain("Fixed part of the fee: $0.31,");
     // Half a cent rounds up, whatever its floating-point value.
-    expect(said({ excludedCents: 100.5 })[5][0]).toBe("QA account: $1.01");
+    expect(said({ excludedCents: 100.5 })[6][0]).toBe("QA account: $1.01");
   });
 
   it("AC-10: no gifts shows totals only, with no division by zero", () => {
@@ -52,6 +53,7 @@ describe("costLines", () => {
       ["Product lookups", "$2.52 in total"],
       ["Running the service", "$5.00 of bills, no gifts in those months. Dec: Resend, domain. Jan: Resend, domain"],
       ["Fixed part of the fee", "Can't be worked out yet"],
+      ["Amazon lookups for lists: $0.37", "Pasted links and photo repair. Not in the fixed part above."],
       ["QA account: $0.42", "Not counted above"],
     ]);
     expect(JSON.stringify(rows)).not.toMatch(/NaN|Infinity/);
@@ -86,7 +88,8 @@ describe("costLines", () => {
     expect(rows[4]).toEqual(said()[4]);
     const all = rows.flat().join(" ");
     expect(all.split("$2.00")).toHaveLength(2);
-    expect(rows[6]).toEqual(["QA account: $0.42", "Not counted above"]);
+    expect(rows[6][0]).toBe("Amazon lookups for lists: $0.37");
+    expect(rows[7]).toEqual(["QA account: $0.42", "Not counted above"]);
   });
 
   it("the card fee is averaged over the orders that have one, not every order settled", () => {
@@ -104,11 +107,18 @@ describe("costLines", () => {
 
   it("no card orders: no card row, so a wallet-only report is unchanged", () => {
     expect(said().map((r) => r[0])).not.toContain(expect.stringContaining("Card orders"));
-    expect(said()).toHaveLength(6);
+    expect(said()).toHaveLength(7);
+  });
+
+  it("list lookups (pasted links and photo repair) show as a total of their own, outside the fixed part", () => {
+    const rows = said({ listLookupCents: 0.5 });
+    expect(rows[5]).toEqual(["Amazon lookups for lists: $0.01", "Pasted links and photo repair. Not in the fixed part above."]);
+    expect(rows[4]).toEqual(said({ listLookupCents: 9999 })[4]);
+    expect(said({ listLookupCents: 0 })[5][0]).toBe("Amazon lookups for lists: $0.00");
   });
 
   it("AC-8: the QA account's line shows at $0.00 too", () => {
-    expect(said({ excludedCents: 0 })[5]).toEqual(["QA account: $0.00", "Not counted above"]);
+    expect(said({ excludedCents: 0 })[6]).toEqual(["QA account: $0.00", "Not counted above"]);
   });
 });
 

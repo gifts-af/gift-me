@@ -28,6 +28,7 @@ describe.skipIf(!dbUp)("costRecorder (local Supabase)", () => {
   });
 
   afterAll(async () => {
+    await pg.query("delete from concierge.cost_events where cents = any($1::numeric[])", [listCents]);
     if (runs.length) await pg.query("delete from concierge.cost_events where idea_run_id = any($1::uuid[])", [runs]);
     if (users.length) await pg.query("delete from auth.users where id = any($1::uuid[])", [users]);
     await pg.end();
@@ -48,6 +49,11 @@ describe.skipIf(!dbUp)("costRecorder (local Supabase)", () => {
     return { userId, runId: run.rows[0].id };
   }
 
+  // List lookups have no idea run or order, so their rows are found by an odd amount instead.
+  const listCents = [0.2713, 0.3141];
+  const byCents = async (cents: number) =>
+    (await pg.query("select kind, cents::float8 as cents, estimated, excluded from concierge.cost_events where cents = $1", [cents])).rows;
+
   const rows = async (runId: string) =>
     (await pg.query("select kind, cents::float8 as cents, estimated, excluded from concierge.cost_events where idea_run_id = $1", [runId])).rows;
 
@@ -61,5 +67,13 @@ describe.skipIf(!dbUp)("costRecorder (local Supabase)", () => {
     const { userId, runId } = await runFor(true);
     await costRecorder(() => admin!, 3000)({ userId, kind: "lookup_ideas", cents: 4, estimated: true, ideaRunId: runId });
     expect(await rows(runId)).toEqual([{ kind: "lookup_ideas", cents: 4, estimated: true, excluded: true }]);
+  });
+
+  it("records a pasted link's lookup for its user, and a photo repair's with no user", async () => {
+    const { userId } = await runFor(true);
+    await costRecorder(() => admin!)({ userId, kind: "lookup_paste", cents: listCents[0], estimated: true });
+    await costRecorder(() => admin!)({ userId: null, kind: "lookup_photo_repair", cents: listCents[1], estimated: true });
+    expect(await byCents(listCents[0])).toEqual([{ kind: "lookup_paste", cents: listCents[0], estimated: true, excluded: true }]);
+    expect(await byCents(listCents[1])).toEqual([{ kind: "lookup_photo_repair", cents: listCents[1], estimated: true, excluded: false }]);
   });
 });

@@ -3,8 +3,9 @@
 // check, so Zinc's product details call stands in. It costs money on the app's
 // own key, so every signed-in person gets a daily allowance (the
 // lists.take_amazon_lookup quota) and the amazon_paste_lookup_enabled switch
-// turns it off. Everything arrives as an argument (E3): the server action
-// builds the quota, the Zinc call, the settings and the logger.
+// turns it off. Each lookup that reaches Zinc is recorded in the concierge's
+// cost ledger. Everything arrives as an argument (E3): the server action
+// builds the quota, the Zinc call, the cost recorder, the settings and the logger.
 import { errorFields } from "@/lib/log";
 
 export type AmazonProduct = { productId: string; name: string | null; priceCents: number | null; imageUrl: string | null };
@@ -36,6 +37,11 @@ export type AmazonLookupDeps = {
         signal?: AbortSignal,
       ) => Promise<{ kind: "found"; product: AmazonProduct } | { kind: "not_found" } | { kind: "over_limit" }>)
     | null;
+  /**
+   * Records what one lookup cost, in cents. Called only once the allowance is granted, so only
+   * for lookups that reach Zinc. Bookkeeping: a failure here never fails the lookup.
+   */
+  recordCost: (cents: number) => Promise<void>;
   log: (event: string, fields: Record<string, Field>) => void;
   now: () => number;
 };
@@ -49,6 +55,7 @@ export async function lookUpAmazonProduct(
 ): Promise<AmazonLookupResult> {
   const started = deps.now();
   let cents = 0;
+  let granted = false;
   let extra: Record<string, Field> = {};
 
   const result = await (async (): Promise<AmazonLookupResult> => {
@@ -60,9 +67,12 @@ export async function lookUpAmazonProduct(
 
     // Zinc is called (and billed) only once the allowance is granted.
     const takeQuota = async () => {
-      const granted = await deps.takeQuota();
-      if (granted) cents = settings.lookupCents;
-      return granted;
+      const ok = await deps.takeQuota();
+      if (ok) {
+        granted = true;
+        cents = settings.lookupCents;
+      }
+      return ok;
     };
     try {
       const r = await deps.details(input.asin, takeQuota, AbortSignal.timeout(settings.timeoutMs));
@@ -83,5 +93,13 @@ export async function lookUpAmazonProduct(
     ms: deps.now() - started,
     ...extra,
   });
+
+  if (granted) {
+    try {
+      await deps.recordCost(cents);
+    } catch {
+      // The concierge's recorder logs its own failures; the person still gets the product.
+    }
+  }
   return result;
 }

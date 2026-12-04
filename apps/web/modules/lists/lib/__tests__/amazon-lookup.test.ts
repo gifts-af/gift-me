@@ -29,11 +29,17 @@ function deps(over: Partial<AmazonLookupDeps> = {}) {
   const d = {
     takeQuota: vi.fn(async () => true),
     details: z.details,
+    recordCost: vi.fn(async () => {}),
     log,
     now: () => (t += 25),
     ...over,
   };
-  return { ...d, zincCalled: z.called } as AmazonLookupDeps & { log: typeof log; takeQuota: ReturnType<typeof vi.fn>; zincCalled: ReturnType<typeof vi.fn> };
+  return { ...d, zincCalled: z.called } as AmazonLookupDeps & {
+    log: typeof log;
+    takeQuota: ReturnType<typeof vi.fn>;
+    recordCost: ReturnType<typeof vi.fn>;
+    zincCalled: ReturnType<typeof vi.fn>;
+  };
 }
 
 function onlyEvent(d: { log: ReturnType<typeof vi.fn> }) {
@@ -150,5 +156,50 @@ describe("lookUpAmazonProduct (ALL-141)", () => {
       reason: "unavailable",
     });
     expect(onlyEvent(d)).toMatchObject({ cents: 1 });
+  });
+});
+
+describe("lookUpAmazonProduct records what it cost", () => {
+  it("AC-1/AC-2: records one cost of zinc_lookup_cents when the lookup reaches Zinc", async () => {
+    const d = deps();
+    await lookUpAmazonProduct({ asin: ASIN, userId: USER }, { ...ON, lookupCents: 1.5 }, d);
+    expect(d.recordCost).toHaveBeenCalledTimes(1);
+    expect(d.recordCost).toHaveBeenCalledWith(1.5);
+  });
+
+  it("records the cost when Zinc has no match or fails, since Zinc was still asked", async () => {
+    const nothing = deps({ details: zinc(async () => ({ kind: "not_found" })).details });
+    await lookUpAmazonProduct({ asin: ASIN, userId: USER }, ON, nothing);
+    expect(nothing.recordCost).toHaveBeenCalledWith(1);
+
+    const broken = deps({
+      details: zinc(async () => {
+        throw new Error("Zinc failed (503)");
+      }).details,
+    });
+    await lookUpAmazonProduct({ asin: ASIN, userId: USER }, ON, broken);
+    expect(broken.recordCost).toHaveBeenCalledWith(1);
+  });
+
+  it("AC-3: records nothing when the lookup is refused or never sent", async () => {
+    const cases: [Partial<AmazonLookupDeps>, typeof ON, string][] = [
+      [{ takeQuota: vi.fn(async () => false) }, ON, ASIN], // over the daily limit
+      [{ takeQuota: vi.fn(async () => Promise.reject(new Error("quota unreadable"))) }, ON, ASIN],
+      [{}, { ...ON, enabled: false }, ASIN],
+      [{ details: null }, ON, ASIN],
+      [{}, { ...ON, timeoutMs: 0 }, ASIN],
+      [{}, ON, "not-an-asin"],
+    ];
+    for (const [over, settings, asin] of cases) {
+      const d = deps(over);
+      await lookUpAmazonProduct({ asin, userId: USER }, settings, d);
+      expect(d.recordCost).not.toHaveBeenCalled();
+    }
+  });
+
+  it("AC-3: a failed cost write never fails the lookup", async () => {
+    const d = deps({ recordCost: vi.fn(async () => Promise.reject(new Error("cost write failed"))) });
+    expect(await lookUpAmazonProduct({ asin: ASIN, userId: USER }, ON, d)).toEqual({ ok: true, product: PRODUCT });
+    expect(onlyEvent(d)).toMatchObject({ outcome: "ok", cents: 1 });
   });
 });

@@ -117,6 +117,7 @@ function healthSamples(link: string): SampleEmail[] {
     gifts: 12,
     aiCents: 372,
     lookupCents: 252,
+    listLookupCents: 37,
     aiRecords: 41,
     aiEstimated: 2,
     bills: [
