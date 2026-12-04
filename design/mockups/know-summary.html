@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What we know: summary rows, one page per kind (mock-up)</title>
+<style>
+  :root { --fg:#111; --muted:#6b6b70; --border:#e4e4e7; --primary:#12766c; --yellow:#fcd116; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; background:#f4f4f5; font-family:"Segoe UI", system-ui, sans-serif; color:var(--fg); }
+  h1.doc { font-size:18px; margin:0 0 4px; }
+  p.doc { margin:0 0 20px; color:var(--muted); font-size:14px; max-width:900px; }
+  .row { display:flex; gap:28px; flex-wrap:wrap; align-items:flex-start; }
+  .cap { font-size:13px; font-weight:600; color:var(--muted); margin:0 0 8px; }
+  .phone { width:375px; background:#fff; border-radius:28px; border:1px solid var(--border); overflow:hidden; box-shadow:0 2px 10px rgba(0,0,0,.06); }
+  .top { display:flex; align-items:center; gap:18px; padding:14px 16px; border-bottom:1px solid var(--border); font-size:15px; }
+  .logo { font-weight:900; font-size:17px; }
+  .logo span { background:var(--yellow); padding:1px 5px; border-radius:4px; margin-left:2px; }
+  .give { font-weight:600; border-bottom:3px solid var(--yellow); padding-bottom:2px; }
+  .page { padding:18px 16px 28px; display:flex; flex-direction:column; gap:18px; }
+  .back { font-size:15px; }
+  .title { font-size:26px; font-weight:800; margin:0; }
+  .box { border:1px solid var(--border); border-radius:16px; padding:14px; display:flex; flex-direction:column; gap:8px; }
+  .lbl { font-size:14px; font-weight:600; }
+  .input { border:1px solid var(--border); border-radius:10px; padding:10px 12px; color:var(--muted); font-size:15px; }
+  .inline { display:flex; gap:8px; }
+  .inline .input { flex:1; color:var(--fg); display:flex; justify-content:space-between; }
+  .btn { background:var(--primary); color:#fff; font-weight:600; border-radius:10px; padding:10px 16px; font-size:15px; }
+  .link { color:var(--primary); font-weight:600; font-size:15px; }
+  .card { border:1px solid var(--border); border-radius:16px; overflow:hidden; }
+  .srow { display:flex; align-items:center; gap:10px; min-height:52px; padding:8px 14px; border-top:1px solid var(--border); }
+  .srow:first-child { border-top:0; }
+  .srow .k { font-size:15px; font-weight:600; flex:none; width:96px; }
+  .srow .v { flex:1; min-width:0; font-size:14px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .srow .n { font-size:14px; color:var(--muted); flex:none; }
+  .chev { color:var(--muted); flex:none; font-size:18px; }
+  .note { font-size:13px; color:var(--muted); }
+  .new { display:inline-block; font-size:11px; font-weight:700; color:#7a5b00; background:#fff4c2; border-radius:999px; padding:1px 7px; margin-left:6px; vertical-align:1px; }
+  ul.facts { list-style:none; margin:0; padding:0; }
+  ul.facts li { display:flex; justify-content:space-between; align-items:center; gap:8px; min-height:52px; border-top:1px solid var(--border); font-size:15px; }
+  ul.facts li:first-child { border-top:0; }
+  ul.facts small { display:block; color:var(--muted); font-size:12px; }
+  .ann { width:260px; font-size:13px; color:#333; line-height:1.45; }
+  .ann b { display:block; margin-top:10px; }
+</style>
+</head>
+<body>
+<h1 class="doc">What we know: a summary row per kind, each opening its own page</h1>
+<p class="doc">Mock-up, made-up person. Same pattern as the person page (one row, tap for detail). Left: the What we know page. Right: tapping Interests.</p>
+
+<div class="row">
+  <div>
+    <p class="cap">What we know (summary)</p>
+    <div class="phone">
+      <div class="top"><span class="logo">Gifts<span>AF</span></span><span>Get</span><span class="give">Give</span></div>
+      <div class="page">
+        <div class="back">‹ Mom</div>
+        <h2 class="title">What we know</h2>
+        <div class="box">
+          <div class="lbl">Add something</div>
+          <div class="input">Loves pottery, cold brew…</div>
+          <div class="inline"><div class="input">Interests <span>⌄</span></div><div class="btn">Add</div></div>
+        </div>
+        <div class="card">
+          <div class="srow"><span class="k">Interests</span><span class="v">Disney and Epcot trips, beach days, tie-dye, civic activism</span><span class="n">6</span><span class="chev">›</span></div>
+          <div class="srow"><span class="k">Life</span><span class="v">Spouse or partner, 3 kids, a yellow Lab</span><span class="n">3</span><span class="chev">›</span></div>
+          <div class="srow"><span class="k">Wants</span><span class="v">A new beach chair</span><span class="n">1</span><span class="chev">›</span></div>
+          <div class="srow"><span class="k">Sizes</span><span class="v">Shirt M, shoe 8</span><span class="n">2</span><span class="chev">›</span></div>
+          <div class="srow"><span class="k">Already has</span><span class="v">Purple sunglasses, Owala bottle</span><span class="n">2</span><span class="chev">›</span></div>
+          <div class="srow"><span class="k">Turned off</span><span class="v">Hidden from ideas</span><span class="n">2</span><span class="chev">›</span></div>
+        </div>
+        <div class="note">1 capture hasn't been read. <span class="link">Read it now</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <p class="cap">Tap Interests</p>
+    <div class="phone">
+      <div class="top"><span class="logo">Gifts<span>AF</span></span><span>Get</span><span class="give">Give</span></div>
+      <div class="page">
+        <div class="back">‹ What we know</div>
+        <h2 class="title">Interests</h2>
+        <ul class="facts">
+          <li><span>Disney and Epcot trips <small>✨ From a capture</small></span><span class="chev">⌄</span></li>
+          <li><span>Beach days and the ocean <small>✨ From a capture</small></span><span class="chev">⌄</span></li>
+          <li><span>Tie-dye <small>✨ From a capture</small></span><span class="chev">⌄</span></li>
+          <li><span>Civic activism, protest-sign humor <small>✨ From a capture</small></span><span class="chev">⌄</span></li>
+          <li><span>Pottery <small>You added this</small></span><span class="chev">⌄</span></li>
+          <li><span>Cold brew <small>From a question</small></span><span class="chev">⌄</span></li>
+        </ul>
+        <div class="box">
+          <div class="lbl">Add an interest</div>
+          <div class="inline"><div class="input" style="color:var(--muted)">Gardening…</div><div class="btn">Add</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ann">
+    <b>Summary rows</b>
+    One row per kind that has facts, in today's order. The row shows the first few facts and a count; it opens that kind's page.
+    <b>Kind pages</b>
+    Today's fact rows, unchanged: tap to open in place, edit, turn off, Looks right, delete. A small add box at the bottom adds to this kind.
+    <b>Turned off</b>
+    Becomes its own row and page instead of the fold-out at the bottom.
+    <b>Stays on the summary</b>
+    The Add something box, Answer a few questions, and the unread-captures line.
+  </div>
+</div>
+</body>
+</html>
