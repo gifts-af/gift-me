@@ -1,4 +1,3 @@
-import type { FeeInputs } from "@gifts-af/core";
 import { money } from "@/app/people/[id]/money";
 import type { CardPayment, FeeSheet } from "@/modules/concierge";
 
@@ -76,19 +75,18 @@ export function paymentDate(iso: string, timeZone: string, now: Date): string {
 }
 
 /**
- * The fee breakdown for a receipt: the fees the order was charged with, today's words. The order
- * keeps its margin as one figure; today's AI and running parts split it while they still add up
- * to it, else running is capped and AI takes the rest, so the parts always total what was charged.
+ * The fee breakdown for a receipt: every part as the order was charged, in today's words. Null when
+ * the order's AI and hosting parts aren't known, so the fee shows as one line rather than a split
+ * made up from today's settings.
  */
-export function receiptFee(today: FeeSheet, saved: FeeInputs): FeeSheet {
-  const split = today.aiCents + today.runningCents === saved.marginCents;
-  const runningCents = split ? today.runningCents : Math.min(today.runningCents, saved.marginCents);
+export function receiptFee(today: FeeSheet, p: CardPayment): FeeSheet | null {
+  if (!p.fees || !p.feeParts) return null;
   return {
     ...today,
-    zincFeeCents: saved.zincFeeCents,
-    aiCents: saved.marginCents - runningCents,
-    runningCents,
-    cardFeeBps: saved.cardFeeBps,
-    cardFeeFixedCents: saved.cardFeeFixedCents,
+    zincFeeCents: p.fees.zincFeeCents,
+    aiCents: p.feeParts.aiCents,
+    runningCents: p.feeParts.runningCents,
+    cardFeeBps: p.fees.cardFeeBps,
+    cardFeeFixedCents: p.fees.cardFeeFixedCents,
   };
 }

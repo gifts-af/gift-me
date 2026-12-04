@@ -82,6 +82,7 @@ describe.skipIf(stack === null)("cardPayments (real local database)", () => {
     const failed = await order(me, { status: "failed", failure: "failed", created: "2026-12-01T15:00:00Z" });
     const placed = await order(me, { status: "placed", created: "2026-12-03T15:00:00Z", goods: 1100, charged: 1333 });
     await order(me, { status: "placed", funding: "zinc_wallet", title: "Wallet gift" });
+    await pg.query("update concierge.orders set fee_part_ai_cents = 30, fee_part_running_cents = 20 where id = $1", [placed.orderId]);
 
     const rows = await cardPayments(db(), me);
     expect(rows.map((r) => r.id)).toEqual([placed.orderId, failed.orderId]);
@@ -97,8 +98,10 @@ describe.skipIf(stack === null)("cardPayments (real local database)", () => {
       chargedCents: 1333,
       maxChargeCents: 1500,
       fees: { marginCents: 50, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 },
+      feeParts: { aiCents: 30, runningCents: 20 },
     });
-    expect(rows[1]).toMatchObject({ status: "failed", failureType: "failed", chargedCents: null });
+    // Its 50-cent margin isn't today's parts added up, so they aren't known.
+    expect(rows[1]).toMatchObject({ status: "failed", failureType: "failed", chargedCents: null, feeParts: null });
   });
 
   it("never shows another account's orders, in the list or as a receipt", async () => {

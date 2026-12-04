@@ -1005,6 +1005,8 @@ export type Database = {
           failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
+          fee_part_ai_cents: number | null;
+          fee_part_running_cents: number | null;
           final_charge_cents: number | null;
           funding_mode: string;
           gift_message: string | null;
@@ -1054,6 +1056,8 @@ export type Database = {
           failure_code?: string | null;
           failure_type?: string | null;
           fee_cents: number;
+          fee_part_ai_cents?: number | null;
+          fee_part_running_cents?: number | null;
           final_charge_cents?: number | null;
           funding_mode: string;
           gift_message?: string | null;
@@ -1102,6 +1106,8 @@ export type Database = {
           failure_code?: string | null;
           failure_type?: string | null;
           fee_cents?: number;
+          fee_part_ai_cents?: number | null;
+          fee_part_running_cents?: number | null;
           final_charge_cents?: number | null;
           funding_mode?: string;
           gift_message?: string | null;
@@ -1535,6 +1541,8 @@ export type Database = {
           failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
+          fee_part_ai_cents: number | null;
+          fee_part_running_cents: number | null;
           final_charge_cents: number | null;
           funding_mode: string;
           gift_message: string | null;
@@ -1598,6 +1606,8 @@ export type Database = {
           failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
+          fee_part_ai_cents: number | null;
+          fee_part_running_cents: number | null;
           final_charge_cents: number | null;
           funding_mode: string;
           gift_message: string | null;
@@ -1660,6 +1670,8 @@ export type Database = {
           failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
+          fee_part_ai_cents: number | null;
+          fee_part_running_cents: number | null;
           final_charge_cents: number | null;
           funding_mode: string;
           gift_message: string | null;
@@ -2106,6 +2118,8 @@ export type Database = {
           failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
+          fee_part_ai_cents: number | null;
+          fee_part_running_cents: number | null;
           final_charge_cents: number | null;
           funding_mode: string;
           gift_message: string | null;
@@ -2200,6 +2214,8 @@ export type Database = {
           failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
+          fee_part_ai_cents: number | null;
+          fee_part_running_cents: number | null;
           final_charge_cents: number | null;
           funding_mode: string;
           gift_message: string | null;
@@ -2334,6 +2350,8 @@ export type Database = {
           failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
+          fee_part_ai_cents: number | null;
+          fee_part_running_cents: number | null;
           final_charge_cents: number | null;
           funding_mode: string;
           gift_message: string | null;
@@ -2526,6 +2544,8 @@ export type Database = {
           failure_code: string | null;
           failure_type: string | null;
           fee_cents: number;
+          fee_part_ai_cents: number | null;
+          fee_part_running_cents: number | null;
           final_charge_cents: number | null;
           funding_mode: string;
           gift_message: string | null;

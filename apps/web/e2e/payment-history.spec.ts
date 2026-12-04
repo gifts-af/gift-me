@@ -26,7 +26,7 @@ async function cardBuyer(): Promise<{ creds: Credentials; id: string }> {
   return { creds, id };
 }
 
-const CARD = { funding_mode: "connect", margin_cents: 50, zinc_fee_cents: 100, card_fee_bps: 290, card_fee_fixed_cents: 30, max_charge_cents: 1500, payment_method_id: "pm_e2e" };
+const CARD = { funding_mode: "connect", margin_cents: 50, fee_part_ai_cents: 30, fee_part_running_cents: 20, zinc_fee_cents: 100, card_fee_bps: 290, card_fee_fixed_cents: 30, max_charge_cents: 1500, payment_method_id: "pm_e2e" };
 
 /** A card order for `name`'s gift, with `fields` on top. */
 async function cardOrder(buyerId: string, name: string, title: string, fields: Record<string, unknown>) {
