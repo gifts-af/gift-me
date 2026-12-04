@@ -389,6 +389,8 @@ flowchart LR
 - **Escalation** follows the §4.1 schedule. Each send is logged in `notifications`.
 
 ### 6.5 Approval and purchase
+Buying one gift straight from a list, an AI idea or a saved gift, outside a round's choosing, is §6.5b.
+
 1. **Three plain app pages (T80, ALL-29)**, each needing the owner signed in. Loading one never buys, rejects, saves a budget or spends (AC-4a); only server actions in `app/rounds/actions.ts` do, each taking the user from the session, validating with zod and re-checking ownership.
    - `/rounds/<id>`, the round screen: the ideas with photo, store, full cost, arrive-by date and reason; list gifts first under "From their list" (greyed when claimed, "No longer shared" when the link was cut, "Buy it yourself" when Zinc can't buy from the store). The buyer ticks one or more; a bar shows the count and total against the budget. An optional "Your budget" field appears when the round has none (T84). Over budget asks "Yes, pick it" or "Keep within budget"; past the over-budget allowance can't be bought (B-4, §4.2). "None of these" takes a reason (chips plus text) and re-generates (§5, T85).
    - `/rounds/<id>/buy?ideas=…`, the confirm page, which the email's "Buy this" links open for one idea: photo, store, arrive-by date, estimate with shipping and tax, Zinc's order fee, "never more than $cap", "Ships to" (the recipient by default; the buyer, or another address, D38), an optional gift note, the Zinc balance and the money notice. One "Buy now · about $total" button. It re-checks over-budget and the allowance on the server, so `over=1` can't be forged.
@@ -421,6 +423,64 @@ Funding comes in two stages. Ordering, tracking and the data model are the same 
 - **The card is the commitment (ALL-193, planning 67, T103):** a saved card is also what turns on paid features for a card account (§3, Paid features), so gift ideas, rounds and buying start when it's saved and stop when it's removed. Gifts already ordered settle; approved gifts not yet sent end `card_needed`, because placing checks a card order's card before paid features.
 - Needs our own Stripe account, and makes us the seller the user sees: our name on their statement, and refunds or disputes go to our Stripe account. **[Verify with Zinc before stage 2]** how return refunds reach the card.
 - Switching is per user (`funding_mode`), so both can run side by side during the move.
+
+### 6.5b Buy everywhere: the list buy and the direct buy (T104, T111)
+
+**In one line:** wherever a card buyer sees a specific gift with Claim or a store link, they also get **Buy**, and every Buy opens one Buy page (`app/_buy/`). A gift on the person's linked list is bought by the **list buy** (T104, ALL-196). An AI idea or a saved gift, which is on no list, is bought by the **direct buy** (T111, ALL-207), which is the list buy with a source. Spec and plan: [`plans/ALL-207-buy-everywhere.md`](plans/ALL-207-buy-everywhere.md); runbook: [`operations.md`](operations.md) > Buy everywhere.
+
+**Where Buy shows, and which buy it runs:**
+
+| Screen | Gift | Buy runs |
+|---|---|---|
+| Shared list: each row, and the "Going to buy it?" box | A list gift | List buy |
+| Shared list not linked to one of your people | A list gift | Nothing yet: the page says "Add Jennifer to your people to buy this." |
+| Round screen, "From their list" | A list gift, for this round's occasion | List buy |
+| Gift ideas | A list gift | List buy |
+| Gift ideas | An AI idea with a store link | Direct buy |
+| Saved gifts | A saved gift with a link | Direct buy |
+
+A round's own ideas keep the round approval (§6.5). Screens that show only a gift already bought, a made-up gift or your own list get no Buy. Buy is never shown to the list's owner, to a guest, or to a buyer without a saved card.
+
+**How a Buy works (both kinds):**
+
+1. **Buy** (a tap, never a link a prefetch could load, T80) takes one counted price check: one Zinc lookup, against the daily limits `list_buy_checks_per_day` (per buyer) and `list_buy_checks_per_day_total` (everyone). A gift we can't buy (a store Zinc can't order from, or a check-only store with no list price) is refused as `unsupported` before any check is taken or lookup made.
+2. The Buy page shows the photo, store, Arrives by, one Total, "never more than $cap", **For** (the person's occasions that can still take a gift), the occasion's budget, Ships to, a gift note and the card. Nothing else is saved.
+3. **Buy now** uses the check once (within `list_buy_check_minutes`), looks the price up again, and refuses `price_changed` if it's now above the cap shown. Then one transaction finds or creates this year's round for the occasion, adds the gift as an idea and orders it with its own cap, marked `orders.list_buy`. The round's budget is shown, never enforced: over it needs **Buy anyway**.
+4. From there it's an ordinary gift: the "ordered" email, tracking, Gifts in progress, and the fix page if it fails.
+
+**The direct buy, in particular:**
+
+- **Database:** `list_buy_checks` has a `source` (`list`, `idea`, `saved`) and a `source_id` for the last two. `take_direct_buy_check` and `use_direct_buy_check` take and use its checks. `buy_direct_gift` shares `buy_list_gift`'s round step (`list_buy_round`), so each guard is written once, and orders the gift as a `gift_ideas.source = 'direct'` idea with no list claim. `direct` is neither a list gift nor an AI idea, so no reader mistakes it for one, and its title never goes to the AI. Migrations: `20261204190000_direct_buy.sql`, `20261204220000_product_id_case.sql`.
+- **The product bought is the source's:** an AI idea's store and product id, or a saved gift's product id (an Amazon ASIN is read from the link when none was saved). It's priced live only: a saved gift from a store Zinc can only check is refused, never priced from what the buyer typed (owner decision A).
+- **A gift that's also on their list** is bought as that list gift instead, so it's claimed. The database backs this up by refusing it as `on_list`.
+- **A failed direct buy** is fixed as the same gift (Check today's price, Buy at $new, address or card fixes) or removed. There's no next-best idea and no "See their list".
+- **Off switches:** `direct_buy_enabled` (0 on production until its own live buy) hides Buy on AI ideas and saved gifts and refuses Buy now. `list_buy_enabled` 0 turns off the list buy and the direct buy together.
+
+**Same product, bought twice (`already_bought`).** One rule, `concierge.product_given`, used by the direct buy, the list buy and the round approval: the same person, the same store and the same product id on one of this buyer's orders, whichever way it was bought, while that order is still in progress (not delivered, cancelled or failed), or when it was given for this same occasion this year. Once delivered, the product can be bought again for another occasion or a later year (owner, 2026-12-04). AI ideas still never suggest a product already given (`excluded_offers`).
+
+How "the same" is matched, so spelling never lets a double buy through:
+
+- **Store:** compared by `concierge.store_key(text)` (in the app, `storeKey` in `zinc/products.ts`): lower case, a leading `www.` and a trailing `.com` dropped, and no store at all meaning Amazon. So `Amazon`, `amazon` and `amazon.com` are one store, and so are `Walmart`, `walmart.com` and `www.walmart.com`. This matters because round ideas save Zinc's name (`amazon`) and list and direct buys the display name (`Amazon`).
+- **Product id:** case-blind, so `b0abc` and `B0ABC` are one ASIN. If a store ever had two products whose ids differed only in case, the second would be refused as `already_bought`: it fails safe, never as a double buy.
+
+The screens use the same rule: an AI idea or saved gift whose product is on one of the buyer's live orders for this person reads **Ordered** instead of Buy (`giftsOnOrder`), and Buy comes back once that order is delivered, cancelled or failed and resolved. A saved gift stays saved after it's bought.
+
+**Refusals.** Each has one line of plain words on the Buy page (`listBuyRefusalText` in `purchase/list-buy.ts`). The direct buy adds no new ones; it uses the list buy's:
+
+| Code | When | The page says |
+|---|---|---|
+| `off` | A switch is off | "Buying here is switched off right now." |
+| `unsupported` | A store we can't order from, or a check-only store | "We can't buy from this store. Buy it on their site." |
+| `already_bought` | The rule above | "You've already bought this." |
+| `on_list` | The product is on their list now | "This gift is on Jennifer's list now. Tap Buy again to buy it from there." |
+| `gone` | The AI idea or saved gift was removed meanwhile | "This gift isn't there any more. Look again." |
+| `changed` | The product priced isn't the source's any more | "This gift changed. Here's the new one." |
+| `price_changed` | Today's price is above the cap shown | "The price changed. Here's today's." |
+| `check` | The check ran out or was used | "This price check has run out. Tap Buy again." |
+| `limit_user`, `limit_total` | Daily price-check limits | "You've checked a lot of prices today…" / "Price checks are busy today…" |
+| `needs_confirmation` | Over the occasion's budget | "This is over Jennifer's budget. Tap Buy anyway to buy it." |
+| `busy`, `generating`, `needs_you`, `arrived`, `closed`, `past_ship_by`, `wallet`, `replaced` | The occasion's round can't take a gift now | Names the occasion and says why, then offers another |
+| `not_yours`, `bad_dates`, `address_changed` | A forged or stale request | "Something changed. Reload the page." |
 
 ### 6.6 Tracking, late risk, reactions
 - Zinc webhooks update `orders`: `order.placed` (real price breakdown), `order.failed` (failure type), `order.tracking_received`, `order.shipped`, `order.estimated_delivery_updated`, `order.delivered` and `order.cancelled` (the store cancelled; the wallet is refunded automatically). Each is checked against an HMAC-SHA256 signature (`X-Webhook-Signature`) using that user's Zinc account secret. The webhook URL carries a per-user token, so the app knows which secret to check against.

@@ -275,9 +275,10 @@ A line is never false. With several gifts, the one that most needs the buyer win
 - **A run that finds nothing:** a plain line, never a blank. "Tell us a bit about them first" (with an "Add something" link to What we know) when there are no facts, "We couldn't find anything suitable this time", or "Couldn't get ideas. Try again."
 - **Each idea** is a row: the title (a link to the product), the price including shipping, estimated tax and the order fee, and the store ("$74.00 · Amazon"), "Arrives by Dec 10 if ordered today", and a one-line reason it fits. At most one idea per run is over budget, and it carries an **Over budget** label (also shown in the round emails). With no budget, nothing is labelled.
 - **Gifts from their list** among the ideas show **Buy** for a card buyer, which opens the same Buy page as the shared list (ALL-207). A list gift that's gone, no longer shared, claimed by someone else or already bought shows no Buy.
+- **AI ideas** with a store link also show **Buy**, the filled teal button above Save (the direct buy, ALL-207). The Buy page opens in place of the screen. An idea whose product is already on one of the buyer's orders for this person, still on its way, reads **Ordered** instead, and Buy comes back once that order has arrived, been cancelled, or failed and been dealt with. Hidden while `direct_buy_enabled` is 0.
 - A new run replaces the last on-demand set. Ideas made inside a round aren't shown here.
 
-**Saved gifts, Their list and Shipping address** moved to screens of their own (`/people/[id]/saved-gifts`, `/list`, `/address`), unchanged inside, each with a back link to the person. The address keeps its one Save (fields only valid together) and its 300 s time limit, since saving it can place held gifts. The "Add an address" email's old link (`/people/[id]?address=open`) lands on the address screen with the form open, and Home's "Add birthday" opens About.
+**Saved gifts, Their list and Shipping address** moved to screens of their own (`/people/[id]/saved-gifts`, `/list`, `/address`), unchanged inside, each with a back link to the person. **Saved gifts** shows **Buy** beside Remove on a saved gift with a link (the direct buy, ALL-207); a gift saved with no link gets no Buy. The Buy page opens in place, Remove is locked while Buy checks a price, and a bought gift reads **Ordered** and stays saved. Hidden while `direct_buy_enabled` is 0. The address keeps its one Save (fields only valid together) and its 300 s time limit, since saving it can place held gifts. The "Add an address" email's old link (`/people/[id]?address=open`) lands on the address screen with the form open, and Home's "Add birthday" opens About.
 
 **Pages kept in the background:** Next keeps visited screens in the page, hidden. Leaving About saves a change still waiting (a bad one is dropped), and leaving the address screen closes its form, so coming back shows what's saved.
 
@@ -315,8 +316,11 @@ A clickable, phone-first prototype, published as a private shareable artifact pa
 - **A shared list:** each gift's row, and the "Going to buy it?" box (tap a gift's photo or name), where **Buy** sits above the store link.
 - **A shared list not linked to one of your people:** Buy says "Add Jennifer to your people to buy this." with the same add or link card as above the list. Once linked, Buy buys.
 - **The round screen's "From their list"** and **Gift ideas' list gifts** (see the tables above).
+- **AI ideas on Gift ideas** and **Saved gifts** with a link: the direct buy, behind its own switch `direct_buy_enabled` (0 on production until the owner's own live buy).
 
-Never on your own list, and never for a guest or a buyer without a saved card. Buying AI ideas and saved gifts straight is still being built, behind `direct_buy_enabled` (off). Plan: [`plans/ALL-207-buy-everywhere.md`](plans/ALL-207-buy-everywhere.md).
+**"Ordered"** replaces Buy wherever the gift's product is already on one of the buyer's orders for this person that hasn't arrived: "Claimed by you · Ordered" on a list, "Ordered" on an AI idea or saved gift. It's the same rule the Buy page refuses "You've already bought this." by, so the screen and the refusal never disagree.
+
+Never on your own list, and never for a guest or a buyer without a saved card. A gift with no store link gets no Buy (there's nothing to order). How it works: [`technical-design.md` §6.5b](technical-design.md). Plan: [`plans/ALL-207-buy-everywhere.md`](plans/ALL-207-buy-everywhere.md).
 
 **Zinc connection (ALL-32):** [`mockups/ALL-32-settings.html`](mockups/ALL-32-settings.html) (Settings, four states), [`mockups/ALL-32-emails.html`](mockups/ALL-32-emails.html) and [`mockups/ALL-32-emails-2.html`](mockups/ALL-32-emails-2.html) (hold, ordered and skipped emails).
 

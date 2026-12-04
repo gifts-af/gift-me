@@ -126,7 +126,7 @@ Most of it is reuse. **Every gift on the person's linked list gets the list buy 
 
 **Goal:** the spec, in seven PRs over four waves. The list entry points (Tasks 1 to 4) reuse the list buy and add no money code. The direct buy (Tasks 5 to 7) is the one new money path, behind `direct_buy_enabled` 0.
 
-**Progress (2026-12-04):** Tasks 1 to 5 merged and deployed: #254 (one Buy sheet), #259 (the shared list's box and unlinked lists), #261 (the round's "From their list"), #260 (Gift ideas' list gifts), #255 (the direct buy's SQL). Tasks 6 and 7 are in progress. **Still open:** #255's migration (`20261204190000_direct_buy.sql`) isn't on `dev` or `prod` yet. The `migrate` job is stuck because ALL-210's `20261204170000_list_lookup_costs.sql` missed its push (a Supabase 502) and the next merge's later migration went in first, so every push now stops with "insert before the last migration". A live check of Buy itself also waits: the QA account has no saved card, so it can't see Buy anywhere (see Linear ALL-207).
+**Progress (2026-12-04, Task 8):** all seven code PRs merged and deployed: #254 (one Buy sheet), #259 (the shared list's box and unlinked lists), #261 (the round's "From their list"), #260 (Gift ideas' list gifts), #255 and #277 (the direct buy's SQL, and one store key with case-blind product ids), #273 (the direct buy in TypeScript), #274 (Buy on AI ideas and saved gifts, and "Ordered"). Every migration through `20261204220000` is on production. On production `list_buy_enabled` is 1 and `direct_buy_enabled` is 0. Docs: `technical-design.md` §6.5b, `operations.md` > Buy everywhere, `ui.md`. The screens and emails page is republished. **Still open:** a live check of Buy itself (the list entry points, then the direct buy with `direct_buy_enabled` 1) by a card buyer, which the owner's account does; the QA account has no card, so it sees no Buy anywhere.
 
 **Architecture:** the Buy page leaves `app/share/[token]/` for `app/_buy/` (a private folder, no route): `sheet.tsx` (the client controller and views) and `actions.ts` (server actions keyed by a *target*: `{ kind: "list", personId, itemId }`, plus `idea` and `saved` in Task 6). Every entry point renders the sheet in place. The direct buy is the list buy with a source: `list_buy_checks` gains `source` and `source_id`; `buy_list_gift`'s round step moves into one inner function that `buy_list_gift` and the new `buy_direct_gift` both call; a direct-bought gift is a `gift_ideas.source = 'direct'` idea (never `generated`, which every reader takes for an AI idea); `purchase/list-buy.ts` reads its gift from one of three sources and otherwise runs as today.
 
@@ -227,7 +227,7 @@ Depends on Tasks 1 and 5.
 - Modify: `apps/web/app/_buy/actions.ts` (the target gains `idea` and `saved`; `entry` validated), `apps/web/app/rounds/failed-gift-choices.ts` (`listHref` only when the failed order's idea has `source = 'list'`, so a direct buy's fix page has no "See their list"), `apps/web/modules/concierge/purchase/replace.ts` (`routeOf` routes a `direct` idea by its link, as a list gift, so "Check today's price" works), and every reader of `gift_ideas.source` checked for `direct` (`round-screen.tsx`'s list/AI split, `rounds/approval.ts`, `rounds/store.ts`, `reactions`, `ideas/store.ts`' avoid-titles: a direct idea is neither a list gift nor an AI idea, and its title never goes to the AI), `apps/web/modules/concierge/index.ts` (exports), `listBuyRefusalText` (no new words: the refusals are T104's)
 - Test: `modules/concierge/__tests__/direct-buy-db.test.ts` (local-db, Zinc and Stripe faked, added to `LOCAL_DB_TESTS`): a saved Amazon gift with no saved ASIN bought end to end (one order, `list_buy`, no claim, cap ≤ M, its own "ordered" email); an AI idea bought, then the same product as a saved gift refused `already_bought`; `direct_buy_enabled` 0 refusing Buy and Buy now with nothing written; a check-only saved gift refused with no check taken and no Zinc call; a `refused` list route taking no check (AC-3); a price rise and an over-budget "Buy anyway" on a direct buy (reissue keeps the source); a failed direct buy, `price_up`, then "Check today's price" and **Buy at $new** (AC-12); a saved gift matching a list gift bought as a list buy and claimed; `gone` after an idea run; events ids only. `app/rounds/__tests__/failed-gift-choices.test.ts` (no `listHref` for a direct buy). `app/_buy/__tests__/buy-actions.test.ts` (the new targets; another user's saved gift refused)
 
-- [ ] Step 1: Write the failing tests. Step 2: Run `pnpm test:db` and `pnpm test`; they fail. Step 3: Implement. Step 4: `pnpm test:db`, `pnpm test`, `pnpm lint`, `pnpm typecheck`. Step 5: Commit `feat: buy an AI idea or a saved gift straight (ALL-207)`. Money path: adversarial review, then the owner's merge call.
+- [x] Step 1: Write the failing tests. Step 2: Run `pnpm test:db` and `pnpm test`; they fail. Step 3: Implement. Step 4: `pnpm test:db`, `pnpm test`, `pnpm lint`, `pnpm typecheck`. Step 5: Commit `feat: buy an AI idea or a saved gift straight (ALL-207)`. Money path: adversarial review, then the owner's merge call.
 
 ### Task 7: Buy on AI ideas and saved gifts, and "Ordered" (AC-7, AC-10)
 
@@ -237,14 +237,14 @@ Depends on Tasks 4 and 6.
 - Modify: `app/people/[id]/ideas/page.tsx` and `ideas-screen.tsx` (**Buy** on AI ideas when the buyer is open and `direct_buy_enabled` is 1; an idea whose store and product id is on one of the buyer's live orders for this person reads "Ordered", no Buy), `app/people/[id]/saved-gifts/page.tsx` and `saved-gifts.tsx` (the same for saved gifts with a link: Buy beside the store link, "Ordered" when bought; no link, no Buy), `modules/concierge/purchase/list-buy.ts` (export `directBuyOpen(deps, userId)` and `orderedProducts(deps, userId, personId)` returning `{ retailer, productId }` pairs)
 - Test: component tests for both screens (Buy, none when switched off, "Ordered"), the pages' gating, e2e `direct-buy.spec.ts` with the switch on locally (buy a saved gift; "Ordered"; `@layout`)
 
-- [ ] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test, `test:db`, the e2e. Step 3: Commit `feat: Buy on gift ideas and saved gifts (ALL-207)`. The direct buy's way in: reviewed with Task 6, owner's merge call.
+- [x] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test, `test:db`, the e2e. Step 3: Commit `feat: Buy on gift ideas and saved gifts (ALL-207)`. The direct buy's way in: reviewed with Task 6, owner's merge call.
 
 ### Task 8: Docs, screens page, evidence (E9)
 
-- [ ] `design/technical-design.md` §6.5 (entry points, the direct buy); `design/operations.md` (`direct_buy_enabled`, the new events, alerts: `list_buy.place_failed` covers both); `design/ui.md` (Buy entry points).
-- [ ] `pnpm gallery`, then republish the screens and emails page.
-- [ ] Screenshots of each new entry point, phone light and dark, on ALL-207 with the test evidence.
-- [ ] Live check on prod for the list entry points (`pnpm live-check`): Buy shows on the round screen, the box and Gift ideas, and opens the Buy page. The direct buy stays off until the owner switches it on after its own live buy.
+- [x] `design/technical-design.md` §6.5 (entry points, the direct buy); `design/operations.md` (`direct_buy_enabled`, the new events, alerts: `list_buy.place_failed` covers both); `design/ui.md` (Buy entry points).
+- [x] `pnpm gallery`, then republish the screens and emails page.
+- [x] Screenshots of each new entry point, phone light and dark, on ALL-207 with the test evidence.
+- [ ] Live check on prod for the list entry points (`pnpm live-check`): Buy shows on the round screen, the box and Gift ideas, and opens the Buy page. The direct buy stays off until the owner switches it on after its own live buy. **Partly done (2026-12-04):** as the QA account, Gift ideas and Saved gifts load on production with no Buy (switch off) and no errors from the new code. Buy itself needs a card buyer: **Still open**, with the owner's account.
 
 ## Review focus
 
@@ -263,9 +263,9 @@ Depends on Tasks 4 and 6.
 
 ## Done: evidence on the ticket (T44)
 
-- [ ] Test evidence posted on the Linear ticket: tests added (and that they failed first), suite and CI results.
-- [ ] Screenshots of each new Buy entry point, phone light and dark.
-- [ ] Live check after deploy, or listed as **Still open**.
+- [x] Test evidence posted on the Linear ticket: tests added (and that they failed first), suite and CI results.
+- [x] Screenshots of each new Buy entry point, phone light and dark.
+- [x] Live check after deploy, or listed as **Still open**.
 - [ ] Every acceptance-criteria box in the ticket description ticked, each with a pointer to its evidence.
 
 ## Adversarial review (T55)

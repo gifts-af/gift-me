@@ -981,6 +981,49 @@ Since T76 a busy morning is handled by many function calls instead of one. With 
 
 **Invalid messages.** A message that doesn't parse logs `round_job {result: "invalid"}` and is acknowledged, since a retry can't fix it. It isn't an alert.
 
+## Buy everywhere: the list buy and the direct buy (ALL-196, ALL-207)
+
+**What it is.** A card buyer gets **Buy** on any gift they could claim or open at the store: a shared list's rows and its "Going to buy it?" box, the round screen's "From their list", and Gift ideas' list gifts (the **list buy**, T104), plus AI ideas on Gift ideas and saved gifts with a link (the **direct buy**, T111). Every Buy opens the same Buy page and orders one gift with its own cap, outside the round's budget. How it works, and every refusal: [technical-design.md §6.5b](technical-design.md). Spec and plan: [plans/ALL-196-buy-from-list.md](plans/ALL-196-buy-from-list.md), [plans/ALL-207-buy-everywhere.md](plans/ALL-207-buy-everywhere.md). No new commands or environment variables.
+
+**Settings** (`concierge.app_settings`; production values as of 2026-12-04):
+
+| Setting | Production | What it does |
+|---|---|---|
+| `list_buy_enabled` | 1 | The main switch. 0 hides every Buy on lists, the round screen and Gift ideas, **and the direct buy too**, and refuses Buy now with nothing written. Gifts already bought carry on |
+| `direct_buy_enabled` | **0** | The direct buy's own switch. 0 hides Buy on AI ideas and saved gifts and refuses Buy now (`off`). Needs `list_buy_enabled` 1 as well. Stays 0 until the owner's own live direct buy passes |
+| `list_buy_checks_per_day` | 20 | Price checks (Zinc lookups, 1¢ each) one buyer can make in 24 hours, Buy's and Buy now's together, list and direct buys together |
+| `list_buy_checks_per_day_total` | 200 | The same, for everyone together |
+| `list_buy_check_minutes` | 30 | How long a price check stays usable for Buy now |
+
+The buyer must also pass the paid-features gate: a saved card, `funding_mode` `connect`, `connect_enabled` and `zinc_ordering_enabled` both 1.
+
+**Turning the direct buy on** (owner only): `update concierge.app_settings set value = '1' where key = 'direct_buy_enabled';` on production, then buy one real AI idea or saved gift from the owner's account and watch it through to "ordered". **Off again:** set it back to `'0'`. Buy disappears on the next page load; any Buy page left open is refused at Buy now. Orders already placed carry on.
+
+**How we see it working** (Vercel logs, ids only, E6). Every event carries `user_id`, `person_id`, the gift's ids (`list_item_id`, or `source` `idea`/`saved` and `source_id`) and, from a page, `entry` (`share`, `box`, `round`, `ideas` or `saved`):
+
+| Event | Means |
+|---|---|
+| `buy.check` | Buy was tapped: `source` and `result` (`opened`, or the refusal code) |
+| `list_buy.checked` | A price check was taken and the Buy page shown (`check_id`, `cents` = the cap shown) |
+| `list_buy.check_refused` | Buy was refused before or after the lookup (`reason`) |
+| `list_buy.lookup` | A price lookup that didn't price: `reason` and how many lookups it made |
+| `buy.buy_now` | Buy now was tapped: `result` |
+| `list_buy.refused` | Buy now was refused (`reason`; `round_id` when there is one) |
+| `list_buy.bought` | Bought: `round_id`, `order_id`, `idea_id`, `cents` |
+| `list_buy.address_save_failed`, `list_buy.tell_failed`, `list_buy.phone_failed`, `list_buy.check_failed`, `list_buy.buy_failed` | Bookkeeping or an unexpected error; the gift is unaffected or the buyer sees "try again". Look if they repeat |
+
+**Alerts** (`alert: true`):
+
+| Event | What it means | What to do |
+|---|---|---|
+| `list_buy.place_failed` | Covers the list buy and the direct buy. The purchase was saved but placing it with Zinc threw. The order is held, and the tick places it. | Nothing if `order.placed` follows on the next tick for that `order_id`. If not, treat it as **Order stuck placing** under **Health email**. |
+| `list_buy.bought_unreadable` | The purchase committed but its answer couldn't be read. The buyer saw "we're confirming your gift". | Find the order by `user_id` and the time; check it was placed on the next tick. |
+| `list_buy.refused` with `reason` `bad_dates` | The Buy page's dates no longer matched the occasion. Never expected. | Look at the occasion's dates and the round for that `person_id`; nothing was bought. |
+
+**Runbook: "they say they can't buy something they bought before."** That's `already_bought`, working as meant: the same store and product for this person is on one of their orders still in progress, or was given for this same occasion this year. Stores are matched by `concierge.store_key` (case-blind, `www.` and `.com` dropped, none means Amazon) and product ids case-blind. To see which order blocks it: `select o.id, o.status, o.delivered_at from concierge.orders o join concierge.gift_ideas i on i.id = o.idea_id where o.user_id = '<user_id>' and i.person_id = '<person_id>' and concierge.store_key(i.retailer) = concierge.store_key('<store>') and lower(i.retailer_product_id) = lower('<product id>');`. Once it's delivered (or cancelled, or failed and resolved), Buy works again for another occasion.
+
+**Rolling back:** set `direct_buy_enabled` to 0 (the direct buy) or `list_buy_enabled` to 0 (everything), or roll back in Vercel. The migrations only add things (a wider source check, two columns, new functions, a setting), so older code runs on them (E7).
+
 ## Approving and fixing gifts (ALL-29)
 
 Spec and plan: [design/plans/ALL-29-approval.md](plans/ALL-29-approval.md). Decisions T80 to T85. Pages: `/rounds/<id>`, `/rounds/<id>/buy`, `/rounds/<id>/fix/<orderId>`; changes are server actions in `app/rounds/actions.ts`. No new commands, settings beyond the two in the idea engine table, or environment variables.
