@@ -149,12 +149,8 @@ export async function giftsInProgress(
   const userId = rounds[0]?.r.user_id;
 
   const waiting = rounds.filter((x) => x.open && beforeIdeas(x.r.status));
-  // An address is read only for a round whose line depends on one.
-  const addressIds = new Set(
-    [...waiting.filter((x) => x.r.status !== "generating"), ...rounds.filter((x) => x.held && x.r.attention_reason === "address")].map(
-      (x) => x.r.person_id,
-    ),
-  );
+  // An address is read only for a gift held for one: ideas never wait on it (T115).
+  const addressIds = new Set(rounds.filter((x) => x.held && x.r.attention_reason === "address").map((x) => x.r.person_id));
   const listed = new Set(
     rounds.filter((x) => x.open && x.r.status === "awaiting_approval" && x.proposed.some((i) => i.list_item_id !== null)).map((x) => x.r.person_id),
   );
@@ -177,8 +173,7 @@ export async function giftsInProgress(
   ]);
   const nameOf = new Map(people.map((p) => [p.id, p.name]));
   const addressOf = new Map(addresses.map((p) => [p.id, { own: ownAddressShips(p), linked: p.linked_user_id !== null }]));
-  const heldFor = new Set(rounds.filter((x) => x.held).map((x) => x.r.person_id));
-  const askShared = new Set([...addressOf].filter(([id, a]) => a.linked && (!a.own || heldFor.has(id))).map(([id]) => id));
+  const askShared = new Set([...addressOf].filter(([, a]) => a.linked).map(([id]) => id));
   const sharing = await perPerson(askShared, userId, "shared_address", (id) => sharesAddress(userDb, id));
   /** Null when it couldn't be read. */
   const shared = (id: string): boolean | null => (askShared.has(id) ? (sharing.get(id) ?? null) : false);
@@ -213,12 +208,11 @@ export async function giftsInProgress(
 
       function waitingFor(): ProgressFacts["waiting"] {
         if (!open || !beforeIdeas(r.status)) return null;
-        if (paid === null || (paid && !own && r.status !== "generating" && isShared === null)) return "unknown";
+        if (paid === null) return "unknown";
         const told = r.notifications.flatMap((n) => (n.sent_at === null ? [] : [n.sent_at])).sort((a, b) => Date.parse(a) - Date.parse(b));
         return waitingOn({
           status: r.status,
           paid,
-          hasAddress: own || isShared === true,
           toldAt: told.at(-1) ?? null,
           ideasFoundAt: r.gift_ideas.map((i) => i.created_at),
           shipBy: r.ship_by_deadline,

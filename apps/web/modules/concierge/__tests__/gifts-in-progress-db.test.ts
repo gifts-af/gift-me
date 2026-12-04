@@ -145,10 +145,10 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
     expect((await u.rows()).map((g) => [g.roundId, g.line.text])).toEqual([[early, "No ideas found yet"]]);
     expect(await roundView(late, u.db, NOW)).toMatchObject({ closedText: "It's too late to send a gift in time", waiting: null });
     expect(await roundView(early, u.db, NOW)).toMatchObject({ closedText: null, waiting: "told" });
-    // The same for one with no address to ask for any more.
+    // The same for one with no address.
     const noAddress = await person(u, "Bob");
     const asked = await round(u, noAddress, { status: "needs_address", shipBy: 1 });
-    expect(await roundView(asked, u.db, NOW)).toMatchObject({ closedText: null, waiting: "address" });
+    expect(await roundView(asked, u.db, NOW)).toMatchObject({ closedText: null, waiting: "looking" });
     await told(asked, NOW);
     expect(await u.rows(noAddress)).toEqual([]);
     expect(await roundView(asked, u.db, NOW)).toMatchObject({ closedText: "It's too late to send a gift in time", waiting: null });
@@ -444,9 +444,10 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
     failRpc(u, "shared_city_for_person", bad);
     const rows = await u.rows();
     expect(rows.filter((g) => g.personName === "Good").map((g) => g.line.text).sort()).toEqual([`1 idea ready · ${by}`, "Looking for ideas"]);
-    expect(rows.filter((g) => g.personName === "Bad").map((g) => g.line.text).sort()).toEqual([by, `Ideas ready · ${by}`, "No ideas yet"].sort());
+    // A round before its ideas never reads an address, so it still says what it's doing.
+    expect(rows.filter((g) => g.personName === "Bad").map((g) => g.line.text).sort()).toEqual([by, `Ideas ready · ${by}`, "Looking for ideas"].sort());
     const lines = log.mock.calls.map((c) => String(c[0]));
-    expect(lines.filter((l) => l.includes("gift_progress_read_failed"))).toHaveLength(2);
+    expect(lines.filter((l) => l.includes("gift_progress_read_failed"))).toHaveLength(1);
     expect(lines.join()).toContain(bad);
     expect(lines.join()).not.toContain("jordan");
     log.mockRestore();
@@ -455,6 +456,9 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
   it("reads people's addresses only for rounds that use them", async () => {
     const u = await newUser();
     await round(u, await person(u, "Ann", { address: true }), { ideas: [{}] });
+    // Rounds before their ideas say the same with or without an address, so none is read for them.
+    await round(u, await person(u, "Bob"), { status: "scheduled" });
+    await round(u, await person(u, "Cy"), { status: "needs_address" });
     const columns: string[] = [];
     const real = u.db.from.bind(u.db);
     u.db.from = ((table: "people") => {
@@ -463,7 +467,7 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
       q.select = ((c: string, opts: object) => (columns.push(c), select(c as "id", opts))) as unknown as typeof q.select;
       return q;
     }) as unknown as typeof u.db.from;
-    expect(await u.rows()).toHaveLength(1);
+    expect(await u.rows()).toHaveLength(3);
     expect(columns).toEqual(["id, name"]);
   });
 
@@ -527,7 +531,7 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
       expect(await said(u)).toEqual(["No ideas found yet"]);
     });
 
-    it("without an address asks for one; a linked list's shared address counts", async () => {
+    it("before its ideas a round reads as Looking for ideas, with or without an address (AC-8)", async () => {
       const [u, owner] = [await newUser(), await newUser()];
       const p = await person(u, "Mary", { linkedTo: owner.id });
       const list = await pg.query("insert into lists.lists (owner_id, title) values ($1, 'List') returning id, share_token", [owner.id]);
@@ -535,13 +539,14 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
         p, u.id, list.rows[0].id, list.rows[0].share_token,
       ]);
       await round(u, p, { status: "needs_address" });
-      expect(await said(u)).toEqual(["Needs an address"]);
+      await round(u, await person(u, "Bob"), { kind: "mothers_day", status: "scheduled" });
+      expect(await said(u)).toEqual(["Looking for ideas", "Looking for ideas"]);
       await pg.query(
         `insert into public.account_addresses (user_id, recipient_first_name, recipient_last_name, address_line1, city, state, zip, share_for_gifts)
          values ($1, 'Mary', 'Allen', '9 Elm St', 'Dayton', 'OH', '45402', true)`,
         [owner.id],
       );
-      expect(await said(u)).toEqual(["Looking for ideas"]);
+      expect(await said(u)).toEqual(["Looking for ideas", "Looking for ideas"]);
     });
 
     it("without paid features shows nothing, unless there are ideas to show", async () => {
