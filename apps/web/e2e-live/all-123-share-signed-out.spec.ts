@@ -16,6 +16,9 @@ async function qaShareUrl(page: Page): Promise<string> {
   await page.getByRole("button", { name: /Share/ }).click();
   const skip = page.getByRole("dialog", { name: "What name should your list show?" }).getByRole("button", { name: "Skip" });
   if ((await skip.count()) > 0) await skip.click();
+  // A named account gets the share menu (#184); Copy link shows the link when there's no clipboard.
+  const menu = page.getByRole("dialog", { name: "Share your list" });
+  if ((await menu.count()) > 0) await menu.getByRole("button", { name: "Copy link" }).click();
   const field = page.getByLabel("Share link");
   await expect(field).toHaveValue(/\/share\//);
   return field.inputValue();

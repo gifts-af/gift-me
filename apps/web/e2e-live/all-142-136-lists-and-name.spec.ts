@@ -56,6 +56,9 @@ async function shareLink(page: Page): Promise<{ askedForName: boolean; url: stri
     await page.screenshot({ path: test.info().outputPath("prompt.png") });
     await dialog.getByRole("button", { name: "Skip" }).click();
   }
+  // A named account gets the share menu (#184); Copy link shows the link when there's no clipboard.
+  const menu = page.getByRole("dialog", { name: "Share your list" });
+  if ((await menu.count()) > 0) await menu.getByRole("button", { name: "Copy link" }).click();
   const field = page.getByLabel("Share link");
   await expect(field).toHaveValue(/\/share\//);
   return { askedForName, url: await field.inputValue() };
