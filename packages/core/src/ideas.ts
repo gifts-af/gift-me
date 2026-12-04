@@ -6,6 +6,7 @@ import { classifyTotal, estimatedTotalCents } from "./budget";
 import { chargeCents, type FeeInputs } from "./card-fees";
 import { compareDates, type CalendarDate } from "./dates";
 import { arriveBy, canArriveInTime, orderBy, type ScheduleSettings } from "./schedule";
+import { taxCentsAt } from "./tax";
 
 /**
  * Whether a saved idea or quote ordered on `orderDate` still arrives in time, as placing checks it.
@@ -75,7 +76,8 @@ export function pickOffer(offers: ZincOffer[]): ZincOffer | null {
 export type JudgeContext = {
   budgetCents: number | null;
   overBudgetPct: number;
-  taxPct: number;
+  /** The tax rate for the person's address, in basis points (taxRateFor; 800 = 8%). */
+  taxRateBps: number;
   feeCents: number;
   occasionDate: CalendarDate | null;
   orderDate: CalendarDate;
@@ -111,7 +113,7 @@ export function judgeCandidate(
   ) {
     return { keep: false, reason: "late" };
   }
-  const taxCents = Math.round((offer.priceCents * ctx.taxPct) / 100);
+  const taxCents = taxCentsAt(offer.priceCents, ctx.taxRateBps);
   const totalCents = estimatedTotalCents({ priceCents: offer.priceCents, shippingCents: offer.shippingCents, taxCents, feeCents: ctx.feeCents });
   if (ctx.maxTotalCents !== null && totalCents >= ctx.maxTotalCents) return { keep: false, reason: "over_limit" };
   const judged = ctx.cardFees === null ? totalCents : chargeCents(offer.priceCents + offer.shippingCents + taxCents, ctx.cardFees);

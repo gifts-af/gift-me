@@ -14,8 +14,10 @@ import {
   relationshipLabel,
   type CalendarDate,
   type DropReason,
+  taxCentsAt,
   type JudgeContext,
   type ScheduleSettings,
+  type TaxSource,
   type ZincHit,
   type ZincOffer,
 } from "@gifts-af/core";
@@ -112,6 +114,8 @@ type Tally = {
   costUnknown: boolean;
   /** An AI reply's cost was added: a later out-of-credit error ends the run as a counted failure. */
   aiPaid: boolean;
+  /** Where the tax rate came from, once the person is read; never the address itself (E6). */
+  taxSource: TaxSource | null;
 };
 
 type Found = { c: IdeaCandidate; hit: ZincHit; offer: ZincOffer; totalCents: number; fit: "within" | "over"; arriveBy: CalendarDate | null };
@@ -141,6 +145,7 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
     unauthorized: false,
     costUnknown: false,
     aiPaid: false,
+    taxSource: null,
   };
   let outcome: IdeaOutcome = { status: "failed" };
   try {
@@ -168,6 +173,7 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
       outcome: outcome.status,
       refusal: t.refusal,
       cost_cents: cents(t.spent),
+      tax_source: t.taxSource,
       ms: deps.clock() - startedMs,
       ...(t.error ? { error: t.error.name, error_kind: t.error.kind, error_status: t.error.status } : {}),
       ...(t.costUnknown ? { costUnknown: true } : {}),
@@ -227,6 +233,7 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<Idea
   if (!(await store.hasPaidFeatures(req.userId))) return refuse("not_paid");
   const inputs = await store.inputs(req);
   if (inputs === null) return refuse("not_found");
+  t.taxSource = inputs.taxRate.source;
   // A person with no facts can still have gifts on their own list (AC-28).
   if (inputs.facts.length === 0 && inputs.listGifts.length === 0) return { status: "no_facts" };
   const plan = occasionPlan(inputs, deps.today, s.schedule);
@@ -285,7 +292,8 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<Idea
   const ctx: JudgeContext = {
     budgetCents: plan.budgetCents,
     overBudgetPct: inputs.overBudgetPct,
-    taxPct: s.taxPct,
+    // Read once, when the run starts; an address saved meanwhile is caught by the re-price after saving.
+    taxRateBps: inputs.taxRate.bps,
     feeCents: s.orderFeeCents,
     occasionDate: plan.occasionDate,
     orderDate: plan.orderDate,
@@ -350,6 +358,10 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<Idea
     await store.finish(runId, "none", cents(t.spent));
     return { status: "none" };
   }
+  // The run priced at the rate it read when it started. Re-reading it here would mean judging the
+  // ideas again (the rate decides which are kept and over budget), so instead the person's ideas
+  // are re-priced at their current address, catching one saved during the run. Never throws.
+  await store.reprice(req.userId, req.personId);
   await store.finish(runId, "saved", cents(t.spent));
   return { status: "saved", count };
 }
@@ -456,7 +468,7 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
           firstParty: offer.firstParty,
           priceCents: offer.priceCents,
           estShippingCents: offer.shippingCents,
-          estTaxCents: taxCents(offer.priceCents, s),
+          estTaxCents: taxCentsAt(offer.priceCents, ctx.taxRateBps),
           estTotalCents: v.totalCents,
           handlingDaysMax: offer.handlingDaysMax,
           deliveryDaysMin: offer.deliveryDaysMin,
@@ -513,11 +525,6 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
     .map((r) => (r.status === "fulfilled" ? r.value : null))
     .filter((k): k is Kept => k !== null)
     .slice(0, cap);
-}
-
-/** The same flat tax judgeCandidate puts in the total. */
-function taxCents(priceCents: number, s: IdeaSettings): number {
-  return Math.round((priceCents * s.taxPct) / 100);
 }
 
 /**
@@ -680,7 +687,7 @@ async function brainstormPass(
   }
   const kept = keepIdeas(ranked, Math.max(0, s.keepMax - listed.length));
   if (kept.length === 0) return { end: "none" };
-  return { kept: kept.map((k) => toKept(k, s)) };
+  return { kept: kept.map((k) => toKept(k, ctx.taxRateBps)) };
 }
 
 /**
@@ -691,7 +698,8 @@ function candidateCount(openSlots: number, s: IdeaSettings): number {
   return Math.min(s.candidates, Math.max(s.candidatesMin, openSlots * s.candidatesPerOpenSlot));
 }
 
-function toKept(k: Found & { reason: string }, s: IdeaSettings): Kept {
+/** The tax is the same judgeCandidate put in the total: the person's rate, on the price alone. */
+function toKept(k: Found & { reason: string }, taxRateBps: number): Kept {
   const { offer } = k;
   return {
     idea: {
@@ -704,7 +712,7 @@ function toKept(k: Found & { reason: string }, s: IdeaSettings): Kept {
       firstParty: offer.firstParty,
       priceCents: offer.priceCents,
       estShippingCents: offer.shippingCents,
-      estTaxCents: taxCents(offer.priceCents, s),
+      estTaxCents: taxCentsAt(offer.priceCents, taxRateBps),
       estTotalCents: k.totalCents,
       handlingDaysMax: offer.handlingDaysMax,
       deliveryDaysMin: offer.deliveryDaysMin,
