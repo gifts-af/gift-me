@@ -132,7 +132,7 @@
 <header class="page">
   <div>
     <h1>Buy sheet when the person has no address</h1>
-    <p>ALL-215. The Buy sheet on lists, saved gifts and AI ideas asks for the address the way the round buy screen does since ALL-213: same row, same "Where should it go?" dialog, same words. The sheet offers two choices (no "Another address"), and tax stays at the flat estimate.</p>
+    <p>ALL-215. The Buy sheet on lists, saved gifts and AI ideas asks for the address the way the round buy screen does since ALL-213: same row, same "Where should it go?" dialog, same words. The sheet offers two choices (no "Another address"), and its tax, total and most-we'll-charge re-price for wherever it ships, as on the round buy screen. Figures are illustrative.</p>
   </div>
   <button class="toggle" id="theme" type="button" aria-label="Switch light or dark">Light / dark</button>
 </header>
@@ -141,13 +141,13 @@
 
 <!-- 1. Proposed: the sheet, no address yet -->
 <figure>
-  <figcaption><b>Proposed · step 1</b>Buy on a gift from Jordan's list. Jordan has no address yet, so Ships to says what to do and looks tappable.</figcaption>
+  <figcaption><b>Proposed · step 1</b>Buy on a gift from Jordan's list. Jordan has no address yet, so Ships to says what to do and looks tappable. With no address yet, tax is the standard estimate.</figcaption>
   <div class="phone">
     <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
     <div class="screen">
       <span class="back">‹ Jordan's list</span>
       <h2>Buy this for Jordan?</h2>
-      <div class="box idea"><span class="photo" aria-hidden="true">☕</span><span><span class="t">Ceramic pour-over coffee set</span><span class="meta">Amazon · Price from their list</span></span><span class="p num">$34.00</span></div>
+      <div class="box idea"><span class="photo" aria-hidden="true">☕</span><span><span class="t">Ceramic pour-over coffee set</span><span class="meta">Amazon · From their list</span></span><span class="p num">$34.00</span></div>
       <div class="box for">
         <span class="strong" style="font-size:15px">For</span>
         <span class="sel-box"><span>Birthday · Dec 18</span><span class="chev">▾</span></span>
@@ -231,30 +231,48 @@
 
 <!-- 4. Proposed: ready to buy -->
 <figure>
-  <figcaption><b>Proposed · step 3</b>Back on the sheet: the address is in, the occasion and gift note are kept, Buy now is ready. The address is saved on Jordan only if the buy goes through.</figcaption>
+  <figcaption><b>Proposed · step 3</b>Back on the sheet: the address is in, the occasion and gift note are kept, the price re-checked for Oregon (no sales tax), Buy now is ready. The address is saved on Jordan only if the buy goes through.</figcaption>
   <div class="phone">
     <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
     <div class="screen">
       <span class="back">‹ Jordan's list</span>
       <h2>Buy this for Jordan?</h2>
-      <div class="box idea"><span class="photo" aria-hidden="true">☕</span><span><span class="t">Ceramic pour-over coffee set</span><span class="meta">Amazon · Price from their list</span></span><span class="p num">$34.00</span></div>
+      <div class="box idea"><span class="photo" aria-hidden="true">☕</span><span><span class="t">Ceramic pour-over coffee set</span><span class="meta">Amazon · From their list</span></span><span class="p num">$34.00</span></div>
       <div class="box for">
         <span class="strong" style="font-size:15px">For</span>
         <span class="sel-box"><span>Birthday · Dec 18</span><span class="chev">▾</span></span>
         <span class="meta"><span class="ok">Arrives by Dec 12</span> · in time for Jordan's birthday</span>
       </div>
       <div class="box"><ul class="cost">
-        <li><span class="lbl">Price, shipping and tax</span><span class="num">$36.72</span></li>
-        <li><span class="lbl">GiftsAF fee<span class="i">i</span></span><span class="num">$2.90</span></li>
-        <li><span class="strong">Total</span><span class="num strong">$39.62</span></li>
-        <li class="cap">If Amazon's price changes before we order, we'll never charge more than $43.40.</li>
+        <li><span class="lbl">Price, shipping and tax</span><span class="num">$34.00</span></li>
+        <li><span class="lbl">GiftsAF fee<span class="i">i</span></span><span class="num">$2.82</span></li>
+        <li><span class="strong">Total</span><span class="num strong">$36.82</span></li>
+        <li class="cap">If Amazon's price changes before we order, we'll never charge more than $40.32.</li>
       </ul></div>
       <div class="box">
         <button class="row" type="button"><span class="lbl">Ships to</span><span>Jordan · Portland, OR<span class="chev">›</span></span></button>
         <div class="note"><span class="h">Gift note (optional)</span><div class="ta">Happy birthday, Jordan! Enjoy the slow mornings.</div><span class="count num">47 / 240</span></div>
       </div>
       <div class="box card"><span class="tick">✓</span><span><b>Saved card</b><br><span class="meta">Charged only when you tap Buy now.</span></span><span class="link" style="margin-left:auto">Change</span></div>
-      <button class="btn num" type="button">Buy now · $39.62</button>
+      <button class="btn num" type="button">Buy now · $36.82</button>
+    </div>
+  </div>
+</figure>
+
+<!-- 4b. Proposed: a person who already has an address -->
+<figure>
+  <figcaption><b>Proposed · address on file</b>Sam has an address and so do you: the same row opens the same dialog, no form, and Done. Picking My address re-prices for Denver.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen"><span class="back">‹ Sam's list</span><h2>Buy this for Sam?</h2><div class="box idea"><span class="photo">🎂</span><span><span class="t">Stainless cake tester set</span></span></div></div>
+    <div class="scrim"></div>
+    <div class="dialog" role="dialog" aria-label="Where should it go?">
+      <span class="x" aria-hidden="true">✕</span>
+      <h3>Where should it go?</h3>
+      <p class="meta" style="margin:0">Choose where the gift ships.</p>
+      <div class="opt sel"><div class="top"><span class="radio"></span><span><span class="t">Sam's address</span><span class="meta">Austin, TX</span></span></div></div>
+      <div class="opt"><div class="top"><span class="radio"></span><span><span class="t">My address</span><span class="meta">Denver, CO · from Settings</span></span></div></div>
+      <button class="btn" type="button" style="margin-top:auto">Done</button>
     </div>
   </div>
 </figure>
