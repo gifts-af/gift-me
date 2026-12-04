@@ -5,7 +5,7 @@ import { holdConnectOn } from "./connect-switch";
 import { FAKE_PRODUCTS } from "./fake-zinc";
 import { createFreshUser } from "./fresh-user";
 import { MIN_TAP_PX, phoneLayoutProblems, scrollsSideways } from "./phone-layout";
-import { listBuyer, rest } from "./rounds";
+import { listBuyer, rest, rpcAs } from "./rounds";
 import { signIn } from "./sign-in";
 
 // ALL-196: buying a gift straight from someone's list, against the local Supabase and the fake
@@ -78,13 +78,13 @@ test("Jennifer's cookie butter: Buy, Buy now, and it's claimed by you and ordere
 // ─── layout and pictures ─────────────────────────────────────────────────────
 
 /** Light and dark pictures of the page as it is, for the ticket. */
-async function pictures(page: Page, name: string) {
-  mkdirSync(SHOTS, { recursive: true });
+async function pictures(page: Page, name: string, dir = SHOTS) {
+  mkdirSync(dir, { recursive: true });
   const project = test.info().project.name;
   for (const scheme of ["light", "dark"] as const) {
     await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), scheme === "dark");
     await page.waitForTimeout(400); // the colour transitions
-    await page.screenshot({ path: path.join(SHOTS, `${project}-${name}-${scheme}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(dir, `${project}-${name}-${scheme}.png`), fullPage: true });
   }
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
 }
@@ -123,4 +123,52 @@ test("the list with Buy and the Buy page fit, and two refusals", { tag: "@layout
   await expect(page.getByRole("link", { name: "Add Jennifer's address" })).toHaveAttribute("href", new RegExp(`next=${encodeURIComponent(`/share/${n.token}`)}`));
   expect(await phoneLayoutProblems(page)).toEqual([]);
   await pictures(page, "4-refused-no-address");
+});
+
+// ─── ALL-207: Buy in the "Going to buy it?" box, and on a list not linked yet ─────
+
+const SHOTS_207 = path.resolve(__dirname, "screenshots", "ALL-207");
+
+test("the box's Buy opens the Buy page; an unlinked list's Buy says to add them, and linking makes it buy", { tag: "@layout" }, async ({ page }) => {
+  const b = await listBuyer([gift]);
+  await signIn(page, b.creds);
+  await page.goto(`/share/${b.token}`);
+
+  // Tapping the gift's store link opens "Going to buy it?", with Buy first (AC-4).
+  await page.getByRole("link", { name: /View on Amazon/ }).click();
+  const box = page.getByRole("dialog");
+  await expect(box.getByRole("heading", { name: "Going to buy it?" })).toBeVisible();
+  await expect(box.getByRole("button", { name: `Buy ${COOKIE_BUTTER.title}` })).toBeVisible();
+  await expect(box.getByRole("link", { name: /Open on Amazon, and I’ll claim it/ })).toBeVisible();
+  // The box: no sideways scroll, and Buy as easy to tap as the store link. (The list's own small
+  // links behind the box predate it and aren't checked here.)
+  expect(await scrollsSideways(page)).toBe(0);
+  for (const control of [box.getByRole("button", { name: `Buy ${COOKIE_BUTTER.title}` }), box.getByRole("link", { name: /Open on Amazon/ })]) {
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_TAP_PX);
+  }
+  await pictures(page, "1-box-with-buy", SHOTS_207);
+  expect(await checksOf(b.id)).toEqual([]);
+  await box.getByRole("button", { name: `Buy ${COOKIE_BUTTER.title}` }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "What it costs" })).toContainText("Total");
+  expect(await checksOf(b.id)).toHaveLength(1);
+
+  // The same buyer, the list unlinked from Jennifer: Buy shows and says why, looking nothing up (AC-5).
+  await rpcAs(b.creds, "lists", "unlink_person", { p_person_id: b.personId });
+  await page.goto(`/share/${b.token}`);
+  await expect(buyButton(page)).toBeVisible();
+  await buyButton(page).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Add Jennifer.* to your people to buy this\.$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Buy now/ })).toHaveCount(0);
+  expect(await checksOf(b.id)).toHaveLength(1);
+  expect(await phoneLayoutProblems(page)).toEqual([]);
+  await pictures(page, "2-unlinked-explain", SHOTS_207);
+
+  // Linking from that page brings the list back with Buy that buys for her.
+  await page.getByRole("button", { name: "Link to Jennifer" }).click();
+  await expect(page.getByText("is in your people")).toBeVisible();
+  await buyButton(page).click();
+  await expect(page.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
+  await expect(page.getByLabel("For")).toBeVisible();
 });

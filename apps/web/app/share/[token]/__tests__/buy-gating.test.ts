@@ -59,9 +59,18 @@ describe("listBuyFor", () => {
     expect(await listBuyFor(list(), USER, reads({ open: false }))).toEqual({ buy: null, ordered: ["bought"] });
   });
 
-  it("AC-2: a list not linked to one of their people shows no Buy and doesn't ask", async () => {
+  it("ALL-207 AC-5: a list not linked to one of their people shows Buy by the same rule, for nobody yet", async () => {
     const r = reads();
-    expect(await listBuyFor(list({ linkedPerson: null }), USER, r)).toEqual({ buy: null, ordered: ["bought"] });
+    expect(await listBuyFor(list({ linkedPerson: null }), USER, r)).toEqual({ buy: { personId: null, ids: ["open", "mine"] }, ordered: ["bought"] });
+  });
+
+  it("ALL-207 AC-5: an unlinked list shows no Buy to a buyer who can't buy", async () => {
+    expect(await listBuyFor(list({ linkedPerson: null }), USER, reads({ open: false }))).toEqual({ buy: null, ordered: ["bought"] });
+  });
+
+  it("ALL-207 AC-5: an unlinked list with the add card switched off shows no Buy, since there's no way to add them here", async () => {
+    const r = reads();
+    expect(await listBuyFor(list({ linkedPerson: null, cardEnabled: false }), USER, r)).toEqual({ buy: null, ordered: ["bought"] });
     expect(r.open).not.toHaveBeenCalled();
   });
 

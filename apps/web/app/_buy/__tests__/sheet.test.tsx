@@ -229,6 +229,20 @@ describe("For: which occasion (AC-4, AC-13)", () => {
     expect(sent(buy)).toMatchObject({ entry: "box" });
   });
 
+  it("ALL-207 AC-4, AC-15: Buy in the Going to buy it? box opens the same Buy page, logged as the box", async () => {
+    const { check, buy } = setup();
+    const row = screen.getByRole("heading", { level: 3, name: "Lotus Biscoff Cookie Butter, 2 pack" }).closest("article") as HTMLElement;
+    await userEvent.click(within(row).getByRole("link", { name: /View on/ }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Buy Lotus Biscoff Cookie Butter, 2 pack" }));
+    expect(check).toHaveBeenCalledWith({ kind: "list", personId: "person-1", itemId: "item-1" }, undefined, "box");
+    expect(screen.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(sent(buy)).toMatchObject({ entry: "box" });
+    // The row's own Buy is still the share page's.
+    await userEvent.click(screen.getByRole("button", { name: "Buy Cake tester" }));
+    expect(check).toHaveBeenLastCalledWith({ kind: "list", personId: "person-1", itemId: "item-2" }, undefined, "share");
+  });
+
   it("over the budget, only Buy anyway buys, and it says so to the server", async () => {
     const { buy } = setup({ buy: refused({ error: "claimed" }) });
     await openBuy();

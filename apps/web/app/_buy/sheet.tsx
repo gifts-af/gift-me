@@ -60,8 +60,8 @@ export type BuySheetProps = {
 
 type Claim = (() => void) | undefined;
 type Screen =
-  | { kind: "open"; gift: BuyGift; opened: BuyOpened; claim: Claim; wasCents: number | null; alert: string | null }
-  | { kind: "refused"; gift: BuyGift; refused: BuyRefused; claim: Claim; afterBuy?: boolean }
+  | { kind: "open"; gift: BuyGift; opened: BuyOpened; claim: Claim; entry: BuyEntry; wasCents: number | null; alert: string | null }
+  | { kind: "refused"; gift: BuyGift; refused: BuyRefused; claim: Claim; entry: BuyEntry; afterBuy?: boolean }
   | { kind: "explain"; gift: BuyGift };
 
 /** "birthday", "Christmas": as the occasion reads mid-sentence. */
@@ -82,7 +82,7 @@ export function BuySheet(p: BuySheetProps) {
   const [notice, setNotice] = useState<ReactNode>(null);
   const name = p.personName;
 
-  async function check(gift: BuyGift, claim: Claim) {
+  async function check(gift: BuyGift, claim: Claim, entry: BuyEntry) {
     if (p.explain || !p.personId) {
       setScreen({ kind: "explain", gift });
       window.scrollTo?.(0, 0);
@@ -92,12 +92,12 @@ export function BuySheet(p: BuySheetProps) {
     setNotice(null);
     let r: BuyOpened | BuyRefused;
     try {
-      r = await p.checkAction({ kind: "list", personId: p.personId, itemId: gift.id }, p.occasion?.id, p.entry);
+      r = await p.checkAction({ kind: "list", personId: p.personId, itemId: gift.id }, p.occasion?.id, entry);
     } catch {
       r = { ok: false, error: "unavailable", text: CHECK_FAILED };
     }
     setPendingId(null);
-    setScreen(r.ok ? { kind: "open", gift, opened: r, claim, wasCents: null, alert: null } : { kind: "refused", gift, refused: r, claim });
+    setScreen(r.ok ? { kind: "open", gift, opened: r, claim, entry, wasCents: null, alert: null } : { kind: "refused", gift, refused: r, claim, entry });
     window.scrollTo?.(0, 0);
   }
 
@@ -150,7 +150,7 @@ export function BuySheet(p: BuySheetProps) {
         key={screen.gift.id}
         {...page}
         personId={p.personId}
-        entry={p.entry}
+        entry={screen.entry}
         returnPath={p.returnPath}
         askedFor={p.occasion ?? null}
         opened={screen.opened}
@@ -168,7 +168,7 @@ export function BuySheet(p: BuySheetProps) {
             const priced = r.error === "price_changed";
             setScreen({ ...screen, opened: r.opened, wasCents: priced ? screen.opened.view.quote.totalCents : null, alert: priced ? null : r.text });
           } else {
-            setScreen({ kind: "refused", gift: screen.gift, refused: r, claim: screen.claim, afterBuy: true });
+            setScreen({ kind: "refused", gift: screen.gift, refused: r, claim: screen.claim, entry: screen.entry, afterBuy: true });
           }
         }}
       />
@@ -190,7 +190,7 @@ export function BuySheet(p: BuySheetProps) {
             claim();
           })
         }
-        onRetry={() => check(screen.gift, screen.claim)}
+        onRetry={() => check(screen.gift, screen.claim, screen.entry)}
       />
     );
   }
@@ -198,9 +198,9 @@ export function BuySheet(p: BuySheetProps) {
   const slot: ListBuySlot = {
     ids: p.buyable.filter((id) => !bought.has(id)),
     pendingId,
-    onBuy: (giftId, claim) => {
+    onBuy: (giftId, claim, from) => {
       const gift = p.gifts.find((g) => g.id === giftId);
-      if (gift) void check(gift, claim);
+      if (gift) void check(gift, claim, from ?? p.entry);
     },
     // A gift just bought reads as ordered at once; the refresh then brings it from the server.
     ordered: [...p.ordered, ...[...bought].filter((id) => !p.ordered.includes(id))],

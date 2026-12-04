@@ -16,8 +16,11 @@ export type ListBuySlot = {
   ids: string[];
   /** The gift whose price is being checked. */
   pendingId: string | null;
-  /** Buy was tapped; `claim` opens that gift's Claim box, on a page that has one. */
-  onBuy: (giftId: string, claim?: () => void) => void;
+  /**
+   * Buy was tapped; `claim` opens that gift's Claim box, on a page that has one. `from` is "box"
+   * when tapped in the list's "Going to buy it?" box, for the events; otherwise the page's own.
+   */
+  onBuy: (giftId: string, claim?: () => void, from?: "box") => void;
   /** Gifts on the buyer's own orders, which read "Claimed by you · Ordered". */
   ordered: string[];
   /** The Buy page, shown in place of the list; null when closed. */

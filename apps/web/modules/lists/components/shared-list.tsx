@@ -477,6 +477,19 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
           ownerName={name}
           // Only someone else's claim warns; your own opens the store directly.
           claimedBy={viewing.claim && !viewing.claim.mine ? viewing.claim.name : null}
+          // The row's Buy, first in the box (T111).
+          buy={
+            buy?.ids.includes(viewing.id)
+              ? {
+                  busy: buy.pendingId !== null,
+                  onBuy: () => {
+                    const gift = viewing;
+                    setActionError("");
+                    buy.onBuy(gift.id, () => setClaiming(gift), "box");
+                  },
+                }
+              : null
+          }
           onClose={() => setViewing(null)}
         />
       )}
