@@ -62,7 +62,7 @@ Most of it is reuse. **Every gift on the person's linked list gets the list buy 
 | # | Given | When | Then |
 |---|---|---|---|
 | AC-1 | A card buyer on a round screen whose "From their list" has a gift meeting the rule | The screen loads | That row shows **Buy** beside "Buy it yourself". The section's line reads "Buy here, or at the store." A gift claimed by the buyer by hand reads "You claimed this" with Buy; "Already on one of your orders" is only for a gift on a live order |
-| AC-2 | AC-1's row | The buyer taps Buy | The Buy page opens in place with ALL-196's figures and copy (T104 AC-3 to AC-5, AC-13, AC-15, AC-17). **For** is this round's occasion. If that occasion can't take it now (busy, needs you first, generating, wallet, or past its ship-by), the page names the occasion and gives its reason (T104 AC-6's words), and the picker offers the others, each by name and date. It never silently switches occasion. After a buy the round screen shows the gift under "Your gifts" if it was for this round, or "Bought for <occasion>" on the row if another |
+| AC-2 | AC-1's row | The buyer taps Buy | The Buy page opens in place with ALL-196's figures and copy (T104 AC-3 to AC-5, AC-13, AC-15, AC-17). **For** is this round's occasion. If that occasion can't take it now (busy, needs you first, generating, wallet, or past its ship-by), the page names the occasion and gives its reason (T104 AC-6's words), and the picker offers the others, each by name and date. It never silently switches occasion. When the round's occasion isn't offered at all (past its ship-by), the page says "Too late for Katie's Christmas." above the picker. After a buy the round screen refreshes: a gift bought for this round shows under "Your gifts"; one bought for another occasion reads "Already on one of your orders" |
 | AC-3 | A card buyer and any list gift meeting the rule whose route is `refused`, or a check-only store with no list price | They tap Buy | The Buy page opens and says "We can't buy from this store. Buy it on their site." with the store link and no Buy now (T104 AC-15). No Zinc lookup is made, and the tap doesn't use up a daily price check (a small change to `checkListGift`, which today takes the check before it reads the route) |
 | AC-4 | A shared list where a gift's row shows Buy | The buyer taps its photo or name ("Going to buy it?") | The box shows **Buy** first, which closes the box and runs the row's Buy; the store link stays below |
 | AC-5 | (Owner decision B) A signed-in card buyer on a shared list not linked to any of their people | They tap Buy on a gift with a link | The Buy page says "Add Jennifer to your people to buy this." with the same add or link card as above the list (T78), and no lookup. Once linked, the list shows Buy as in #1 |
@@ -72,7 +72,7 @@ Most of it is reuse. **Every gift on the person's linked list gets the list buy 
 | AC-9 | A direct buy, two tabs or a second Buy now on the same saved gift or AI idea (or the same product from both screens) while the first is live | The second Buy now | Refused "You've already bought this" (`already_bought`): the transaction checks the buyer's live orders for the same source key, and for the same store and product id, as the list buy does for a list gift |
 | AC-10 | Any buy from a new entry point | Afterwards | An ordinary gift: its own "ordered" email, tracking, Gifts in progress (T104 AC-14a to 14d). The screen shows it bought: "Claimed by you · Ordered" on a list, "Ordered" on an idea or saved gift (read from the source key). A saved gift stays saved |
 | AC-11 | Address missing on a Buy page from the round screen, Gift ideas or Saved gifts | The buyer taps "Add Katie's address" | The address screen comes back to that page: `addressReturnPath` also accepts `/people/<uuid>/ideas` and `/people/<uuid>/saved-gifts` (revises T80 again, after T104) |
-| AC-12 | A failed direct buy | Its fix page opens | Only same-gift fixes: "Check today's price" then **Buy at $new** (a live-priced store only), the address or card fix, and **Remove this gift**. No next-best idea, no "See their list". Remove resolves the failure as T104 AC-20 and AC-22 do, and doesn't count as rejecting the product: it can be suggested again later |
+| AC-12 | A failed direct buy | Its fix page opens | Only same-gift fixes: "Check today's price" then **Buy at $new** (a live-priced store only), the address or card fix, and **Remove this gift**. No next-best idea, no "See their list". Remove resolves the failure as T104 AC-20 and AC-22 do. Removing the only gift of a round the direct buy made marks its idea rejected, as for a list buy, so that AI product isn't suggested to this person again (rare; accepted, scope freeze rule 2) |
 | AC-13 | `list_buy_enabled` 0, or `direct_buy_enabled` 0 | Any entry point it covers | No Buy shows; a Buy page already open is refused at Buy now with nothing written. The round screen keeps "Buy it yourself" |
 | AC-14 | The list's owner | Any of their own gifts, anywhere | Never Buy (T104) |
 | AC-15 | Every Buy, Buy now and refusal from a new entry point | It happens | One event, ids and codes only, with the entry point (`share`, `box`, `round`, `ideas`, `saved`) and the source; never the product link, title or Shopify handle (E6) |
@@ -90,14 +90,17 @@ Most of it is reuse. **Every gift on the person's linked list gets the list buy 
 - **[Claude's call]** One action pair, keyed by person and list gift, replaces the share page's token pair; every page calls it and passes the path to refresh. The server already checks the person is the buyer's and the gift is shared with them (`readContext`, `buy_list_gift`). Why: three callers, one place (E2).
 - **[Claude's call]** The direct buy generalises `buy_list_gift` and `list_buy_checks` with a source, rather than copying them. Why: about 230 lines of money SQL, already fixed once (`20261202190000_list_buy_link.sql`); a copy would drift (E2, E7). The source key on the idea is a data-shape change: it gets a T# before the plan.
 - **[Claude's call]** The Buy page component moves out of `app/share/[token]/` to one shared place.
-- **[Verify]** ALL-196 Task 6 (switching `list_buy_enabled` on) waits on Zinc's answer about `retailer_unavailable`. ALL-207's list entry points ride the same switch.
+- **Settled:** `list_buy_enabled` is 1 on production (2026-12-04), so each list entry point is live when its PR merges. The direct buy stays behind `direct_buy_enabled` 0 until its own live check.
+- **[Claude's call]** A saved gift with an Amazon link and no saved ASIN takes the ASIN from its link (as `photo-repair.ts` reads one), so it's priced live rather than refused as check-only.
 
 ## Owner decisions
 
-- **A.** A saved gift on a store Zinc can only check: refuse it ("We can't check this store's price"), never trust the price you typed as the cap? My pick: yes, refuse.
-- **B.** On a shared list you haven't linked to one of your people, show Buy, and have its page say "Add Jennifer to your people to buy this"? My pick: yes.
-- **C.** An AI idea or saved gift bought this way has its own cap and only shows the occasion's budget (Buy anyway over it), like a list buy? My pick: yes.
-- **D.** A list gift with no store link (Claim only): no Buy, since there's nothing to order? My pick: no Buy.
+**All answered by the owner, 2026-12-04** (recorded as T111):
+
+- **A. Yes.** A saved gift on a store Zinc can only check is refused ("We can't buy from this store"); the price the buyer typed never sets a cap.
+- **B. Yes.** On a shared list not linked to one of the buyer's people, Buy shows and its page says "Add Jennifer to your people to buy this."
+- **C. Yes.** An AI idea or saved gift bought this way has its own cap; the occasion's budget is shown, and over it needs "Buy anyway", as a list buy.
+- **D. No Buy** for a list gift with no store link. Owner: "asking for more info out of process isn't a good user experience." 
 
 ## What was decided, and why
 
@@ -121,7 +124,130 @@ Most of it is reuse. **Every gift on the person's linked list gets the list buy 
 
 ## Plan
 
-Written after the owner answers A to D.
+**Goal:** the spec, in seven PRs over four waves. The list entry points (Tasks 1 to 4) reuse the list buy and add no money code. The direct buy (Tasks 5 to 7) is the one new money path, behind `direct_buy_enabled` 0.
+
+**Architecture:** the Buy page leaves `app/share/[token]/` for `app/_buy/` (a private folder, no route): `sheet.tsx` (the client controller and views) and `actions.ts` (server actions keyed by a *target*: `{ kind: "list", personId, itemId }`, plus `idea` and `saved` in Task 6). Every entry point renders the sheet in place. The direct buy is the list buy with a source: `list_buy_checks` gains `source` and `source_id`; `buy_list_gift`'s round step moves into one inner function that `buy_list_gift` and the new `buy_direct_gift` both call; `purchase/list-buy.ts` reads its gift from one of three sources and otherwise runs as today.
+
+**Tech stack:** Supabase migration and pgTAP, local-db Vitest (`pnpm test:db`, real database for every money test, E5), component tests, Playwright (`pnpm e2e`), Next.js server actions with zod.
+
+### Global constraints
+
+- Settings: `direct_buy_enabled` 0 (new). Reused: `list_buy_enabled` (1 on prod), the check limits, `list_buy_check_minutes`. No fallback constants (T23).
+- The migration is expand-only (E7); every existing function keeps its signature, and `buy_list_gift`'s pgTAP must pass unchanged.
+- Every new SQL function is `security definer`, revoked from `public, anon, authenticated`, granted to `service_role` only (copy `take_list_buy_check`).
+- Events carry ids and codes only, plus `entry` (`share`, `box`, `round`, `ideas`, `saved`) and `source`; never a link, title or Shopify handle (E6).
+- Copy exactly as in the acceptance criteria.
+- PRs touching `modules/concierge/rounds/` or a rounds migration carry `Round engine page: no change, <why>` in the body, or change `design/round-engine.html`.
+- Branches `aarontallen/all-207-<name>`; PR titles end `(ALL-207)`; bodies say `Part of ALL-207`. UI-only PRs reusing the list buy (Tasks 1 to 4) merge when CI is green and review comments are handled. Money-path PRs (Tasks 5, 6, and 7, the direct buy's way in) get their own adversarial review and wait for the owner's merge call.
+
+### Which tasks run in parallel
+
+| Wave | Tasks | Why they don't clash |
+|---|---|---|
+| 1 | **Task 1** (Buy sheet and actions), **Task 5** (SQL) | `app/_buy/`, `app/share/`, `lib/safe-next.ts` against `supabase/` and the generated types |
+| 2 | **Task 2** (shared list: box, unlinked), **Task 3** (round screen), **Task 4** (Gift ideas list gifts), **Task 6** (direct buy in TS, after 5) | `modules/lists/` + `app/share/` / `app/rounds/[id]/` + `rounds/approval.ts` / `app/people/[id]/ideas/` + `ideas/read.ts` / `purchase/list-buy.ts` + `app/_buy/actions.ts` + `app/rounds/failed-gift-choices.ts` |
+| 3 | **Task 7** (AI ideas and saved gifts, after 4 and 6) | `ideas-screen.tsx` after Task 4; `saved-gifts*` |
+| 4 | **Task 8** (docs, gallery, evidence) | After everything merges |
+
+### Task 1: One Buy sheet and one action pair (AC-3's page, AC-11, AC-15) [P]
+
+**Files:**
+- Create: `apps/web/app/_buy/sheet.tsx` (moved from `app/share/[token]/list-buy.tsx`; the controller takes a `target` and optional `occasionId` instead of a token, and a `backLabel`), `apps/web/app/_buy/actions.ts` (moved from `app/share/[token]/buy-actions.ts`: `checkGiftAction(target, occasionId?, entry)`, `buyGiftAction(form)`; the target zod-validated; the user from the session; the person checked as the buyer's by `readContext` and the gift as shared with them by `item_shared`)
+- Modify: `app/share/[token]/page.tsx` (uses the sheet with `{ kind: "list", personId: linkedPerson.id, itemId }`), `lib/safe-next.ts` (`addressReturnPath` accepts `/people/<uuid>/ideas` and `/people/<uuid>/saved-gifts`)
+- Delete: the two moved files
+- Test: move `app/share/[token]/__tests__/list-buy.test.tsx` and `buy-actions.test.ts` to `app/_buy/__tests__/` (same cases, target for token) plus a forged person id (another user's person, an unlinked person) refused as `not_yours` / `not_shared`; `lib/__tests__/safe-next.test.ts` for the new paths (and refusing `/people/x/ideas`, `/people/<uuid>/know`, `//evil`); the shared-list e2e `list-buy.spec.ts` unchanged
+
+- [ ] Step 1: Write the new failing tests (forged person, the return paths).
+- [ ] Step 2: Move the files and make every test pass; `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e -- list-buy`.
+- [ ] Step 3: Commit `refactor: one Buy sheet for every page that buys from a list (ALL-207)`; UI-only, merge when green.
+
+### Task 2: The shared list's box, and Buy on an unlinked list (AC-4, AC-5)
+
+Depends on Task 1.
+
+**Files:**
+- Modify: `lib/list-buy-slot.tsx` (the slot gains `explain?: (giftId) => void` for an unlinked list), `modules/lists/components/view-dialog.tsx` and `shared-list.tsx` (the box shows **Buy** first when the slot lists the gift, running the row's Buy), `app/share/[token]/list-buy-gate.ts` (an open buyer on an unlinked list: `buy: { personId: null, ids }` by the same rule, nothing looked up), `app/share/[token]/page.tsx` (with `personId` null, Buy opens the sheet's refusal view "Add Jennifer to your people to buy this." with the existing add-or-link card, `list-card.tsx`; no server call; the name is the list owner's display name, as the card uses)
+- Test: `modules/lists/components/__tests__/shared-list.test.tsx` (the box with and without Buy), `app/share/[token]/__tests__/buy-gating.test.ts` (unlinked buyer's ids; never for the owner, a guest or a no-card buyer; no lookup), a component test for the explain view, e2e: the box's Buy opens the Buy page (`@layout`)
+
+- [ ] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test, the e2e. Step 3: Commit `feat: Buy in the store box and on an unlinked list (ALL-207)`; UI-only.
+
+### Task 3: Buy on the round screen's "From their list" (AC-1, AC-2)
+
+Depends on Task 1.
+
+**Files:**
+- Modify: `modules/concierge/rounds/approval.ts` (`BuyYourself` gains `onMyOrder`, from `orderedListItems`, beside `claimedByMe`; `RoundPageView` gains `listBuy: { open: boolean }` from `listBuyOpen`), `app/rounds/[id]/round-screen.tsx` (`BuyYourselfRow`: **Buy** beside "Buy it yourself" for a gift meeting the rule; a hand claim reads "You claimed this" with Buy; only `onMyOrder` reads "Already on one of your orders"; the section line "Buy here, or at the store." when any row has Buy; the sheet with `occasionId: round.occasionId`), `app/_buy/sheet.tsx` (when the asked-for occasion isn't in `view.occasions`, "Too late for <Katie's Christmas>." above the picker; the caller passes the words), `app/rounds/[id]/page.tsx`
+- Test: `app/rounds/__tests__/round-screen.test.tsx` (Buy under the rule; not for a wallet buyer, a switch off, someone else's claim, an ordered gift; the labels; Buy runs the check with the round's occasion; the too-late line), `modules/concierge/__tests__/` local-db for `buyYourself`'s `onMyOrder`, e2e `round-buy.spec.ts` (buy a "From their list" gift on a seeded round, Zinc faked; it shows under Your gifts)
+- PR body: `Round engine page: no change, the round screen reads one more flag; how a round moves is unchanged`.
+
+- [ ] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test, `test:db`, the e2e. Step 3: Commit `feat: Buy on the round screen's list gifts (ALL-207)`; UI-only.
+
+### Task 4: Buy on Gift ideas' list gifts (AC-6)
+
+Depends on Task 1.
+
+**Files:**
+- Modify: `modules/concierge/ideas/read.ts` (`ShownIdea` gains `source` and `listItemId`), `app/people/[id]/ideas/page.tsx` (reads `listBuyOpen`, the list's claims and orders through `orderedListItems` and `lists` `person_list`, and passes the buyable list gift ids; a gone or unshared list gift isn't buyable), `app/people/[id]/ideas/ideas-screen.tsx` (**Buy** beside Save for those, the sheet with `{ kind: "list", personId, itemId }`)
+- Test: `app/people/[id]/__tests__/ideas-screen.test.tsx` (Buy on a list idea only under the rule; none on an AI idea yet), the page's gating test
+
+- [ ] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test. Step 3: Commit `feat: Buy on list gifts among gift ideas (ALL-207)`; UI-only.
+
+### Task 5: The direct buy in SQL (AC-8, AC-9, AC-12, AC-13) [P]
+
+**Files:**
+- Create: `supabase/migrations/<timestamp>_direct_buy.sql`, `supabase/tests/direct_buy.test.sql`
+- Regenerate: `packages/core/src/database.types.ts` (`pnpm db:types`), `design/database-map.html` (`pnpm db:map`)
+
+**Interfaces:**
+- `list_buy_checks`: `source text not null default 'list' check (source in ('list', 'idea', 'saved'))`, `source_id uuid`; `list_item_id` nullable; check `(source = 'list') = (list_item_id is not null)` and `(source = 'list') = (source_id is null)`.
+- `take_direct_buy_check(p_user_id, p_source, p_source_id) returns jsonb` and `use_direct_buy_check(p_user_id, p_source, p_source_id, p_check_id) returns integer`: as the list ones, through `list_buy_lookup_refusal`, so both kinds share the daily limits. `show_`, `count_`, `reissue_list_buy_check` are by check id and reused unchanged.
+- `list_buy_round(p_user_id, p_person_id, p_occasion_id, p_round jsonb, p_now) returns table (round_id uuid, lock timestamptz)`: ungranted, called only from the two buy functions. `buy_list_gift`'s middle moved as it is: the person and occasion checks, the date checks, find or create the round, lock the round then the account, the `arrived`, `closed`, `generating`, `busy`, `wallet`, `past_ship_by` refusals, the lease. `buy_list_gift` is re-created with the same signature and behaviour, calling it; its existing pgTAP is the proof.
+- `buy_direct_gift(p_user_id, p_person_id, p_occasion_id, p_source, p_source_id, p_check_id, p_idea jsonb, p_order jsonb, p_round jsonb, p_now) returns jsonb` (`{round_id, lock, order_id}`): `direct_buy_enabled` is 1; the check is this user's and source's, used, fresh, not bought or reissued, and the product matches it (as `buy_list_gift`); the source is the buyer's own (an on-demand idea: `gift_ideas` with `round_id` null, this person and user; or a saved gift: `saved_gifts`, this person and user); then `list_buy_round` (lock order round, account); `already_bought` when one of the buyer's live orders (`order_is_given`) for this person has an idea with the same `retailer` and `retailer_product_id`; insert a `source = 'generated'` idea from `p_idea` (`list_item_id` null); `approve_round_orders(..., true)`; `max_charge_cents` ≤ the check's M (`price_changed`); mark the check bought. Raises `buy_direct_gift: <code>` with `buy_list_gift`'s codes, plus `not_yours` for a source that isn't the buyer's.
+- `approve_round_orders`: with `p_list_buy` true it accepts a `generated` idea too (still exactly one order). Only the two ungranted buy functions call it with true.
+- `drop_failed_order`, `replace_failed_order`: unchanged; they key on `orders.list_buy`, so a direct buy is already fixed as a list buy is (same-gift re-buy, the hand-back branch).
+- Setting: `('direct_buy_enabled', '0', '…')`.
+
+- [ ] **Step 1: Write the failing pgTAP:** grants (as `authenticated`, nothing on the table, no execute on the new functions); the constraint refusing a `list` row with a `source_id`; `take_`/`use_direct_buy_check` (the shared daily limit: 19 list + 1 direct, then refused; a foreign, used, stale or other-source id refused); `buy_direct_gift`: off; another user's saved gift or idea (`not_yours`); creates a round and orders a `generated` idea with `list_buy` true and no claim; a second gift on an `ordered` round; `already_bought` for the same product from the other source while the first is live, and allowed again once it failed and was resolved; every `list_buy_round` refusal through the direct path; `price_changed` above M; `changed` on another product id; a check buys once; `buy_list_gift`'s whole existing suite unchanged; `drop_failed_order` on a direct-bought round hands it back and marks the idea rejected; `replace_failed_order` keeps the mark.
+- [ ] **Step 2: Run** `pnpm db:test`; the new tests fail.
+- [ ] **Step 3: Write the migration.**
+- [ ] **Step 4: Run** the whole `pnpm db:test`, `pnpm test:db`, `pnpm db:types`, `pnpm db:map`, `pnpm round-page:check`.
+- [ ] **Step 5: Commit** `feat(db): buy an AI idea or a saved gift straight, as a list buy without a list (ALL-207)`. Money path: adversarial review, then the owner's merge call. PR body carries the round-engine line (a round gains a direct-bought gift exactly as a list-bought one).
+
+### Task 6: The direct buy in TypeScript, and no check for a gift we can't buy (AC-3, AC-7 to AC-10, AC-12, AC-15)
+
+Depends on Tasks 1 and 5.
+
+**Files:**
+- Modify: `apps/web/modules/concierge/purchase/list-buy.ts`: `checkListGift` and `buyFromList` take `source: { kind: "list"; listItemId } | { kind: "idea"; ideaId } | { kind: "saved"; savedGiftId }` (list fields keep their names for the list kind); `readContext` reads the gift by kind (the list as today; an on-demand idea through the buyer's `gift_ideas`, `round_id` null, this person: `{ url: product_url, asin: retailer_product_id, listPriceCents: null }`; a saved gift through `saved_gifts`: `{ url: product_url, asin: retailer_product_id ?? the ASIN in an amazon.com link, listPriceCents: null }`; no link: `unsupported`); the idea and saved kinds also need `direct_buy_enabled` 1 (`off`) and call `take_`/`use_direct_buy_check` and `buy_direct_gift`; `already_bought` for them by the same product id on the buyer's live orders for this person; **AC-3:** before taking any check, a `refused` route or a check-only route with no list price returns `unsupported` with no check taken; events with `source` and `entry`
+- Modify: `apps/web/app/_buy/actions.ts` (the target gains `idea` and `saved`; `entry` validated), `apps/web/app/rounds/failed-gift-choices.ts` (`listHref` only when the failed order's idea has `source = 'list'`, so a direct buy's fix page has no "See their list"), `apps/web/modules/concierge/index.ts` (exports), `listBuyRefusalText` (no new words: the refusals are T104's)
+- Test: `modules/concierge/__tests__/direct-buy-db.test.ts` (local-db, Zinc and Stripe faked, added to `LOCAL_DB_TESTS`): a saved Amazon gift with no saved ASIN bought end to end (one order, `list_buy`, no claim, cap ≤ M, its own "ordered" email); an AI idea bought, then the same product as a saved gift refused `already_bought`; `direct_buy_enabled` 0 refusing Buy and Buy now with nothing written; a check-only saved gift refused with no check taken and no Zinc call; a `refused` list route taking no check (AC-3); events ids only. `app/rounds/__tests__/failed-gift-choices.test.ts` (no `listHref` for a direct buy). `app/_buy/__tests__/buy-actions.test.ts` (the new targets; another user's saved gift refused)
+
+- [ ] Step 1: Write the failing tests. Step 2: Run `pnpm test:db` and `pnpm test`; they fail. Step 3: Implement. Step 4: `pnpm test:db`, `pnpm test`, `pnpm lint`, `pnpm typecheck`. Step 5: Commit `feat: buy an AI idea or a saved gift straight (ALL-207)`. Money path: adversarial review, then the owner's merge call.
+
+### Task 7: Buy on AI ideas and saved gifts, and "Ordered" (AC-7, AC-10)
+
+Depends on Tasks 4 and 6.
+
+**Files:**
+- Modify: `app/people/[id]/ideas/page.tsx` and `ideas-screen.tsx` (**Buy** on AI ideas when the buyer is open and `direct_buy_enabled` is 1; an idea whose store and product id is on one of the buyer's live orders for this person reads "Ordered", no Buy), `app/people/[id]/saved-gifts/page.tsx` and `saved-gifts.tsx` (the same for saved gifts with a link: Buy beside the store link, "Ordered" when bought; no link, no Buy), `modules/concierge/purchase/list-buy.ts` (export `directBuyOpen(deps, userId)` and `orderedProducts(deps, userId, personId)` returning `{ retailer, productId }` pairs)
+- Test: component tests for both screens (Buy, none when switched off, "Ordered"), the pages' gating, e2e `direct-buy.spec.ts` with the switch on locally (buy a saved gift; "Ordered"; `@layout`)
+
+- [ ] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test, `test:db`, the e2e. Step 3: Commit `feat: Buy on gift ideas and saved gifts (ALL-207)`. The direct buy's way in: reviewed with Task 6, owner's merge call.
+
+### Task 8: Docs, screens page, evidence (E9)
+
+- [ ] `design/technical-design.md` §6.5 (entry points, the direct buy); `design/operations.md` (`direct_buy_enabled`, the new events, alerts: `list_buy.place_failed` covers both); `design/ui.md` (Buy entry points).
+- [ ] `pnpm gallery`, then republish the screens and emails page.
+- [ ] Screenshots of each new entry point, phone light and dark, on ALL-207 with the test evidence.
+- [ ] Live check on prod for the list entry points (`pnpm live-check`): Buy shows on the round screen, the box and Gift ideas, and opens the Buy page. The direct buy stays off until the owner switches it on after its own live buy.
+
+## Review focus
+
+- The extracted round step changes nothing for list buys (Task 5: `buy_list_gift`'s pgTAP unchanged).
+- A direct buy can't be bought twice: two tabs; a saved gift and an AI idea of the same product (Task 5 pgTAP, Task 6 local-db).
+- No check is taken for a gift we can't buy (Task 6 local-db).
+- A forged target can't buy for another person or another user's saved gift (Task 1 and 6 action tests; Task 5 pgTAP `not_yours`).
+- The round screen's Buy never buys for another occasion without saying so (Task 3 component test).
 
 ## Before coding: consistency check
 
