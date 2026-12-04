@@ -35,7 +35,11 @@ export default function ViewDialog({ gift, sizes = null, ownerName = null, claim
         <p id="view-dialog-desc" className="text-[15px] text-muted-foreground">
           {claimedBy} claimed {gift.name}, so if you buy it too, there’ll be two.
         </p>
-        <Button asChild className="w-full whitespace-normal text-center">
+        {/* Pale red, not the usual teal: going ahead here means a second one. */}
+        <Button
+          asChild
+          className="w-full whitespace-normal bg-destructive/10 text-center text-destructive hover:bg-destructive/15"
+        >
           <a href={gift.productUrl ?? undefined} target="_blank" rel="noopener noreferrer" onClick={onClose}>
             Open on {store} anyway
             <span className="sr-only"> (opens in a new tab)</span>
