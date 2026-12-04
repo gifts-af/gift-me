@@ -9,6 +9,18 @@ import { APP_DOMAIN, APP_NAME, SUPPORT_EMAIL } from "@/lib/brand";
 export const EMAIL_LOGO_URL = `https://${APP_DOMAIN}/email-logo.png`;
 export const EMAIL_LOGO_SIZE = { width: 120, height: 40 };
 
+// Marks where the shared footer starts, so a check can look at an email's own content alone (emailBody).
+const LEGAL_MARK = "<!-- legal -->";
+const LEGAL_MARK_TEXT = "--";
+
+/** An email's html or text without the shared footer that every email ends with. */
+export function emailBody(htmlOrText: string): string {
+  const at = htmlOrText.indexOf(LEGAL_MARK);
+  if (at >= 0) return htmlOrText.slice(0, at);
+  const t = htmlOrText.lastIndexOf(`\n\n${LEGAL_MARK_TEXT}\n`);
+  return t >= 0 ? htmlOrText.slice(0, t) : htmlOrText;
+}
+
 const LEGAL = { terms: `https://${APP_DOMAIN}/terms`, privacy: `https://${APP_DOMAIN}/privacy` };
 
 // The light-theme `--primary` token in app/globals.css (175 77% 26%). Email is
@@ -124,8 +136,9 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
       .join("") +
     (parts.footer ? para(parts.footer, MUTED, 14) : "") +
     // Every email ends the same way: where to get help, and Terms and Privacy.
+    LEGAL_MARK +
     `<p style="margin:24px 0 0;padding-top:12px;border-top:1px solid ${RULE};font-size:13px;line-height:20px;color:${MUTED};text-wrap:pretty">` +
-    `Questions about a gift or a charge? <a href="mailto:${SUPPORT_EMAIL}" style="color:${MUTED}">${SUPPORT_EMAIL}</a><br>` +
+    `Help with a gift or a charge: <a href="mailto:${SUPPORT_EMAIL}" style="color:${MUTED}">${SUPPORT_EMAIL}</a><br>` +
     `<a href="${LEGAL.terms}" style="display:inline-block;color:${MUTED};padding:12px 16px 12px 0">Terms</a>` +
     `<a href="${LEGAL.privacy}" style="display:inline-block;color:${MUTED};padding:12px 0">Privacy</a></p>` +
     `</div></body></html>`;
@@ -146,7 +159,7 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
   if (parts.tip) lines.push(parts.tip);
   for (const l of links) lines.push(`${l.before ? `${l.before} ` : ""}${l.label}: ${l.url}`);
   if (parts.footer) lines.push("", parts.footer);
-  lines.push("", `Questions about a gift or a charge? ${SUPPORT_EMAIL}`, `Terms: ${LEGAL.terms}`, `Privacy: ${LEGAL.privacy}`);
+  lines.push("", LEGAL_MARK_TEXT, `Help with a gift or a charge: ${SUPPORT_EMAIL}`, `Terms: ${LEGAL.terms}`, `Privacy: ${LEGAL.privacy}`);
 
   return { html, text: lines.join("\n") };
 }

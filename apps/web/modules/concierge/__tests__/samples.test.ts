@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleEmails } from "../notify/samples";
+import { emailBody } from "@/lib/email-layout";
 
 describe("sampleEmails", () => {
   const samples = sampleEmails("https://giftsaf.com/a/sample");
@@ -70,7 +71,7 @@ describe("sampleEmails", () => {
     // and a late store cancel or a too-late no-ideas email has nothing left to do in the app.
     const noLinks = ["notes_tip", "notes_not_read", "notes_cant_cancel", "health-weekly-all-clear", "store_cancelled_late", "store_cancelled_late-card", "no_ideas-too_late"];
     for (const { name, email } of samples.filter((s) => !noLinks.includes(s.name))) {
-      const hrefs = [...email.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+      const hrefs = [...emailBody(email.html).matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
       expect(hrefs.length, name).toBeGreaterThan(0);
       expect(new Set(hrefs)).toEqual(new Set(["https://giftsaf.com/a/sample"]));
     }
@@ -78,8 +79,8 @@ describe("sampleEmails", () => {
 
   it("the heads-up sample has 3 Buy this links, and the auto-buy one has none (ALL-29)", () => {
     const get = (n: string) => samples.find((s) => s.name === n)!.email;
-    expect(get("heads_up-reminder").html.match(/Buy this/g)).toHaveLength(3);
-    expect(get("heads_up-over_budget").html.match(/Buy this/g)).toHaveLength(3);
+    expect(emailBody(get("heads_up-reminder").html).match(/Buy this/g)).toHaveLength(3);
+    expect(emailBody(get("heads_up-over_budget").html).match(/Buy this/g)).toHaveLength(3);
     expect(get("heads_up-auto_buy").html).not.toContain("Buy this");
   });
 

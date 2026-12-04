@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildHealthEmail, RUNBOOK_ANCHORS } from "../health/email";
 import { healthReport, type ProblemKind } from "../health/report";
 import { costs, MONDAY, settings, snapshot, TUESDAY, vendors } from "./health-fixtures";
+import { emailBody } from "@/lib/email-layout";
 
 const BASE = "https://example.test/operations.md";
 const build = (snap: ReturnType<typeof snapshot> | null, now = TUESDAY, v = vendors) =>
@@ -54,7 +55,7 @@ describe("buildHealthEmail", () => {
     );
     const kinds = every.problems.map((p) => p.kind);
     const email = buildHealthEmail(every, BASE);
-    const hrefs = [...email.html!.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
+    const hrefs = [...emailBody(email.html!).matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
     expect(hrefs).toEqual(kinds.map((k: ProblemKind) => `${BASE}#${RUNBOOK_ANCHORS[k]}`));
   });
 

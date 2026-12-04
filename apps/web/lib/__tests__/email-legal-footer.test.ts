@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderEmail } from "@/lib/email-layout";
+import { emailBody, renderEmail } from "@/lib/email-layout";
 
 describe("every email's footer", () => {
   const { html, text } = renderEmail({ heading: "Hi", paragraphs: ["Body"] });
@@ -11,6 +11,13 @@ describe("every email's footer", () => {
     expect(text).toContain("support@giftsaf.com");
     expect(text).toContain("Terms: https://giftsaf.com/terms");
     expect(text).toContain("Privacy: https://giftsaf.com/privacy");
+  });
+
+  it("says nothing that reads as asking a question, and emailBody leaves it out", () => {
+    expect(text).not.toMatch(/question/i);
+    expect(emailBody(html)).not.toContain("support@giftsaf.com");
+    expect(emailBody(text)).not.toContain("support@giftsaf.com");
+    expect(emailBody(text).trimEnd()).toBe("Hi\n\nBody");
   });
 
   it("comes last, after an email's own footer", () => {

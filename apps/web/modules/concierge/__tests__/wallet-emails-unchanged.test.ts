@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { sampleEmails } from "../notify/samples";
 
-const WALLET_HASH = "aefe7f2934782a8247b5f14659928a42860c49e2bcd91da0f0a511851c533c37";
+// Changed once on purpose since: every email now ends with the support address and Terms and Privacy links.
+const WALLET_HASH = "9f631b62b19550db954f812356a05451c0b993d5b53eca71c98a01f05a550f13";
 
 describe("wallet emails", () => {
   it("AC-16: a wallet buyer's emails are byte-for-byte what they were before card payments", () => {
