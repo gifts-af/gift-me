@@ -9,23 +9,26 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { buyingWiring, lookupWiring, settingInt } from "@/lib/wiring";
 import {
-  buyFromList,
-  checkListGift,
+  buyGift,
+  checkGift,
   costRecorder,
   listBuyRefusalText,
   saveCardPhone,
   type GiftOutcome,
+  type GiftSource,
   type ListBuyDeps,
   type ListBuyError,
   type ListBuyRefusal,
   type ListBuyView,
 } from "@/modules/concierge";
 
-// Buy and Buy now, for every page that buys a gift from a person's list (T104, T111). Every input
-// is checked here first (E4). The buyer is always the session's user. The page names the gift by
-// a target, a person and a gift on their list; the person must be one of the buyer's own (read
-// here for the name, and again by the concierge's readContext) and the gift shared with them
-// (readContext and buy_list_gift), so a forged target buys nothing. Buy is a tap that runs
+// Buy and Buy now, for every page that buys a gift straight (T104, T111). Every input is checked
+// here first (E4). The buyer is always the session's user. The page names the gift by a target: a
+// person and a gift on their list, an AI idea on their Gift ideas, or a saved gift. The person
+// must be one of the buyer's own (read here for the name, and again by the concierge's
+// readContext); a list gift must be shared with them (readContext and buy_list_gift), and an idea
+// or a saved gift be the buyer's own for that person (readContext and buy_direct_gift), so a
+// forged target buys nothing. Buy is a tap that runs
 // checkGiftAction, never a link a prefetch could load, because it costs a counted price lookup
 // (T80). The words for each refusal come from the concierge (listBuyRefusalText), with the
 // person's name and the occasion picked.
@@ -55,17 +58,31 @@ export type BuyRefused = {
 export type BuyDone = { ok: true; roundId: string; outcome: GiftOutcome; occasion: OccasionKind | null };
 
 const Id = z.uuid();
-// Only a gift on the person's list for now; an AI idea and a saved gift come with the direct buy.
-const Target = z.object({ kind: z.literal("list"), personId: Id, itemId: Id }).strict();
-/** What Buy is for: a gift on a person's list. */
+const Target = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("list"), personId: Id, itemId: Id }).strict(),
+  // The direct buy (behind direct_buy_enabled): an AI idea on Gift ideas, a saved gift.
+  z.object({ kind: z.literal("idea"), personId: Id, ideaId: Id }).strict(),
+  z.object({ kind: z.literal("saved"), personId: Id, savedGiftId: Id }).strict(),
+]);
+/** What Buy is for: a gift on a person's list, an AI idea on their Gift ideas, or a saved gift. */
 export type BuyTarget = z.infer<typeof Target>;
+
+/** The concierge's source for a target. */
+function sourceOf(t: BuyTarget): GiftSource {
+  if (t.kind === "list") return { kind: "list", listItemId: t.itemId };
+  return t.kind === "idea" ? { kind: "idea", ideaId: t.ideaId } : { kind: "saved", savedGiftId: t.savedGiftId };
+}
+/** The ids an event carries for a target (E6): a list gift's as before, otherwise the idea's or saved gift's id. */
+const targetIds = (t: BuyTarget): Record<string, string> => (t.kind === "list" ? { list_item_id: t.itemId } : { source_id: t.kind === "idea" ? t.ideaId : t.savedGiftId });
 // Which page Buy was tapped on, for the events (AC-15).
 const Entry = z.enum(["share", "box", "round", "ideas", "saved"]);
 export type BuyEntry = z.infer<typeof Entry>;
 
 const CheckInput = z.object({ target: Target, occasionId: Id.optional(), entry: Entry });
+// The Buy page sends back the target its figures are for (the list gift, when a direct gift was on
+// their list), flattened: `itemId` is the list gift's, the idea's or the saved gift's id, by kind.
 const BuyInput = z.object({
-  kind: z.literal("list"),
+  kind: z.enum(["list", "idea", "saved"]),
   personId: Id,
   itemId: Id,
   entry: Entry,
@@ -117,18 +134,20 @@ async function deps(userId: string): Promise<ListBuyDeps | ListBuyError> {
 }
 
 async function opened(view: ListBuyView, name: string): Promise<BuyOpened> {
+  const direct = view.gift.source.kind !== "list";
   const blockedText: Record<string, string> = {};
   for (const o of view.occasions) {
-    if (o.blocked) blockedText[o.occasionId] = listBuyRefusalText({ ok: false, error: o.blocked }, { name, occasion: o.kind });
+    if (o.blocked) blockedText[o.occasionId] = listBuyRefusalText({ ok: false, error: o.blocked }, { name, occasion: o.kind, direct });
   }
   return { ok: true, view, personName: name, blockedText, giftMessageMax: await settingInt(createAdminClient(), "zinc_gift_message_max_chars") };
 }
 
-async function words(r: ListBuyRefusal, name: string, occasion: OccasionKind | null): Promise<BuyRefused> {
+/** `direct`: the buy is of an AI idea or a saved gift (a fresh view says what it is now). */
+async function words(r: ListBuyRefusal, name: string, occasion: OccasionKind | null, direct = false): Promise<BuyRefused> {
   return {
     ok: false,
     error: r.error,
-    text: listBuyRefusalText(r, { name, occasion }),
+    text: listBuyRefusalText(r, { name, occasion, direct: r.view ? r.view.gift.source.kind !== "list" : direct }),
     ...(r.roundId ? { roundId: r.roundId } : {}),
     ...(r.noOccasion ? { noOccasion: r.noOccasion } : {}),
     ...(r.view ? { opened: await opened(r.view, name) } : {}),
@@ -142,12 +161,13 @@ const notYours = () => words({ ok: false, error: "not_yours" }, "", null);
 export async function checkGiftAction(target: BuyTarget, occasionId: string | undefined, entry: BuyEntry): Promise<BuyOpened | BuyRefused> {
   const input = CheckInput.safeParse({ target, occasionId, entry });
   if (!input.success) return refused("bad_form");
-  const { personId, itemId } = input.data.target;
+  const t = input.data.target;
+  const personId = t.personId;
   const userId = await sessionUser();
   if (!userId) return refused("session");
   // One event per tap, ids and codes only (AC-15, E6).
-  const ids = { user_id: userId, person_id: personId, list_item_id: itemId, entry: input.data.entry };
-  const tapped = (result: string) => logEvent("buy.check", { ...ids, source: "list", result });
+  const ids = { user_id: userId, person_id: personId, ...targetIds(t), entry: input.data.entry };
+  const tapped = (result: string) => logEvent("buy.check", { ...ids, source: t.kind, result });
   let name: string | null = null;
   try {
     name = await personName(userId, personId);
@@ -158,12 +178,12 @@ export async function checkGiftAction(target: BuyTarget, occasionId: string | un
     const d = await deps(userId);
     if (typeof d === "string") {
       tapped(d);
-      return words({ ok: false, error: d }, name, null);
+      return words({ ok: false, error: d }, name, null, t.kind !== "list");
     }
-    const ask = { userId, personId, listItemId: itemId, ...(input.data.occasionId ? { occasionId: input.data.occasionId } : {}) };
-    const r = await checkListGift(ask, d);
+    const ask = { userId, personId, source: sourceOf(t), ...(input.data.occasionId ? { occasionId: input.data.occasionId } : {}) };
+    const r = await checkGift(ask, d);
     tapped("checkId" in r ? "opened" : r.error);
-    return "checkId" in r ? opened(r, name) : words(r, name, null);
+    return "checkId" in r ? opened(r, name) : words(r, name, null, t.kind !== "list");
   } catch (error) {
     // Nothing is bought by Buy, so a failure is safe to report as "try again".
     logEvent("list_buy.check_failed", { ...ids, ...errorFields(error) });
@@ -191,11 +211,17 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
   const input = BuyInput.safeParse(Object.fromEntries(["kind", "personId", "itemId", "entry", "path", "occasionId", "checkId", "over", "shipTo", "note", "phone"].map((k) => [k, get(k)])));
   if (!input.success) return refused("bad_form");
   const f = input.data;
+  const target: BuyTarget =
+    f.kind === "list"
+      ? { kind: "list", personId: f.personId, itemId: f.itemId }
+      : f.kind === "idea"
+        ? { kind: "idea", personId: f.personId, ideaId: f.itemId }
+        : { kind: "saved", personId: f.personId, savedGiftId: f.itemId };
   const userId = await sessionUser();
   if (!userId) return refused("session");
-  const ids = { user_id: userId, person_id: f.personId, list_item_id: f.itemId, entry: f.entry };
+  const ids = { user_id: userId, person_id: f.personId, ...targetIds(target), entry: f.entry };
   // One event per tap, ids and codes only, never the note (AC-15, E6).
-  const tapped = (result: string, extra: object = {}) => logEvent("buy.buy_now", { ...ids, source: "list", result, ...extra });
+  const tapped = (result: string, extra: object = {}) => logEvent("buy.buy_now", { ...ids, source: target.kind, result, ...extra });
   let found: string | null = null;
   let occasion: OccasionKind | null;
   let d: ListBuyDeps | ListBuyError;
@@ -215,7 +241,7 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
   const name = found;
   if (typeof d === "string") {
     tapped(d);
-    return words({ ok: false, error: d }, name, occasion);
+    return words({ ok: false, error: d }, name, occasion, target.kind !== "list");
   }
   // Saved first, as the round's Buy page saves it: an order needs it, and it stays saved even if
   // this buy is refused.
@@ -234,11 +260,11 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
     }
     // "not_card" (not a card buyer any more) falls through: buyFromList's gate refuses it in its own words.
   }
-  const r = await buyFromList(
+  const r = await buyGift(
     {
       userId,
       personId: f.personId,
-      listItemId: f.itemId,
+      source: sourceOf(target),
       occasionId: f.occasionId,
       checkId: f.checkId,
       // Only the page's own "Buy anyway" sends it (AC-13).
@@ -251,7 +277,7 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
   );
   if (!r.ok) {
     tapped(r.error);
-    return words(r, name, occasion);
+    return words(r, name, occasion, target.kind !== "list");
   }
   tapped(r.outcome.status, { round_id: r.roundId });
   const path = addressReturnPath(f.path);

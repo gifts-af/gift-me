@@ -75,7 +75,8 @@ export async function saveReaction(
   const order = found.data;
   if (!order) return refuse("not_found");
 
-  const fact = reactionFact(rating, { title: order.gift_ideas.title, fromList: order.gift_ideas.source === "list" }, note);
+  // Only an AI idea's title becomes a fact: a list gift's or a direct buy's (maybe typed by the buyer, T111) never goes to the AI.
+  const fact = reactionFact(rating, { title: order.gift_ideas.title, fromList: order.gift_ideas.source !== "generated" }, note);
   // Checked as it would be saved: the title can trip the filter too.
   const kept = fact && !isSensitive(fact.value) ? fact : null;
   const args = {

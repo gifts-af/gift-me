@@ -30,6 +30,7 @@ import { ZincError, type ZincErrorKind, type ZincHttp } from "../zinc/client";
 import {
   listGiftQuote,
   listGiftRoute,
+  productKey,
   productDetails,
   productOffers,
   searchProducts,
@@ -433,9 +434,10 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
           : q.deliveryKnown
             ? q.offer
             : { ...q.offer, handlingDaysMax: 0, deliveryDaysMin: planned, deliveryDaysMax: planned };
-      // A product given or rejected as an AI idea isn't offered from the list either (the brainstorm's ideas are Amazon's).
+      // A product given or rejected isn't offered from the list either, Walmart's included (excluded is keyed by productKey).
       const amazonId = route.kind === "offers" && route.retailer === "amazon" ? route.productId : null;
-      const v = judgeCandidate({ productId: amazonId ?? g.itemId, offer }, amazonId ? ctx : noExclusions, s.schedule);
+      const key = route.kind === "offers" ? productKey(route.retailer, route.productId) : null;
+      const v = judgeCandidate({ productId: key ?? g.itemId, offer }, key ? ctx : noExclusions, s.schedule);
       if (!v.keep) {
         note(v.reason);
         return null;

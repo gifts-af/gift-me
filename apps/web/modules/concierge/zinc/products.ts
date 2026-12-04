@@ -230,6 +230,21 @@ export type ListGiftRoute =
  * returns 400 for now, even in test mode (https://www.zinc.com/docs/v2/api-reference/products/get-product.md).
  * When Zinc opens it, add a details route (id: the SKU, `skuId` or the number before ".p").
  */
+/**
+ * One name per store, however it was saved: Zinc's ("walmart"), the link's host ("walmart.com",
+ * "www.walmart.com") or the display name ("Amazon"). A product saved without a store is Amazon's,
+ * as excluded_offers reads it.
+ */
+export function storeKey(store: string | null): string {
+  return (store ?? "amazon").trim().toLowerCase().replace(/^www\./, "").replace(/\.com$/, "");
+}
+
+/** A product's key for "already given or rejected": an ASIN as it is, another store's id under its store. */
+export function productKey(store: string | null, productId: string): string {
+  const key = storeKey(store);
+  return key === "amazon" ? productId : `${key}:${productId.toLowerCase()}`;
+}
+
 export function listGiftRoute(url: string, asin: string | null): ListGiftRoute {
   let u: URL;
   try {

@@ -1000,7 +1000,7 @@ describe("RoundScreen: Buy on the list gifts under From their list (ALL-207)", (
     giftMessageMax: 200,
     view: {
       checkId: "check-1",
-      gift: { listItemId: "li1", title: "Pottery class", store: "Etsy", imageUrl: null, productUrl: "https://www.etsy.com/listing/1", priced: "live", arriveBy: "2026-12-12" },
+      gift: { source: { kind: "list", listItemId: "li1" }, title: "Pottery class", store: "Etsy", imageUrl: null, productUrl: "https://www.etsy.com/listing/1", priced: "live", arriveBy: "2026-12-12" },
       quote: { priceCents: 8000, shippingCents: 0, taxCents: 600, goodsCents: 8600, feeCents: 300, totalCents: 8900 },
       fee: FEE,
       neverMoreThanCents: 9500,

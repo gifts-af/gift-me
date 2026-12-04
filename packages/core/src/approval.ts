@@ -9,7 +9,8 @@ export type RejectionCode = "has_it" | "not_style" | "too_pricey" | "too_generic
 /** Mirrors the profile_facts check (value is at most 500 characters). */
 export const FACT_VALUE_MAX = 500;
 
-type IdeaRef = { title: string; source: "generated" | "list" };
+// Only an AI idea's title becomes a fact; a list gift's or a direct buy's (T111) never does.
+type IdeaRef = { title: string; source: "generated" | "list" | "direct" };
 export type RejectionFact = { category: "owns" | "avoid"; value: string };
 
 // Same as profile_facts.value_key: lower(regexp_replace(btrim(value), '\s+', ' ', 'g')).

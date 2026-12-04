@@ -301,6 +301,22 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     expect(got?.avoidTitles).toEqual(["Old kettle"]);
   });
 
+  it("excluded covers another store's products too, keyed by store (walmart and walmart.com alike)", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    await pg.query(
+      `insert into concierge.gift_ideas (user_id, person_id, title, retailer, retailer_product_id, price_cents, est_total_cents, rank, status)
+       values ($1, $2, 'Old kettle', 'Amazon', 'B0REJ', 1000, 1000, 1, 'rejected'),
+              ($1, $2, 'Blue mug', 'walmart.com', '123', 1000, 1000, 2, 'rejected'),
+              ($1, $2, 'Red mug', 'walmart', '456', 1000, 1000, 3, 'rejected')`,
+      [buyer.id, person],
+    );
+    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null });
+    expect([...(got?.excluded ?? [])].sort()).toEqual(["B0REJ", "walmart:123", "walmart:456"]);
+    // Titles go to the AI only for Amazon's own ideas.
+    expect(got?.avoidTitles).toEqual(["Old kettle"]);
+  });
+
   it("avoidTitles are this person's own, including old round ideas without a person", async () => {
     const buyer = await newUser("Jim");
     const dad = await newPerson(buyer.id, "Dad");

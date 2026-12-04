@@ -76,6 +76,14 @@ describe("listBuyRefusalText", () => {
     expect(listBuyRefusalText({ ok: false, error: "no_occasion", noOccasion: "too_late" }, who)).toBe("This can't arrive in time for any of Jennifer's occasions.");
   });
 
+  it("a direct buy (an AI idea or a saved gift) never talks about a list", () => {
+    const direct = { ...who, direct: true };
+    expect(listBuyRefusalText({ ok: false, error: "off" }, direct)).toBe("Buying here is switched off right now.");
+    expect(listBuyRefusalText({ ok: false, error: "not_allowed" }, direct)).toBe("Buying here isn't open to your account.");
+    expect(listBuyRefusalText({ ok: false, error: "no_occasion", noOccasion: "none" }, direct)).toBe("Jennifer has no occasions yet. Add one to buy this.");
+    expect(listBuyRefusalText({ ok: false, error: "changed" }, direct)).toBe("This gift changed. Here's the new one.");
+  });
+
   it("names a holiday with its capitals", () => {
     expect(listBuyRefusalText({ ok: false, error: "needs_you" }, { name: "Jennifer", occasion: "christmas" })).toBe("Jennifer's other Christmas gift needs you first.");
   });

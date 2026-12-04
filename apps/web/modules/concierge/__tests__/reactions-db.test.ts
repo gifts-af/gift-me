@@ -186,6 +186,12 @@ describe.skipIf(!stack)("reactions (real local database)", () => {
       }
     });
 
+    it("a gift bought straight (a direct idea, maybe a title the buyer typed) makes no fact either (T111)", async () => {
+      const r = await fresh({ gifts: [{ title: "Katie's skillet", source: "direct" }] });
+      expect(await save(r.orderIds[0], "loved", "great")).toMatchObject({ ok: true });
+      expect(await facts(r.personId)).toEqual([]);
+    });
+
     it("a sensitive title saves the answer without a fact", async () => {
       const r = await fresh({ gifts: [{ title: "Church architecture book" }] });
       expect(await save(r.orderIds[0], "loved")).toMatchObject({ ok: true });

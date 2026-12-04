@@ -222,14 +222,14 @@ type Route = Extract<ListGiftRoute, { kind: "offers" | "details" }>;
 
 /**
  * Where an idea's price is looked up today, or why it can't be (so nothing is called or
- * charged). An AI idea stores Zinc's own retailer name. A list gift stores the store's display
- * name, so it's routed by its link, as the idea run priced it, and refused when the link names
- * another product than the one priced.
+ * charged). An AI idea stores Zinc's own retailer name. A list gift, and a gift bought straight
+ * (a `direct` idea, T111), store the store's display name, so they're routed by their link, as
+ * they were priced, and refused when the link names another product than the one priced.
  */
 function routeOf(idea: IdeaRow): Route | "no_live_price" | "link_mismatch" | "other_marketplace" {
   const { retailer, retailer_product_id: productId, product_url: url } = idea;
   if (!productId) return "no_live_price";
-  if (idea.source !== "list") {
+  if (idea.source === "generated") {
     return retailer === "amazon" || retailer === "walmart" ? { kind: "offers", retailer, productId } : "no_live_price";
   }
   if (!url) return "no_live_price";
