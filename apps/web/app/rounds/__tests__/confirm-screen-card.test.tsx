@@ -45,12 +45,17 @@ function idea(o: Partial<RoundPageIdea> = {}): RoundPageIdea {
   };
 }
 
-function setup(card: Partial<ConfirmCard> = {}, result: BuyResult = { ok: true, status: "ordered", reason: null }, start: StartCardResult = { ok: true, url: "https://checkout.stripe.test/c/cs_1" }, neverMoreThanCents = 2797) {
+function setup(
+  card: Partial<ConfirmCard> = {},
+  result: BuyResult = { ok: true, status: "ordered", reason: null },
+  start: StartCardResult = { ok: true, url: "https://checkout.stripe.test/c/cs_1" },
+  neverMoreThanCents = 2797,
+  o: Partial<ConfirmScreenProps> = {},
+) {
   const buyAction = vi.fn(async (...a: [string, FormData]): Promise<BuyResult> => (void a, result));
   const startCard = vi.fn(async (): Promise<StartCardResult> => start);
   const props: ConfirmScreenProps = {
     roundId: "r1",
-    personId: "p1",
     personName: "Jimmy",
     ideas: [idea()],
     blocked: null,
@@ -62,9 +67,10 @@ function setup(card: Partial<ConfirmCard> = {}, result: BuyResult = { ok: true, 
     balanceCents: null,
     recipient: { kind: "own", city: "Austin", state: "TX" },
     buyerAddress: null,
-    returnPath: "/rounds/r1/buy?ideas=i1",
+    buyerAddressUnread: false,
     buyAction,
     card: { on: true, hasCard: true, needsPhone: false, fee: FEE, capGoodsCents: 2485, cardReturn: null, goodsFor: { i1: 2259 }, startCard, ...card },
+    ...o,
   };
   render(<ConfirmScreen {...props} />);
   return { buyAction, startCard };
@@ -184,6 +190,25 @@ describe("ConfirmScreen for a card buyer", () => {
     expect(screen.getByRole("list", { name: "What it costs" })).toHaveTextContent("we'll never charge more than $28.50.");
     await userEvent.click(screen.getByRole("button", { name: "Buy now · $25.64" }));
     expect(buyAction.mock.calls[1][1].get("shownMaxCents")).toBe("2850");
+  });
+
+  it("with no address the Ships to row reads Add Sam's address, and nothing is sent (AC-6)", () => {
+    const { buyAction } = setup({}, undefined, undefined, undefined, { personName: "Sam", recipient: { kind: "none" } });
+    expect(screen.getByRole("button", { name: /Ships to.*Add Sam's address/ })).toBeInTheDocument();
+    expect(buyAction).not.toHaveBeenCalled();
+  });
+
+  it("tapping Buy now with no address opens Where should it go? on Sam's address with its form, calls no action and keeps the gift note (AC-6b)", async () => {
+    const { buyAction } = setup({}, undefined, undefined, undefined, { personName: "Sam", recipient: { kind: "none" } });
+    await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: /Gift note/ }), "Happy birthday, Sam!");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $25.64" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+    expect(within(dialog).getByRole("radio", { name: "Sam's address" })).toBeChecked();
+    expect(within(dialog).getByLabelText("Street address")).toBeInTheDocument();
+    expect(buyAction).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("textbox", { name: /Gift note/ })).toHaveValue("Happy birthday, Sam!");
   });
 
   it("AC-4 (2a, 2b): the (i) breakdown lists each part, launch pricing and what the cap allows", async () => {

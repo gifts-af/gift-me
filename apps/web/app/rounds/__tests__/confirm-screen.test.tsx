@@ -38,7 +38,6 @@ function setup(o: Partial<ConfirmScreenProps> = {}, result: BuyResult = { ok: tr
   const buyAction = vi.fn(async (...a: [string, FormData]): Promise<BuyResult> => (void a, result));
   const props: ConfirmScreenProps = {
     roundId: "r1",
-    personId: "p1",
     personName: "Mom",
     ideas: [idea({ title: "LEGO Botanical Orchid" })],
     blocked: null,
@@ -50,12 +49,29 @@ function setup(o: Partial<ConfirmScreenProps> = {}, result: BuyResult = { ok: tr
     balanceCents: 12040,
     recipient: { kind: "shared", city: "Portland", state: "OR" },
     buyerAddress: { city: "Columbus", state: "OH" },
-    returnPath: "/rounds/r1/buy?ideas=i1",
+    buyerAddressUnread: false,
     buyAction,
     ...o,
   };
   render(<ConfirmScreen {...props} />);
   return { buyAction };
+}
+
+async function typeNote(text: string) {
+  await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
+  await userEvent.type(screen.getByRole("textbox", { name: /Gift note/ }), text);
+}
+
+type Typed = { first: string; last: string; line1: string; city: string; state: string; zip: string };
+async function fillAddress(dialog: HTMLElement, a: Typed) {
+  const w = within(dialog);
+  await userEvent.type(w.getByLabelText("First name"), a.first);
+  await userEvent.type(w.getByLabelText("Last name"), a.last);
+  await userEvent.type(w.getByLabelText("Street address"), a.line1);
+  await userEvent.type(w.getByLabelText("City"), a.city);
+  await userEvent.selectOptions(w.getByLabelText("State"), a.state);
+  await userEvent.type(w.getByLabelText("ZIP code"), a.zip);
+  await userEvent.click(w.getByRole("button", { name: "Ship here" }));
 }
 
 describe("ConfirmScreen", () => {
@@ -156,11 +172,100 @@ describe("ConfirmScreen", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Your gift for Mom" })).toBeInTheDocument();
   });
 
-  it("no address links to the person's address form and back here", async () => {
-    setup({ recipient: { kind: "none" } }, { ok: false, error: "no_address" });
+  it("a no_address refusal reopens the dialog on the address form and keeps the note", async () => {
+    const { buyAction } = setup({ personName: "Sam", recipient: { kind: "own", city: "Austin", state: "TX" } }, { ok: false, error: "no_address" });
+    await typeNote("For the new kitchen");
     await userEvent.click(screen.getByRole("button", { name: "Buy now · about $54.20" }));
-    const link = await screen.findByRole("link", { name: "Add Mom's address" });
-    expect(link).toHaveAttribute("href", `/people/p1/address?open=1&next=${encodeURIComponent("/rounds/r1/buy?ideas=i1")}`);
+    const dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+    expect(within(dialog).getByRole("radio", { name: "Sam's address" })).toBeChecked();
+    expect(within(dialog).getByLabelText("Street address")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Add .* address/ })).toBeNull();
+    expect(buyAction).toHaveBeenCalledTimes(1);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("alert")).toHaveTextContent("We need an address");
+    expect(screen.getByRole("textbox", { name: /Gift note/ })).toHaveValue("For the new kitchen");
+  });
+
+  it("with no address the Ships to row reads Add Sam's address, and nothing is sent (AC-6)", () => {
+    const { buyAction } = setup({ personName: "Sam", recipient: { kind: "none" } });
+    expect(screen.getByRole("button", { name: /Ships to.*Add Sam's address/ })).toBeInTheDocument();
+    expect(buyAction).not.toHaveBeenCalled();
+  });
+
+  it("tapping Buy now with no address opens Where should it go? on Sam's address with its form, calls no action and keeps the gift note (AC-6b)", async () => {
+    const { buyAction } = setup({ personName: "Sam", recipient: { kind: "none" } });
+    await typeNote("Happy birthday, Sam!");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $54.20" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+    expect(within(dialog).getByRole("radio", { name: "Sam's address" })).toBeChecked();
+    expect(within(dialog).getByLabelText("Street address")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("Sam doesn't have an address yet. Add it once and we'll remember it.");
+    expect(dialog).toHaveTextContent("We'll save this as Sam's address when you buy");
+    expect(buyAction).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("textbox", { name: /Gift note/ })).toHaveValue("Happy birthday, Sam!");
+  });
+
+  it("tapping the Add row opens the same dialog on Sam's address with its form (AC-6b)", async () => {
+    const { buyAction } = setup({ personName: "Sam", recipient: { kind: "none" } });
+    await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+    expect(within(dialog).getByRole("radio", { name: "Sam's address" })).toBeChecked();
+    expect(within(dialog).getByLabelText("Street address")).toBeInTheDocument();
+    expect(buyAction).not.toHaveBeenCalled();
+  });
+
+  it("Ship here with Sam's address typed fills the row, and Buy now sends it as Sam's (AC-6c)", async () => {
+    const { buyAction } = setup({ personName: "Sam", recipient: { kind: "none" } });
+    await typeNote("Happy birthday, Sam!");
+    await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+    await fillAddress(await screen.findByRole("dialog"), { first: "Sam", last: "Rivera", line1: "1204 Elm St", city: "Austin", state: "TX", zip: "78704" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: /Ships to/ })).toHaveTextContent("Sam · Austin, TX");
+    expect(screen.getByRole("textbox", { name: /Gift note/ })).toHaveValue("Happy birthday, Sam!");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $54.20" }));
+    const form = buyAction.mock.calls[0][1];
+    expect(form.get("shipTo")).toBe("recipient");
+    expect(form.get("line1")).toBe("1204 Elm St");
+    expect(form.get("city")).toBe("Austin");
+    expect(form.get("state")).toBe("TX");
+    expect(form.get("saveToPerson")).toBeNull();
+    expect(form.get("note")).toBe("Happy birthday, Sam!");
+  });
+
+  it("My address with one saved is used as today; with none, the same form shows and Buy now sends it as mine (AC-6d)", async () => {
+    const { buyAction } = setup({ personName: "Sam", recipient: { kind: "none" }, buyerAddress: null });
+    await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "My address" }));
+    expect(dialog).toHaveTextContent("You don't have an address saved yet. Add it once and we'll remember it.");
+    expect(dialog).toHaveTextContent("We'll save this as your address in Settings when you buy");
+    expect(within(dialog).queryByRole("link")).toBeNull();
+    await fillAddress(dialog, { first: "Alex", last: "Morgan", line1: "88 Pine Ave", city: "Denver", state: "CO", zip: "80203" });
+    expect(screen.getByRole("button", { name: /Ships to/ })).toHaveTextContent("You · Denver, CO");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $54.20" }));
+    const form = buyAction.mock.calls[0][1];
+    expect(form.get("shipTo")).toBe("buyer");
+    expect(form.get("line1")).toBe("88 Pine Ave");
+    expect(form.get("city")).toBe("Denver");
+  });
+
+  it("when Settings couldn't be read, My address's form makes no promise to save", async () => {
+    setup({ personName: "Sam", recipient: { kind: "none" }, buyerAddress: null, buyerAddressUnread: true });
+    await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "My address" }));
+    expect(within(dialog).getByLabelText("Street address")).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("We'll save this as your address in Settings when you buy");
+    expect(dialog).not.toHaveTextContent("You don't have an address saved yet");
+  });
+
+  it("Another address starts unticked for a person with no address (AC-6e)", async () => {
+    setup({ personName: "Sam", recipient: { kind: "none" } });
+    await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Another address" }));
+    expect(within(dialog).getByRole("checkbox", { name: "Save as Sam's address" })).not.toBeChecked();
   });
 
   it("ships to me when chosen", async () => {

@@ -30,13 +30,21 @@ export async function loadRound(id: string): Promise<Loaded> {
 /**
  * The "Where it goes" choices: the person's address (a list owner's shared one shows only city
  * and state, decision 38; one saved here counts only when it's complete) and the buyer's own.
+ * `buyerAddressUnread` says Settings couldn't be read, which must never look like having none.
  */
-export async function shipToChoices(personId: string, userId: string): Promise<{ recipient: RecipientAddress; buyerAddress: Place | null }> {
+export async function shipToChoices(
+  personId: string,
+  userId: string,
+): Promise<{ recipient: RecipientAddress; buyerAddress: Place | null; buyerAddressUnread: boolean }> {
   const supabase = await createClient();
   const [person, mine] = await Promise.all([getPerson(personId, await todayForRequest()), getMyAddress(supabase, userId)]);
   const a = person?.address;
   let recipient: RecipientAddress = { kind: "none" };
   if (a?.kind === "shared") recipient = { kind: "shared", city: a.city, state: a.state };
   else if (a?.kind === "own" && Object.keys(a.problems).length === 0) recipient = { kind: "own", city: a.address.city ?? "", state: a.address.state ?? "" };
-  return { recipient, buyerAddress: mine.kind === "saved" ? { city: mine.address.city, state: mine.address.state } : null };
+  return {
+    recipient,
+    buyerAddress: mine.kind === "saved" ? { city: mine.address.city, state: mine.address.state } : null,
+    buyerAddressUnread: mine.kind === "unavailable",
+  };
 }
