@@ -7,7 +7,7 @@ const section = (name: string) => screen.getByRole("heading", { level: 2, name }
 describe("the privacy page", () => {
   it("says when it last changed", () => {
     render(<PrivacyPage />);
-    expect(screen.getByText("Last updated 27 November 2026")).toBeInTheDocument();
+    expect(screen.getByText("Last updated 4 December 2026")).toBeInTheDocument();
   });
 
   it("covers Google sign-in and contacts, with Google's Limited Use statement", () => {
@@ -48,6 +48,11 @@ describe("the privacy page", () => {
     const asking = section("Asking us to erase data");
     expect(within(asking).getByRole("link", { name: "Feedback" })).toHaveAttribute("href", "/feedback");
     expect(asking).toHaveTextContent(/can't erase/);
+    expect(asking).toHaveTextContent("To delete your account, email support@giftsaf.com.");
+    expect(within(asking).getByRole("link", { name: "support@giftsaf.com" })).toHaveAttribute(
+      "href",
+      "mailto:support@giftsaf.com",
+    );
   });
 
   it("promises the three kinds of erasing, and says what stays (AC-22)", () => {
