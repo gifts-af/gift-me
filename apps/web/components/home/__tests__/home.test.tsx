@@ -106,8 +106,9 @@ describe("home page", () => {
     expect(screens().nextElementSibling).toBe(pricing.parentElement!.parentElement);
     expect(container).not.toHaveTextContent("Your wish list, one text away.");
     expect(document.getElementById("concierge")).toBeNull();
-    // The tour lives in How it works only.
-    expect(screen.getAllByRole("link", { name: "Take the tour" })).toHaveLength(1);
+    // How it works went too (owner, 2026-12-04): the hero and screens cover it.
+    expect(document.getElementById("how-it-works")).toBeNull();
+    expect(container).not.toHaveTextContent("How it works");
   });
 
   it("with the concierge closed, the buttons read Start a list free and the pricing stays (AC-13)", async () => {
@@ -127,12 +128,11 @@ describe("home page", () => {
     expect(footer.getByRole("link", { name: "Help" })).toHaveAttribute("href", "mailto:support@giftsaf.com");
   });
 
-  it("the bar has Sign in and How it works, and nothing says invite only (AC-1, AC-2)", async () => {
+  it("the bar has Sign in, and nothing says invite only (AC-1, AC-2)", async () => {
     const { container } = await show();
     expect(link("Sign in")).toHaveAttribute("href", "/auth/login");
     expect(container).not.toHaveTextContent(/alpha/i);
     expect(container).not.toHaveTextContent(/invite/i);
-    expect(link("How it works")).toHaveAttribute("href", "#how-it-works");
   });
 
   it("is honest about what works today", async () => {
@@ -156,26 +156,6 @@ describe("home page", () => {
     await show();
     expect(feeExampleNow).toHaveBeenCalledWith(1064);
     expect(screens()).toHaveTextContent("It was $2.69 then; today it's $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.");
-  });
-
-  it("How it works leads to the concierge tour (ALL-209)", async () => {
-    await show();
-    const how = document.getElementById("how-it-works")!;
-    expect(within(how).getByRole("link", { name: "Take the tour" })).toHaveAttribute("href", "/tour");
-  });
-
-  it("shows how it'll work: the concierge loop, in four steps (ALL-56)", async () => {
-    await show();
-    const how = document.getElementById("how-it-works")!;
-    const steps = within(how).getAllByRole("listitem");
-    expect(steps.map((s) => s.querySelector("span > span")?.textContent)).toEqual([
-      "Tell us who you buy for",
-      "It learns them",
-      "It tells you when",
-      "You tap yes",
-    ]);
-    expect(within(how).getByText("It's ordered and delivered.")).toBeInTheDocument();
-    expect(screen.getByText("Nothing is ever bought without your OK.")).toBeInTheDocument();
   });
 
   it("asks for feedback and credits the builders", async () => {
