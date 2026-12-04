@@ -1,6 +1,6 @@
 import { extractAsin, isAmazonHost, storeName } from "@gifts-af/core/store-page/link";
 import type { DbDeps } from "../zinc/types";
-import { listGiftRoute } from "../zinc/products";
+import { listGiftRoute, storeKey } from "../zinc/products";
 import { isGiven } from "./list-buy";
 import { concierge, fail } from "./store";
 
@@ -25,9 +25,9 @@ function keyOf(g: GiftOnPage): { stores: Set<string>; productId: string } | null
     }
   }
   const route = listGiftRoute(g.url, asin);
-  // Round ideas save Zinc's name ("amazon"), list and direct buys the display name ("Amazon").
+  // Round ideas save Zinc's name ("amazon"), list and direct buys the display name ("Amazon"), some the host: one key each (storeKey).
   if (route.kind === "offers" || route.kind === "details") {
-    return { stores: new Set([store, route.retailer].filter((s): s is string => s !== null).map((s) => s.toLowerCase())), productId: route.productId.toLowerCase() };
+    return { stores: new Set([store, route.retailer].filter((s): s is string => s !== null).map(storeKey)), productId: route.productId.toLowerCase() };
   }
   return null;
 }
@@ -50,8 +50,7 @@ export async function giftsOnOrder(deps: DbDeps, userId: string, personId: strin
     .not("gift_ideas.retailer_product_id", "is", null);
   if (error) fail("Loading the person's orders failed", error);
   const live = (data ?? []).filter(onItsWay).map((o) => ({
-    // An idea saved without a store is Amazon's, as excluded_offers reads it.
-    store: (o.gift_ideas.retailer ?? "amazon").toLowerCase(),
+    store: storeKey(o.gift_ideas.retailer),
     productId: (o.gift_ideas.retailer_product_id as string).toLowerCase(),
   }));
   return keyed.filter((g) => live.some((o) => o.productId === g.productId && g.stores.has(o.store))).map((g) => g.id);

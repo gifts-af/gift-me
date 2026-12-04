@@ -118,4 +118,11 @@ describe.skipIf(!stack)("giftsOnOrder (real local database)", () => {
     expect(await giftsOnOrder(deps(), buyer, katie, gifts)).toEqual(["w"]);
     expect(await giftsOnOrder(deps(), buyer, katie, [])).toEqual([]);
   });
+
+  it("a store saved as its host (walmart.com) is the same store, as storeKey reads it", async () => {
+    const buyer = await newUser();
+    const katie = await newPerson(buyer);
+    await order(buyer, katie, { retailer: "www.walmart.com", productId: "654321" });
+    expect(await giftsOnOrder(deps(), buyer, katie, [{ id: "w", url: "https://www.walmart.com/ip/Thing/654321", productId: null }])).toEqual(["w"]);
+  });
 });
