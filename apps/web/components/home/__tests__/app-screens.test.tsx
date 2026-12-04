@@ -46,7 +46,7 @@ describe("the real app screens", () => {
   });
 
   it("the cost screen's caption gives today's fee split, from the settings (ALL-209)", () => {
-    render(<AppScreens fee={{ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68 }} />);
+    render(<AppScreens fee={{ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68, thenCents: 269 }} />);
     const costs = screen.getAllByRole("figure")[4];
     expect(costs).toHaveTextContent(
       "It was $2.69 then; today it's $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.",
@@ -68,6 +68,9 @@ describe("the real app screens", () => {
   it("every screen has its light and dark picture, and matches the capture list", () => {
     const shots = JSON.parse(readFileSync(path.join(process.cwd(), "scripts/home-shots.json"), "utf8")) as { screens: { file: string }[] };
     expect(shots.screens.map((s) => s.file)).toEqual(SCREENS.map((s) => s.file));
+    // The cost screen carries its payment's goods and fee, for the caption.
+    const cost = shots.screens.find((s) => s.file === "s5-costs") as { goodsCents?: unknown; feeCents?: unknown };
+    expect(Number.isInteger(cost.goodsCents) && Number.isInteger(cost.feeCents)).toBe(true);
     for (const s of SCREENS) {
       for (const t of ["light", "dark"]) expect(existsSync(path.join(process.cwd(), `public/home/screens/${s.file}-${t}.webp`))).toBe(true);
     }

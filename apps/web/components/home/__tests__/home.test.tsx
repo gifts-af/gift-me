@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const conciergeOpenNow = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/concierge-open", () => ({ conciergeOpenNow }));
 const feeExampleNow = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/fee-example", () => ({ COST_SCREEN_GOODS_CENTS: 1064, feeExampleNow }));
+vi.mock("@/lib/fee-example", () => ({ COST_SCREEN: { goodsCents: 1064, feeCents: 269 }, feeExampleNow }));
 
 import WelcomePage, { metadata } from "@/app/welcome/page";
 import { APP_NAME } from "@/lib/brand";

@@ -13,7 +13,7 @@ import { Reviews } from "@/components/home/reviews";
 import { Steps } from "@/components/home/steps";
 import { APP_NAME } from "@/lib/brand";
 import { conciergeOpenNow } from "@/lib/concierge-open";
-import { COST_SCREEN_GOODS_CENTS, feeExampleNow } from "@/lib/fee-example";
+import { COST_SCREEN, feeExampleNow } from "@/lib/fee-example";
 
 // The public home page (ALL-46). Signed-out visitors to "/" see it (proxy.ts
 // rewrites there); signed-in users keep their app home. Light and dark follow
@@ -26,13 +26,13 @@ export const metadata: Metadata = {
 };
 
 export default async function WelcomePage() {
-  const [open, fee] = await Promise.all([conciergeOpenNow(), feeExampleNow(COST_SCREEN_GOODS_CENTS)]);
+  const [open, fee] = await Promise.all([conciergeOpenNow(), feeExampleNow(COST_SCREEN.goodsCents)]);
   return (
     <div className="min-h-svh bg-background text-foreground">
       <HomeTopBar howItWorks />
       <main>
         <Hook open={open} />
-        <AppScreens fee={fee} promises={<Promises />} />
+        <AppScreens fee={fee && { ...fee, thenCents: COST_SCREEN.feeCents }} promises={<Promises />} />
         <ListHook />
         <Concierge />
         <section className="border-t">

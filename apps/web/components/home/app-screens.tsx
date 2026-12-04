@@ -30,12 +30,11 @@ const HEIGHT = 1688;
 
 const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
 
-// The fee the cost screen's payment shows; its caption names it next to today's, so the two never look like a mismatch (owner).
-const PICTURED_FEE_CENTS = 269;
-
-// Today's fee on the cost screen's own gift, worked out from the settings (lib/fee-example.ts).
-function feeLine(f: FeeExample): string {
-  return `It was ${dollars(PICTURED_FEE_CENTS)} then; today it's ${dollars(f.totalCents)}: ${dollars(f.orderingCents)} ordering, ${dollars(f.aiCents)} AI suggestions, ${dollars(f.hostingCents)} hosting, ${dollars(f.cardCents)} card fee.`;
+// The fee the pictured payment shows (`thenCents`) next to today's on the same gift, worked out
+// from the settings (lib/fee-example.ts), so the two never look like a mismatch (owner).
+type CostCaption = FeeExample & { thenCents: number };
+function feeLine(f: CostCaption): string {
+  return `It was ${dollars(f.thenCents)} then; today it's ${dollars(f.totalCents)}: ${dollars(f.orderingCents)} ordering, ${dollars(f.aiCents)} AI suggestions, ${dollars(f.hostingCents)} hosting, ${dollars(f.cardCents)} card fee.`;
 }
 
 function Screen({ s, extra }: { s: (typeof SCREENS)[number]; extra?: string }) {
@@ -48,6 +47,8 @@ function Screen({ s, extra }: { s: (typeof SCREENS)[number]; extra?: string }) {
       width={WIDTH}
       height={HEIGHT}
       loading="lazy"
+      // Already sized WebP; skipping the image optimizer saves its quota and work.
+      unoptimized
       sizes="(min-width: 768px) 290px, 78vw"
       className={`h-full w-full object-cover object-top ${className}`}
       onError={() => setMissing(true)}
@@ -107,7 +108,7 @@ function DemoVideo() {
 
 // `promises` sit beside the video, so it never stands alone on one side (owner, layout 2).
 // `fee` is today's fee on the cost screen's gift; null leaves that line out.
-export function AppScreens({ fee = null, promises }: { fee?: FeeExample | null; promises?: ReactNode }) {
+export function AppScreens({ fee = null, promises }: { fee?: CostCaption | null; promises?: ReactNode }) {
   return (
     <section aria-labelledby="app-screens-heading" className="border-y">
       <div className="mx-auto w-full max-w-5xl px-4 py-10 md:px-8 md:py-14">

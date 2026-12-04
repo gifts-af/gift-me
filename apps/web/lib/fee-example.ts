@@ -4,11 +4,13 @@ import { cacheLife } from "next/cache";
 import { feeParts, type Database } from "@gifts-af/core";
 import { errorFields, logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
+import shots from "@/scripts/home-shots.json";
 
-// The home page's cost screen (s5 in scripts/home-shots.json) is a real payment: $9.99, no
-// shipping, $0.65 tax. Its caption gives today's fee on those goods, so the figures follow the
-// settings instead of the day the picture was taken.
-export const COST_SCREEN_GOODS_CENTS = 1064;
+// The home page's cost screen (s5) is a real payment. Its goods (price, shipping and tax) and the
+// fee it shows are written next to the picture in home-shots.json, so a recapture updates them
+// together. The caption gives today's fee on those goods, so the figures follow the settings.
+const costShot = shots.screens.find((s) => s.file === "s5-costs") as { goodsCents: number; feeCents: number };
+export const COST_SCREEN = { goodsCents: costShot.goodsCents, feeCents: costShot.feeCents };
 
 export type FeeExample = { totalCents: number; orderingCents: number; aiCents: number; hostingCents: number; cardCents: number };
 
