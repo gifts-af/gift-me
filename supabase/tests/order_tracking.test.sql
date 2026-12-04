@@ -2,7 +2,7 @@
 -- round, the news candidates and the tracking-number prune (ALL-33).
 begin;
 \ir _helpers.psql
-select plan(40);
+select plan(41);
 
 select tests.create_user('tracking@example.com') as u \gset
 select tests.create_user('tracking-other@example.com') as u2 \gset
@@ -193,10 +193,21 @@ select ok(:'sc10' = 'ordered' and :'sc10a'::boolean
 
 select tests.ot_round(:'u', :'p', :'o', 2040, 20, array['placing']) as r11 \gset
 select tests.ot_order(:'r11', 1) as o11 \gset
-select * from concierge.store_cancel_order(:'u', :'o11', current_date, null);
-select ok((select status = 'failed' and failure_type = 'store_cancelled' and placed_at is not null
+select round_status as sc11, applied as sc11a, was_placed as sc11p
+  from concierge.store_cancel_order(:'u', :'o11', current_date, 4500) \gset
+select ok(:'sc11' = 'needs_attention' and :'sc11a'::boolean and not :'sc11p'::boolean
+      and (select status = 'failed' and failure_type = 'failed' and failure_code = 'zinc_cancelled'
+                  and placed_at is null and refund_cents is null and not resolved
              from concierge.orders where id = :'o11'),
-  'store_cancel_order on placing settles placed first');
+  'store_cancel_order on placing is a plain failure: never placed, no refund');
+
+select tests.ot_round(:'u', :'p', :'o', 2060, 20, array['unconfirmed']) as r60 \gset
+select round_status as sc60, was_placed as sc60p
+  from concierge.store_cancel_order(:'u', tests.ot_order(:'r60', 1), current_date, 4500) \gset
+select ok(:'sc60' = 'needs_attention' and not :'sc60p'::boolean
+      and (select status = 'failed' and failure_type = 'failed' and placed_at is null and refund_cents is null
+             from concierge.orders where id = tests.ot_order(:'r60', 1)),
+  'store_cancel_order on unconfirmed is a plain failure too');
 
 select tests.ot_round(:'u', :'p', :'o', 2041, 20, array['cancelled', 'cancelled']) as r12 \gset
 select is(concierge.reconcile_round(:'r12')::text, 'ordered', 'a round with only cancelled orders is not moved to delivered');

@@ -397,10 +397,12 @@ export async function userZincKey(userId: string, deps: Pick<ZincDeps, "db">): P
 }
 
 /**
- * The store cancelled after placing, and Zinc refunded the wallet (store_cancel_order). Before
- * the ship-by date the buyer is told now through the failure path, with the fix page; on or
- * after it nothing is sent here, and the daily news tells it. A cancel that leaves every other
- * gift delivered sends the delivered email. Today is the UTC day of `now`, as in the engine.
+ * Zinc's order.cancelled (store_cancel_order). An order still placing or unconfirmed was never
+ * bought: a plain failure, told like any other. Otherwise the store cancelled after placing, and
+ * Zinc refunded the wallet. Before the ship-by date the buyer is told now through the failure
+ * path, with the fix page; on or after it nothing is sent here, and the daily news tells it. A
+ * cancel that leaves every other gift delivered sends the delivered email. Today is the UTC day
+ * of `now`, as in the engine.
  */
 async function storeCancelled(scope: WebhookScope, event: ZincEvent, deps: OrderDeps): Promise<void> {
   const loaded = await loadOrder(scope, event, deps);
@@ -425,6 +427,21 @@ async function storeCancelled(scope: WebhookScope, event: ZincEvent, deps: Order
   if (!result?.applied) {
     const now = await concierge.rpc("order_by_reference", { p_user_id: userId, p_order_id: order.id });
     logEvent("tracking.event_ignored", { ...ids, status: now.data?.[0]?.status ?? order.status });
+    return;
+  }
+  if (!result.was_placed) {
+    // Never bought: a plain failure, told as settle tells one (fail:<order id>), and the gift
+    // can be tried again. Nothing was charged, so nothing about a refund.
+    logEvent("zinc.order_settled", { user_id: userId, order_id: order.id, status: "failed", code: "zinc_cancelled" });
+    for (const tell of [result.round_status === "needs_attention" ? deps.advanceRound : undefined, deps.orderPlaced]) {
+      if (!tell) continue;
+      try {
+        await tell(order.round_id);
+      } catch (e) {
+        // The same event settle logs for a deferred failure notice: the tick tells them instead.
+        logEvent("order.hold_notice_deferred", { user_id: userId, round_id: order.round_id, ...errorFields(e) });
+      }
+    }
     return;
   }
   logEvent("tracking.store_cancelled", { user_id: userId, order_id: order.id, round_id: order.round_id, round_status: result.round_status });

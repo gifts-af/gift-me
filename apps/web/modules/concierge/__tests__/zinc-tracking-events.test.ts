@@ -471,12 +471,43 @@ describe.skipIf(!dbUp)("Zinc tracking events (real local database, fake Zinc)", 
     for (const f of [advanceRound, tellDelivered, orderPlaced]) expect(f).not.toHaveBeenCalled();
   });
 
-  it("cancel on a placing order settles it placed, then cancels", async () => {
+  it.each(["placing", "unconfirmed"])(
+    "cancel on a %s order is a plain failure: never placed, no refund, told as a failure, and can be tried again",
+    async (status) => {
+      const a = await newAccount();
+      const zincId = randomUUID();
+      const { orderId, roundId } = await newOrder(a, zincId, "placing");
+      await pg.query("update concierge.orders set status = $2 where id = $1", [orderId, status]);
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        expect(await send(a, cancelled(zincId))).toEqual({ status: 200 });
+        expect(logLines(log, "tracking.store_cancelled")).toEqual([]);
+        expect(logLines(log, "zinc.order_settled")).toEqual([
+          expect.objectContaining({ user_id: a.userId, order_id: orderId, status: "failed", code: "zinc_cancelled" }),
+        ]);
+      } finally {
+        log.mockRestore();
+      }
+      expect(await failureRow(orderId)).toMatchObject({ status: "failed", failure_type: "failed", resolved: false, placed: false });
+      const row = (await pg.query("select refund_cents, failure_code from concierge.orders where id = $1", [orderId])).rows[0];
+      expect(row).toEqual({ refund_cents: null, failure_code: "zinc_cancelled" });
+      expect(await roundStatus(roundId)).toBe("needs_attention");
+      expect(advanceRound).toHaveBeenCalledWith(roundId);
+      expect(orderPlaced).toHaveBeenCalledWith(roundId);
+      expect(tellDelivered).not.toHaveBeenCalled();
+    },
+  );
+
+  it("cancel on a shipped order still goes through the store-cancel path", async () => {
     const a = await newAccount();
     const zincId = randomUUID();
-    const { orderId, roundId } = await newOrder(a, zincId, "placing");
+    const { orderId, roundId } = await newOrder(a, zincId);
+    expect(await send(a, shippedBody(zincId))).toEqual({ status: 200 });
+    expect((await failureRow(orderId)).status).toBe("shipped");
     expect(await send(a, cancelled(zincId))).toEqual({ status: 200 });
     expect(await failureRow(orderId)).toMatchObject({ status: "failed", failure_type: "store_cancelled", placed: true });
+    const row = (await pg.query("select refund_cents, failure_code from concierge.orders where id = $1", [orderId])).rows[0];
+    expect(row).toEqual({ refund_cents: 4500, failure_code: null });
     expect(advanceRound).toHaveBeenCalledWith(roundId);
   });
 

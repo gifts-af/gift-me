@@ -2570,6 +2570,7 @@ export type Database = {
         Returns: {
           applied: boolean;
           round_status: Database["concierge"]["Enums"]["round_status"];
+          was_placed: boolean;
         }[];
       };
       switch_account_to_card: { Args: { p_email: string }; Returns: string };
