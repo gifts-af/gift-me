@@ -104,7 +104,7 @@ None left for the owner. The calls below are marked in "What was decided".
 | Where the page lives | In the same app (`apps/web`): `/` shows the home page when signed out and the app home when signed in; the tour is `/tour` **[Claude's call]** | One app, one deploy (T19); no new project or domain setup |
 | Theme | Home page, tour and app all follow the browser's light or dark setting; no toggle | Owner (2026-11-01), replacing Claude's "always dark" call |
 | Tour data | Fixed made-up people and gifts in code, matching the ALL-41 mock-ups; rendered with the app's real components where they exist **[Claude's call]** | Shows the real look without touching real data; no seeding or demo accounts |
-| Feedback | A `mailto:` link to allensforever711@gmail.com with subject "GiftsAF alpha feedback" **[Claude's call]** | Simplest thing; there's no inbox at `giftsaf.com` yet (Resend only receives on `in.giftsaf.com` into a webhook). The address is already public in the repo |
+| Feedback | A `mailto:` link to the admin Gmail with subject "GiftsAF alpha feedback" **[Claude's call]** | Simplest thing; there's no inbox at `giftsaf.com` yet (Resend only receives on `in.giftsaf.com` into a webhook). The address is already public in the repo |
 | Footer credit | "made by Jim and Aaron" **[Claude's call]** | Fits "it's two of us building this" |
 | Who can get in | **Invite only: "Request access"**, not open sign-up. The tour shows where it's heading without an account; invited people sign in to poke around the real app | Owner chose this over open sign-up (2026-11-01). Google sign-in stays in testing mode, so inviting someone means adding their email as a Google test user (up to 100) |
 | Invite-only feel | The sign-in entry is labelled **🔒 Invite only** (top bar) and "Have an invite? Sign in" (hook, tour end); sign-in says it's invite only, with a Request access link | Owner (2026-11-01): Jim and Aaron need a way in, and it signals that some people already have access, so others want in |
@@ -131,7 +131,7 @@ None left for the owner. The calls below are marked in "What was decided".
 ### Global constraints
 
 - Copy comes from "The page" and "The tour" above; the brand name and tagline only through `@/lib/brand`.
-- Feedback and access-request address: `allensforever711@gmail.com`; subjects exactly "GiftsAF alpha feedback" and "GiftsAF access request".
+- Feedback and access-request address: `the admin Gmail`; subjects exactly "GiftsAF alpha feedback" and "GiftsAF access request".
 - Colours only from theme tokens (`bg-background`, `text-foreground`, `bg-primary`, `bg-card`, `text-muted-foreground`, `border`). The sticker and alpha strip use one new token pair, `--sticker` / `--sticker-foreground` (`#facc15` on `#18181b` in both themes), added to `globals.css` and `tailwind.config.ts` and listed in `design/ui.md`.
 - Touch targets at least 44 px; no horizontal scroll at 375 px; the computer layout starts at the `md` breakpoint (768 px).
 - `/welcome` and `/tour` make no Supabase or `/api` calls.
@@ -160,7 +160,7 @@ None left for the owner. The calls below are marked in "What was decided".
   - `public-paths.test.ts`: add `"/welcome"` and `"/tour"` to the allowed list; keep `"/"` and `"/settings"` blocked (the rewrite, not `isPublicPath`, handles `/`).
   - `homeRewrite("/", false)` → `"/welcome"`; `homeRewrite("/", true)` → `null`; `homeRewrite("/settings", false)` → `null`.
   - `withCookies`: a cookie set on `from` is present on the returned response.
-  - `brand.test.ts`: `feedbackHref()` equals `"mailto:allensforever711@gmail.com?subject=GiftsAF%20alpha%20feedback"`; `accessRequestHref()` starts with `"mailto:allensforever711@gmail.com?subject=GiftsAF%20access%20request&body="` and its decoded body contains `"name"`.
+  - `brand.test.ts`: `feedbackHref()` equals `"mailto:the admin Gmail?subject=GiftsAF%20alpha%20feedback"`; `accessRequestHref()` starts with `"mailto:the admin Gmail?subject=GiftsAF%20access%20request&body="` and its decoded body contains `"name"`.
 - [ ] **Step 2: Run** `pnpm --filter @gifts-af/web test -- public-paths brand` — Expected: FAIL.
 - [ ] **Step 3: Implement.** `brand.ts`: the constant and two builders with `encodeURIComponent`. `proxy.ts`: add `/welcome` and `/tour` to `isPublicPath`; export `homeRewrite` and `withCookies`; in `updateSession`, before the sign-in redirect, when `homeRewrite(pathname, Boolean(user))` returns a path, return `withCookies(supabaseResponse, NextResponse.rewrite(new URL(path, request.url)))`. Update the comment that says Home needs an account.
 - [ ] **Step 4: Run the tests** — Expected: PASS.

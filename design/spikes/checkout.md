@@ -61,7 +61,7 @@ Note: order `status` stops at `order_placed`. Shipping progress is on `tracking_
 
 ## Real order
 
-- **Sign-in and Allow worked** (`spikes/checkout/go-live.mjs`). The owner approved in the browser, and the script received a live key plus Zinc's **$5 starter credit**. The practice orders moved into the new account (allensforever711@gmail.com). This is the same flow W4-4 uses.
+- **Sign-in and Allow worked** (`spikes/checkout/go-live.mjs`). The owner approved in the browser, and the script received a live key plus Zinc's **$5 starter credit**. The practice orders moved into the new account (the admin account). This is the same flow W4-4 uses.
 - **First try failed with `insufficient_funds`:** two 1¢ product lookups had left $4.98, and the order needed `max_price` + $1 = $5.00. That's the reason for T17.
 - **Second try:** Lipton tea bags, $3.42 at Walmart, `max_price` $3.98, marked as a gift with a gift message, shipped to the owner. Zinc accepted it (`pending`), and **about 4 minutes later it was placed** with Walmart (Walmart order 200015359811878).
   - **Price:** subtotal $3.42, shipping $0, tax $0, total **$3.42**, comfortably under the $3.98 cap.

@@ -53,9 +53,9 @@ At `/tour/list`, built like `/tour` (same frame, two-column layout from `md`, st
 
 | Form | Sent to | Subject |
 |---|---|---|
-| Request access | `allensforever711+access@gmail.com` | "GiftsAF access request: {name}" (as today) |
-| Join the waitlist | `allensforever711+waitlist@gmail.com` | "GiftsAF waitlist: {name}" |
-| Feedback | `allensforever711+feedback@gmail.com` | as today |
+| Request access | `the admin Gmail (+access)` | "GiftsAF access request: {name}" (as today) |
+| Join the waitlist | `the admin Gmail (+waitlist)` | "GiftsAF waitlist: {name}" |
+| Feedback | `the admin Gmail (+feedback)` | as today |
 
 **What each form promises, and what the owner does (owner, 2026-11-01).** The waitlist is for the concierge, so it means *later*:
 
@@ -77,7 +77,7 @@ The tag is added to `FEEDBACK_EMAIL` in `lib/brand.ts` by one helper (`inboxFor(
 |---|---|---|---|
 | AC-1 | Signed out | I open `/` | The list hero is first: its headline is the page's only `h1`, then "Gifting, handled AF." as an `h2` |
 | AC-2 | List hero | I look at its buttons | "Take the tour" goes to `/tour/list`; "Request access" opens the request dialog |
-| AC-3 | Concierge hero | I click "Join the waitlist" | The waitlist dialog opens; sending it emails `allensforever711+waitlist@gmail.com` with "waitlist" in the subject |
+| AC-3 | Concierge hero | I click "Join the waitlist" | The waitlist dialog opens; sending it emails `the admin Gmail (+waitlist)` with "waitlist" in the subject |
 | AC-3b | Any page | I send Request access, or feedback | The email goes to `+access`, or `+feedback`, respectively |
 | AC-3c | Request access or waitlist sent | — | The person gets a branded confirmation email with the wording above; the owner's email is branded too; the waitlist thank-you and owner email match the table |
 | AC-3d | Each new email | Rendered at 375 px, light and dark | Passes the `emails.spec.ts` phone-layout checks |
@@ -133,7 +133,7 @@ The tag is added to `FEEDBACK_EMAIL` in `lib/brand.ts` by one helper (`inboxFor(
 ### Global constraints
 
 - Copy is exactly as in the spec tables above.
-- Inbox: `allensforever711+access@gmail.com`, `+waitlist`, `+feedback`; base address stays only in `FEEDBACK_EMAIL`.
+- Inbox: `the admin Gmail (+access)`, `+waitlist`, `+feedback`; base address stays only in `FEEDBACK_EMAIL`.
 - Emails: inline styles only, always light, viewport meta, 48 px button (ALL-60 rules stay).
 - No new settings or env vars; no data stored; the tour makes no network calls.
 - Light and dark on the page come from existing tokens; no new colours.
@@ -184,14 +184,14 @@ The tag is added to `FEEDBACK_EMAIL` in `lib/brand.ts` by one helper (`inboxFor(
   - `sampleFormEmails(): { name: string; html: string }[]` (names `access-owner`, `access-confirmation`, `waitlist-owner`, `waitlist-confirmation`, `feedback-owner`) for the phone checks.
 
 - [ ] **Step 1: Failing tests** in `access-request.test.ts`:
-  - `"access requests go to +access"`: `buildAccessRequestEmail({kind:"access",…}).to === "allensforever711+access@gmail.com"`, subject `"GiftsAF access request: Sam"`, text contains "Test users".
+  - `"access requests go to +access"`: `buildAccessRequestEmail({kind:"access",…}).to === "the admin Gmail (+access)"`, subject `"GiftsAF access request: Sam"`, text contains "Test users".
   - `"waitlist goes to +waitlist and asks to email at launch"`: to `+waitlist`, subject `"GiftsAF waitlist: Sam"`, text contains "wants the concierge" and not "Test users".
   - `"an unknown kind counts as access"`: `validateAccessRequest` with `kind=admin` gives `kind: "access"`.
   - `"the person gets a branded confirmation"`: for access, to `req.email`, text contains "We'll email you when you're in"; for waitlist, "We'll email you when it's ready"; both html contain the logo URL; no `replyTo`.
   - `"owner emails are branded"`: html contains the logo URL.
   - `"a name can't break the email"`: name `"<b>Sam</b>\nBcc: x"` → subject has no `\n`, html has `&lt;b&gt;`.
   - `"requestAccess sends to owner, then the person"`: fake `fetch` records two calls in that order; if the second fails the result is still `{status:"sent"}`; if the first fails it's `error` and the second isn't sent.
-  - In `feedback.test.ts`: to `"allensforever711+feedback@gmail.com"`, html contains the logo URL.
+  - In `feedback.test.ts`: to `"the admin Gmail (+feedback)"`, html contains the logo URL.
   - In `emails.spec.ts`: the expected sample list adds the five form-email names; each passes the existing phone checks in light and dark.
 - [ ] **Step 2: Run** `pnpm --filter @gifts-af/web test access-request feedback`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Strip `\r\n` from the name for subjects. Owner email first, confirmation second; return `sent` once the owner email is sent (log a failed confirmation with `console.error`). Confirmation and owner emails use `renderEmail` with no button; paragraphs carry the spec copy; owner emails list the name, email and note as `rows`.

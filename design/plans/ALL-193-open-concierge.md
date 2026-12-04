@@ -64,7 +64,7 @@
 - **Radar's US-only card rule:** off by the owner's call (planning 67 (4)).
 - **A per-account cap on round idea runs:** the owner chose the app-wide `idea_round_runs_per_day` only (planning 67 (3)). The owner confirmed it (2026-11-29), knowing one account can use the whole day's limit.
 - **Buying straight from a list:** ALL-196.
-- **A support inbox at giftsaf.com:** Stripe's support email stays `allensforever711@gmail.com` (operations > Launch day) until giftsaf.com receives mail; the terms page names that address.
+- **A support inbox at giftsaf.com:** Stripe's support email stays the admin Gmail (operations > Launch day) until giftsaf.com receives mail; the terms page names that address.
 - **The Zinc wallet's balance:** already funded with auto top-up on by the owner (2026-11-29, `operations.md` > Launch day). Nothing to build; the runbook's check before opening only confirms it.
 - **Removing the request code from the database** (`claim_access_request`, `release_access_request`, `access_requested_at`, `concierge_requests_per_day`): left in place for a later contract migration (E7), unused.
 
