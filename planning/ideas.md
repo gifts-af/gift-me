@@ -123,6 +123,7 @@ Take a picture of a list, such as a kid's letter to Santa, a handwritten note, o
 
 One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 
+- One buy pipeline (ALL-215 review, 2026-12-04): the Buy sheet (list and direct buy) has its own price check, caps and purchase functions, so every change to buying is done twice. Merging it into the round buy screen needs a prepare step without a lease and a looser `approve_round` (any open round, beside an existing order), so it waits until a change makes the duplication hurt.
 - Settings > Payments reads every card order on each visit; page it (a setting for the page size) once buyers have long histories, and share one list of failure words with `gift-status.ts` (ALL-203 review).
 - A per-person daily limit on expanding Amazon short links (ALL-199 review): today a signed-in script could make our server ask a.co many times, and Amazon could block Vercel's addresses.
 - Save Zinc's failure code for an order refused when it's sent (a 4xx on create, or the 409 lookup finding it already failed), not only for the webhook and sweep (ALL-197 review).
