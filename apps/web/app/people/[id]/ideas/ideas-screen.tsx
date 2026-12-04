@@ -156,11 +156,13 @@ export function IdeasScreen({
   const ended = offer.kind === "ready" && run && !run.running && run.outcome !== "saved" ? IDEA_MESSAGES[run.outcome] : null;
   const shownError = pending || running ? null : (error ?? ended);
 
+  // Only while the screen shows the run: not under the Buy page, nor without the button.
+  const polling = running && offer.kind === "ready" && !overlay;
   useEffect(() => {
-    if (!running) return;
+    if (!polling) return;
     const timer = setInterval(() => router.refresh(), pollMs);
     return () => clearInterval(timer);
-  }, [running, pollMs, router]);
+  }, [polling, pollMs, router]);
 
   function suggest() {
     setError(null);
@@ -255,7 +257,7 @@ export function IdeasScreen({
               );
             })}
           </ul>
-        ) : (
+        ) : running ? null : (
           <p className="text-[15px] text-muted-foreground">No ideas yet.</p>
         )}
       </div>

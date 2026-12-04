@@ -300,6 +300,15 @@ describe("PersonView", () => {
     expect(onDemandRun.mock.calls.at(-1)?.[1]).toBe("p1");
   });
 
+  it("a failed read of the run shows the count, not an error page", async () => {
+    getPerson.mockResolvedValue(dad);
+    onDemandRun.mockRejectedValueOnce(new Error("db down"));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await show();
+    expect(screen.getByRole("link", { name: /^Gift ideas/ })).toHaveTextContent("None");
+    log.mockRestore();
+  });
+
   it("has a Past gifts row only when there are some", async () => {
     getPerson.mockResolvedValue(dad);
     const { unmount } = await show();

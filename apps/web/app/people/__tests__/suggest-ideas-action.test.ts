@@ -111,6 +111,16 @@ describe("suggestIdeasAction", () => {
     timeout.mockRestore();
   });
 
+  it("a run that throws before it started is said and logged once, by the action", async () => {
+    runIdeas.mockRejectedValue(new Error("db down"));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await suggestIdeasAction(ID)).toEqual({ ok: false, error: IDEA_MESSAGES.failed });
+    await after.mock.calls[0][0]();
+    const events = log.mock.calls.map((c) => (JSON.parse(String(c[0])) as { event: string }).event);
+    expect(events).toEqual(["ideas.action_failed"]);
+    log.mockRestore();
+  });
+
   // Ended before it started (a refusal, no facts, off), or so fast it ended first: said at once.
   it.each([
     [{ status: "none" }, IDEA_MESSAGES.none],

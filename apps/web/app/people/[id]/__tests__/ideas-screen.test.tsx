@@ -183,6 +183,19 @@ describe("IdeasScreen", () => {
       expect(suggest()).toBeEnabled();
     });
 
+    it("shows no 'No ideas yet' while the first run goes on", () => {
+      setup({ ideas: [], run: { running: true } });
+      expect(screen.queryByText("No ideas yet.")).toBeNull();
+    });
+
+    it("doesn't check back under the Buy page, nor without the button", () => {
+      setup({ run: { running: true }, slot: { ids: [], pendingId: null, onBuy: vi.fn(), ordered: [], overlay: <p>Buy page</p>, notice: null } });
+      act(() => vi.advanceTimersByTime(20000));
+      setup({ run: { running: true }, offer: { kind: "off" } });
+      act(() => vi.advanceTimersByTime(20000));
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
     it("never checks back with no run going on", () => {
       setup({ run: { running: false, outcome: "saved" } });
       act(() => vi.advanceTimersByTime(20000));

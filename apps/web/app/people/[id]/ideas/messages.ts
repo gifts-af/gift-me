@@ -5,7 +5,7 @@ export const NO_FACTS = "Tell us a bit about them first.";
 
 export const IDEA_MESSAGES = {
   none: "We couldn't find anything suitable this time.",
-  busy: "Already looking. This takes about a minute.",
+  busy: "Already looking. This can take a minute or two.",
   off: "Suggestions are switched off right now.",
   failed: "Couldn't get ideas. Try again.",
   notFound: "This person is no longer on your list.",

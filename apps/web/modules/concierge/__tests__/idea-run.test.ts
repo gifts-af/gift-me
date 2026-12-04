@@ -338,17 +338,6 @@ describe("runIdeas: started", () => {
     expect(await runIdeas(req(), { ...deps(), started })).toEqual({ status: "no_facts" });
     expect(seen).toEqual([]);
   });
-
-  it("a hook that throws can't end the run", async () => {
-    world([2000, 2000, 2000], { zinc, gateway });
-    const outcome = await runIdeas(req(), {
-      ...deps(),
-      started: () => {
-        throw new Error("boom");
-      },
-    });
-    expect(outcome.status).toBe("saved");
-  });
 });
 
 describe("ideaRefusal", () => {

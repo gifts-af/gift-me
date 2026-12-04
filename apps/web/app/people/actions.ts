@@ -423,17 +423,27 @@ export async function suggestIdeasAction(personId: string): Promise<SuggestResul
       appSettingInt("idea_list_lookups_max"),
       appSettingInt("zinc_requests_per_second"),
     ]);
+    let didStart = false;
     let markStarted!: () => void;
-    const started = new Promise<"started">((resolve) => (markStarted = () => resolve("started")));
+    const started = new Promise<"started">(
+      (resolve) =>
+        (markStarted = () => {
+          didStart = true;
+          resolve("started");
+        }),
+    );
     const run = runIdeas(
       { userId, personId, roundId: null, signal: AbortSignal.timeout(ideaRunWorstMs(aiMs, zincMs, listLookupsMax, zincPerSecond)) },
       { ...deps, started: markStarted },
     );
-    // Keeps the function alive until the run ends; ideas.run logs how it ended.
+    // Keeps the function alive until the run ends; ideas.run logs how it ended. A run that throws
+    // before it started is the catch below's, so it's logged once.
     after(() =>
       run.then(
         () => {},
-        (e: unknown) => logEvent("ideas.background_failed", { user_id: userId, person_id: personId, ...errorFields(e) }),
+        (e: unknown) => {
+          if (didStart) logEvent("ideas.background_failed", { user_id: userId, person_id: personId, ...errorFields(e) });
+        },
       ),
     );
     const first = await Promise.race([started, run]);

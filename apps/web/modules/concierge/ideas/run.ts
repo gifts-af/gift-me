@@ -74,7 +74,7 @@ export type IdeaDeps = {
   /**
    * Called once the run's idea_runs row exists, before anything is spent: the Gift ideas screen
    * returns to the buyer here and lets the run go on in the background. Never called for a run
-   * that was refused or never started. A hook that throws can't change how the run ends.
+   * that was refused or never started.
    */
   started?: (runId: string) => void;
 };
@@ -243,11 +243,7 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<Idea
   const runId = started.runId;
   t.runId = runId;
   t.stage = "started";
-  try {
-    deps.started?.(runId);
-  } catch (e) {
-    logEvent("ideas.started_hook_failed", { ...ids(req, runId), ...errorFields(e) });
-  }
+  deps.started?.(runId);
   t.keepMin = s.keepMin;
   logEvent("ideas.run_started", ids(req, runId));
 
