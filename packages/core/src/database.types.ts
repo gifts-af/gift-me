@@ -2156,6 +2156,7 @@ export type Database = {
           p_person_id: string;
           p_product_id: string;
           p_retailer: string;
+          p_round_id: string;
           p_user_id: string;
         };
         Returns: boolean;

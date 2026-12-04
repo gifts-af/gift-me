@@ -5,7 +5,7 @@
 -- way it was bought. buy_list_gift gains the same product check.
 begin;
 \ir _helpers.psql
-select plan(94);
+select plan(100);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -443,6 +443,69 @@ select throws_ok(format('select concierge.buy_list_gift(%L, %L, %L, %L, %L, %L, 
                         tests.db_idea('B0LJ') || '{"retailer": "amazon", "reason": null}', tests.db_order()),
   'P0001', 'buy_list_gift: already_bought', 'a list gift whose product is on a live direct order is already bought');
 select is(lists.claim_holder(:'i_lj', :'u'), 'none', 'and isn''t claimed');
+
+-- ─── "already bought" is limited (owner, 2026-12-04): a live order, or the same occasion and year ─
+-- A round for the occasion p_years_back years ago (0: this year's), with a gift of p_product
+-- in p_order_status.
+create function tests.db_given(p_user uuid, p_person uuid, p_occasion uuid, p_years_back int, p_product text,
+                               p_order_status text, p_round_status text default 'ordered', p_days int default 40)
+returns uuid language plpgsql as $$
+declare v_date date := tests.db_today() + p_days - make_interval(years => p_years_back); v_round uuid;
+begin
+  insert into concierge.gift_rounds (user_id, person_id, occasion_id, occasion_year, occasion_date, ship_by_deadline,
+                                     budget_cents, status, next_action_at, approved_at)
+  values (p_user, p_person, p_occasion, extract(year from v_date)::int, v_date, v_date - 9, 3000,
+          p_round_status::concierge.round_status, now(), now())
+  returning id into v_round;
+  perform tests.db_round_order(v_round, p_order_status, 'connect', p_product);
+  return v_round;
+end $$;
+grant execute on function tests.db_given(uuid, uuid, uuid, int, text, text, text, int) to service_role;
+
+select * from tests.db_person(:'u') \gset ev_
+select tests.db_occasion(:'u', :'ev_person_id', 60) as ev_occ2 \gset
+-- Delivered for this occasion last year: bought again this year.
+select tests.db_given(:'u', :'ev_person_id', :'ev_occasion_id', 1, 'B0EV1', 'delivered', 'complete');
+select tests.db_saved(:'u', :'ev_person_id', 'B0EV1') as ev_s1 \gset
+select lives_ok(tests.db_sql(:'u', :'ev_person_id', :'ev_occasion_id', 'saved', :'ev_s1', 'B0EV1'),
+  'a product delivered for the same occasion last year can be bought again');
+-- Delivered for another occasion this year: bought for this one.
+select * from tests.db_person(:'u') \gset eo_
+select tests.db_occasion(:'u', :'eo_person_id', 60) as eo_occ2 \gset
+select tests.db_given(:'u', :'eo_person_id', :'eo_occ2', 0, 'B0EV2', 'delivered', 'complete', 60);
+select tests.db_saved(:'u', :'eo_person_id', 'B0EV2') as eo_s \gset
+select lives_ok(tests.db_sql(:'u', :'eo_person_id', :'eo_occasion_id', 'saved', :'eo_s', 'B0EV2'),
+  'a product delivered for another occasion can be bought for this one');
+-- Still live (shipped, not delivered) for another occasion: refused.
+select * from tests.db_person(:'u') \gset el_
+select tests.db_occasion(:'u', :'el_person_id', 60) as el_occ2 \gset
+select tests.db_given(:'u', :'el_person_id', :'el_occ2', 0, 'B0EV3', 'shipped', 'ordered', 60);
+select tests.db_saved(:'u', :'el_person_id', 'B0EV3') as el_s \gset
+select throws_ok(tests.db_sql(:'u', :'el_person_id', :'el_occasion_id', 'saved', :'el_s', 'B0EV3'),
+  'P0001', 'buy_direct_gift: already_bought', 'a product on a live order for another occasion is already bought');
+-- Delivered for this same occasion this year: refused.
+select * from tests.db_person(:'u') \gset es_
+select tests.db_given(:'u', :'es_person_id', :'es_occasion_id', 0, 'B0EV4', 'delivered', 'ordered');
+select tests.db_saved(:'u', :'es_person_id', 'B0EV4') as es_s \gset
+select throws_ok(tests.db_sql(:'u', :'es_person_id', :'es_occasion_id', 'saved', :'es_s', 'B0EV4'),
+  'P0001', 'buy_direct_gift: already_bought', 'a product given for the same occasion this year is already bought');
+-- The round approval follows the same rule: delivered for another occasion is fine.
+select * from tests.db_person(:'u') \gset ea_
+select tests.db_occasion(:'u', :'ea_person_id', 60) as ea_occ2 \gset
+select tests.db_given(:'u', :'ea_person_id', :'ea_occ2', 0, 'B0EV5', 'delivered', 'complete', 60);
+select tests.db_round(:'u', :'ea_person_id', :'ea_occasion_id', 'awaiting_approval') as ea_round \gset
+update concierge.gift_rounds set locked_until = now() + interval '10 minutes' where id = :'ea_round';
+insert into concierge.gift_ideas (user_id, round_id, person_id, title, retailer, retailer_product_id, price_cents, est_total_cents,
+                                  goods_cents, rank, source, status)
+values (:'u', :'ea_round', :'ea_person_id', 'Wool scarf', 'amazon', 'B0EV5', 1000, 1180, 1080, 1, 'generated', 'proposed')
+returning id as ea_idea \gset
+select lives_ok(format('select * from concierge.approve_round(%L, %L, %L, %L)', :'ea_round', :'u',
+                       (select locked_until from concierge.gift_rounds where id = :'ea_round'),
+                       jsonb_build_array(tests.db_order() || jsonb_build_object('idea_id', :'ea_idea'))),
+  'the round approval takes a product delivered for another occasion');
+-- AI ideas still never suggest a product once given (excluded_offers is unchanged).
+select ok(exists (select 1 from concierge.excluded_offers(:'eo_person_id', null) x where x.product_id = 'B0EV2'),
+  'a delivered product is still kept out of AI ideas');
 
 -- ─── refusals: nothing bought, nothing written ─────────────────────────────────────
 -- Not the buyer's, or gone.

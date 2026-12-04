@@ -14,9 +14,11 @@
 --      list_buy: its own cap, outside the round's budget, no list claim. A `direct` idea is
 --      neither a list gift nor an AI idea, so no reader takes it for one.
 --   4. Double buys: the same store (case-blind; round ideas save `amazon`, list and direct
---      buys `Amazon`) and product id on one of the buyer's live orders for the person is
---      already_bought, whichever way it was bought. buy_list_gift and the round approval
---      (approve_round_orders) gain the same check (product_given).
+--      buys `Amazon`) and product id for the person is already_bought, whichever way it was
+--      bought, while that order is in progress, or when it was given for this same round
+--      (occasion and year). Once delivered, another occasion or a later year can buy it
+--      again (owner, 2026-12-04). buy_list_gift and the round approval (approve_round_orders)
+--      gain the same check (product_given).
 --   5. The product bought is the source's (an AI idea's store and product id, a saved gift's
 --      product id), priced live at Buy and Buy now. A product on the person's linked list is
 --      refused (on_list): the app buys it as that list gift, so it's claimed.
@@ -78,9 +80,14 @@ grant execute on function lists.shared_item_matching(uuid, text, text) to servic
 
 -- ─── product_given: already_bought's product key ──────────────────────────────
 -- The same store (case-blind; an idea saved without one is Amazon's, as excluded_offers
--- reads it) and product id on one of this buyer's live orders (order_is_given) for this
--- person, in any round, however it was bought: a round pick, a list buy or a direct buy.
-create function concierge.product_given(p_user_id uuid, p_person_id uuid, p_retailer text, p_product_id text)
+-- reads it) and product id on one of this buyer's orders for this person, however it was
+-- bought (a round pick, a list buy or a direct buy), that is either still in progress (given,
+-- order_is_given, and not delivered yet) or given for p_round_id itself, the same occasion
+-- in the same year, delivered included. A product delivered for another occasion, or in an
+-- earlier year, can be bought again (owner, 2026-12-04). AI ideas still never suggest a
+-- given product (excluded_offers, unchanged).
+create function concierge.product_given(p_user_id uuid, p_person_id uuid, p_round_id uuid, p_retailer text,
+                                        p_product_id text)
 returns boolean
 language sql
 stable
@@ -95,9 +102,10 @@ as $$
      where o.user_id = p_user_id and r.person_id = p_person_id
        and i.retailer_product_id = p_product_id
        and lower(coalesce(i.retailer, 'amazon')) = lower(coalesce(p_retailer, 'amazon'))
-       and concierge.order_is_given(o.status, o.resolved));
+       and concierge.order_is_given(o.status, o.resolved)
+       and (o.status <> 'delivered' or o.round_id = p_round_id));
 $$;
-revoke all on function concierge.product_given(uuid, uuid, text, text) from public, anon, authenticated, service_role;
+revoke all on function concierge.product_given(uuid, uuid, uuid, text, text) from public, anon, authenticated, service_role;
 
 -- ─── take_direct_buy_check: Buy's counted lookup ──────────────────────────────
 -- As take_list_buy_check, for an AI idea or a saved gift. {"ok": true, "check_id"} with
@@ -330,13 +338,14 @@ begin
      or (select count(i.list_item_id) <> count(distinct i.list_item_id)
            from jsonb_array_elements(p_orders) e
            join concierge.gift_ideas i on i.id = (e ->> 'idea_id')::uuid)
-     -- New: nor a product already on a live order for this person, however it was bought
-     -- (a direct buy on Gift ideas, then "Buy this" on another occasion's round; T111).
+     -- New: nor a product already bought for this person and still in progress, or given for
+     -- this round, however it was bought (a direct buy on Gift ideas, then "Buy this" on
+     -- another occasion's round; T111).
      or exists (select 1
                   from jsonb_array_elements(p_orders) e
                   join concierge.gift_ideas i on i.id = (e ->> 'idea_id')::uuid
                  where i.retailer_product_id is not null
-                   and concierge.product_given(p_user_id, r.person_id, i.retailer, i.retailer_product_id)) then
+                   and concierge.product_given(p_user_id, r.person_id, p_round_id, i.retailer, i.retailer_product_id)) then
     raise exception 'approve_round: already_bought' using errcode = 'P0001';
   end if;
   -- A list pick someone else already claimed isn't bought too, read through
@@ -610,9 +619,10 @@ begin
                join concierge.orders o2 on o2.idea_id = i.id
               where i.user_id = p_user_id and i.list_item_id = p_list_item_id
                 and concierge.order_is_given(o2.status, o2.resolved))
-     -- New: or the same product on a live order for this person, however it was bought (T111).
+     -- New: or the same product bought for this person, in progress or for this round, however
+     -- it was bought (T111).
      or (q.retailer_product_id is not null
-         and concierge.product_given(p_user_id, p_person_id, q.retailer, q.retailer_product_id)) then
+         and concierge.product_given(p_user_id, p_person_id, v_round, q.retailer, q.retailer_product_id)) then
     raise exception 'buy_list_gift: already_bought' using errcode = 'P0001';
   end if;
 
@@ -801,11 +811,11 @@ begin
     raise exception 'buy_direct_gift: %', substr(sqlerrm, length('list_buy_round: ') + 1) using errcode = 'P0001';
   end;
 
-  -- The same product on one of this buyer's live orders for this person, however it was
-  -- bought: two tabs, or the same product from Gift ideas and Saved gifts. The account lock
+  -- The same product bought for this person, in progress or given for this round, however it
+  -- was bought: two tabs, or the same product from Gift ideas and Saved gifts. The account lock
   -- list_buy_round took makes two buys for different occasions take turns, so the second
   -- sees the first.
-  if concierge.product_given(p_user_id, p_person_id, q.retailer, q.retailer_product_id) then
+  if concierge.product_given(p_user_id, p_person_id, v_round, q.retailer, q.retailer_product_id) then
     raise exception 'buy_direct_gift: already_bought' using errcode = 'P0001';
   end if;
 
