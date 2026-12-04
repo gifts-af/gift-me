@@ -7,7 +7,7 @@ import { holdConnectOn, keepConciergeClosed, whileConciergeOpen, whileConnectOff
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
 import { FAKE_PRODUCTS } from "./fake-zinc";
-import { listBuyer, listFor, personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type ListBuyer, type PastGiftsSeed } from "./rounds";
+import { cardBuyer, listBuyer, listFor, personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type ListBuyer, type PastGiftsSeed } from "./rounds";
 import { addMother, addSavedGift, linkListWithPhotos, saveBudgets, saveOneGiftList, saveSharedShoeAndColor, saveSneakerList } from "./seed";
 import { signIn, session, type Credentials } from "./sign-in";
 
@@ -307,6 +307,39 @@ test.describe("list buy", () => {
     await page.getByRole("button", { name: `Buy ${FAKE_PRODUCTS.listBuy.title}` }).click();
     await expect(page.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
     await shoot(page, "shared-list-buy-view");
+  });
+});
+
+// The round's buy screen for Sam, who has no address yet, so its Ships to row asks for one. A
+// card buyer with a saved card, as every production account is; Buy now needs paying by card on,
+// which a shot above turns off for a while.
+test.describe("buy with no address", () => {
+  let buyer: { creds: Credentials; id: string };
+  let link: string;
+  let release: (() => void) | null = null;
+  test.beforeEach(async () => {
+    test.setTimeout(300_000);
+    release = await holdConnectOn();
+  });
+  test.afterEach(() => {
+    release?.();
+    release = null;
+  });
+  test.beforeAll(async () => {
+    buyer = await cardBuyer(await createFreshUser());
+    const sam = await personFor(buyer.id, "Sam", { noAddress: true });
+    const { roundId, ideaIds } = await seedRound(buyer.id, sam, {
+      budgetCents: 7500,
+      ideas: [{ title: "Rotary fly-tying vise", totalCents: 3150, goodsCents: 3150, productId: "B0GALLERY3" }],
+    });
+    link = `/rounds/${roundId}/buy?ideas=${ideaIds[0]}`;
+  });
+
+  test("round-buy-no-address", async ({ page }) => {
+    await signIn(page, buyer.creds);
+    await page.goto(link);
+    await expect(page.getByRole("button", { name: /^Ships to.*Add Sam's address/ })).toBeVisible();
+    await shoot(page, "round-buy-no-address");
   });
 });
 

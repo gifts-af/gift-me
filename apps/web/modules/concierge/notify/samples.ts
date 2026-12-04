@@ -32,6 +32,7 @@ export function sampleEmails(link: string): SampleEmail[] {
       add("heads_up-over_budget", kind, { ...base, ideas: overBudget }, links);
       add("heads_up-restored", kind, { ...base, restored: "none" }, links);
       add("heads_up-restored_failed", kind, { ...base, restored: "failed" }, links);
+      add("heads_up-ask_address", kind, { ...base, askAddress: true }, links);
       continue;
     }
     add(kind, kind, data, links);

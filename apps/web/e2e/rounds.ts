@@ -67,24 +67,27 @@ export async function readyBuyer(creds: Credentials): Promise<Buyer> {
 
 /**
  * A person with a complete address (so a gift can ship to them) and a birthday occasion, for
- * `buyerId`. Returns the person and occasion ids.
+ * `buyerId`. `noAddress` leaves the address out, as for someone added without one. Returns the
+ * person and occasion ids.
  */
-export async function personFor(buyerId: string, name: string, o: { fact?: string } = {}): Promise<{ personId: string; occasionId: string }> {
+export async function personFor(
+  buyerId: string,
+  name: string,
+  o: { fact?: string; noAddress?: true } = {},
+): Promise<{ personId: string; occasionId: string }> {
+  const address = {
+    recipient_first_name: name,
+    recipient_last_name: "Rivera",
+    address_line1: "12 Oak St",
+    city: "Dayton",
+    state: "OH",
+    zip: "45402",
+    country: "US",
+  };
   const [person] = await rest<{ id: string }[]>("people", {
     method: "POST",
     profile: "public",
-    body: {
-      user_id: buyerId,
-      name,
-      relationship: "friend",
-      recipient_first_name: name,
-      recipient_last_name: "Rivera",
-      address_line1: "12 Oak St",
-      city: "Dayton",
-      state: "OH",
-      zip: "45402",
-      country: "US",
-    },
+    body: { user_id: buyerId, name, relationship: "friend", ...(o.noAddress ? {} : address) },
   });
   const occasionDate = new Date(Date.now() + 50 * DAY_MS);
   const [occasion] = await rest<{ id: string }[]>("occasions", {
@@ -100,6 +103,8 @@ export async function personFor(buyerId: string, name: string, o: { fact?: strin
 export type IdeaSeed = {
   title: string;
   totalCents: number;
+  /** Price, shipping and tax alone, which a card buyer's screen shows per gift; the idea run saves it. */
+  goodsCents?: number;
   /** Amazon's id, so the price can be checked again; a product link is made from it. */
   productId?: string;
   url?: string;
@@ -160,6 +165,7 @@ export async function seedRound(
       product_url: i.url ?? `https://www.amazon.com/dp/${i.productId ?? `B0E2E${randomUUID().slice(0, 5).toUpperCase()}`}`,
       price_cents: i.totalCents,
       est_total_cents: i.totalCents,
+      ...(i.goodsCents !== undefined ? { goods_cents: i.goodsCents } : {}),
       handling_days_max: 1,
       delivery_days_min: 2,
       delivery_days_max: 4,
@@ -235,21 +241,12 @@ export async function linkList(buyer: Credentials, personId: string, token: stri
   await rpcAs(buyer, "lists", "link_person", { p_token: token, p_person_id: personId });
 }
 
-export type ListBuyer = { creds: Credentials; id: string; personId: string; token: string; itemIds: string[] };
-
 /**
- * Buying from a list (ALL-196): Jennifer's own account and list with these gifts, and a card
- * buyer whose Jennifer (with a birthday 50 days out) is linked to it. The saved card and the phone
- * are set with the service role, as only Stripe's page and the card form set them for real.
- * `address: false` leaves Jennifer without an address.
+ * Makes `creds` a card buyer, as every production account is: paying by card, a 20% over-budget
+ * allowance, and a phone. The saved card is set with the service role, as only Stripe's page and
+ * the card form set it for real.
  */
-export async function listBuyer(
-  gifts: { name: string; url: string | null; priceCents: number; asin?: string | null }[],
-  o: { address?: boolean } = {},
-): Promise<ListBuyer> {
-  const { createFreshUser } = await import("./fresh-user");
-  const { token, itemIds } = await listFor(await createFreshUser("Jennifer Allen"), gifts);
-  const creds = await createFreshUser("Aaron");
+export async function cardBuyer(creds: Credentials): Promise<{ creds: Credentials; id: string }> {
   const id = (await session(creds)).user.id;
   await rest("accounts?on_conflict=user_id", {
     method: "POST",
@@ -263,6 +260,23 @@ export async function listBuyer(
       stripe_payment_method_id: `pm_e2e_${id}`,
     },
   });
+  return { creds, id };
+}
+
+export type ListBuyer = { creds: Credentials; id: string; personId: string; token: string; itemIds: string[] };
+
+/**
+ * Buying from a list (ALL-196): Jennifer's own account and list with these gifts, and a card
+ * buyer whose Jennifer (with a birthday 50 days out) is linked to it.
+ * `address: false` leaves Jennifer without an address.
+ */
+export async function listBuyer(
+  gifts: { name: string; url: string | null; priceCents: number; asin?: string | null }[],
+  o: { address?: boolean } = {},
+): Promise<ListBuyer> {
+  const { createFreshUser } = await import("./fresh-user");
+  const { token, itemIds } = await listFor(await createFreshUser("Jennifer Allen"), gifts);
+  const { creds, id } = await cardBuyer(await createFreshUser("Aaron"));
   let personId: string;
   if (o.address === false) {
     const [person] = await rest<{ id: string }[]>("people", { method: "POST", profile: "public", body: { user_id: id, name: "Jennifer", relationship: "friend" } });

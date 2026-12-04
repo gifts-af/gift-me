@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { advanceRound, runTick, type EngineZinc } from "../rounds/engine";
-import { USER, PERSON, OCCASION, NAME, EMAIL, BASE, at, harness, events, captureLog } from "./round-engine-fakes";
+import { USER, PERSON, OCCASION, NAME, EMAIL, BASE, at, harness, events, named, captureLog } from "./round-engine-fakes";
 
 vi.mock("server-only", () => ({}));
 
-// The daily tick, an address arriving, and advancing one round, against fake stores.
+// The daily tick, rounds left waiting on an address, and advancing one round, against fake stores.
 
 captureLog();
 
@@ -193,37 +193,22 @@ describe("runTick", () => {
     expect(h.emails[0].text).toContain("is close, so we've kept only gifts that can still arrive in time");
   });
 
-  it("asks for a missing address on the reminder schedule, then skips (AC-8)", async () => {
+  it("a person with no address gets ideas and the heads-up on the start date, then reminders, then the skip email (AC-2, AC-9)", async () => {
     const h = harness({ hasAddress: false });
     await h.runDays("2027-02-01", "2027-03-20");
 
     expect(h.sent()).toEqual([
-      "needs_address@2027-02-11",
-      "needs_address@2027-02-16",
-      "needs_address@2027-03-04",
-      "needs_address@2027-03-09",
+      "heads_up@2027-02-11",
+      "reminder@2027-02-16",
+      "reminder@2027-03-04",
+      "final_notice@2027-03-09",
       "skipped@2027-03-11",
     ]);
     const round = h.store.rounds[0];
-    expect(round.history).toEqual(["scheduled", "needs_address", "skipped"]);
-    expect([...h.store.sends.get(round.id)!]).toEqual([
-      "address_request",
-      "address_reminder_1",
-      "address_reminder_2",
-      "address_final_notice",
-      "skipped",
-    ]);
-    expect(h.generateIdeas).not.toHaveBeenCalled();
-    expect(h.emails[0].text).not.toContain("A reminder:");
-    expect(h.emails[1].text).toContain("A reminder:");
-    // The address emails' button opens the address form; the skipped email's opens the page (ALL-81 AC-8, AC-9).
-    expect(h.notifyStore.links.map((l) => l.action)).toEqual([
-      "add_address",
-      "add_address",
-      "add_address",
-      "add_address",
-      "open_person",
-    ]);
+    expect(round.history).toEqual(["scheduled", "generating", "awaiting_approval", "skipped"]);
+    expect([...h.store.sends.get(round.id)!].filter((k) => k.startsWith("address_"))).toEqual([]);
+    expect(h.generateIdeas).toHaveBeenCalledTimes(1);
+    expect(h.notifyStore.links.some((l) => l.action === "add_address")).toBe(false);
   });
 
   it("the fan-out summary carries fanoutFailed", async () => {
@@ -235,75 +220,67 @@ describe("runTick", () => {
   });
 });
 
-describe("an address arriving", () => {
-  it("a share arriving after the last tick before the deadline still skips, with the skip email (ALL-63 AC-21)", async () => {
+describe("a round left in needs_address", () => {
+  // A row from before ideas stopped waiting for an address: asked for one on 02-11, never got ideas.
+  function oldRow(h: ReturnType<typeof harness>) {
+    h.store.rounds.push({
+      id: "round-1",
+      userId: USER,
+      personId: PERSON,
+      occasionId: OCCASION,
+      occasionYear: 2027,
+      occasionDate: "2027-03-20",
+      shipByDeadline: "2027-03-11",
+      budgetCents: 5000,
+      late: false,
+      status: "needs_address",
+      nextActionAt: at("2027-02-12", "00:00:00"),
+      headsUpOn: "2027-02-11",
+      lockedUntil: null,
+      attempts: 0,
+      history: ["scheduled", "needs_address"],
+    });
+    h.store.sends.set("round-1", new Set(["address_request"]));
+  }
+
+  it("takes its turn in the idea pass and gets the heads-up, with reminders counted from it and no address reminder (AC-3)", async () => {
     const h = harness({ hasAddress: false });
-    await h.runDays("2027-02-11", "2027-03-10");
-    h.store.people.get(PERSON)!.hasAddress = true;
-    await h.tick("2027-03-11");
+    oldRow(h);
+    await h.runDays("2027-02-20", "2027-03-20");
 
-    expect(h.store.rounds[0].status).toBe("skipped");
-    expect(h.sent()).not.toContain("heads_up@2027-03-11");
-    expect(h.sent()).toContain("skipped@2027-03-11");
-  });
-
-  it("a waiting round notices an address at the next daily tick, with no resume and no extra email (ALL-63 AC-19)", async () => {
-    const h = harness({ hasAddress: false });
-    await h.tick("2027-02-11");
-    expect(h.store.rounds[0].status).toBe("needs_address");
-    // Days before its next reminder, nothing goes out and the round is still looked at.
-    await h.tick("2027-02-12");
-    await h.tick("2027-02-13");
-    expect(h.sent()).toEqual(["needs_address@2027-02-11"]);
-
-    h.store.people.get(PERSON)!.hasAddress = true;
-    await h.tick("2027-02-14");
-
-    expect(h.store.rounds[0].status).toBe("awaiting_approval");
-    expect(h.sent()).toEqual(["needs_address@2027-02-11", "heads_up@2027-02-14"]);
-  });
-
-  it("sends the heads-up on the next tick after the address arrives and restarts the reminders (AC-9)", async () => {
-    const h = harness({ hasAddress: false });
-    await h.runDays("2027-02-11", "2027-02-19");
-    h.store.people.get(PERSON)!.hasAddress = true;
-
-    await h.tick("2027-02-20");
-    expect(h.store.rounds[0].status).toBe("awaiting_approval");
-    expect(h.store.rounds[0].headsUpOn).toBe("2027-02-20");
-
-    await h.runDays("2027-02-21", "2027-03-20");
     expect(h.sent()).toEqual([
-      "needs_address@2027-02-11",
-      "needs_address@2027-02-16",
       "heads_up@2027-02-20",
       "reminder@2027-02-25",
       "reminder@2027-03-04",
       "final_notice@2027-03-09",
       "skipped@2027-03-11",
     ]);
-    expect(h.store.rounds[0].history).toEqual([
-      "scheduled",
-      "needs_address",
-      "generating",
-      "awaiting_approval",
-      "skipped",
-    ]);
+    expect(h.store.rounds).toHaveLength(1);
+    expect(h.store.rounds[0].history).toEqual(["scheduled", "needs_address", "generating", "awaiting_approval", "skipped"]);
+    expect([...h.store.sends.get("round-1")!].filter((k) => k.startsWith("address_"))).toEqual(["address_request"]);
+    expect(h.generateIdeas).toHaveBeenCalledTimes(1);
   });
 
-  it("saving an address doesn't generate: outside the tick, the round is left due for the next tick", async () => {
+  it("waits for its turn without an email while the idea pass is full (AC-3)", async () => {
     const h = harness({ hasAddress: false });
-    await h.tick("2027-02-11");
-    h.store.people.get(PERSON)!.hasAddress = true;
-    // Moving a waiting round on outside the tick (an address save used to) runs no idea run.
-    h.today = "2027-02-12";
-    expect(await advanceRound("round-1", h.deps(at("2027-02-12", "09:00:00")))).toBe("advanced");
-    expect(h.generateIdeas).not.toHaveBeenCalled();
-    expect(h.store.rounds[0]).toMatchObject({ status: "needs_address", nextActionAt: at("2027-02-12", "09:00:00"), lockedUntil: null });
+    oldRow(h);
+    h.store.settings.set("idea_rounds_per_tick", 0);
+    await h.runDays("2027-02-20", "2027-02-22");
 
-    await h.tick("2027-02-12");
-    expect(h.generateIdeas).toHaveBeenCalledTimes(1);
-    expect(h.sent()).toEqual(["needs_address@2027-02-11", "heads_up@2027-02-12"]);
+    expect(h.sent()).toEqual([]);
+    expect(h.store.rounds[0].status).toBe("needs_address");
+    expect(h.generateIdeas).not.toHaveBeenCalled();
+  });
+
+  it("skipped at its deadline before a turn, it still gets the skipped email (AC-3b)", async () => {
+    const h = harness({ hasAddress: false });
+    oldRow(h);
+    h.store.settings.set("idea_rounds_per_tick", 0);
+    await h.runDays("2027-02-20", "2027-03-11");
+
+    expect(h.sent()).toEqual(["skipped@2027-03-11"]);
+    expect(h.store.rounds[0].status).toBe("skipped");
+    expect(named("round_skipped_silently")).toEqual([]);
   });
 });
 

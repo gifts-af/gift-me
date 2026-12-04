@@ -94,6 +94,39 @@ export async function saveMyAddress(
   return true;
 }
 
+/**
+ * Saves an address typed at a buy as yours, only when you have none: one insert that does nothing
+ * if a row exists, so an address saved in Settings meanwhile is never overwritten. No read first,
+ * so there's no gap between checking and writing. Sharing is left at its default (off).
+ */
+export async function addMyAddressIfNone(db: AccountAddressDb, userId: string, a: Address, now: Date): Promise<"saved" | "kept" | "failed"> {
+  const { data, error } = await db
+    .from(TABLE)
+    .upsert(
+      {
+        user_id: userId,
+        recipient_first_name: a.firstName,
+        recipient_last_name: a.lastName,
+        address_line1: a.line1,
+        address_line2: a.line2,
+        city: a.city,
+        state: a.state,
+        zip: a.zip,
+        country: "US",
+        address_checked_at: now.toISOString(),
+      },
+      { onConflict: "user_id", ignoreDuplicates: true },
+    )
+    .select("user_id");
+  if (error) {
+    failed(userId, "add", error);
+    return "failed";
+  }
+  if (!data || data.length === 0) return "kept";
+  logEvent("account_address_saved", { user_id: userId, shared: false });
+  return "saved";
+}
+
 export async function removeMyAddress(db: AccountAddressDb, userId: string): Promise<boolean> {
   const { error } = await db.from(TABLE).delete().eq("user_id", userId);
   if (error) {

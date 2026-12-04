@@ -4,7 +4,7 @@ import { tellOrdered, tellOwnerOfRejection, tellOwnersOfRejections } from "../ro
 import { createSupabaseIdeaStore } from "../ideas/store";
 import { createSupabaseRoundStore } from "../rounds/store";
 import { heldRounds, type User } from "./round-engine-held";
-import { captureLog } from "./round-engine-fakes";
+import { captureLog, named } from "./round-engine-fakes";
 
 vi.mock("server-only", () => ({}));
 
@@ -61,9 +61,10 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
   // ─── a list owner's shared address (ALL-112, T61) ─────────────────────────
 
   describe("whether a round has an address (ALL-63)", () => {
-    const hasAddress = async (roundId: string) => {
-      await held.pg.query("update concierge.gift_rounds set status = 'needs_address' where id = $1", [roundId]);
-      return (await createSupabaseRoundStore(client()).roundContext(roundId)).hasAddress;
+    // Read for the heads-up, which a generating round sends: whether it says we'll ask at the pick.
+    const askAddress = async (roundId: string) => {
+      await held.pg.query("update concierge.gift_rounds set status = 'generating' where id = $1", [roundId]);
+      return (await createSupabaseRoundStore(client()).roundContext(roundId)).askAddress;
     };
     const personOf = async (roundId: string) =>
       (await held.pg.query("select person_id from concierge.gift_rounds where id = $1", [roundId])).rows[0].person_id as string;
@@ -75,7 +76,7 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
       const r = await newRound(u);
       await clearOwnEntry(r.roundId);
       await shareWith(r, u);
-      expect(await hasAddress(r.roundId)).toBe(true);
+      expect(await askAddress(r.roundId)).toBe(false);
     });
 
     it("with sharing off or the link revoked, it doesn't (AC-17)", async () => {
@@ -84,13 +85,13 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
       await clearOwnEntry(off.roundId);
       const owner = await shareWith(off, u);
       await held.pg.query("update public.account_addresses set share_for_gifts = false where user_id = $1", [owner.userId]);
-      expect(await hasAddress(off.roundId)).toBe(false);
+      expect(await askAddress(off.roundId)).toBe(true);
 
       const revoked = await newRound(u);
       await clearOwnEntry(revoked.roundId);
       const other = await shareWith(revoked, u);
       await held.pg.query("update lists.lists set share_token = gen_random_uuid() where owner_id = $1", [other.userId]);
-      expect(await hasAddress(revoked.roundId)).toBe(false);
+      expect(await askAddress(revoked.roundId)).toBe(true);
     });
 
     it("a malformed shared row alone decides, even with a good entry of the buyer's (AC-18)", async () => {
@@ -98,7 +99,7 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
       const r = await newRound(u);
       const owner = await shareWith(r, u);
       await held.pg.query("update public.account_addresses set state = 'Ohio' where user_id = $1", [owner.userId]);
-      expect(await hasAddress(r.roundId)).toBe(false);
+      expect(await askAddress(r.roundId)).toBe(true);
     });
 
     it("a failed read of the shared address can't hold up a round that doesn't need it", async () => {
@@ -112,13 +113,55 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
           return () => Promise.resolve({ data: null, error: { code: "XX000", message: "down" } });
         },
       });
-      await expect(createSupabaseRoundStore(broken).roundContext(r.roundId)).resolves.toMatchObject({ hasAddress: true, hasSharedAddress: false });
+      await expect(createSupabaseRoundStore(broken).roundContext(r.roundId)).resolves.toMatchObject({ askAddress: false, hasSharedAddress: false });
+    });
+
+    /** The client with only the shared-address read failing. */
+    const sharedReadDown = () => {
+      const real = client();
+      return new Proxy(real, {
+        get(target, prop, receiver) {
+          const value = Reflect.get(target, prop, receiver);
+          if (prop !== "rpc") return value;
+          return (fn: string, args: unknown) =>
+            fn === "shared_address_for_person"
+              ? Promise.resolve({ data: null, error: { code: "XX000", message: "down" } })
+              : value.call(target, fn, args);
+        },
+      });
+    };
+
+    it("a failed read of the shared address leaves the line out and never stops the heads-up (AC-5b)", async () => {
+      const u = await newUser();
+      const r = await newRound(u);
+      await clearOwnEntry(r.roundId);
+      await held.pg.query("update concierge.gift_rounds set status = 'generating' where id = $1", [r.roundId]);
+      await expect(createSupabaseRoundStore(sharedReadDown()).roundContext(r.roundId)).resolves.toMatchObject({ askAddress: false });
+      // Ids only (E6).
+      expect(named("round_shared_address_failed")).toEqual([
+        { event: "round_shared_address_failed", at: expect.any(String), round_id: r.roundId, person_id: await personOf(r.roundId) },
+      ]);
+    });
+
+    it("an address hold still fails the step when the shared address can't be read (AC-10)", async () => {
+      const u = await newUser();
+      const r = await newRound(u);
+      await held.pg.query("update concierge.gift_rounds set status = 'needs_attention', attention_reason = 'address' where id = $1", [r.roundId]);
+      await expect(createSupabaseRoundStore(sharedReadDown()).roundContext(r.roundId)).rejects.toThrow();
     });
 
     it("with nothing shared, the buyer's own entry counts as before", async () => {
       const u = await newUser();
       const r = await newRound(u);
-      expect(await hasAddress(r.roundId)).toBe(true);
+      expect(await askAddress(r.roundId)).toBe(false);
+    });
+
+    it("a gift held for an address never asks in the heads-up's way: it's worked out only for the heads-up", async () => {
+      const u = await newUser();
+      const r = await newRound(u);
+      await clearOwnEntry(r.roundId);
+      await held.pg.query("update concierge.gift_rounds set status = 'needs_attention', attention_reason = 'address' where id = $1", [r.roundId]);
+      await expect(createSupabaseRoundStore(client()).roundContext(r.roundId)).resolves.toMatchObject({ askAddress: false, hasSharedAddress: false });
     });
   });
 

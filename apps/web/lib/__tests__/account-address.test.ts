@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  addMyAddressIfNone,
   getMyAddress,
   getSharing,
   parseMyAddressForm,
@@ -19,7 +20,8 @@ function failingDb(): AccountAddressDb {
     select: () => query,
     eq: () => query,
     maybeSingle: () => Promise.resolve(FAILED),
-    upsert: () => Promise.resolve(FAILED),
+    // Thenable, so a bare upsert fails and one followed by .select() does too.
+    upsert: () => query,
     update: () => query,
     delete: () => query,
     then: (resolve: (v: typeof FAILED) => unknown) => Promise.resolve(FAILED).then(resolve),
@@ -54,6 +56,10 @@ describe("failed reads and writes", () => {
 
   it("a failed save returns false", async () => {
     await expect(saveMyAddress(failingDb(), "user-1", ADDRESS, new Date("2026-11-06T00:00:00Z"))).resolves.toBe(false);
+  });
+
+  it("adding my address when none is saved fails safe: failed, with no address in the log", async () => {
+    await expect(addMyAddressIfNone(failingDb(), "user-1", ADDRESS, new Date("2026-11-06T00:00:00Z"))).resolves.toBe("failed");
   });
 
   it("a failed remove returns false", async () => {

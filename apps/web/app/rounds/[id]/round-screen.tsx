@@ -13,7 +13,6 @@ import {
   trackingLink,
   type IdeaBlock,
   type RejectionCode,
-  possessive,
 } from "@gifts-af/core";
 import { IdeaPhoto } from "@/components/idea-photo";
 import { chooseBy, OCCASION_NAMES, shortDate } from "@/lib/occasion-format";
@@ -810,14 +809,6 @@ export function RoundScreen({
       )}
       {!done && view.waiting === "told" && (
         <p className="text-[15px] text-muted-foreground">We haven&apos;t found ideas that fit yet. We emailed you about it.</p>
-      )}
-      {view.waiting === "address" && (
-        <>
-          <p className="text-[15px] text-muted-foreground">{`We need ${round.personName ? `${possessive(round.personName)}` : "their"} address before we can look for gifts.`}</p>
-          <Button asChild variant="outline">
-            <Link href={personAddressHref(round.personId, `/rounds/${round.id}`)}>Add address</Link>
-          </Button>
-        </>
       )}
 
       {bought.length > 0 && (

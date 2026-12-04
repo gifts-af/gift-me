@@ -4,7 +4,6 @@ import { canTransition, ROUND_STATUSES, type RoundStatus } from "./rounds";
 
 const allowed: [RoundStatus, RoundStatus][] = [
   ["scheduled", "generating"],
-  ["scheduled", "needs_address"],
   ["scheduled", "skipped"], // the deadline passes first (round-plan.ts)
   ["generating", "awaiting_approval"],
   ["generating", "needs_attention"],
@@ -16,7 +15,7 @@ const allowed: [RoundStatus, RoundStatus][] = [
   ["ordered", "delivered"],
   ["ordered", "needs_attention"],
   ["delivered", "complete"],
-  ["needs_address", "generating"],
+  ["needs_address", "generating"], // only rounds from before ideas stopped waiting for an address
   ["needs_address", "skipped"],
   ["needs_attention", "ordered"],
   ["needs_attention", "generating"],

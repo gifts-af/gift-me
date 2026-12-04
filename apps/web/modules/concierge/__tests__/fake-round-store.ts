@@ -264,7 +264,7 @@ export class FakeRoundStore implements RoundStore {
       occasionKind: kind,
       occasionDate: r.occasionDate,
       shipByDeadline: r.shipByDeadline,
-      hasAddress: person.hasAddress,
+      askAddress: !person.hasAddress,
       hasSharedAddress: false,
       openQuestions: person.openQuestions ?? 0,
       ideas: (this.ideas.get(roundId) ?? []).map((i, n) => ({

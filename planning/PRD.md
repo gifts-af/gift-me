@@ -114,7 +114,7 @@ Priority: **M** = must have for the MVP, **S** = should have, **L** = later.
 | P-2 | Import from Google Contacts with a "Who do you buy gifts for?" checklist. | M |
 | P-3 | Built-in holiday calendar plus personal dates. Each occasion can be turned on or off per person. | M |
 | P-4 | Occasions suggested automatically based on relationship. | S |
-| P-5 | If an address is missing, ask before the first gift round for that person (D22). | M |
+| P-5 | If an address is missing, ask for it when the first gift is picked (D22). Revised by T115 (ALL-213): it used to be asked before the first gift round. | M |
 | P-6 | Contacts-file upload, and extension capture of friend and contact lists. | L |
 
 ### 7.2 Budgets

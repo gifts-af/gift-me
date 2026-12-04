@@ -428,6 +428,19 @@ describe("the idea pass (ALL-27)", () => {
     expect(h.emails[0].text).not.toContain("Book · $20 (Over budget)");
   });
 
+  it("the heads-up for a person with no address carries the line; with one it doesn't (AC-5)", async () => {
+    const line = "We'll ask where to send it when you pick.";
+    const none = harness({ hasAddress: false });
+    await none.tick("2027-02-11");
+    expect(none.emails.map((e) => e.subject)).toEqual([`${NAME}'s birthday: 2 gift ideas`]);
+    expect(none.emails[0].text).toContain(line);
+    expect(none.emails[0].html).toContain("ask where to send it when you pick.");
+
+    const some = harness();
+    await some.tick("2027-02-11");
+    expect(some.emails[0].text).not.toContain(line);
+  });
+
   it("logs ids, counts and outcomes only", async () => {
     const h = harness();
     h.generateIdeas.mockResolvedValue({ status: "none" });

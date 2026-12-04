@@ -4,6 +4,7 @@
 // through approve_round, then tries to place them. A crash anywhere after approve_round
 // leaves the round needs_attention/retry for the next tick (review focus 6).
 import { checkAddress, classifyTotal, isShippableAddress, type Address, type AddressDraft } from "@gifts-af/core";
+import { addMyAddressIfNone } from "@/lib/account-address";
 import { errorFields, logEvent } from "@/lib/log";
 import { hasPaidFeatures } from "../paid-features";
 import type { DbDeps } from "../zinc/types";
@@ -34,9 +35,13 @@ import {
 /**
  * Where the gifts ship (AC-10, D38): the recipient (their shared address or the one saved on
  * the person, read again when placing), the buyer's own address, or another address, which
- * can be saved to the person too.
+ * can be saved to the person too. An address on `recipient` or `buyer` was typed at the buy for
+ * someone who had none: it ships there and is saved on the person, or to the buyer's Settings.
  */
-export type ShipTo = { kind: "recipient" } | { kind: "buyer" } | { kind: "other"; address: AddressDraft; saveToPerson: boolean };
+export type ShipTo =
+  | { kind: "recipient"; address?: AddressDraft }
+  | { kind: "buyer"; address?: AddressDraft }
+  | { kind: "other"; address: AddressDraft; saveToPerson: boolean };
 
 export type ApproveInput = {
   userId: string;
@@ -144,10 +149,43 @@ export type Destination = {
   address: AddressSnapshot;
   /** Saved to the person once the order is written (AC-10). */
   saveToPerson?: Address;
+  /** Saved to the buyer's Settings once the order is written, unless Settings has one by then. */
+  saveToBuyer?: Address;
 };
+
+function typedSnapshot(a: Address): AddressSnapshot {
+  return {
+    recipient_first_name: a.firstName,
+    recipient_last_name: a.lastName,
+    address_line1: a.line1,
+    address_line2: a.line2,
+    city: a.city,
+    state: a.state,
+    zip: a.zip,
+    country: "US",
+    phone: null,
+  };
+}
 
 /** Where a ShipTo goes, read now; null when there's no usable address. */
 export async function destinationFor(deps: PurchaseDeps, userId: string, personId: string, shipTo: ShipTo): Promise<Destination | null> {
+  if (shipTo.kind === "recipient" && shipTo.address) {
+    const checked = checkAddress(shipTo.address);
+    if (!checked.ok) return null;
+    // A list owner's shared address decides where their gifts go (T61, T88), and placing would
+    // ship there, not to what was typed; so a typed one is refused rather than saved under it.
+    const now = await recipientAddress(deps, personId);
+    if (!now || now.source === "shared") return null;
+    // Recorded as the person's, so placing reads it back from them and a rejected address is
+    // held and fixed like any of theirs.
+    return { ship_to: "recipient", address_source: "own", address_owner_id: null, address: typedSnapshot(checked.value), saveToPerson: checked.value };
+  }
+  if (shipTo.kind === "buyer" && shipTo.address) {
+    const checked = checkAddress(shipTo.address);
+    if (!checked.ok) return null;
+    // Placed from this snapshot, so it ships here even when Settings keeps an older address.
+    return { ship_to: "buyer", address_source: "own", address_owner_id: null, address: typedSnapshot(checked.value), saveToBuyer: checked.value };
+  }
   if (shipTo.kind === "recipient") {
     const a = await recipientAddress(deps, personId);
     return a && isShippableAddress(a.draft) ? { ship_to: "recipient", address_source: a.source, address_owner_id: a.ownerId, address: a.snapshot } : null;
@@ -159,32 +197,43 @@ export async function destinationFor(deps: PurchaseDeps, userId: string, personI
   const checked = checkAddress(shipTo.address);
   if (!checked.ok) return null;
   const a = checked.value;
-  return {
-    ship_to: "other",
-    address_source: "own",
-    address_owner_id: null,
-    address: {
-      recipient_first_name: a.firstName,
-      recipient_last_name: a.lastName,
-      address_line1: a.line1,
-      address_line2: a.line2,
-      city: a.city,
-      state: a.state,
-      zip: a.zip,
-      country: "US",
-      phone: null,
-    },
-    ...(shipTo.saveToPerson ? { saveToPerson: a } : {}),
-  };
+  // Saved on a person whose list owner shares an address, it would never be used (T61). The read
+  // only decides the save, so when it fails the gift still goes and nothing is saved.
+  let keep = false;
+  if (shipTo.saveToPerson) {
+    try {
+      keep = (await recipientAddress(deps, personId))?.source !== "shared";
+    } catch (e) {
+      logEvent("order.person_address_not_saved", { user_id: userId, person_id: personId, ...errorFields(e) });
+    }
+  }
+  return { ship_to: "other", address_source: "own", address_owner_id: null, address: typedSnapshot(a), ...(keep ? { saveToPerson: a } : {}) };
 }
 
-/** Saves "another address" to the person after the order is written; a failure never undoes the order. */
+/**
+ * Saves the address the buyer gave, after the order is written and before it's placed; a failure
+ * never undoes the order. A person's that fails leaves them without one, so placing holds the gift
+ * for an address and the buyer is told. Settings is only ever filled, never overwritten.
+ */
 export async function saveDestination(deps: PurchaseDeps, userId: string, personId: string, d: Destination, ids: Record<string, string>): Promise<void> {
-  if (!d.saveToPerson) return;
-  try {
-    await savePersonAddress(deps, userId, personId, d.saveToPerson);
-  } catch (e) {
-    logEvent("order.address_save_failed", { ...ids, ...errorFields(e) });
+  if (d.saveToPerson) {
+    try {
+      await savePersonAddress(deps, userId, personId, d.saveToPerson);
+    } catch (e) {
+      logEvent("order.address_save_failed", { ...ids, to: "person", ...errorFields(e) });
+    }
+  }
+  if (d.saveToBuyer) {
+    let saved: "saved" | "kept" | "failed";
+    let why: ReturnType<typeof errorFields> = {};
+    try {
+      saved = await addMyAddressIfNone(deps.db, userId, d.saveToBuyer, deps.now);
+    } catch (e) {
+      saved = "failed";
+      why = errorFields(e);
+    }
+    if (saved === "kept") logEvent("order.buyer_address_kept", ids);
+    if (saved === "failed") logEvent("order.address_save_failed", { ...ids, to: "buyer", ...why });
   }
 }
 
@@ -291,8 +340,18 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
       return changed;
     }
 
-    // 4. Where it ships (AC-10).
-    const dest = await destinationFor(deps, userId, round.person_id, input.shipTo ?? { kind: "recipient" });
+    // 4. Where it ships (AC-10). An address typed for the person while one they can ship to was
+    //    saved meanwhile (another tab) would overwrite it, so it's a "try again": the page
+    //    re-reads and shows the one on file.
+    const shipTo = input.shipTo ?? { kind: "recipient" };
+    if (shipTo.kind === "recipient" && shipTo.address) {
+      const now = await recipientAddress(deps, round.person_id);
+      if (now?.source === "own" && isShippableAddress(now.draft)) {
+        logEvent("order.approve_refused", { ...ids, reason: "address_on_file" });
+        return { ok: false, error: "busy" };
+      }
+    }
+    const dest = await destinationFor(deps, userId, round.person_id, shipTo);
     if (!dest) return { ok: false, error: "no_address" };
 
     const { error } = await concierge(deps).rpc("approve_round", {

@@ -51,7 +51,7 @@ function setup(orders: RoundOrder[], o: { hasCard?: boolean; ideasPaused?: boole
     occasionKind: "birthday",
     occasionDate: "2030-03-12",
     shipByDeadline: "2030-03-03",
-    hasAddress: true,
+    askAddress: false,
     hasSharedAddress: true,
     openQuestions: 0,
     ideas: [],
