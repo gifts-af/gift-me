@@ -29,6 +29,9 @@ export function valueKey(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+// A social @handle (not an email address): nobody is recorded by handle (T42, T110).
+const HANDLE = /(?<![\p{L}\p{N}_.])@[\p{L}\p{N}_.]+/u;
+
 /** Keeps confident, non-sensitive facts the person doesn't already have (active or removed). */
 export function selectFacts(
   candidates: CandidateFact[],
@@ -39,7 +42,7 @@ export function selectFacts(
   const keep: CandidateFact[] = [];
   let blocked = 0;
   for (const fact of candidates) {
-    if (isSensitive(fact.value)) {
+    if (isSensitive(fact.value) || HANDLE.test(fact.value)) {
       blocked++;
       continue;
     }

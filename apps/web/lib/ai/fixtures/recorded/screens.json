@@ -103,11 +103,16 @@
     {
       "screen": "profile-grid-mock.png",
       "person": "dana",
-      "note": "ALL-205 run, prompt with T110's rules, reasoning low; kept facts only (after the 60% cut)",
+      "note": "ALL-205 run, prompt with T110's rules, reasoning low; kept facts only (after the 60% cut). Raw output of this and the other runs is on ALL-205.",
       "facts": [
         {
           "category": "life",
-          "value": "spouse or partner, 3 kids",
+          "value": "spouse or partner",
+          "confidence": 0.9
+        },
+        {
+          "category": "life",
+          "value": "3 kids, recent graduations",
           "confidence": 0.9
         },
         {
@@ -116,8 +121,8 @@
           "confidence": 0.9
         },
         {
-          "category": "life",
-          "value": "kids' graduations (class of 2023 and 2025)",
+          "category": "interest",
+          "value": "beach days and the ocean",
           "confidence": 0.9
         },
         {
@@ -127,13 +132,8 @@
         },
         {
           "category": "interest",
-          "value": "beach days and boating",
-          "confidence": 0.85
-        },
-        {
-          "category": "interest",
           "value": "tie-dye",
-          "confidence": 0.75
+          "confidence": 0.8
         },
         {
           "category": "interest",
@@ -141,8 +141,8 @@
           "confidence": 0.7
         }
       ],
-      "cost": 0.0144,
-      "secs": 3.7
+      "cost": 0.0147,
+      "secs": 4.3
     }
   ]
 }

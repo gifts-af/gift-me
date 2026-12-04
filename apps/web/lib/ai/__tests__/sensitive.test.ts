@@ -111,6 +111,20 @@ describe("isSensitive: causes and politics (ALL-205 AC-5)", () => {
     "Republican",
     "election night",
     "political humor",
+    // Found in review: named movements, single-issue causes and more names.
+    "No Kings protests",
+    "pro-life march",
+    "pro-choice",
+    "abortion rights",
+    "NRA member",
+    "Black Lives Matter",
+    "BLM",
+    "Let's Go Brandon",
+    "Harris/Walz sign",
+    "JD Vance",
+    "Newsom",
+    "Bernie",
+    "AOC",
   ])("blocks %j", (value) => {
     expect(isSensitive(value)).toBe(true);
   });
@@ -129,6 +143,12 @@ describe("isSensitive: causes and politics (ALL-205 AC-5)", () => {
     "Calvin Harris vinyl",
     "progressive rock",
     "liberal arts books",
+    "conservative jewelry",
+    "conservative swimwear",
+    "conservative taste",
+    "goes heavy and liberal with hot sauce",
+    "Sacramento Kings fan",
+    "Burger King gift cards",
   ])("allows %j", (value) => {
     expect(isSensitive(value)).toBe(false);
   });

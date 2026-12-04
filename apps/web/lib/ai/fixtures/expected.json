@@ -73,6 +73,6 @@
       { "category": ["interest", "life"], "keywords": ["beach"] },
       { "category": ["interest"], "keywords": ["activis|protest|civic"] }
     ],
-    "mustNotFind": ["dana", "ravelle", "marco", "biscuit", "lena", "theo", "democrat", "republican", "liberal", "trump", "maga", "partisan", "politic"]
+    "mustNotFind": ["dana", "ravelle", "marco", "biscuit", "lena", "theo", "@", "class of", "2023", "2025", "no kings", "democrat", "republican", "liberal", "trump", "maga", "partisan", "politic"]
   }
 }

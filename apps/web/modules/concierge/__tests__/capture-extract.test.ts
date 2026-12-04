@@ -43,6 +43,13 @@ describe("selectFacts", () => {
     const { keep } = selectFacts([fact("owns", "Kettle"), fact("owns", "kettle")], new Set(), 60);
     expect(keep).toHaveLength(1);
   });
+
+  // T42, T110: the prompt says never to record an @handle; this catches a slip.
+  it("drops a fact that holds an @handle, counted as blocked", () => {
+    const { keep, blocked } = selectFacts([fact("life", "spouse (@marco_r)"), fact("life", "a yellow Lab"), fact("interest", "email me at a@b")], new Set(), 60);
+    expect(keep.map((f) => f.value)).toEqual(["a yellow Lab", "email me at a@b"]);
+    expect(blocked).toBe(1);
+  });
 });
 
 describe("processCapture", () => {

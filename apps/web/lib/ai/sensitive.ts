@@ -32,7 +32,9 @@ const TERMS: Record<string, string[]> = {
     "democrat", "democrats", "democratic", "republican", "republicans", "maga", "political", "politics", "election", "vote", "votes", "voting", "voted",
     "gop", "dnc", "rnc", "partisan", "liberal", "liberals", "conservative", "conservatives", "progressives", "leftist", "leftists",
     "left-wing", "right-wing", "far-left", "far-right", "libertarian", "socialist", "socialism", "communist", "antifa",
-    "trump", "biden", "kamala", "obama", "desantis", "pelosi",
+    "trump", "biden", "kamala", "obama", "desantis", "pelosi", "walz", "jd vance", "newsom", "bernie", "aoc",
+    // Named movements and single-issue causes tie a person to one side.
+    "no kings", "pro-life", "pro-choice", "abortion", "nra", "black lives matter", "blm", "let's go brandon",
   ],
   ethnicity: ["ethnicity", "ethnic", "racial"],
   finances: [
@@ -57,7 +59,8 @@ const ALLOWED = [
   /liberal\s+arts/giu,
   /praying\s+mantis/giu,
   /trump\s+cards?/giu,
-  /conservative,?\s+(?:classic\s+)?(?:style|dress|dresser|colou?rs?|cuts?|fit|look|fashion|clothes|clothing)/giu,
+  /conservative,?\s+(?:classic\s+)?(?:style|dress|dresser|colou?rs?|cuts?|fit|look|fashion|clothes|clothing|jewelry|jewellery|swimwear|swimsuits?|taste)/giu,
+  /liberal(?:ly)?\s+(?:with|amounts?|portions?|helpings?)/giu,
   /dress(?:es|ed)?\s+conservative(?:ly)?/giu,
 ];
 

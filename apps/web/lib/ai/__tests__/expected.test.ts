@@ -33,7 +33,6 @@ describe("matchesExpected: a profile grid (ALL-205)", () => {
     expect(matchesExpected(facts, key).missing).toEqual([]);
     expect(matchesExpected(facts, { ...key, mustFind: [{ category: ["life"], keywords: ["cat|kitten"] }] }).missing).toHaveLength(1);
   });
-
 });
 
 describe("keptForEval", () => {

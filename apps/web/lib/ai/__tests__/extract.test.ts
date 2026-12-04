@@ -133,7 +133,8 @@ describe("createExtractor", () => {
     it("AC-5: a cause comes through neutrally, never a party, candidate or label", async () => {
       const s = await system();
       expect(s).toMatch(/civic activism, protest-sign humor/);
-      expect(s).toMatch(/never a party, candidate, vote or political label/);
+      expect(s).toMatch(/never a party, candidate, vote, movement or political label/);
+      expect(s).toMatch(/No ages, birth or graduation years/);
       // Every other sensitive topic stays forbidden.
       for (const topic of ["health", "pregnancy", "religion", "sexuality", "ethnicity", "finances", "grief"]) expect(s).toContain(topic);
     });

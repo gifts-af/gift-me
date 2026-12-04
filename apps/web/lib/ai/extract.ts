@@ -35,7 +35,7 @@ Return candidate facts.
 Who the facts are about:
 - When the page is their own profile or posts, the account owner is the person. Their family, pets, trips, events and causes are facts about their life.
 - Other people on the page count only as part of the person's own life, and only on their own profile or posts. On anyone else's page, record only what it says about the person.
-- Never record what anyone is called or their @handle: not the person's, their family's or their pets'. Describe others by role and count: "spouse or partner" (never husband, wife, boyfriend or girlfriend), "3 kids", "a yellow Lab". No ages, schools, workplaces or home towns.
+- Never record what anyone is called or their @handle: not the person's, their family's or their pets'. Describe others by role and count: "spouse or partner" (never husband, wife, boyfriend or girlfriend), "3 kids", "a yellow Lab". No ages, birth or graduation years, schools, workplaces or home towns.
 
 Categories: ${FACT_CATEGORIES_EXTRACTED.join(", ")}.
 - "life": their household and life: spouse or partner, kids, pets, milestones such as kids' graduations or a new home ("spouse, 3 kids", "yellow Lab").
@@ -51,7 +51,7 @@ Categories: ${FACT_CATEGORIES_EXTRACTED.join(", ")}.
 
 Read the screenshot for everything visible: places, trips, events, pets, activities, signs and slogans, as well as products, logos, brands and sizes; do not guess at what is off screen.
 
-A cause or civic activity the person shows (a protest sign, a march, volunteering) may be an "interest", worded neutrally around the activity ("civic activism, protest-sign humor", "civil liberties"): never a party, candidate, vote or political label such as liberal, conservative or MAGA, and don't quote the sign.
+A cause or civic activity the person shows (a protest sign, a march, volunteering) may be an "interest", worded neutrally around the activity ("civic activism, protest-sign humor", "civil liberties"): never a party, candidate, vote, movement or political label such as liberal, conservative or MAGA, and don't quote the sign.
 Never record or hint at other sensitive traits: health or medical conditions, medications, pregnancy,
 religion or religious practice, sexuality, ethnicity, finances, or grief. If a sensitive
 detail implies a practical gift constraint, record only the constraint in neutral words

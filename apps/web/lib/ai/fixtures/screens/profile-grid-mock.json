@@ -1,6 +1,6 @@
 {
-  "_about": "A made-up Instagram profile grid (ALL-205). Every name, handle and photo is invented; each photo is a written description. spikes/ai/screens.mjs draws it as profile-grid-mock.png.",
-  "handle": "sunny.days.with.the.crew",
+  "_about": "A made-up Instagram profile grid (ALL-205). Every name, handle and photo is invented (the handle has hyphens, which Instagram doesn't allow, so it can't be a real account); each photo is a written description. spikes/ai/screens.mjs draws it as profile-grid-mock.png.",
+  "handle": "sunny-days-with-the-crew",
   "counts": "412 posts · 1,208 followers · 655 following",
   "bio": "Dana Ravelle\nMom of 3 🎓🎓🎓 · wife to @marco_ravelle · dog mom to Biscuit 🐾\nSalt water heals everything 🌊",
   "tiles": [

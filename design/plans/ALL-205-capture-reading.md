@@ -81,7 +81,7 @@ None left: the owner settled the product calls in planning decision 70.
 - [x] New prompt; reasoning level per the eval.
 
 ### Task 5: politics filter (AC-5)
-- [x] Failing tests: blocks Trump, Biden, Harris, liberal, conservative, progressive, left-wing, right-wing, GOP…; allows "civic activism, protest-sign humor", "civil liberties", "conservative, classic style", "trump card", "Harris Tweed", "progressive rock".
+- [x] Failing tests: blocks Trump, Biden, Kamala Harris, liberal, conservative, progressives, left-wing, right-wing, GOP, No Kings, pro-life…; allows "civic activism, protest-sign humor", "civil liberties", "conservative, classic style", "trump card", "Harris Tweed", "progressive rock".
 
 ### Task 6: idea engine (AC-4)
 - [x] Failing test that the brainstorm prompt explains Life facts; prompt line.
