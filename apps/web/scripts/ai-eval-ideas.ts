@@ -32,7 +32,7 @@ const ORDER_BY_IN_DAYS = 14;
 const SETTINGS: IdeaSettings = {
   enabled: true,
   candidates: 8,
-  candidatesPerOpenSlot: 2,
+  candidatesPerOpenSlot: 3,
   candidatesMin: 3,
   maxSearches: 3,
   aiMaxTokens: 6000,

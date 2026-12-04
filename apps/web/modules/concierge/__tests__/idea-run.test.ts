@@ -27,7 +27,7 @@ const SCHEDULE: ScheduleSettings = {
 const settings = (o: Partial<IdeaSettings> = {}): IdeaSettings => ({
   enabled: true,
   candidates: 8,
-  candidatesPerOpenSlot: 2,
+  candidatesPerOpenSlot: 3,
   candidatesMin: 3,
   maxSearches: 3,
   aiMaxTokens: 6000,
@@ -1335,23 +1335,23 @@ describe("runIdeas: fewer candidates when fewer slots are open", () => {
     expect(event("ideas.run")).toMatchObject({ candidates_asked: 8, candidates: 8 });
   });
 
-  it("AC-3: with 3 list gifts kept and 2 slots open, the run asks for 4 candidates and makes 8 lookups for them, not 16", async () => {
+  it("AC-3: with 3 list gifts kept and 2 slots open, the run asks for 6 candidates and makes 12 lookups for them, not 16", async () => {
     store.s = settings({ listKeepMax: 3 });
-    // The AI answers with 8 anyway: only the 4 asked for are looked up.
+    // The AI answers with 8 anyway: only the 6 asked for are looked up.
     world(Array.from({ length: 8 }, () => 2000), { zinc, gateway });
     store.in = inputs({ round: ROUND, listGifts: listWorld(3, zinc) });
 
     expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 5 });
 
-    expect(asked()).toBe(4);
-    expect(zinc.count("search")).toBe(4);
-    expect(candidateLookups()).toBe(8);
+    expect(asked()).toBe(6);
+    expect(zinc.count("search")).toBe(6);
+    expect(candidateLookups()).toBe(12);
     expect(store.saved.map((i) => i.source)).toEqual(["list", "list", "list", "generated", "generated"]);
-    expect(event("ideas.run")).toMatchObject({ list_kept: 3, candidates_asked: 4, candidates: 4 });
+    expect(event("ideas.run")).toMatchObject({ list_kept: 3, candidates_asked: 6, candidates_returned: 8, candidates: 6 });
   });
 
   it("asks for at least idea_candidates_min when one slot is open", async () => {
-    store.s = settings({ listMin: 5 });
+    store.s = settings({ listMin: 5, candidatesPerOpenSlot: 2 });
     world(Array.from({ length: 8 }, () => 2000), { zinc, gateway });
     store.in = inputs({ round: ROUND, listGifts: listWorld(4, zinc) });
 
@@ -1361,14 +1361,25 @@ describe("runIdeas: fewer candidates when fewer slots are open", () => {
     expect(zinc.count("search")).toBe(3);
   });
 
-  it("never asks for more than idea_candidates, the ceiling", async () => {
-    store.s = settings({ candidatesPerOpenSlot: 3 });
+  it("never asks for more than idea_candidates, the ceiling, even with the floor set above it", async () => {
+    store.s = settings({ candidatesPerOpenSlot: 3, candidatesMin: 12 });
     world(Array.from({ length: 10 }, () => 2000), { zinc, gateway });
 
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 5 });
 
     expect(asked()).toBe(8);
     expect(zinc.count("search")).toBe(8);
+  });
+
+  it("settings that ask for no candidates skip the brainstorm and pay nothing for it", async () => {
+    store.s = settings({ candidatesPerOpenSlot: 0, candidatesMin: 0 });
+    world([2000, 2000], { zinc, gateway });
+
+    expect(await runIdeas(req(), deps())).toEqual({ status: "none" });
+
+    expect(gateway.messages).toBe(0);
+    expect(zinc.calls).toEqual([]);
+    expect(event("ideas.run")).toMatchObject({ candidates_asked: 0, cost_cents: 0 });
   });
 });
 

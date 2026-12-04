@@ -89,6 +89,8 @@ type Tally = {
   listKept: number;
   /** How many candidates the brainstorm asked for (T112). */
   asked: number;
+  /** How many the AI's reply held, before the cut to the ask. */
+  returned: number;
   candidates: number;
   resolved: number;
   kept: number;
@@ -121,6 +123,7 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
     lookups: 0,
     listKept: 0,
     asked: 0,
+    returned: 0,
     candidates: 0,
     resolved: 0,
     kept: 0,
@@ -149,6 +152,7 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
       ...ids(req, t.runId),
       list_kept: t.listKept,
       candidates_asked: t.asked,
+      candidates_returned: t.returned,
       candidates: t.candidates,
       resolved: t.resolved,
       kept: t.kept,
@@ -551,6 +555,8 @@ async function brainstormPass(
   // Only as many candidates as the open slots need (T112), so a run filling 2 slots doesn't pay to look up 8.
   const asked = candidateCount(s.keepMax - listed.length, s);
   t.asked = asked;
+  // Settings that ask for none (both at 0) don't pay for a brainstorm told to propose nothing.
+  if (asked < 1) return { end: "none" };
   const b = await ai((signal) =>
     brainstorm(
       deps.gateway,
@@ -565,6 +571,7 @@ async function brainstormPass(
     ),
   );
   paidAi(t, b.costCents);
+  t.returned = b.candidates.length;
   // A reply with more than were asked for doesn't buy more lookups.
   const candidates = b.candidates.slice(0, asked);
   t.candidates = candidates.length;

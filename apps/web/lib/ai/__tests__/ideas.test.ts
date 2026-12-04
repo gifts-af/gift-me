@@ -80,7 +80,7 @@ describe("brainstorm", () => {
     expect(out.candidates[0].brand).toBe("Kingfisher");
   });
 
-  it("ALL-211 AC-4 (a guard): asking for fewer candidates changes only the count, and the recorded reply reads the same", async () => {
+  it("AC-4 (a guard on the prompt, not on idea quality): asking for fewer candidates changes only the count, and the recorded reply reads the same", async () => {
     const systems: string[] = [];
     const outs = [];
     for (const candidates of [8, 4, 3]) {
