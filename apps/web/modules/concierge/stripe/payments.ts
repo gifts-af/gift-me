@@ -31,11 +31,13 @@ export type CardPayment = {
   refundCents: number | null;
   /** The fee inputs the order was approved with. */
   fees: FeeInputs | null;
+  /** The AI and hosting parts of fees.marginCents as charged; null when they aren't known. */
+  feeParts: { aiCents: number; runningCents: number } | null;
 };
 
 const COLUMNS =
   "id, round_id, status, failure_type, failure_code, created_at, placed_at, delivered_at, subtotal_cents, shipping_cents, tax_cents, total_cents, " +
-  "final_charge_cents, max_charge_cents, refund_cents, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, gift_ideas(title), gift_rounds(person_id)";
+  "final_charge_cents, max_charge_cents, refund_cents, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, fee_part_ai_cents, fee_part_running_cents, gift_ideas(title), gift_rounds(person_id)";
 
 type Row = {
   id: string;
@@ -57,6 +59,8 @@ type Row = {
   zinc_fee_cents: number | null;
   card_fee_bps: number | null;
   card_fee_fixed_cents: number | null;
+  fee_part_ai_cents: number | null;
+  fee_part_running_cents: number | null;
   gift_ideas: { title: string } | null;
   gift_rounds: { person_id: string } | null;
 };
@@ -96,6 +100,8 @@ async function read(db: DbDeps["db"], userId: string, orderId?: string): Promise
       r.margin_cents === null || r.zinc_fee_cents === null || r.card_fee_bps === null || r.card_fee_fixed_cents === null
         ? null
         : { marginCents: r.margin_cents, zincFeeCents: r.zinc_fee_cents, cardFeeBps: r.card_fee_bps, cardFeeFixedCents: r.card_fee_fixed_cents },
+    feeParts:
+      r.fee_part_ai_cents === null || r.fee_part_running_cents === null ? null : { aiCents: r.fee_part_ai_cents, runningCents: r.fee_part_running_cents },
   }));
 }
 

@@ -23,6 +23,7 @@ const BASE: CardPayment = {
   maxChargeCents: 1500,
   refundCents: null,
   fees: { marginCents: 50, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 },
+  feeParts: { aiCents: 30, runningCents: 20 },
 };
 const line = (o: Partial<CardPayment>) => paymentLine({ ...BASE, ...o });
 
@@ -78,12 +79,17 @@ describe("paymentDate", () => {
 
 describe("receiptFee", () => {
   const today = { label: "GiftsAF fee", pricingNote: "At cost", zincFeeCents: 999, aiCents: 30, runningCents: 20, cardFeeBps: 1, cardFeeFixedCents: 1 };
-  it("uses the fees the order was charged with, and today's split of the margin when it still adds up", () => {
-    expect(receiptFee(today, BASE.fees!)).toEqual({ ...today, zincFeeCents: 100, aiCents: 30, runningCents: 20, cardFeeBps: 290, cardFeeFixedCents: 30 });
+  it("shows every part the order was charged, with today's words", () => {
+    expect(receiptFee(today, BASE)).toEqual({ ...today, zincFeeCents: 100, aiCents: 30, runningCents: 20, cardFeeBps: 290, cardFeeFixedCents: 30 });
   });
-  it("keeps the order's margin when today's parts no longer add up to it", () => {
-    const f = receiptFee({ ...today, aiCents: 60, runningCents: 40 }, BASE.fees!);
-    expect(f.aiCents + f.runningCents).toBe(50);
-    expect(f.runningCents).toBe(40);
+  it("keeps the charged AI and hosting parts after the settings change", () => {
+    // Charged at 65 + 35; the settings have since dropped to 25 + 20.
+    const charged: CardPayment = { ...BASE, fees: { ...BASE.fees!, marginCents: 100 }, feeParts: { aiCents: 65, runningCents: 35 } };
+    const f = receiptFee({ ...today, aiCents: 25, runningCents: 20 }, charged);
+    expect(f).toMatchObject({ aiCents: 65, runningCents: 35, zincFeeCents: 100 });
+  });
+  it("gives no breakdown when the order's parts aren't known, so the fee shows as one line", () => {
+    expect(receiptFee(today, { ...BASE, feeParts: null })).toBeNull();
+    expect(receiptFee(today, { ...BASE, fees: null })).toBeNull();
   });
 });

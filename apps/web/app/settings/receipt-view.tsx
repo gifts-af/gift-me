@@ -11,8 +11,8 @@ const cents = (c: number) => `$${(c / 100).toFixed(2)}`;
 
 /**
  * One card order's receipt: the gift, who it's for, price, shipping and tax, the GiftsAF fee with
- * its (i) breakdown, the total charged, any refund, and a way to the gift's round. `fee` is today's
- * fee words and parts (null when this buyer no longer pays by card): the figures are the order's own.
+ * its (i) breakdown, the total charged, any refund, and a way to the gift's round. `fee` gives today's
+ * fee words (null when this buyer no longer pays by card): the figures are the order's own.
  */
 export function ReceiptView({ payment: p, date, fee }: { payment: CardPayment; date: string; fee: FeeSheet | null }) {
   const line = paymentLine(p);
@@ -20,7 +20,7 @@ export function ReceiptView({ payment: p, date, fee }: { payment: CardPayment; d
   // As settle_order works it out: never below zero.
   const feeCents = line.charged && p.chargedCents !== null && p.goodsCents !== null ? Math.max(0, p.chargedCents - p.goodsCents) : null;
   const refunded = refundedInFull(p);
-  const sheet = fee && p.fees ? receiptFee(fee, p.fees) : null;
+  const sheet = fee ? receiptFee(fee, p) : null;
   return (
     <div className="flex flex-col gap-4">
       <p className="text-[15px] text-muted-foreground">{[p.personName && `For ${p.personName}`, date].filter(Boolean).join(" · ")}</p>

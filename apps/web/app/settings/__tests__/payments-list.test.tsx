@@ -51,6 +51,7 @@ const PAID: CardPayment = {
   maxChargeCents: 1500,
   refundCents: null,
   fees: { marginCents: 50, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 },
+  feeParts: { aiCents: 30, runningCents: 20 },
 };
 const FEE: FeeSheet = { label: "GiftsAF fee", pricingNote: "At cost, shared by everyone", zincFeeCents: 100, aiCents: 30, runningCents: 20, cardFeeBps: 290, cardFeeFixedCents: 30 };
 
@@ -64,6 +65,23 @@ describe("ReceiptView", () => {
     expect(screen.getByRole("link", { name: "See the gift" })).toHaveAttribute("href", "/rounds/r1");
     await userEvent.click(within(cost).getByRole("button", { name: "What's in the GiftsAF fee" }));
     expect(within(screen.getByRole("dialog")).getByText("Ordering")).toBeInTheDocument();
+  });
+
+  it("the breakdown shows the AI and hosting parts the order was charged, after the settings change", async () => {
+    // Charged at 65 + 35 cents; the settings are 25 + 20 today.
+    const charged = { ...PAID, chargedCents: 1393, fees: { ...PAID.fees!, marginCents: 100 }, feeParts: { aiCents: 65, runningCents: 35 } };
+    render(<ReceiptView payment={charged} date="Dec 3" fee={{ ...FEE, aiCents: 25, runningCents: 20 }} />);
+    await userEvent.click(screen.getByRole("button", { name: "What's in the GiftsAF fee" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("$0.65");
+    expect(dialog).toHaveTextContent("$0.35");
+    expect(dialog).not.toHaveTextContent("$0.80");
+  });
+
+  it("an order whose parts aren't known shows the fee as one line, with no made-up split", () => {
+    render(<ReceiptView payment={{ ...PAID, feeParts: null }} date="Dec 3" fee={FEE} />);
+    expect(screen.getByRole("list", { name: "What it cost" })).toHaveTextContent("GiftsAF fee$2.73");
+    expect(screen.queryByRole("button", { name: "What's in the GiftsAF fee" })).toBeNull();
   });
 
   it("a failed order charged nothing", () => {
