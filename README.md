@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Gifting, handled AF.</strong><br>
-  We remember the dates, find the gift, and ship it. You just tap yes.
+  We remember the dates and find the gift. You tap yes; it's ordered and delivered.
 </p>
 
 <p align="center"><a href="https://giftsaf.com">giftsaf.com</a></p>
@@ -27,7 +27,7 @@ GiftsAF is built for both sides: getting gifts you'll love, and giving them with
 
 **Never miss a date again.** Agentic ecommerce, made for everyday people: an AI agent that shops for you. Tell it about the people you buy for. It remembers the dates that matter, learns what each person is into, finds gifts that can arrive on time, and buys the one you say yes to.
 
-- **Safe by design.** Jim and Aaron built it around Aaron's security-first mindset and technical expertise, so anyone can let an agent shop for them safely. You approve every purchase, you see the most you'll pay before you buy, and your card stays with Stripe.
+- **Safe by design.** James Allen and Aaron Allen built it around Aaron's security-first mindset and technical expertise, so anyone can let an agent shop for them safely. You approve every purchase, you see the most you'll pay before you buy, and your card stays with Stripe.
 - **Real costs only.** You pay what it actually costs: the gift, shipping and tax, the ordering service, the card fee and the AI. The same costs you'd pay doing it yourself, with no markup and no subscription.
 - **Honest and open, always.** We keep you posted at every step of a purchase, show every cost line by line, and if something goes wrong we say plainly what happens next.
 
@@ -45,7 +45,7 @@ We're early. Your list and the people you buy for are free: [start here](https:/
 
 ---
 
-Made by [Jim](https://www.linkedin.com/in/ja-james-allen/) and [Aaron](https://www.linkedin.com/in/aarontallen/).
+Made by [James Allen](https://www.linkedin.com/in/ja-james-allen/) & [Aaron Allen](https://www.linkedin.com/in/aarontallen/).
 
 **The product:** [pitch deck](https://claude.ai/artifact/9aUauzPty1VKRSKgrZhmHT) · [roadmap](https://claude.ai/artifact/6D9ycNqhN2yGwvHwsWAaiW)
 
