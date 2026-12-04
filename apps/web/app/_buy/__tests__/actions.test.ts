@@ -259,6 +259,39 @@ describe("buyGiftAction (Buy now)", () => {
     expect(buyGift).not.toHaveBeenCalled();
   });
 
+  // An address typed in the sheet's "Where should it go?" dialog, as putShipTo writes it.
+  const TYPED = { firstName: "Jordan", lastName: "Lee", line1: "12 Elm St", line2: "", city: "Portland", state: "OR", zip: "97201" };
+
+  it.each(["recipient", "buyer"] as const)("buyGiftAction passes a typed address for the person and for me (%s)", async (kind) => {
+    await buyGiftAction(form({ shipTo: kind, ...TYPED }));
+    expect(buyGift).toHaveBeenCalledWith(expect.objectContaining({ shipTo: { kind, address: TYPED } }), expect.anything());
+  });
+
+  it("without line1 it sends no address", async () => {
+    await buyGiftAction(form({ shipTo: "buyer" }));
+    expect(buyGift).toHaveBeenCalledWith(expect.objectContaining({ shipTo: { kind: "buyer" } }), expect.anything());
+  });
+
+  it.each([
+    ["shipTo=other with an address", { shipTo: "other", ...TYPED }],
+    ["address fields with no line1", { ...TYPED, line1: null }],
+    ["a typed address asking to save to the person", { ...TYPED, saveToPerson: "1" }],
+    ["a huge address field", { ...TYPED, city: "x".repeat(201) }],
+  ])("refuses %s as bad_form before any work", async (_, over) => {
+    expect(await buyGiftAction(form(over))).toMatchObject({ ok: false, error: "bad_form" });
+    expect(personRow).not.toHaveBeenCalled();
+    expect(buyGift).not.toHaveBeenCalled();
+  });
+
+  it("the address is never logged", async () => {
+    await buyGiftAction(form({ ...TYPED }));
+    buyGift.mockResolvedValueOnce({ ok: false, error: "no_address" });
+    await buyGiftAction(form({ ...TYPED }));
+    expect(tapEvent("buy.buy_now")).toEqual({ user_id: "u1", person_id: PERSON, list_item_id: ITEM, entry: "share", source: "list", result: "ordered", round_id: "r1" });
+    const logged = JSON.stringify(logEvent.mock.calls);
+    for (const text of ["Jordan", "Lee", "Elm", "Portland", "97201"]) expect(logged).not.toContain(text);
+  });
+
   it("a refusal says why with the occasion picked, and keeps its fresh figures", async () => {
     buyGift.mockResolvedValue({ ok: false, error: "price_changed", view });
     expect(await buyGiftAction(form())).toEqual({
