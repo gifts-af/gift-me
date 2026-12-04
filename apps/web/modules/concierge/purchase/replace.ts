@@ -101,7 +101,10 @@ export type ReplaceInput = {
   failedOrderId: string;
   /** The failed order's own idea (a price rise or an address failure), or the next-best one. */
   ideaId: string;
-  /** For a price-rise re-buy: the total the page showed from quoteFailedOrder. */
+  /**
+   * For the same gift again at today's price (a price rise, a card that couldn't be charged, a
+   * store retry): the total the page showed, from quoteFailedOrder or the saved estimate. Required there.
+   */
   shownTotalCents?: number;
   /** The "never more than" the page showed; required for a card buyer, as ApproveInput's. */
   shownMaxCents?: number;
@@ -381,22 +384,29 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
 
     let total = ideaTotalCents(idea, payer);
     let requoted: { totalCents: number; goodsCents: number } | null = null;
-    // A price-rise re-buy: once per gift, at no more than the page showed (S1, S2).
+    // The same gift again at today's price: the page shows a total, and the order is bought and
+    // capped only at that same total. A different figure here (re-checked under the lease, or the
+    // saved estimate when today's can't be had) is a quote the buyer never saw, so it's refused and
+    // the page checks again. The cap then follows from the very total shown.
+    const atToday = priceUp || cardNeeded || storeRetry;
+    if (atToday && input.shownTotalCents === undefined) return { ok: false, error: "price_changed" };
+    // A price-rise re-buy: once per gift, and only at a price looked up today (S1, S2).
     if (priceUp) {
       if (await priceRiseFixed(deps, idea.id, failed.id)) return { ok: false, error: "once" };
-      if (input.shownTotalCents === undefined) return { ok: false, error: "price_changed" };
       if (!deps.lookup) return { ok: false, error: "unavailable" };
       requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, ids, { userId, orderId: failed.id });
       if (requoted === null) return { ok: false, error: "unavailable" };
       total = totalFor(requoted, payer);
-      if (total > input.shownTotalCents) return { ok: false, error: "price_changed" };
     }
-    // A card that couldn't be charged (any number of times), or a gift the store couldn't take: the
-    // same gift again at today's price. One that can't be quoted today keeps its saved estimate,
-    // capped as ever.
+    // A card that couldn't be charged (any number of times), or a gift the store couldn't take. One
+    // that can't be quoted today keeps its saved estimate, which is then what the page showed.
     if ((cardNeeded || storeRetry) && deps.lookup) {
       requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, ids, { userId, orderId: failed.id });
       if (requoted !== null) total = totalFor(requoted, payer);
+    }
+    if (atToday && total !== input.shownTotalCents) {
+      logEvent("order.replace_refused", { ...ids, reason: "price_changed", shown_cents: input.shownTotalCents ?? null, cents: total });
+      return { ok: false, error: "price_changed" };
     }
 
     // The budget check and the cap, with the round's other live orders counted.
