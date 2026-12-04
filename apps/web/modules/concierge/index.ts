@@ -157,6 +157,7 @@ export { captureStoreFor } from "./capture/supabase-store";
 export { runIdeas } from "./ideas/run";
 export type { IdeaDeps, IdeaOutcome, IdeaRequest } from "./ideas/run";
 export { createSupabaseIdeaStore } from "./ideas/store";
+export { repriceIdeas } from "./ideas/reprice";
 export type { AdminDb, IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, SavedIdea } from "./ideas/store";
 export { ideaRunOffer, onDemandIdeas, onDemandRun, type IdeaRunOffer, type OnDemandRun } from "./ideas/read";
 export type { ShownIdea } from "./ideas/read";

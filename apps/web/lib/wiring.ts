@@ -24,6 +24,7 @@ import {
   placeAddressHeldFor,
   placeHeldForUser,
   placeRound,
+  repriceIdeas,
   runIdeas,
   runReactions,
   runTrackingNews,
@@ -313,6 +314,10 @@ export const placeAddressHeld: PlaceAddressHeld = async (userId, personId) => {
   const { purchase } = await buyingWiring(new Date(), process.env, { user_id: userId });
   if (purchase) await placeAddressHeldFor(userId, personId, purchase);
 };
+
+/** After a person's address is saved or removed: re-prices their open ideas at the new tax rate. Never throws. */
+export const repriceIdeasFor = (userId: string, personId: string): Promise<void> =>
+  repriceIdeas({ db: createAdminClient(), now: new Date() }, { userId, personId });
 
 // Where the health email's "What to do" links point: the runbooks in the repo's operations doc.
 const RUNBOOKS = "https://github.com/gifts-af/gift-me/blob/main/design/operations.md";
