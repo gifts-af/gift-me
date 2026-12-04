@@ -5,7 +5,7 @@
 -- way it was bought. buy_list_gift gains the same product check.
 begin;
 \ir _helpers.psql
-select plan(85);
+select plan(94);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -269,6 +269,30 @@ select is((select array[source, source_id::text, coalesce(list_item_id::text, '-
             where id = :'k1_new'),
   array['idea', :'ai', '-', '0'], 'a reissued direct check keeps its source and gift, uncounted');
 
+-- A direct check is never a list check, even with no list gift given.
+select (concierge.take_direct_buy_check(:'u', 'idea', :'ai') ->> 'check_id') as k5 \gset
+select concierge.show_list_buy_check(:'u', :'k5', 1461, 'Amazon', 'B0AI');
+select throws_ok(format('select concierge.use_list_buy_check(%L, null, %L)', :'u', :'k5'),
+  'P0001', 'use_list_buy_check: check', 'a direct check can''t be used as a list one with no list gift');
+
+-- Switched off (direct_buy_enabled, or list_buy_enabled covering it): nothing taken or counted.
+update concierge.app_settings set value = '0' where key = 'direct_buy_enabled';
+select is(concierge.take_direct_buy_check(:'u', 'idea', :'ai'), '{"ok": false, "reason": "off"}'::jsonb,
+  'Buy takes no check with direct_buy_enabled 0');
+select throws_ok(format('select concierge.use_direct_buy_check(%L, ''idea'', %L, %L)', :'u', :'ai', :'k5'),
+  'P0001', 'use_direct_buy_check: off', 'Buy now uses no check with direct_buy_enabled 0');
+update concierge.app_settings set value = '1' where key = 'direct_buy_enabled';
+update concierge.app_settings set value = '0' where key = 'list_buy_enabled';
+select is(concierge.take_direct_buy_check(:'u', 'idea', :'ai'), '{"ok": false, "reason": "off"}'::jsonb,
+  'nor with list_buy_enabled 0');
+select throws_ok(format('select concierge.use_direct_buy_check(%L, ''idea'', %L, %L)', :'u', :'ai', :'k5'),
+  'P0001', 'use_direct_buy_check: off', 'nor Buy now');
+update concierge.app_settings set value = '1' where key = 'list_buy_enabled';
+select is((select array[lookups::text, coalesce(used_at::text, '-')] from concierge.list_buy_checks where id = :'k5'),
+  array['1', '-'], 'the check refused while off is neither used nor counted again');
+select is((select count(*)::int from concierge.list_buy_checks where user_id = :'u' and source = 'idea' and source_id = :'ai'), 4,
+  'and no check was taken while off');
+
 -- The buys below take many checks; the limits aren't what they test.
 update concierge.app_settings set value = '100000' where key in ('list_buy_checks_per_day', 'list_buy_checks_per_day_total');
 
@@ -450,6 +474,11 @@ delete from concierge.saved_gifts where id = :'y_saved';
 select throws_ok(format('select concierge.buy_direct_gift(%L, %L, %L, ''saved'', %L, %L, %L, %L, %L, now())', :'u', :'y_person_id',
                         :'y_occasion_id', :'y_saved', :'y_scheck', tests.db_idea('B0YS'), tests.db_order(), tests.db_dates()),
   'P0001', 'buy_direct_gift: gone', 'a saved gift that was removed is gone');
+-- An AI idea the buyer rejected on Gift ideas.
+select tests.db_ai(:'u', :'y_person_id', 'B0YX') as y_rej \gset
+update concierge.gift_ideas set status = 'rejected' where id = :'y_rej';
+select throws_ok(tests.db_sql(:'u', :'y_person_id', :'y_occasion_id', 'idea', :'y_rej', 'B0YX'),
+  'P0001', 'buy_direct_gift: gone', 'a rejected AI idea is gone');
 -- An AI idea now on a round is the round's, not Gift ideas'.
 select tests.db_round(:'u', :'y_person_id', :'y_occasion_id', 'awaiting_approval') as y_round \gset
 insert into concierge.gift_ideas (user_id, round_id, person_id, title, retailer, retailer_product_id, price_cents, est_total_cents,
@@ -497,6 +526,9 @@ select throws_ok(format('select concierge.buy_direct_gift(%L, %L, %L, ''idea'', 
                         :'m_occasion_id', :'m_ai', tests.db_check(:'u', 'idea', :'y_rai', 'B0M'),
                         tests.db_idea('B0M'), tests.db_order(), tests.db_dates()),
   'P0001', 'buy_direct_gift: check', 'another gift''s check is refused');
+select throws_ok(format('select concierge.buy_list_gift(%L, %L, %L, null, %L, %L, %L, %L, now())', :'u', :'m_person_id', :'m_occasion_id',
+                        tests.db_check(:'u', 'idea', :'m_ai', 'B0M'), tests.db_dates(), tests.db_idea('B0M'), tests.db_order()),
+  'P0001', 'buy_list_gift: check', 'a direct check can''t buy as a list buy with no list gift');
 -- The approval's own refusals come back as buy_direct_gift's codes.
 select throws_ok(format('select concierge.buy_direct_gift(%L, %L, %L, ''idea'', %L, %L, %L, %L, %L, now())', :'u', :'m_person_id',
                         :'m_occasion_id', :'m_ai', tests.db_check(:'u', 'idea', :'m_ai', 'B0M'),
@@ -543,14 +575,19 @@ select throws_ok(tests.db_sql(:'u', :'m_person_id', :'m_occasion_id', 'idea', :'
                               tests.db_dates() || jsonb_build_object('occasion_date', tests.db_today() + 41)),
   'P0001', 'buy_direct_gift: bad_dates', 'refused for a date that isn''t the occasion''s next one');
 
--- The switches: its own, and the list buy's, which covers it.
+-- The switches: its own, and the list buy's, which covers it. A Buy page already open
+-- (its check taken and used while on) is refused at Buy now.
+select tests.db_check(:'u', 'idea', :'m_ai', 'B0M') as m_off1 \gset
+select tests.db_check(:'u', 'idea', :'m_ai', 'B0M') as m_off2 \gset
 update concierge.app_settings set value = '0' where key = 'direct_buy_enabled';
-select throws_ok(tests.db_sql(:'u', :'m_person_id', :'m_occasion_id', 'idea', :'m_ai', 'B0M'), 'P0001', 'buy_direct_gift: off',
-  'refused with direct_buy_enabled 0');
+select throws_ok(format('select concierge.buy_direct_gift(%L, %L, %L, ''idea'', %L, %L, %L, %L, %L, now())', :'u', :'m_person_id',
+                        :'m_occasion_id', :'m_ai', :'m_off1', tests.db_idea('B0M'), tests.db_order(), tests.db_dates()),
+  'P0001', 'buy_direct_gift: off', 'refused with direct_buy_enabled 0');
 update concierge.app_settings set value = '1' where key = 'direct_buy_enabled';
 update concierge.app_settings set value = '0' where key = 'list_buy_enabled';
-select throws_ok(tests.db_sql(:'u', :'m_person_id', :'m_occasion_id', 'idea', :'m_ai', 'B0M'), 'P0001', 'buy_direct_gift: off',
-  'refused with list_buy_enabled 0');
+select throws_ok(format('select concierge.buy_direct_gift(%L, %L, %L, ''idea'', %L, %L, %L, %L, %L, now())', :'u', :'m_person_id',
+                        :'m_occasion_id', :'m_ai', :'m_off2', tests.db_idea('B0M'), tests.db_order(), tests.db_dates()),
+  'P0001', 'buy_direct_gift: off', 'refused with list_buy_enabled 0');
 update concierge.app_settings set value = '1' where key = 'list_buy_enabled';
 select is((select count(*)::int from concierge.gift_rounds where person_id = :'m_person_id'), 0, 'no refusal left a round');
 

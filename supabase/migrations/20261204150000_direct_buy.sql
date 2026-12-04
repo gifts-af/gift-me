@@ -24,8 +24,8 @@
 -- A failed direct buy is fixed as a list buy is: drop_failed_order and replace_failed_order
 -- key on orders.list_buy, unchanged.
 --
--- Copied functions start from their latest definitions: reissue_list_buy_check and
--- approve_round_orders in 20261202130000_list_buy.sql, buy_list_gift in
+-- Copied functions start from their latest definitions: use_list_buy_check,
+-- reissue_list_buy_check and approve_round_orders in 20261202130000_list_buy.sql, buy_list_gift in
 -- 20261202190000_list_buy_link.sql. Only the lines marked New differ; lines that moved to
 -- list_buy_round are gone from buy_list_gift. Same signatures, so create or replace keeps
 -- their grants. Expand-only (E7): a wider check, two columns, a relaxed not null, a setting
@@ -115,6 +115,11 @@ begin
   if p_source is null or p_source not in ('idea', 'saved') or p_source_id is null then
     raise exception 'take_direct_buy_check: check' using errcode = 'P0001';
   end if;
+  -- Switched off, nothing is taken or counted (its own switch, and the list buy's).
+  if concierge.setting_int('list_buy_enabled') is distinct from 1
+     or concierge.setting_int('direct_buy_enabled') is distinct from 1 then
+    return jsonb_build_object('ok', false, 'reason', 'off');
+  end if;
   v_reason := concierge.list_buy_lookup_refusal(p_user_id);
   if v_reason is not null then
     return jsonb_build_object('ok', false, 'reason', v_reason);
@@ -129,7 +134,8 @@ $$;
 -- As use_list_buy_check: returns the M the page showed, marks the check used and counts
 -- Buy now's lookup. Refused as `check` when the id is unknown, another buyer's, another
 -- source's or gift's, never showed a price, was used already or is stale; as `user_limit`
--- or `total_limit` at the daily limits. A refusal changes nothing.
+-- or `total_limit` at the daily limits; as `off` when either switch is off. A refusal
+-- changes nothing.
 create function concierge.use_direct_buy_check(p_user_id uuid, p_source text, p_source_id uuid, p_check_id uuid)
 returns integer
 language plpgsql
@@ -144,6 +150,11 @@ begin
   if v_minutes is null then
     raise exception 'list_buy_check_minutes is missing' using errcode = '22023';
   end if;
+  -- Switched off, nothing is used or counted.
+  if concierge.setting_int('list_buy_enabled') is distinct from 1
+     or concierge.setting_int('direct_buy_enabled') is distinct from 1 then
+    raise exception 'use_direct_buy_check: off' using errcode = 'P0001';
+  end if;
   select * into c from concierge.list_buy_checks where id = p_check_id for update;
   if not found or c.user_id is distinct from p_user_id or c.source = 'list'
      or c.source is distinct from p_source or c.source_id is distinct from p_source_id
@@ -154,6 +165,38 @@ begin
   v_reason := concierge.list_buy_lookup_refusal(p_user_id);
   if v_reason is not null then
     raise exception 'use_direct_buy_check: %', v_reason using errcode = 'P0001';
+  end if;
+  update concierge.list_buy_checks set used_at = now(), lookups = lookups + 1 where id = c.id;
+  return c.shown_max_cents;
+end;
+$$;
+
+-- ─── use_list_buy_check: never a direct check ─────────────────────────────────
+-- As 20261202130000_list_buy.sql; only the line marked New differs.
+create or replace function concierge.use_list_buy_check(p_user_id uuid, p_list_item_id uuid, p_check_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c concierge.list_buy_checks;
+  v_minutes integer := concierge.setting_int('list_buy_check_minutes');
+  v_reason text;
+begin
+  if v_minutes is null then
+    raise exception 'list_buy_check_minutes is missing' using errcode = '22023';
+  end if;
+  select * into c from concierge.list_buy_checks where id = p_check_id for update;
+  if not found or c.user_id is distinct from p_user_id or c.list_item_id is distinct from p_list_item_id
+     or c.source <> 'list' -- New: a direct check is never a list one, even with no list gift given.
+     or c.used_at is not null or c.shown_max_cents is null
+     or c.created_at < now() - make_interval(mins => v_minutes) then
+    raise exception 'use_list_buy_check: check' using errcode = 'P0001';
+  end if;
+  v_reason := concierge.list_buy_lookup_refusal(p_user_id);
+  if v_reason is not null then
+    raise exception 'use_list_buy_check: %', v_reason using errcode = 'P0001';
   end if;
   update concierge.list_buy_checks set used_at = now(), lookups = lookups + 1 where id = c.id;
   return c.shown_max_cents;
@@ -519,6 +562,7 @@ begin
   -- bought with or reissued. M and the product come from it, never from the app.
   select * into c from concierge.list_buy_checks where id = p_check_id for update;
   if not found or c.user_id is distinct from p_user_id or c.list_item_id is distinct from p_list_item_id
+     or c.source <> 'list' -- New: a direct check is never a list one, even with no list gift given.
      or c.used_at is null or c.used_at < now() - make_interval(mins => v_minutes) or c.shown_max_cents is null
      or c.bought_at is not null or c.reissued_at is not null then
     raise exception 'buy_list_gift: check' using errcode = 'P0001';
@@ -713,12 +757,13 @@ begin
     raise exception 'buy_direct_gift: not_yours' using errcode = 'P0001';
   end if;
   -- The gift is still there, and is this buyer's for this person: an AI idea on Gift ideas
-  -- (no round: a round's ideas go through the round approval), or a saved gift. An idea run
-  -- replaces the AI ideas, and a saved gift can be removed, between Buy and Buy now.
+  -- (no round: a round's ideas go through the round approval; still on offer, not rejected),
+  -- or a saved gift. An idea run replaces the AI ideas, and a saved gift can be removed,
+  -- between Buy and Buy now.
   if p_source = 'idea' then
     select i.user_id, i.person_id, i.retailer, i.retailer_product_id into v_owner, v_person, v_src_retailer, v_src_product
       from concierge.gift_ideas i
-     where i.id = p_source_id and i.round_id is null and i.source = 'generated';
+     where i.id = p_source_id and i.round_id is null and i.source = 'generated' and i.status = 'proposed';
   else
     select g.user_id, g.person_id, null, g.retailer_product_id into v_owner, v_person, v_src_retailer, v_src_product
       from concierge.saved_gifts g where g.id = p_source_id;
