@@ -126,6 +126,8 @@ Most of it is reuse. **Every gift on the person's linked list gets the list buy 
 
 **Goal:** the spec, in seven PRs over four waves. The list entry points (Tasks 1 to 4) reuse the list buy and add no money code. The direct buy (Tasks 5 to 7) is the one new money path, behind `direct_buy_enabled` 0.
 
+**Progress (2026-12-04):** Tasks 1 to 5 merged and deployed: #254 (one Buy sheet), #259 (the shared list's box and unlinked lists), #261 (the round's "From their list"), #260 (Gift ideas' list gifts), #255 (the direct buy's SQL). Tasks 6 and 7 are in progress. **Still open:** #255's migration (`20261204190000_direct_buy.sql`) isn't on `dev` or `prod` yet. The `migrate` job is stuck because ALL-210's `20261204170000_list_lookup_costs.sql` missed its push (a Supabase 502) and the next merge's later migration went in first, so every push now stops with "insert before the last migration". A live check of Buy itself also waits: the QA account has no saved card, so it can't see Buy anywhere (see Linear ALL-207).
+
 **Architecture:** the Buy page leaves `app/share/[token]/` for `app/_buy/` (a private folder, no route): `sheet.tsx` (the client controller and views) and `actions.ts` (server actions keyed by a *target*: `{ kind: "list", personId, itemId }`, plus `idea` and `saved` in Task 6). Every entry point renders the sheet in place. The direct buy is the list buy with a source: `list_buy_checks` gains `source` and `source_id`; `buy_list_gift`'s round step moves into one inner function that `buy_list_gift` and the new `buy_direct_gift` both call; a direct-bought gift is a `gift_ideas.source = 'direct'` idea (never `generated`, which every reader takes for an AI idea); `purchase/list-buy.ts` reads its gift from one of three sources and otherwise runs as today.
 
 **Tech stack:** Supabase migration and pgTAP, local-db Vitest (`pnpm test:db`, real database for every money test, E5), component tests, Playwright (`pnpm e2e`), Next.js server actions with zod.
@@ -159,9 +161,9 @@ Most of it is reuse. **Every gift on the person's linked list gets the list buy 
 - Delete: the two moved files
 - Test: move `app/share/[token]/__tests__/list-buy.test.tsx` and `buy-actions.test.ts` to `app/_buy/__tests__/` (same cases, target for token) plus a forged person id (another user's person, an unlinked person) refused as `not_yours` / `not_shared`, `entry` validated and logged, the explain view and the asked-for occasion label; `lib/__tests__/safe-next.test.ts` for the new paths (and refusing `/people/x/ideas`, `/people/<uuid>/know`, `//evil`); the shared-list e2e `list-buy.spec.ts` unchanged
 
-- [ ] Step 1: Write the new failing tests (forged person, the return paths).
-- [ ] Step 2: Move the files and make every test pass; `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e -- list-buy`.
-- [ ] Step 3: Commit `refactor: one Buy sheet for every page that buys from a list (ALL-207)`; UI-only, merge when green.
+- [x] Step 1: Write the new failing tests (forged person, the return paths).
+- [x] Step 2: Move the files and make every test pass; `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e -- list-buy`.
+- [x] Step 3: Commit `refactor: one Buy sheet for every page that buys from a list (ALL-207)`; UI-only, merge when green.
 
 ### Task 2: The shared list's box, and Buy on an unlinked list (AC-4, AC-5)
 
@@ -171,7 +173,7 @@ Depends on Task 1.
 - Modify: `lib/list-buy-slot.tsx` (the slot gains `explain?: (giftId) => void` for an unlinked list), `modules/lists/components/view-dialog.tsx` and `shared-list.tsx` (the box shows **Buy** first when the slot lists the gift, running the row's Buy), `app/share/[token]/list-buy-gate.ts` (an open buyer on an unlinked list: `buy: { personId: null, ids }` by the same rule, nothing looked up), `app/share/[token]/page.tsx` (with `personId` null, Buy opens Task 1's explain view: "Add Jennifer to your people to buy this." with the existing add-or-link card, `list-card.tsx`; no server call; the name is the list owner's display name, as the card uses; the box passes `entry: "box"`)
 - Test: `modules/lists/components/__tests__/shared-list.test.tsx` (the box with and without Buy), `app/share/[token]/__tests__/buy-gating.test.ts` (unlinked buyer's ids; never for the owner, a guest or a no-card buyer; no lookup), a component test for the explain view, e2e: the box's Buy opens the Buy page (`@layout`)
 
-- [ ] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test, the e2e. Step 3: Commit `feat: Buy in the store box and on an unlinked list (ALL-207)`; UI-only.
+- [x] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test, the e2e. Step 3: Commit `feat: Buy in the store box and on an unlinked list (ALL-207)`; UI-only.
 
 ### Task 3: Buy on the round screen's "From their list" (AC-1, AC-2)
 
@@ -182,7 +184,7 @@ Depends on Task 1.
 - Test: `app/rounds/__tests__/round-screen.test.tsx` (Buy under the rule; not for a wallet buyer, a switch off, someone else's claim, an ordered gift; the labels; Buy runs the check with the round's occasion; the too-late line), `modules/concierge/__tests__/` local-db for `buyYourself`'s `onMyOrder`, e2e `round-buy.spec.ts` (buy a "From their list" gift on a seeded round, Zinc faked; it shows under Your gifts)
 - PR body: `Round engine page: no change, the round screen reads one more flag; how a round moves is unchanged`.
 
-- [ ] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test, `test:db`, the e2e. Step 3: Commit `feat: Buy on the round screen's list gifts (ALL-207)`; UI-only.
+- [x] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test, `test:db`, the e2e. Step 3: Commit `feat: Buy on the round screen's list gifts (ALL-207)`; UI-only.
 
 ### Task 4: Buy on Gift ideas' list gifts (AC-6)
 
@@ -192,7 +194,7 @@ Depends on Task 1.
 - Modify: `modules/concierge/ideas/read.ts` (`ShownIdea` gains `source` and `listItemId`), `app/people/[id]/ideas/page.tsx` (reads `listBuyOpen`, the list's claims and orders through `orderedListItems` and `lists` `person_list`, and passes the buyable list gift ids; a gone or unshared list gift isn't buyable), `app/people/[id]/ideas/ideas-screen.tsx` (**Buy** beside Save for those, the sheet with `{ kind: "list", personId, itemId }`, `entry: "ideas"`)
 - Test: `app/people/[id]/__tests__/ideas-screen.test.tsx` (Buy on a list idea only under the rule; none on an AI idea yet), the page's gating test
 
-- [ ] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test. Step 3: Commit `feat: Buy on list gifts among gift ideas (ALL-207)`; UI-only.
+- [x] Step 1: Write the failing tests. Step 2: Make them pass; lint, typecheck, test. Step 3: Commit `feat: Buy on list gifts among gift ideas (ALL-207)`; UI-only.
 
 ### Task 5: The direct buy in SQL (AC-8, AC-9, AC-12, AC-13) [P]
 
@@ -210,11 +212,11 @@ Depends on Task 1.
 - `drop_failed_order`, `replace_failed_order`: unchanged in SQL; they key on `orders.list_buy`, so a direct buy is fixed as a list buy is (same-gift re-buy, the hand-back branch). The app side of the re-price is Task 6.
 - Setting: `('direct_buy_enabled', '0', '…')`.
 
-- [ ] **Step 1: Write the failing pgTAP:** grants (as `authenticated`, nothing on the table, no execute on the new functions); the constraint refusing a `list` row with a `source_id`; `take_`/`use_direct_buy_check` (the shared daily limit: 19 list + 1 direct, then refused; a foreign, used, stale or other-source id refused); `buy_direct_gift`: off; another user's saved gift or idea (`not_yours`); creates a round and orders a `direct` idea with `list_buy` true and no claim; `reissue_list_buy_check` on a direct check keeps its source; `gone` after the on-demand idea is deleted; a second gift on an `ordered` round; `already_bought` for the same product from the other source, and from a round order of `amazon` (lower case), while the first is live, and allowed again once it failed and was resolved; `buy_list_gift` refusing a list gift whose product is on a live direct order; every `list_buy_round` refusal through the direct path; `price_changed` above M; `changed` on another product id; a check buys once; `buy_list_gift`'s whole existing suite unchanged; `drop_failed_order` on a direct-bought round hands it back and marks the idea rejected; `replace_failed_order` keeps the mark.
-- [ ] **Step 2: Run** `pnpm db:test`; the new tests fail.
-- [ ] **Step 3: Write the migration.**
-- [ ] **Step 4: Run** the whole `pnpm db:test`, `pnpm test:db`, `pnpm db:types`, `pnpm db:map`, `pnpm round-page:check`.
-- [ ] **Step 5: Commit** `feat(db): buy an AI idea or a saved gift straight, as a list buy without a list (ALL-207)`. Money path: adversarial review, then the owner's merge call. PR body carries the round-engine line (a round gains a direct-bought gift exactly as a list-bought one).
+- [x] **Step 1: Write the failing pgTAP:** grants (as `authenticated`, nothing on the table, no execute on the new functions); the constraint refusing a `list` row with a `source_id`; `take_`/`use_direct_buy_check` (the shared daily limit: 19 list + 1 direct, then refused; a foreign, used, stale or other-source id refused); `buy_direct_gift`: off; another user's saved gift or idea (`not_yours`); creates a round and orders a `direct` idea with `list_buy` true and no claim; `reissue_list_buy_check` on a direct check keeps its source; `gone` after the on-demand idea is deleted; a second gift on an `ordered` round; `already_bought` for the same product from the other source, and from a round order of `amazon` (lower case), while the first is live, and allowed again once it failed and was resolved; `buy_list_gift` refusing a list gift whose product is on a live direct order; every `list_buy_round` refusal through the direct path; `price_changed` above M; `changed` on another product id; a check buys once; `buy_list_gift`'s whole existing suite unchanged; `drop_failed_order` on a direct-bought round hands it back and marks the idea rejected; `replace_failed_order` keeps the mark.
+- [x] **Step 2: Run** `pnpm db:test`; the new tests fail.
+- [x] **Step 3: Write the migration.**
+- [x] **Step 4: Run** the whole `pnpm db:test`, `pnpm test:db`, `pnpm db:types`, `pnpm db:map`, `pnpm round-page:check`.
+- [x] **Step 5: Commit** `feat(db): buy an AI idea or a saved gift straight, as a list buy without a list (ALL-207)`. Money path: adversarial review, then the owner's merge call. PR body carries the round-engine line (a round gains a direct-bought gift exactly as a list-bought one).
 
 ### Task 6: The direct buy in TypeScript, and no check for a gift we can't buy (AC-3, AC-7 to AC-10, AC-12, AC-15)
 
