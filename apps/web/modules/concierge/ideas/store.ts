@@ -5,6 +5,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import { hasPaidFeatures } from "../paid-features";
 import { activeFacts, type ActiveFact } from "../profile/profile";
 import { readPayer } from "../purchase/payer";
+import { productKey } from "../zinc/products";
 
 // Everything one idea run needs from the database (ALL-27). runIdeas works on
 // this interface, so its tests use an in-memory store; this file is thin glue
@@ -74,7 +75,7 @@ export type IdeaInputs = {
   /** Each word of the person's and the buyer's names, longest first. Never logged. */
   names: string[];
   facts: ActiveFact[];
-  /** Amazon product ids given, rejected as AI ideas, or already offered from the list in this round (excluded_offers). */
+  /** Products given, rejected as AI ideas, or already offered from the list in this round (excluded_offers), keyed by productKey: an ASIN as it is, "walmart:123". */
   excluded: string[];
   /** Titles of those ideas, so the AI doesn't suggest them again. Never a list gift's title (T42). */
   avoidTitles: string[];
@@ -245,12 +246,14 @@ async function excludedOffers(db: AdminDb, personId: string, roundId: string | n
   return z.array(excludedOffer).parse(data);
 }
 
-/** The products the brainstorm mustn't offer again. Its ideas are all Amazon's; a row saved without a retailer counts as Amazon. */
-function excludedAmazonIds(rows: ExcludedOffer[]): string[] {
-  const ids = rows
-    .filter((r) => r.product_id !== null && (r.retailer === null || r.retailer.toLowerCase() === "amazon"))
-    .map((r) => r.product_id as string);
-  return [...new Set(ids)];
+/**
+ * The products a run mustn't offer again, keyed per store (productKey), so a given Walmart
+ * product is never offered again from the list either. A row saved without a retailer counts as
+ * Amazon.
+ */
+function excludedKeys(rows: ExcludedOffer[]): string[] {
+  const keys = rows.filter((r) => r.product_id !== null).map((r) => productKey(r.retailer, r.product_id as string));
+  return [...new Set(keys)];
 }
 
 async function offerableListGifts(db: AdminDb, personId: string, excluded: ExcludedOffer[]): Promise<ListGift[]> {
@@ -413,11 +416,13 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
       if (budgets.error) fail("Loading budgets failed", budgets.error);
       if (byDefault.error) fail("Loading the default budget failed", byDefault.error);
 
-      const excluded = excludedAmazonIds(excludedRows);
+      const excluded = excludedKeys(excludedRows);
+      // Brainstorm ideas are Amazon's, so only their titles can be AI words to avoid.
+      const excludedAsins = excluded.filter((k) => !k.includes(":"));
       // Rounds only: on demand offers no list gifts.
       const listGifts = round ? await offerableListGifts(db, personId, excludedRows) : [];
       let avoidTitles: string[] = [];
-      if (excluded.length > 0) {
+      if (excludedAsins.length > 0) {
         // This person's ideas only (T42: another person's title may hold their name). Ideas
         // saved before person_id existed belong to the person through their round, as in
         // excluded_products.
@@ -435,7 +440,7 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
           .eq("user_id", userId)
           // A list gift's title is the list owner's words: never sent to the AI (T42).
           .eq("source", "generated")
-          .in("retailer_product_id", excluded)
+          .in("retailer_product_id", excludedAsins)
           .or(owner.join(","));
         if (titleError) fail("Loading excluded titles failed", titleError);
         avoidTitles = [...new Set(titles.map((t) => t.title))];

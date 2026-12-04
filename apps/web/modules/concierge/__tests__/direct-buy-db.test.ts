@@ -439,16 +439,95 @@ describe.skipIf(!stack)("buying an AI idea or a saved gift straight (real local 
     expect(all.rowCount).toBe(1);
   });
 
-  it("a saved gift whose ASIN was saved in lower case: Buy now buys it or ends, never a fresh check each tap", async () => {
+  it("the AI idea names another product by Buy now's lookup: the SQL's `changed` ends as unsupported with an alert, no fresh check, and tapping again looks nothing up", async () => {
+    const buyer = await newUser();
+    const k = await katie(buyer);
+    const ideaId = await aiIdea(buyer, k);
+    const v = await viewFor(buyer, k, idea(ideaId));
+    // An idea run lands mid-lookup: the idea now names another product.
+    const swapping = async (...a: Parameters<typeof zinc.fetch>) => {
+      await pg.query("update concierge.gift_ideas set retailer_product_id = $1 where id = $2", [OTHER_ASIN, ideaId]);
+      return zinc.fetch(...a);
+    };
+    const lookup = { http: { base: "https://zinc.test", timeoutMs: 1000, fetch: swapping }, key: APP_KEY };
+    expect(await buyNow(buyer, k, v, {}, { lookup })).toEqual({ ok: false, error: "unsupported" });
+    expect(await checksOf(buyer.id)).toHaveLength(1);
+    expect(events("list_buy.refused")).toEqual([expect.objectContaining({ reason: "unsupported", alert: true })]);
+    zinc.requests = [];
+    expect(await buyNow(buyer, k, v)).toEqual({ ok: false, error: "unsupported" });
+    expect(lookups()).toBe(0);
+    expect(await roundsOf(k.personId)).toEqual([]);
+  });
+
+  // Buy now's end for this one is the store-key migration's (#277, pgTAP): the shared local
+  // database may carry it while CI for this branch doesn't.
+  it("a saved gift whose ASIN was saved in lower case is priced as that product, not refused", async () => {
     const buyer = await newUser();
     const k = await katie(buyer);
     const id = await savedGift(buyer, k, { asin: ASIN.toLowerCase() });
     const v = await viewFor(buyer, k, saved(id));
-    const result = await buyNow(buyer, k, v);
-    // Never "changed" with a fresh view: that would take another counted lookup on every tap.
-    expect(result.ok || result.error === "gone").toBe(true);
-    if (!result.ok) expect(result.view).toBeUndefined();
-    expect(await checksOf(buyer.id)).toHaveLength(1);
+    expect(await check(v.checkId)).toMatchObject({ source: "saved", retailer_product_id: ASIN });
+    expect(lookups()).toBe(1);
+  });
+
+  // ─── stores other than Amazon ─────────────────────────────────────────────
+
+  /** An AI idea from Walmart, as Zinc names the store ("walmart"); its link names item `linkId`. */
+  async function walmartIdea(buyer: User, k: Person, o: { storedId: string; linkId: string }) {
+    const r = await pg.query(
+      `insert into concierge.gift_ideas (user_id, person_id, round_id, title, retailer, product_url, retailer_product_id, offer_id, price_cents,
+                                         est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, reason)
+       values ($1, $2, null, 'Blue mug', 'walmart', $3, $4, null, 1200, 1400, 1300, 1, 2, 4, 1, 'generated', 'She likes blue') returning id`,
+      [buyer.id, k.personId, `https://www.walmart.com/ip/Blue-Mug/${o.linkId}`, o.storedId],
+    );
+    return r.rows[0].id as string;
+  }
+
+  it("a Walmart AI idea whose saved id isn't its link's product: unsupported before any check or lookup", async () => {
+    const buyer = await newUser();
+    const k = await katie(buyer);
+    zinc.catalog.set("walmart:123", { priceCents: 1200 });
+    const ideaId = await walmartIdea(buyer, k, { storedId: "999", linkId: "123" });
+    expect(await checkGift({ userId: buyer.id, personId: k.personId, source: idea(ideaId) }, deps())).toEqual({ ok: false, error: "unsupported" });
+    expect(lookups()).toBe(0);
+    expect(await checksOf(buyer.id)).toEqual([]);
+  });
+
+  // Buy now's end for this one is the store-key migration's too (#277): until it, the SQL reads
+  // "walmart" and "walmart.com" as two stores, and Buy now ends as unsupported (the test above).
+  it("a Walmart AI idea with its store saved as 'walmart' is priced from its walmart.com link, not refused", async () => {
+    const buyer = await newUser();
+    const k = await katie(buyer);
+    zinc.catalog.set("walmart:123", { priceCents: 1200 });
+    const ideaId = await walmartIdea(buyer, k, { storedId: "123", linkId: "123" });
+    const v = await viewFor(buyer, k, idea(ideaId));
+    expect(v.gift).toMatchObject({ source: { kind: "idea", ideaId }, store: "walmart.com" });
+    expect(lookups()).toBe(1);
+  });
+
+  it("a saved Walmart gift on Katie's list under another link to the same item is bought as that list gift", async () => {
+    const buyer = await newUser();
+    const k = await katie(buyer);
+    zinc.catalog.set("walmart:123", { priceCents: 1200 });
+    const [itemId] = await linkList(buyer, k, [{ name: "Blue mug", url: "https://www.walmart.com/ip/Blue-Mug/123", priceCents: 1200 }]);
+    const id = await savedGift(buyer, k, { url: "https://www.walmart.com/ip/123", name: "Mug" });
+    const v = await viewFor(buyer, k, saved(id));
+    expect(v.gift.source).toEqual({ kind: "list", listItemId: itemId });
+  });
+
+  it("a product delivered for this occasion this year: Buy now refuses already_bought before any lookup", async () => {
+    const buyer = await newUser();
+    const k = await katie(buyer);
+    const ideaId = await aiIdea(buyer, k);
+    const first = await buyNow(buyer, k, await viewFor(buyer, k, idea(ideaId)));
+    if (!first.ok) throw new Error(JSON.stringify(first));
+    await pg.query("update concierge.orders set status = 'delivered' where round_id = $1", [first.roundId]);
+    const savedId = await savedGift(buyer, k);
+    // Delivered, so not on its way: Buy prices it (another occasion could still have it).
+    const v = await viewFor(buyer, k, saved(savedId));
+    zinc.requests = [];
+    expect(await buyNow(buyer, k, v, { occasionId: v.occasionId })).toEqual({ ok: false, error: "already_bought" });
+    expect(lookups()).toBe(0);
   });
 
   // ─── gone, not yours ──────────────────────────────────────────────────────

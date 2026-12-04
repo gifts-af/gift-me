@@ -1138,6 +1138,19 @@ describe("runIdeas: list gifts first", () => {
     expect(store.saved.map((i) => i.listItemId)).toEqual(["item-2"]);
   });
 
+  it("a Walmart list gift already given isn't offered (excluded keyed by store)", async () => {
+    zinc.offers.set("123", [rawOffer({ price: 1000 })]);
+    zinc.offers.set("456", [rawOffer({ price: 1000 })]);
+    store.in = inputs({
+      facts: [],
+      round: ROUND,
+      excluded: ["walmart:123"],
+      listGifts: [gift(1, { url: "https://www.walmart.com/ip/Blue-Mug/123" }), gift(2, { url: "https://www.walmart.com/ip/456" })],
+    });
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved.map((i) => i.listItemId)).toEqual(["item-2"]);
+  });
+
   it("an AI idea for a product already kept from the list is dropped as a duplicate", async () => {
     world([2000, 2000], { zinc, gateway });
     zinc.search.set("thing 1", [{ product_id: asinOf(1), title: "Acme thing 1", price: 2000, image: "https://img.test/x.jpg" }]);

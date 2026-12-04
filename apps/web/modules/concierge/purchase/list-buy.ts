@@ -9,10 +9,13 @@
 // Money: every Zinc lookup is counted before it's made (take_ and use_list_buy_check, or the
 // direct ones, against the same daily limits), and recorded as a cost. A gift we can't buy (a
 // store Zinc can't order from, one it can only check with no list price, any check-only store for
-// a direct buy) or a product already on its way to the person takes no check at all. The cap M ("never charge more than") is saved on the check row when Buy shows
-// it, and Buy now reads it back from there, never from the page. A list-bought gift has its own
-// cap: its estimate plus the price margin, never above M, and no round budget (T104). Nothing is
-// written to rounds, ideas or orders before Buy now's checks pass; a refusal rolls it all back.
+// a direct buy, an AI idea or saved gift whose saved product isn't its link's) or a product
+// already given to the person takes no check at all.
+//
+// The cap M ("never charge more than") is saved on the check row when Buy shows it, and Buy now
+// reads it back from there, never from the page. A list-bought gift has its own cap: its
+// estimate plus the price margin, never above M, and no round budget (T104). Nothing is written
+// to rounds, ideas or orders before Buy now's checks pass; a refusal rolls it all back.
 //
 // Events carry ids, cents and reason codes only (E6): never the gift's name, link or address.
 import {
@@ -37,7 +40,7 @@ import { occasionWord } from "../rounds/emails";
 import { cardBuyer, type FeeSheet } from "../stripe/card";
 import { ZincError } from "../zinc/client";
 import type { DbDeps } from "../zinc/types";
-import { listGiftQuote, listGiftRoute, type ZincStep } from "../zinc/products";
+import { listGiftQuote, listGiftRoute, storeKey, type ListGiftRoute, type ZincStep } from "../zinc/products";
 import { destinationFor, moneyFields, notPaidError, orderOutcome, saveDestination, tellCustomer, type GiftOutcome, type ShipTo } from "./approve";
 import { listBuyCapsForPayer, type Payer } from "./payer";
 import { asCommitted, placeRound } from "./place";
@@ -217,7 +220,7 @@ export async function checkGift(
   if ("ok" in g) return refuse(g);
   const ctx = await readContext(deps, input);
   if ("ok" in ctx) return refuse(ctx);
-  const before = await beforeLookup(deps, ctx);
+  const before = await beforeLookup(deps, ctx, input.occasionId);
   if (before) return refuse(before);
 
   const c = concierge(deps);
@@ -274,7 +277,7 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
   // The product went onto their list since Buy: its check is a direct one, so Buy again (as the list gift).
   if (!sameSource(ctx.source, input.source)) return refuse({ ok: false, error: "on_list" });
   if (!ctx.occasions.some((o) => o.id === input.occasionId)) return refuse({ ok: false, error: "not_yours" });
-  const before = await beforeLookup(deps, ctx);
+  const before = await beforeLookup(deps, ctx, input.occasionId);
   if (before) return refuse(before);
   const dest = await destinationFor(deps, input.userId, input.personId, input.shipTo);
   if (!dest) return refuse({ ok: false, error: "no_address" });
@@ -352,8 +355,8 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
     if (code === null) throw new Error(`Buying the gift failed: ${error.message}`);
     // A direct buy's `changed` here means the idea or saved gift no longer names the product
     // priced (the quote itself was checked above): a fresh view would only fail again, one
-    // counted lookup each time, so it ends here, and the owner looks.
-    if (code === "changed" && source.kind !== "list") return refuse({ ok: false, error: "gone" }, { alert: true });
+    // counted lookup each time, so it ends here as one we can't buy, and the owner looks.
+    if (code === "changed" && source.kind !== "list") return refuse({ ok: false, error: "unsupported" }, { alert: true });
     if (code === "changed" || code === "price_changed") return fresh(code);
     if (code === "busy") {
       const roundId = ctx.rounds.find((r) => r.occasion_id === input.occasionId && r.occasion_year === occasion.occasionYear)?.id;
@@ -567,6 +570,7 @@ type Context = {
   /** What's bought: the source asked for, or the list gift it is (a direct gift on their list). */
   source: GiftSource;
   item: Item;
+  saved: Saved;
   occasions: { id: string; kind: OccasionKind; rule: OccasionRule }[];
   rounds: RoundRead[];
   orders: Map<string, OrderRow[]>;
@@ -586,7 +590,7 @@ async function readContext(deps: ListBuyDeps, input: Input): Promise<Context | L
   if (!person.data) return { ok: false, error: "not_yours" };
   const gift = input.source.kind === "list" ? await readListGift(deps, input, input.source.listItemId) : await readDirectGift(deps, input, input.source);
   if ("ok" in gift) return gift;
-  const { source, item } = gift;
+  const { source, item, saved } = gift;
 
   const c = concierge(deps);
   const place = async (shipTo: ShipTo) => {
@@ -628,6 +632,7 @@ async function readContext(deps: ListBuyDeps, input: Input): Promise<Context | L
     personId: input.personId,
     source,
     item,
+    saved,
     occasions: occasions.data.map((o) => ({ id: o.id, kind: o.kind as OccasionKind, rule: toRule(o.kind, o.month, o.day) })),
     rounds: rounds.data as RoundRead[],
     orders,
@@ -646,7 +651,9 @@ function toRule(kind: string, month: number | null, day: number | null): Occasio
   return { kind: kind as Exclude<OccasionKind, "birthday" | "anniversary"> };
 }
 
-type Gift = { source: GiftSource; item: Item };
+/** `saved`: the store and product id an AI idea or saved gift was saved with (null for a list gift); a saved gift keeps no store (no `store`). */
+type Saved = { store?: string | null; productId: string | null } | null;
+type Gift = { source: GiftSource; item: Item; saved: Saved };
 
 /** A gift on the list the person links to, read through the lists product (T19). */
 async function readListGift(deps: ListBuyDeps, input: Input, listItemId: string): Promise<Gift | ListBuyRefusal> {
@@ -668,6 +675,7 @@ async function readListGift(deps: ListBuyDeps, input: Input, listItemId: string)
   const source: GiftSource = input.source.kind === "list" && input.source.listItemId === listItemId ? input.source : { kind: "list", listItemId };
   return {
     source,
+    saved: null,
     item: {
       name: found.data.name,
       url: found.data.product_url,
@@ -688,18 +696,20 @@ async function readListGift(deps: ListBuyDeps, input: Input, listItemId: string)
  */
 async function readDirectGift(deps: ListBuyDeps, input: Input, source: Exclude<GiftSource, { kind: "list" }>): Promise<Gift | ListBuyRefusal> {
   const c = concierge(deps);
-  let row: { user_id: string; person_id: string | null; name: string; url: string | null; productId: string | null; imageUrl: string | null } | null;
+  let row: { user_id: string; person_id: string | null; name: string; url: string | null; store: string | null; productId: string | null; imageUrl: string | null } | null;
   if (source.kind === "idea") {
     const { data, error } = await c
       .from("gift_ideas")
-      .select("user_id, person_id, round_id, source, status, title, product_url, retailer_product_id, image_url")
+      .select("user_id, person_id, round_id, source, status, title, retailer, product_url, retailer_product_id, image_url")
       .eq("id", source.ideaId)
       .maybeSingle();
     if (error) fail("Loading the idea failed", error);
     if (data && (data.user_id !== input.userId || data.person_id !== input.personId)) return { ok: false, error: "not_yours" };
     // A round's ideas are bought through the round approval; an idea run replaces Gift ideas' (gone).
     const onOffer = data !== null && data.round_id === null && data.source === "generated" && data.status === "proposed";
-    row = onOffer ? { user_id: data.user_id, person_id: data.person_id, name: data.title, url: data.product_url, productId: data.retailer_product_id, imageUrl: data.image_url } : null;
+    row = onOffer
+      ? { user_id: data.user_id, person_id: data.person_id, name: data.title, url: data.product_url, store: data.retailer, productId: data.retailer_product_id, imageUrl: data.image_url }
+      : null;
   } else {
     const { data, error } = await c
       .from("saved_gifts")
@@ -708,7 +718,7 @@ async function readDirectGift(deps: ListBuyDeps, input: Input, source: Exclude<G
       .maybeSingle();
     if (error) fail("Loading the saved gift failed", error);
     if (data && (data.user_id !== input.userId || data.person_id !== input.personId)) return { ok: false, error: "not_yours" };
-    row = data && { user_id: data.user_id, person_id: data.person_id, name: data.name, url: data.product_url, productId: data.retailer_product_id, imageUrl: data.image_url };
+    row = data && { user_id: data.user_id, person_id: data.person_id, name: data.name, url: data.product_url, store: null, productId: data.retailer_product_id, imageUrl: data.image_url };
   }
   if (row === null) return { ok: false, error: "gone" };
   if (row.url === null) return { ok: false, error: "unsupported" };
@@ -722,7 +732,33 @@ async function readDirectGift(deps: ListBuyDeps, input: Input, source: Exclude<G
   });
   if (onList.error) fail("Checking the person's list failed", onList.error);
   if (typeof onList.data === "string") return readListGift(deps, input, onList.data);
-  return { source, item: { name: row.name, url: row.url, asin, listPriceCents: null, imageUrl: row.imageUrl } };
+  // shared_item_matching knows a link or an ASIN; another store's product can sit on the list
+  // under another link to the same item (walmart.com/ip/123, walmart.com/ip/Blue-Mug/123).
+  const twin = await listItemOfProduct(deps, input.personId, listGiftRoute(row.url, asin));
+  if (twin !== null) return readListGift(deps, input, twin);
+  return { source, saved: { ...(source.kind === "idea" ? { store: row.store } : {}), productId: row.productId }, item: { name: row.name, url: row.url, asin, listPriceCents: null, imageUrl: row.imageUrl } };
+}
+
+/** The gift on the person's linked list that is this product (same store and id, case-blind), if any. */
+async function listItemOfProduct(deps: ListBuyDeps, personId: string, route: ListGiftRoute): Promise<string | null> {
+  if (route.kind !== "offers" && route.kind !== "details") return null;
+  const list = await deps.db.schema("lists").rpc("person_list", { p_person_id: personId });
+  if (list.error) fail("Loading the person's list failed", list.error);
+  const raw = z.object({ items: z.array(z.unknown()) }).nullable().parse(list.data)?.items ?? [];
+  for (const i of raw) {
+    const p = ListItem.safeParse(i);
+    if (!p.success || p.data.product_url === null) continue;
+    const r = listGiftRoute(p.data.product_url, p.data.asin);
+    if (sameRouteProduct(r, route)) return p.data.id;
+  }
+  return null;
+}
+
+/** Two priced routes naming one product: one store (a Shopify shop its own), one id, case-blind. */
+function sameRouteProduct(a: ListGiftRoute, b: ListGiftRoute): boolean {
+  if ((a.kind !== "offers" && a.kind !== "details") || (b.kind !== "offers" && b.kind !== "details")) return false;
+  const shop = (r: ListGiftRoute) => ("shop" in r ? r.shop : "");
+  return a.retailer === b.retailer && shop(a) === shop(b) && a.productId.toLowerCase() === b.productId.toLowerCase();
 }
 
 function amazonLink(url: string): URL | null {
@@ -741,34 +777,48 @@ function amazonLink(url: string): URL | null {
  * this person, however it was bought (buy_list_gift and buy_direct_gift check it again, with the
  * occasion's own round).
  */
-async function beforeLookup(deps: ListBuyDeps, ctx: Context): Promise<ListBuyRefusal | null> {
+async function beforeLookup(deps: ListBuyDeps, ctx: Context, occasionId?: string): Promise<ListBuyRefusal | null> {
   const store = storeName(ctx.item.url);
   const route = listGiftRoute(ctx.item.url, ctx.item.asin);
   if (store === null || route.kind === "refused") return { ok: false, error: "unsupported" };
   if (route.kind === "check") return ctx.source.kind === "list" && ctx.item.listPriceCents !== null ? null : { ok: false, error: "unsupported" };
-  // Saved as the store's display name ("Amazon", list and direct buys) or Zinc's ("amazon", round ideas).
-  if (await productOnItsWay(deps, ctx.userId, ctx.personId, [store, route.retailer], route.productId)) return { ok: false, error: "already_bought" };
+  // An AI idea or saved gift must be the product its link prices (buy_direct_gift checks it
+  // again): otherwise every Buy now would end in `changed`, after paid lookups.
+  if (ctx.saved !== null && !savedIsRouted(ctx.saved, store, route)) return { ok: false, error: "unsupported" };
+  // Given for this occasion's open round counts too, delivered included (product_given's rule).
+  const rounds = occasionId ? ctx.rounds.filter((r) => r.occasion_id === occasionId && r.closed_at === null).map((r) => r.id) : [];
+  if (await productGiven(deps, ctx.userId, ctx.personId, [store, route.retailer], route.productId, rounds)) return { ok: false, error: "already_bought" };
   return null;
 }
 
-/** An order of the buyer's, given and not delivered yet, for this person and this product (product_given's in-progress rule), store and id case-blind. */
-async function productOnItsWay(deps: DbDeps, userId: string, personId: string, stores: string[], productId: string): Promise<boolean> {
+/** The store and id an AI idea or saved gift was saved with name the product its link routes to (store names and id case aside). */
+function savedIsRouted(saved: NonNullable<Saved>, store: string, route: Extract<ListGiftRoute, { productId: string }>): boolean {
+  if (saved.productId !== null && saved.productId.toLowerCase() !== route.productId.toLowerCase()) return false;
+  // A saved gift keeps no store; an idea saved without one is Amazon's (storeKey).
+  return saved.store === undefined || [store, route.retailer].map(storeKey).includes(storeKey(saved.store));
+}
+
+/**
+ * product_given in the app: an order of the buyer's for this person and this product, given
+ * (order_is_given) and either not delivered yet or in one of `roundIds`, delivered included.
+ * Store names and ids compared case-blind, "walmart" and "walmart.com" as one (storeKey).
+ */
+async function productGiven(deps: DbDeps, userId: string, personId: string, stores: string[], productId: string, roundIds: string[]): Promise<boolean> {
   const { data, error } = await concierge(deps)
     .from("orders")
-    .select("status, resolved, gift_rounds!inner(person_id), gift_ideas!inner(retailer, retailer_product_id)")
+    .select("status, resolved, round_id, gift_rounds!inner(person_id), gift_ideas!inner(retailer, retailer_product_id)")
     .eq("user_id", userId)
     .eq("gift_rounds.person_id", personId)
     .not("gift_ideas.retailer_product_id", "is", null);
   if (error) fail("Loading the person's orders failed", error);
-  const names = new Set(stores.map((x) => x.toLowerCase()));
+  const keys = new Set(stores.map(storeKey));
   const id = productId.toLowerCase();
   return (data ?? []).some(
     (o) =>
       isGiven(o) &&
-      o.status !== "delivered" &&
+      (o.status !== "delivered" || roundIds.includes(o.round_id)) &&
       o.gift_ideas.retailer_product_id?.toLowerCase() === id &&
-      // An idea saved without a store is Amazon's, as excluded_offers reads it.
-      names.has((o.gift_ideas.retailer ?? "amazon").toLowerCase()),
+      keys.has(storeKey(o.gift_ideas.retailer)),
   );
 }
 
