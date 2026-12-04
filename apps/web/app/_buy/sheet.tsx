@@ -481,6 +481,7 @@ function Refused({ back, backLabel, name, gift, refused: r, claimHere, personId,
         {r.error === "unsupported" && (
           <span>{claimHere ? "Buy it on their site, then claim it here so nobody else does." : "Buy it on the store's site instead."}</span>
         )}
+        {r.error === "out_of_stock" && claimHere && <span>Then claim it here so nobody else does.</span>}
       </p>
       {r.error === "needs_you" && r.roundId && (
         <Button asChild variant="outline">

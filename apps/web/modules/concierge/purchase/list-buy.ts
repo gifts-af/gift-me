@@ -394,7 +394,8 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
     case "unsupported":
       return "We can't buy from this store. Buy it on their site.";
     case "out_of_stock":
-      return `${r.store ?? "The store"} doesn't have this in stock to send right now. Buy it on their site, then claim it here.`;
+      // Not "claim it here": only some pages offer Claim, and the Buy sheet adds it on those.
+      return `${r.store ?? "The store"} doesn't have this in stock to send right now. Buy it on their site.`;
     case "unavailable":
       return "We couldn't check the price just now. Tap Buy again in a few minutes.";
     case "no_occasion":
