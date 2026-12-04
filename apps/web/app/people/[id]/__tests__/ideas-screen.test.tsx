@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IDEA_RUN_OFF, ideaRunNotice } from "@gifts-af/core";
 import type { IdeaRunOffer, ShownIdea } from "@/modules/concierge";
+import { ListBuySlotContext, type ListBuySlot } from "@/lib/list-buy-slot";
 import { IdeasScreen } from "../ideas/ideas-screen";
 import { IDEA_MESSAGES, NO_FACTS } from "../ideas/messages";
 
@@ -25,6 +26,8 @@ const VISE: ShownIdea = {
   arriveBy: "2026-12-04",
   reason: "They want a new vise.",
   overBudget: false,
+  source: "generated",
+  listItemId: null,
 };
 const OFFER: IdeaRunOffer = { kind: "ready", estimateCents: 40, maxCents: 100 };
 
@@ -34,17 +37,21 @@ function setup({
   action = vi.fn(async (...a: [string]): Promise<Result> => (void a, { ok: true, count: 3 })),
   saved = [] as string[],
   saveAction = vi.fn(async (...a: [string, string]): Promise<SaveResult> => (void a, { ok: true })),
+  slot = null as ListBuySlot | null,
 } = {}) {
   render(
-    <IdeasScreen
-      personId="p1"
-      personName="Dad"
-      offer={offer}
-      ideas={ideas}
-      action={action}
-      savedProductIds={saved}
-      saveAction={saveAction}
-    />,
+    <ListBuySlotContext.Provider value={slot}>
+      <IdeasScreen
+        personId="p1"
+        personName="Dad"
+        offer={offer}
+        ideas={ideas}
+        action={action}
+        savedProductIds={saved}
+        saveAction={saveAction}
+        header={<h1>Gift ideas for Dad</h1>}
+      />
+    </ListBuySlotContext.Provider>,
   );
   return { action, saveAction };
 }
@@ -213,5 +220,64 @@ describe("Save on an idea (ALL-128)", () => {
     expect(photo.tagName).toBe("IMG");
     expect(photo).toHaveAttribute("referrerpolicy", "no-referrer");
     expect(screen.getByRole("img", { name: "Fly box" }).tagName).not.toBe("IMG");
+  });
+});
+
+// Buy on a list gift among the ideas (AC-6), through the Buy sheet's slot (lib/list-buy-slot.tsx).
+// The page decides which gifts show Buy (ideas-buy-gate.test.ts); the sheet and its Buy page are
+// tested in app/_buy/__tests__/sheet.test.tsx.
+describe("IdeasScreen Buy", () => {
+  const LIST_IDEA: ShownIdea = { ...VISE, id: "i-list", title: "Cake tester", retailerProductId: "B0CAKE", source: "list", listItemId: "item-1" };
+  const slot = (o: Partial<ListBuySlot> = {}): ListBuySlot => ({ ids: ["item-1"], pendingId: null, onBuy: vi.fn(), ordered: [], overlay: null, notice: null, ...o });
+  const buy = (name: string) => screen.queryByRole("button", { name: `Buy ${name}` });
+
+  it("AC-6: Buy on a list gift the page lists, beside Save; none on an AI idea", () => {
+    setup({ ideas: [VISE, LIST_IDEA], slot: slot() });
+    expect(buy("Cake tester")).toHaveTextContent("Buy");
+    expect(screen.getByRole("button", { name: "Save Cake tester" })).toBeInTheDocument();
+    expect(buy(VISE.title)).toBeNull();
+  });
+
+  it("no Buy on a list gift the page doesn't list", () => {
+    setup({ ideas: [LIST_IDEA], slot: slot({ ids: [] }) });
+    expect(buy("Cake tester")).toBeNull();
+  });
+
+  it("no Buy without the Buy sheet (a buyer who can't buy)", () => {
+    setup({ ideas: [LIST_IDEA] });
+    expect(buy("Cake tester")).toBeNull();
+  });
+
+  it("tapping Buy asks the sheet for the list gift, not the idea", async () => {
+    const s = slot();
+    setup({ ideas: [LIST_IDEA], slot: s });
+    await userEvent.click(buy("Cake tester")!);
+    expect(s.onBuy).toHaveBeenCalledWith("item-1");
+  });
+
+  it("reads Checking while its price is checked, and every Buy waits", () => {
+    const other: ShownIdea = { ...LIST_IDEA, id: "i-2", title: "Whisk", listItemId: "item-2" };
+    setup({ ideas: [LIST_IDEA, other], slot: slot({ ids: ["item-1", "item-2"], pendingId: "item-1" }) });
+    expect(buy("Cake tester")).toHaveTextContent("Checking…");
+    expect(buy("Cake tester")).toBeDisabled();
+    expect(buy("Whisk")).toBeDisabled();
+  });
+
+  it("AC-10: a list gift on one of the buyer's orders reads Ordered, with no Buy", () => {
+    setup({ ideas: [LIST_IDEA], slot: slot({ ids: [], ordered: ["item-1"] }) });
+    expect(buy("Cake tester")).toBeNull();
+    expect(screen.getByText("Ordered")).toBeInTheDocument();
+  });
+
+  it("shows the Buy page in place of the screen, its header included", () => {
+    setup({ ideas: [LIST_IDEA], slot: slot({ overlay: <p>The Buy page</p> }) });
+    expect(screen.getByText("The Buy page")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Gift ideas for Dad", hidden: true })).not.toBeVisible();
+    expect(screen.getByRole("list", { name: "Gift ideas", hidden: true })).not.toBeVisible();
+  });
+
+  it("shows the sheet's line after a buy above the ideas", () => {
+    setup({ ideas: [LIST_IDEA], slot: slot({ notice: <p>Ordered for Dad&apos;s Christmas.</p> }) });
+    expect(screen.getByText("Ordered for Dad's Christmas.")).toBeVisible();
   });
 });

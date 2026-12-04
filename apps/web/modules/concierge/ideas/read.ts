@@ -22,13 +22,17 @@ export type ShownIdea = {
   arriveBy: CalendarDate | null;
   reason: string | null;
   overBudget: boolean;
+  /** Where the idea came from: "list" for a gift on the person's linked list, "generated" for an AI idea. */
+  source: string;
+  /** The list gift a "list" idea is, which Buy buys as a list buy (T104); null otherwise. */
+  listItemId: string | null;
 };
 
 export async function onDemandIdeas(db: Db, personId: string): Promise<ShownIdea[]> {
   const { data, error } = await db
     .schema("concierge")
     .from("gift_ideas")
-    .select("id, title, retailer, product_url, image_url, retailer_product_id, seller_name, price_cents, est_total_cents, goods_cents, arrive_by, reason, over_budget")
+    .select("id, title, retailer, product_url, image_url, retailer_product_id, seller_name, price_cents, est_total_cents, goods_cents, arrive_by, reason, over_budget, source, list_item_id")
     .eq("person_id", personId)
     .is("round_id", null)
     .order("rank");
@@ -51,6 +55,8 @@ export async function onDemandIdeas(db: Db, personId: string): Promise<ShownIdea
     arriveBy: i.arrive_by,
     reason: i.reason,
     overBudget: i.over_budget,
+    source: i.source,
+    listItemId: i.list_item_id,
   }));
 }
 

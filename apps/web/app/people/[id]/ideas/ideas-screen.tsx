@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { IDEA_RUN_OFF, ideaRunNotice } from "@gifts-af/core";
@@ -8,13 +8,16 @@ import { IdeaPhoto } from "@/components/idea-photo";
 import { shortDate } from "@/lib/occasion-format";
 import { storeLabel } from "@/lib/store-label";
 import { Button } from "@/components/ui/button";
+import { useListBuySlot, type ListBuySlot } from "@/lib/list-buy-slot";
 import type { IdeaRunOffer, ShownIdea } from "@/modules/concierge";
 import { money } from "../money";
 import { IDEA_MESSAGES, NO_FACTS } from "./messages";
 
 // A person's Gift ideas screen (ALL-27): the Suggest button with its money notice beside it
 // (design/ui.md > Money notice), then the ideas from the last run, each with Save (ALL-128),
-// which copies it into the person's saved gifts so the next run doesn't lose it.
+// which copies it into the person's saved gifts so the next run doesn't lose it. When the page
+// wraps it in the Buy sheet (app/_buy/sheet.tsx), a list gift the sheet names also shows Buy, a
+// button whose tap checks a price (T80), and the sheet's Buy page shows in place of the screen.
 
 type Result = { ok: true; count: number } | { ok: false; error: string };
 type SaveResult = { ok: true } | { ok: false; error: string };
@@ -74,6 +77,34 @@ function SaveIdea({
   );
 }
 
+/** Buy on a list gift the Buy sheet names, or "Ordered" once it's on one of the buyer's orders. */
+function BuyIdea({ idea, buy }: { idea: ShownIdea; buy: ListBuySlot | null }) {
+  const id = idea.listItemId;
+  if (!buy || id === null) return null;
+  if (buy.ordered.includes(id)) {
+    return (
+      <span className="flex flex-none items-center gap-1 text-[13px] font-semibold text-success">
+        <Check className="size-4" aria-hidden />
+        Ordered
+      </span>
+    );
+  }
+  if (!buy.ids.includes(id)) return null;
+  const busy = buy.pendingId === id;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      onClick={() => buy.onBuy(id)}
+      disabled={buy.pendingId !== null}
+      aria-busy={busy}
+      aria-label={`Buy ${idea.title}`}
+    >
+      {busy ? "Checking…" : "Buy"}
+    </Button>
+  );
+}
+
 export function IdeasScreen({
   personId,
   personName,
@@ -83,7 +114,10 @@ export function IdeasScreen({
   savedProductIds,
   saveAction,
   addCard,
+  header,
 }: {
+  /** The page's back link and title, hidden with the rest while the Buy page shows. */
+  header?: ReactNode;
   /** The Add a card prompt, shown in place of "not on your account" when a card would turn ideas on. */
   addCard?: React.ReactNode;
   personId: string;
@@ -99,6 +133,9 @@ export function IdeasScreen({
   saveAction: (personId: string, ideaId: string) => Promise<SaveResult>;
 }) {
   const saved = new Set(savedProductIds);
+  // Buy, when the page offers it (lib/list-buy-slot.tsx).
+  const buy = useListBuySlot();
+  const overlay = buy?.overlay ?? null;
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -117,6 +154,11 @@ export function IdeasScreen({
 
   return (
     <>
+      {overlay}
+      {/* Kept mounted under the Buy page, so the screen comes back as it was. */}
+      <div hidden={!!overlay} className={overlay ? undefined : "contents"}>
+      {header}
+      {buy?.notice}
       {offer.kind === "ready" ? (
         <div className="flex flex-col gap-2">
           <Button type="button" className="self-start" disabled={pending} onClick={suggest}>
@@ -167,9 +209,12 @@ export function IdeasScreen({
                   ) : (
                     <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{idea.title}</span>
                   )}
-                  {idea.retailerProductId && (
-                    <SaveIdea personId={personId} idea={idea} saved={saved.has(idea.retailerProductId)} saveAction={saveAction} />
-                  )}
+                  <div className="flex flex-none flex-col items-end gap-1.5">
+                    <BuyIdea idea={idea} buy={buy} />
+                    {idea.retailerProductId && (
+                      <SaveIdea personId={personId} idea={idea} saved={saved.has(idea.retailerProductId)} saveAction={saveAction} />
+                    )}
+                  </div>
                 </div>
                 {idea.overBudget && (
                   <span className="self-start rounded-md bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">Over budget</span>
@@ -190,6 +235,7 @@ export function IdeasScreen({
       ) : (
         <p className="text-[15px] text-muted-foreground">No ideas yet.</p>
       )}
+      </div>
     </>
   );
 }

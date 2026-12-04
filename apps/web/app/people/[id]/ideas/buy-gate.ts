@@ -1,0 +1,57 @@
+import { unstable_rethrow } from "next/navigation";
+import { errorFields, logEvent } from "@/lib/log";
+import type { ShownIdea } from "@/modules/concierge";
+import type { BuyGift } from "@/app/_buy/sheet";
+
+// Which gifts on the Gift ideas screen show Buy. A list gift among the ideas is bought as a list
+// buy (T104, T111), by the same rule as everywhere else: the buyer can buy (listBuyOpen), and
+// the gift is still on the list they see, has a store link (no Buy without one, owner decision D),
+// isn't claimed by someone else and isn't on one of their live orders. The page passes the reads
+// in. None looks a price up: that waits for a tap on Buy (T80).
+
+/** A gift on the person's linked list as the buyer sees it now (lists.person_list). */
+export type IdeasListGift = { id: string; product_url?: string | null; claimed: boolean; claimed_by_me: boolean };
+
+export type IdeasBuyReads = {
+  /** Every switch on, paid features, and a card buyer with a card. */
+  open: (userId: string) => Promise<boolean>;
+  /** Which of these list gifts are on one of the buyer's live orders. */
+  ordered: (userId: string, itemIds: string[]) => Promise<string[]>;
+  /** The person's linked list, or null when it's no longer shared. */
+  list: (personId: string) => Promise<IdeasListGift[] | null>;
+};
+
+/** The gifts the Buy sheet knows (by list gift id), those that show Buy, and those already ordered. */
+export type IdeasBuy = { gifts: BuyGift[]; buyable: string[]; ordered: string[] };
+
+/**
+ * Null when nothing on the screen can show Buy. `userId` comes from the session. A read that
+ * fails shows the screen as it was before Buy, rather than breaking it.
+ */
+export async function ideasBuyFor(ideas: ShownIdea[], personId: string, userId: string | null, reads: IdeasBuyReads): Promise<IdeasBuy | null> {
+  const fromList = ideas.filter((i) => i.source === "list" && i.listItemId !== null);
+  if (!userId || fromList.length === 0) return null;
+  try {
+    return await read(fromList, personId, userId, reads);
+  } catch (error) {
+    unstable_rethrow(error); // Next's end-of-prerender signal isn't a failure (ALL-87).
+    logEvent("list_buy.gate_failed", { user_id: userId, person_id: personId, entry: "ideas", ...errorFields(error) });
+    return null;
+  }
+}
+
+async function read(fromList: ShownIdea[], personId: string, userId: string, reads: IdeasBuyReads): Promise<IdeasBuy | null> {
+  if (!(await reads.open(userId))) return null;
+  const itemIds = [...new Set(fromList.map((i) => i.listItemId as string))];
+  const [ordered, list] = await Promise.all([reads.ordered(userId, itemIds), reads.list(personId)]);
+  const onList = new Map((list ?? []).map((g) => [g.id, g]));
+  const gifts: BuyGift[] = [];
+  for (const id of itemIds) {
+    const g = onList.get(id);
+    if (!g?.product_url || (g.claimed && !g.claimed_by_me) || ordered.includes(id)) continue;
+    const idea = fromList.find((i) => i.listItemId === id) as ShownIdea;
+    gifts.push({ id, name: idea.title, imageUrl: idea.imageUrl, productUrl: g.product_url });
+  }
+  if (gifts.length === 0 && ordered.length === 0) return null;
+  return { gifts, buyable: gifts.map((g) => g.id), ordered };
+}

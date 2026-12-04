@@ -158,6 +158,8 @@ export { createSupabaseIdeaStore } from "./ideas/store";
 export type { AdminDb, IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, SavedIdea } from "./ideas/store";
 export { ideaRunOffer, onDemandIdeas, type IdeaRunOffer } from "./ideas/read";
 export type { ShownIdea } from "./ideas/read";
+// The person's linked list as the buyer sees it, for Buy on Gift ideas' list gifts.
+export { personList } from "./rounds/approval";
 // One Amazon product's name, price and photo from the app's Zinc key, for an Amazon link
 // pasted on My list (ALL-141). Paid, so it takes the caller's daily allowance before calling
 // Zinc; the raw Zinc call stays inside. The lists module's paste lookup is its only caller.
