@@ -6,7 +6,8 @@ describe("Hook, the concierge half of the home page", () => {
   it("open: Get started free goes to sign-up and then Give, with no request wording (AC-13)", () => {
     const { container } = render(<Hook open />);
     expect(screen.getByRole("link", { name: "Get started free" })).toHaveAttribute("href", "/auth/sign-up?next=/give");
-    expect(screen.getByRole("link", { name: "Take the tour" })).toHaveAttribute("href", "/tour");
+    // One button, to save room on the first screen (owner, 2026-12-04); the tour stays at /tour.
+    expect(screen.queryByRole("link", { name: "Take the tour" })).toBeNull();
     expect(container).toHaveTextContent("Free to set up. Add a card when you want gift ideas. Nothing is bought without your yes.");
     expect(container).not.toHaveTextContent(/request/i);
     expect(container).not.toHaveTextContent(/a few at a time/i);

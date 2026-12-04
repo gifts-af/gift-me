@@ -30,17 +30,31 @@ describe("home page", () => {
     expect(screen.queryByText(/Lots is broken/)).not.toBeInTheDocument();
   });
 
-  it("the hero offers Get started free, then its tour, then Sign in (ALL-209)", async () => {
+  it("the hero offers Get started free, then Sign in, and no tour button (ALL-209)", async () => {
     await show();
     const h = within(hero());
     const start = h.getByRole("link", { name: "Get started free" });
     expect(start).toHaveAttribute("href", "/auth/sign-up?next=/give");
     expect(start).toHaveClass("bg-primary");
-    const tour = h.getByRole("link", { name: "Take the tour" });
-    expect(tour).toHaveAttribute("href", "/tour");
-    expect(start.compareDocumentPosition(tour)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(h.queryByRole("link", { name: "Take the tour" })).toBeNull();
     expect(h.queryByRole("button")).toBeNull();
     expect(h.getByRole("link", { name: "Already have an account? Sign in" })).toHaveAttribute("href", "/auth/login");
+  });
+
+  it("beside the message, a real shared list offers a free list of your own (ALL-209)", async () => {
+    await show();
+    const card = within(hero()).getByRole("complementary", { name: "Gift lists" });
+    const c = within(card);
+    expect(c.getByRole("heading", { level: 2, name: "Want gifts instead? Make your list." })).toBeInTheDocument();
+    expect(c.getByRole("link", { name: "Start your free list" })).toHaveAttribute("href", "/auth/sign-up");
+    const imgs = c.getAllByRole("img");
+    expect(imgs.map((i) => i.getAttribute("src"))).toEqual([
+      expect.stringContaining("s4-list-light.webp"),
+      expect.stringContaining("s4-list-dark.webp"),
+    ]);
+    // On a phone the card comes right after the buttons and Sign in.
+    const signIn = within(hero()).getByRole("link", { name: "Already have an account? Sign in" });
+    expect(signIn.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("four promises follow the hero: the work, safety, real costs, honesty (ALL-209)", async () => {

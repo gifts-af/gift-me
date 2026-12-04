@@ -6,22 +6,21 @@ import { TEST_USER } from "./test-user";
 test("a signed-out visitor sees the home page at / on a phone", { tag: "@layout" }, async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Gifting, handled AF." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("An AI that shops for your people. Only with your yes.");
   await expect(page.getByText(/Lots is broken/)).toHaveCount(0);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-// ALL-71: the list hero leads, the concierge hook follows; each has its own tour.
-const listHero = (page: Page) => page.locator("section", { has: page.getByRole("heading", { level: 1 }) });
-const conciergeHero = (page: Page) => page.locator("section", { has: page.getByRole("heading", { name: "Gifting, handled AF." }) });
+// ALL-209: the message hero leads, with a real list beside it; the list pitch follows the real screens.
+const messageHero = (page: Page) => page.locator("section", { has: page.getByRole("heading", { level: 1 }) });
+const listHero = (page: Page) => page.locator("section", { has: page.getByRole("heading", { level: 2, name: "Your wish list, one text away." }) });
 
 // Computer-width layout runs on desktop Chrome only, and phone-width layout on
 // the phones, each at its own project's screen size (ALL-118).
 test("on a computer the list hook sits beside its sample card", { tag: "@layout" }, async ({ page, isMobile }) => {
   test.skip(isMobile, "a computer layout");
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your wish list, one text away.");
   const text = await page.getByTestId("list-hook-text").boundingBox();
   const preview = await page.getByTestId("list-preview").boundingBox();
   expect(text && preview).toBeTruthy();
@@ -29,15 +28,20 @@ test("on a computer the list hook sits beside its sample card", { tag: "@layout"
   expect(preview!.y).toBeLessThan(text!.y + text!.height);
 });
 
-test("on a computer the hook sits beside the pick-a-gift card", { tag: "@layout" }, async ({ page, isMobile }) => {
-  test.skip(isMobile, "a computer layout");
+// A computer shows the list card beside the message; a phone puts it right under the button.
+test("the hero's list card sits beside the message, or under it on a phone", { tag: "@layout" }, async ({ page }) => {
+  const { width } = page.viewportSize()!;
   await page.goto("/");
-  const text = await page.getByTestId("hook-text").boundingBox();
-  const preview = await page.getByTestId("pick-preview").boundingBox();
-  expect(text && preview).toBeTruthy();
-  // Side by side: the card starts to the right of the text, and they overlap vertically.
-  expect(preview!.x).toBeGreaterThan(text!.x + text!.width - 1);
-  expect(preview!.y).toBeLessThan(text!.y + text!.height);
+  const heading = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+  const start = (await messageHero(page).getByRole("link", { name: /^(Get started free|Start a list free)$/ }).boundingBox())!;
+  const card = (await page.getByRole("complementary", { name: "Gift lists" }).boundingBox())!;
+  if (width >= 768) {
+    expect(card.x).toBeGreaterThan(heading.x + heading.width - 1);
+    expect(card.y).toBeLessThan(start.y + start.height);
+  } else {
+    expect(card.y).toBeGreaterThan(start.y + start.height - 1);
+  }
+  await expect(page.getByRole("complementary", { name: "Gift lists" }).getByRole("img").first()).toBeVisible();
 });
 
 // Following a dark or light phone is theme.spec.ts's job (ALL-118).
@@ -66,10 +70,9 @@ for (const tour of ["/tour", "/tour/list"]) {
   });
 }
 
+// The home hero no longer links the tour (owner, 2026-12-04), but /tour still works.
 test("take the tour, then sign in", async ({ page }) => {
-  await page.goto("/");
-  await conciergeHero(page).getByRole("link", { name: "Take the tour" }).click();
-  await expect(page).toHaveURL(/\/tour$/);
+  await page.goto("/tour");
   for (let i = 0; i < 6; i++) {
     // exact: under `pnpm dev` the Next.js dev tools button also matches "Next".
     await page.getByRole("button", { name: "Next", exact: true }).click();
@@ -109,10 +112,10 @@ test("signed out, the list half leads to sign-up, and nothing says invite only (
   await expect(page).toHaveURL(/\/auth\/sign-up$/);
 });
 
-test("the concierge hero's start button goes to sign-up, and the old request page redirects there (AC-12, AC-13)", async ({ page }) => {
+test("the hero's start button goes to sign-up, and the old request page redirects there (AC-12, AC-13)", async ({ page }) => {
   await page.goto("/");
   // Get started free while the concierge is open, Start a list free while it's closed.
-  const start = conciergeHero(page).getByRole("link", { name: /^(Get started free|Start a list free)$/ });
+  const start = messageHero(page).getByRole("link", { name: /^(Get started free|Start a list free)$/ });
   await expect(start).toHaveAttribute("href", /^\/auth\/sign-up/);
   await expect(page.getByRole("button", { name: /request/i })).toHaveCount(0);
   await page.goto("/request-access");

@@ -145,6 +145,14 @@ footer.f .links{display:flex;gap:18px;align-items:start}
 .listcard .signin{justify-self:center}
 .below{border-top:1px solid var(--border);padding:22px 0;color:var(--muted-foreground);font-size:14px;text-align:center}
 .tpc .fake .small a{white-space:nowrap}
+.demo{display:grid;grid-template-columns:minmax(0,360px) 1fr;gap:28px;align-items:center;margin:0 0 30px}
+.mobile .demo{grid-template-columns:1fr;gap:12px}
+.demo video{width:100%;aspect-ratio:1080/1350;border-radius:18px;border:1px solid var(--border);background:#000;display:block}
+.demo .cap{margin:0;max-width:none}
+.demo .cap b{display:block;font-size:20px;font-weight:800}
+.demo .cap span{color:var(--muted-foreground);font-size:15px}
+.variant{border:2px dashed #a1a1aa;border-radius:16px;padding:18px;margin-top:18px}
+.variant .q{background:#fef9c3;color:#18181b;border-radius:10px;padding:10px 14px;font-size:15px;margin:0 0 14px}
 </style>
 </head>
 <body>
@@ -159,7 +167,7 @@ footer.f .links{display:flex;gap:18px;align-items:start}
 
 <div class="wrap">
 <h1 class="doc">ALL-209 final: the new home page, for approval</h1>
-<p class="lede">The whole signed-out home page with first screen C, as it will ship. The agent message leads, Jenn's real shared list sits beside it, the four promises follow in full, then six real screens from the owner's account. Shown on a computer and a phone, light and dark. The dashed red line marks the fold only.</p>
+<p class="lede">The whole signed-out home page with first screen C, as it will ship. The agent message leads with one button (Get started free; Take the tour is gone to save space), Jenn's real shared list sits beside it, the four promises follow in full, then six real screens from the owner's account. Shown on a computer and a phone, light and dark. The dashed red line marks the fold only.</p>
 
 <h2 class="part">Computer (1240 px wide)</h2>
 <div class="views4">
@@ -172,6 +180,15 @@ footer.f .links{display:flex;gap:18px;align-items:start}
 <div class="views">
   <div><p class="vlabel">Light</p><div class="mobile fold"><div class="page" data-page></div></div></div>
   <div><p class="vlabel">Dark</p><div class="mobile fold"><div class="page dk" data-page></div></div></div>
+</div>
+
+<h2 class="part">Open question: video + screens</h2>
+<div class="variant">
+<p class="q"><b>Owner question, not built:</b> put the 45-second launch video at the top of "See it at work", above the six screens? It shows its poster until tapped, starts muted, and loads nothing until played (preload none, 4.4 MB). Light only. Everything else is the same as above.</p>
+<div class="views">
+  <div><p class="vlabel">Computer, light</p><div class="desk"><div class="chrome"><i></i><i></i><i></i><span>giftsaf.com</span></div><div class="page" data-page data-video></div></div></div>
+  <div><p class="vlabel">Phone, light</p><div class="mobile"><div class="page" data-page data-video></div></div></div>
+</div>
 </div>
 
 <h2 class="part">Terms and Privacy, where someone commits</h2>
@@ -203,7 +220,7 @@ footer.f .links{display:flex;gap:18px;align-items:start}
         <h1>An AI that shops for your people. Only with your yes.</h1>
         <p class="sub">GiftsAF brings agentic shopping to everyday people. It remembers everyone you buy for, finds the gift that fits, and buys it once you approve.</p>
         <p style="margin:0;font-size:15px">Free to set up. Add a card when you want gift ideas. Nothing is bought without your yes.</p>
-        <div class="ctas"><a class="btn primary" href="#">Get started free</a><a class="btn outline" href="#">Take the tour</a></div>
+        <div class="ctas"><a class="btn primary" href="#">Get started free</a></div>
         <a class="signin" href="#">Already have an account? Sign in</a>
       </div>
       <aside class="listcard" aria-label="Gift lists"><span class="k">Gift lists &middot; free</span><b style="font-size:19px">Want gifts instead? Make your list.</b>
@@ -244,6 +261,12 @@ const shots = [
 document.querySelectorAll("[data-page]").forEach(page => {
   page.appendChild(document.getElementById("page-tpl").content.cloneNode(true));
   const ul = page.querySelector("[data-shots]");
+  if (page.hasAttribute("data-video")) {
+    const demo = document.createElement("div"); demo.className = "demo";
+    demo.innerHTML = `<video controls muted playsinline preload="none" poster="ALL-209-media/giftsaf-demo-poster.jpg" aria-label="GiftsAF in 45 seconds"><source src="ALL-209-media/giftsaf-demo-1080x1350.mp4" type="video/mp4"></video>
+      <div class="cap"><b>GiftsAF in 45 seconds</b><span>A short walk through the real app. Tap to play; it starts muted.</span></div>`;
+    ul.before(demo);
+  }
   for (const [f, title, text, tag] of shots) {
     const li = document.createElement("li"); li.className = "shot";
     li.innerHTML = `<div class="device"><img class="l" alt="${title}" src="${D}${f}-light.webp"><img class="d" alt="${title}" src="${D}${f}-dark.webp"></div>
