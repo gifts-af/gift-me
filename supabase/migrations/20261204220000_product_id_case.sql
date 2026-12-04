@@ -4,28 +4,48 @@
 -- direct buy "Walmart". Before this, product_given missed such a product already on its way
 -- (a double buy), and buy_direct_gift refused such an AI idea or saved gift as changed.
 --
--- The store key: lower case, a leading "www." and a trailing ".com" dropped, an idea saved
--- without a store being Amazon's.
---
---   1. product_given compares the product id case-blind and the store by that key. Its three
+--   1. store_key, new: one store name for every comparison (below).
+--   2. product_given compares the product id case-blind and the store by store_key. Its three
 --      callers follow: buy_direct_gift, buy_list_gift and the round approval
 --      (approve_round_orders), so an approval can't re-buy a product already bought directly.
---   2. buy_direct_gift checks the product bought against its AI idea or saved gift the same
---      way. Today's quote against its own check stays exact: both come from the app's lookup.
+--   3. buy_direct_gift checks the product bought against its AI idea or saved gift the same
+--      way, and its on_list backstop reads an Amazon quote by store_key too, so an
+--      "amazon.com" quote still passes its ASIN. Today's quote against its own check stays
+--      exact: both come from the app's lookup.
 --
--- Copied from their latest definitions in 20261204190000_direct_buy.sql; only the lines
--- marked New differ. Same signatures, so create or replace keeps their grants (product_given
--- nobody's, buy_direct_gift the server's). Expand-only (E7): functions only, no table change.
--- Off switches as before: direct_buy_enabled, and list_buy_enabled covers it too.
+-- Product ids are case-blind on the assumption that no store Zinc orders from (Amazon ASINs,
+-- Walmart item ids) has two products whose ids differ only in case. If one ever did, the
+-- second would be refused as already_bought: it fails safe, never a double buy.
+--
+-- product_given and buy_direct_gift are copied from their latest definitions in
+-- 20261204190000_direct_buy.sql; only the lines marked New differ. Same signatures, so
+-- create or replace keeps their grants (product_given nobody's, buy_direct_gift the
+-- server's). Expand-only (E7): functions only, no table change. Off switches as before:
+-- direct_buy_enabled, and list_buy_enabled covers it too.
+
+-- ─── store_key: a store's name for comparing ──────────────────────────────────
+-- Lower case, a leading "www." and a trailing ".com" dropped; none is Amazon (as
+-- excluded_offers reads an idea saved without a store). "Walmart", "walmart.com" and
+-- "www.walmart.com" are all "walmart". The app compares stores the same way.
+create function concierge.store_key(p_retailer text)
+returns text
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select regexp_replace(lower(coalesce(p_retailer, 'amazon')), '^www\.|\.com$', '', 'g');
+$$;
+-- Read only inside the buy functions, which run as their owner.
+revoke all on function concierge.store_key(text) from public, anon, authenticated;
 
 -- ─── product_given: already_bought's product key ──────────────────────────────
--- The same store (by the store key above; an idea saved without one is Amazon's, as
--- excluded_offers reads it) and product id (case-blind) on one of this buyer's orders for
--- this person, however it was bought (a round pick, a list buy or a direct buy), that is
+-- The same store (by store_key) and product id (case-blind) on one of this buyer's orders
+-- for this person, however it was bought (a round pick, a list buy or a direct buy), that is
 -- either still in progress (given, order_is_given, and not delivered yet) or given for
--- p_round_id itself, the same occasion in the same year, delivered included. A product delivered for another occasion, or in an
--- earlier year, can be bought again (owner, 2026-12-04). AI ideas still never suggest a
--- given product (excluded_offers, unchanged).
+-- p_round_id itself, the same occasion in the same year, delivered included. A product
+-- delivered for another occasion, or in an earlier year, can be bought again (owner,
+-- 2026-12-04). AI ideas still never suggest a given product (excluded_offers, unchanged).
 create or replace function concierge.product_given(p_user_id uuid, p_person_id uuid, p_round_id uuid, p_retailer text,
                                         p_product_id text)
 returns boolean
@@ -41,8 +61,7 @@ as $$
       join concierge.gift_ideas i on i.id = o.idea_id
      where o.user_id = p_user_id and r.person_id = p_person_id
        and lower(i.retailer_product_id) = lower(p_product_id) -- New.
-       and regexp_replace(lower(coalesce(i.retailer, 'amazon')), '^www\.|\.com$', '', 'g') -- New.
-           = regexp_replace(lower(coalesce(p_retailer, 'amazon')), '^www\.|\.com$', '', 'g') -- New.
+       and concierge.store_key(i.retailer) = concierge.store_key(p_retailer) -- New.
        and concierge.order_is_given(o.status, o.resolved)
        and (o.status <> 'delivered' or o.round_id = p_round_id));
 $$;
@@ -136,15 +155,13 @@ begin
   if v_owner is distinct from p_user_id or v_person is distinct from p_person_id then
     raise exception 'buy_direct_gift: not_yours' using errcode = 'P0001';
   end if;
-  -- And the product bought is that gift: an AI idea's own store (by product_given's store
-  -- key: case-blind, no "www." or ".com"; one saved without a store is Amazon's) and product
-  -- id; a saved gift's product id when it has one (a saved gift keeps no store, and one saved
-  -- without an ASIN takes it from its link). Product ids are case-blind, as product_given
-  -- reads them.
+  -- And the product bought is that gift: an AI idea's own store (by store_key; one saved
+  -- without a store is Amazon's) and product id; a saved gift's product id when it has one
+  -- (a saved gift keeps no store, and one saved without an ASIN takes it from its link).
+  -- Product ids are case-blind, as product_given reads them.
   if (p_source = 'idea'
       and (lower(v_src_product) is distinct from lower(q.retailer_product_id) -- New.
-           or regexp_replace(lower(coalesce(v_src_retailer, 'amazon')), '^www\.|\.com$', '', 'g') -- New.
-              <> regexp_replace(lower(q.retailer), '^www\.|\.com$', '', 'g'))) -- New.
+           or concierge.store_key(v_src_retailer) <> concierge.store_key(q.retailer))) -- New.
      or (p_source = 'saved' and v_src_product is not null
          and lower(v_src_product) is distinct from lower(q.retailer_product_id)) then -- New.
     raise exception 'buy_direct_gift: changed' using errcode = 'P0001';
@@ -152,7 +169,8 @@ begin
   -- A gift on the list the person is linked to is bought as that list gift, so it's claimed
   -- (the app turns it into the list buy; this is the backstop, read through lists, T19).
   if lists.shared_item_matching(p_person_id, q.product_url,
-                                case when lower(q.retailer) = 'amazon' then q.retailer_product_id end) is not null then
+                                case when concierge.store_key(q.retailer) = 'amazon' then q.retailer_product_id end) -- New.
+       is not null then
     raise exception 'buy_direct_gift: on_list' using errcode = 'P0001';
   end if;
 

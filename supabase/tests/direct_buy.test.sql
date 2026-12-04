@@ -5,7 +5,7 @@
 -- way it was bought. buy_list_gift gains the same product check.
 begin;
 \ir _helpers.psql
-select plan(108);
+select plan(109);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -608,6 +608,26 @@ returning id as wb_ai \gset
 select lives_ok(format('select tests.db_wm_call(%L, %L, %L, ''idea'', %L, ''124'')', :'u', :'wb_person_id',
                        :'wb_occasion_id', :'wb_ai'),
   'a www.walmart.com AI idea is bought as the Walmart product');
+-- The on_list backstop reads an "amazon.com" quote as Amazon: its ASIN finds the list gift
+-- even when its link (a search link) names no ASIN.
+create function tests.db_store_call(p_user uuid, p_person uuid, p_occasion uuid, p_source uuid, p_product text,
+                                    p_store text, p_url text)
+returns jsonb language plpgsql as $$
+declare v_check uuid := (concierge.take_direct_buy_check(p_user, 'saved', p_source) ->> 'check_id')::uuid;
+begin
+  perform concierge.show_list_buy_check(p_user, v_check, tests.db_charge(), p_store, p_product, p_url);
+  perform concierge.use_direct_buy_check(p_user, 'saved', p_source, v_check);
+  return concierge.buy_direct_gift(p_user, p_person, p_occasion, 'saved', p_source, v_check,
+                                   tests.db_idea(p_product) || jsonb_build_object('retailer', p_store, 'product_url', p_url),
+                                   tests.db_order(), tests.db_dates(40), now());
+end $$;
+grant execute on function tests.db_store_call(uuid, uuid, uuid, uuid, text, text, text) to service_role;
+insert into lists.list_items (list_id, position, name, price_cents, product_url)
+values (:'list_id', 3, 'Kettle', 1000, 'https://www.amazon.com/dp/B0ONLIST01');
+select tests.db_saved(:'u', :'l_person', 'B0ONLIST01') as ol_s \gset
+select throws_ok(format('select tests.db_store_call(%L, %L, %L, %L, ''B0ONLIST01'', ''amazon.com'', ''https://www.amazon.com/s?k=kettle'')',
+                        :'u', :'l_person', :'l_occ', :'ol_s'),
+  'P0001', 'buy_direct_gift: on_list', 'an amazon.com quote of a product on the person''s list is refused as on_list');
 
 -- ─── refusals: nothing bought, nothing written ─────────────────────────────────────
 -- Not the buyer's, or gone.
