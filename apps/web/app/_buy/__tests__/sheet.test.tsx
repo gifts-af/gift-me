@@ -91,7 +91,7 @@ function view(o: Partial<ListBuyView> = {}): ListBuyView {
     occasionId: occasions[0].occasionId,
     budget: occasions[0].budget,
     overBudgetCents: occasions[0].overBudgetCents,
-    shipTo: { recipient: { city: "Columbus", state: "OH" }, buyer: { city: "Dayton", state: "OH" } },
+    shipTo: { recipient: { city: "Columbus", state: "OH", shared: false }, buyer: { city: "Dayton", state: "OH" } },
     needsPhone: false,
     ...o,
   };
