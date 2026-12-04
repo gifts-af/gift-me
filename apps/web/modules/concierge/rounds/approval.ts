@@ -25,6 +25,7 @@ import { storeName } from "@gifts-af/core/store-page/link";
 import { hasPaidFeatures } from "../paid-features";
 import { isId } from "../profile/rules";
 import { listGiftCandidates } from "../ideas/store";
+import { orderedListItems } from "../purchase/list-buy";
 import { ideaTotalCents, readPayer } from "../purchase/payer";
 import { claimRoundNow, concierge, fail, setting, withLease } from "../purchase/store";
 import type { DbDeps } from "../zinc/types";
@@ -453,7 +454,7 @@ export type RoundPageOrder = {
   deliveryDaysMax: number | null;
 };
 
-/** A list gift that isn't among the ideas, for "Buy it yourself" (AC-29). */
+/** A list gift that isn't among the ideas, for "Buy it yourself" (AC-29) and Buy (T104, T111). */
 export type BuyYourself = {
   itemId: string;
   name: string;
@@ -462,7 +463,10 @@ export type BuyYourself = {
   priceCents: number | null;
   imageUrl: string | null;
   claimed: boolean;
+  /** This buyer holds the claim: by hand, or through one of their orders (onMyOrder). */
   claimedByMe: boolean;
+  /** On one of this buyer's live orders, in any round (order_is_given's rule). */
+  onMyOrder: boolean;
 };
 
 export type RoundPageView = {
@@ -510,6 +514,8 @@ export type RoundPageView = {
   restored: Restored | null;
   nextBestIdeaId: string | null;
   buyYourself: BuyYourself[];
+  /** Whether this buyer can buy a list gift through us (listBuyOpen): Buy shows beside "Buy it yourself". */
+  listBuy: { open: boolean };
 };
 
 // person_list's items (T19): the concierge reads list gifts only through it.
@@ -682,9 +688,17 @@ async function restoredIdeas(userDb: UserDb, r: { id: string; user_id: string },
 /**
  * The round screen's read, with the signed-in user's client: null when RLS hides the round
  * (it's someone else's, or gone). `now` is for "today" (UTC, like the tick). `gate` reads what placing
- * checks, only when a gift is held; without it a hold asks nothing of the buyer.
+ * checks, only when a gift is held; without it a hold asks nothing of the buyer. `listBuyOpen`
+ * says whether this buyer can buy from the list (it reads settings the user's client can't);
+ * without it Buy never shows.
  */
-export async function roundView(roundId: string, userDb: UserDb, now: Date, gate?: () => Promise<HoldGate>): Promise<RoundPageView | null> {
+export async function roundView(
+  roundId: string,
+  userDb: UserDb,
+  now: Date,
+  gate?: () => Promise<HoldGate>,
+  listBuyOpen?: () => Promise<boolean>,
+): Promise<RoundPageView | null> {
   if (!isId(roundId)) return null;
   const db = userDb.schema("concierge");
   const round = await db
@@ -830,8 +844,13 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
       : null;
 
   const onRound = new Set(ideas.flatMap((i) => (i.listItemId ? [i.listItemId] : [])));
-  const buyYourself: BuyYourself[] = (list ?? [])
-    .filter((i) => !onRound.has(i.id))
+  const others = (list ?? []).filter((i) => !onRound.has(i.id));
+  // Only the buyer's own claims can be on their orders: an order takes over the claim.
+  const mine = others.filter((i) => i.claimed_by_me).map((i) => i.id);
+  const onMyOrders = new Set(mine.length > 0 ? await orderedListItems({ db: userDb, now }, r.user_id, mine) : []);
+  // Nothing to buy here, or the round is over: no need to ask.
+  const open = closedText === null && others.length > 0 && listBuyOpen !== undefined && (await listBuyOpen());
+  const buyYourself: BuyYourself[] = others
     .map((i) => ({
       itemId: i.id,
       name: i.name,
@@ -842,6 +861,7 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
       imageUrl: i.image_url?.startsWith("https://") ? i.image_url : null,
       claimed: i.claimed && !i.claimed_by_me,
       claimedByMe: i.claimed_by_me,
+      onMyOrder: onMyOrders.has(i.id),
     }));
 
   return {
@@ -870,5 +890,6 @@ export async function roundView(roundId: string, userDb: UserDb, now: Date, gate
     restored,
     nextBestIdeaId,
     buyYourself,
+    listBuy: { open },
   };
 }

@@ -21,6 +21,7 @@ import { RESTORED_LINE } from "@/lib/restored-ideas";
 import { storeLabel } from "@/lib/store-label";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useListBuySlot, type ListBuySlot } from "@/lib/list-buy-slot";
 import { useHydrated } from "@/lib/use-hydrated";
 import { cn } from "@/lib/utils";
 import type { BuyYourself, RejectionOutlook, RoundPageIdea, RoundPageOrder, RoundPageView } from "@/modules/concierge";
@@ -36,7 +37,9 @@ import { WaysOut, type PickAgainResult, type SkipResult } from "../ways-out";
 // to the confirm page; an over-budget pick only on purpose; "Your budget" when the round has
 // none; and "None of these" with a reason. Nothing here buys: "Buy n gifts" is a link to the
 // confirm page, whose button does (AC-4a). Bought gifts show where they are under "Your gifts",
-// with "Mark as arrived" on a shipped one (design/plans/ALL-33-tracking.md).
+// with "Mark as arrived" on a shipped one (design/plans/ALL-33-tracking.md). List gifts that
+// aren't among the ideas get "Buy it yourself", and Buy through the list buy (T111) when the page
+// wraps this in round-buy.tsx; the Buy page there opens in place of this screen.
 
 export type RejectResult =
   | { ok: true; more: boolean; saved: boolean }
@@ -158,23 +161,52 @@ function IdeaCard({
   );
 }
 
-function BuyYourselfRow({ item }: { item: BuyYourself }) {
+/**
+ * A list gift that isn't among the ideas: "Buy it yourself" at the store, and Buy through us when
+ * the Buy sheet (round-buy.tsx) lists it. Buy is a button, since its tap checks a price (T80).
+ */
+function BuyYourselfRow({ item, buy }: { item: BuyYourself; buy: ListBuySlot | null }) {
   const meta = [item.priceCents !== null ? money(item.priceCents) : null, storeLabel(item.storeName)].filter(Boolean).join(" · ");
-  const note = item.claimed ? "Someone else is getting this" : item.claimedByMe ? "Already on one of your orders" : null;
+  // Just bought here: on the buyer's orders before the refresh brings it.
+  const onMyOrder = item.onMyOrder || (buy?.ordered.includes(item.itemId) ?? false);
+  const done = item.claimed || onMyOrder;
+  const note = item.claimed ? "Someone else is getting this" : onMyOrder ? "Already on one of your orders" : item.claimedByMe ? "You claimed this" : null;
+  const canBuy = !done && (buy?.ids.includes(item.itemId) ?? false);
+  const busy = buy?.pendingId === item.itemId;
+  const store = !done && item.productUrl && (
+    <Button asChild variant="outline" size="sm" className={canBuy ? "flex-1" : "flex-none"}>
+      <a href={item.productUrl} target="_blank" rel="noopener noreferrer">
+        Buy it yourself
+      </a>
+    </Button>
+  );
   return (
-    <li className={cn("flex items-start gap-3 rounded-xl border border-border p-3", note && "opacity-50")}>
-      <IdeaPhoto url={item.imageUrl} title={item.name} />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{item.name}</span>
-        {meta && <span className="text-[13px] text-muted-foreground">{meta}</span>}
-        {note && <span className="text-[13px] font-semibold text-muted-foreground">{note}</span>}
-      </span>
-      {!note && item.productUrl && (
-        <Button asChild variant="outline" size="sm" className="flex-none">
-          <a href={item.productUrl} target="_blank" rel="noopener noreferrer">
-            Buy it yourself
-          </a>
-        </Button>
+    <li className={cn("flex flex-col gap-2 rounded-xl border border-border p-3", done && "opacity-50")}>
+      <div className="flex items-start gap-3">
+        <IdeaPhoto url={item.imageUrl} title={item.name} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[15px] font-semibold [overflow-wrap:anywhere]">{item.name}</span>
+          {meta && <span className="text-[13px] text-muted-foreground">{meta}</span>}
+          {note && <span className="text-[13px] font-semibold text-muted-foreground">{note}</span>}
+        </span>
+        {!canBuy && store}
+      </div>
+      {canBuy && buy && (
+        <div className="flex w-full gap-2">
+          {/* The primary button, so it reads as tappable beside the outlined store link. */}
+          <Button
+            type="button"
+            size="sm"
+            className="flex-1"
+            onClick={() => buy.onBuy(item.itemId)}
+            disabled={buy.pendingId !== null}
+            aria-busy={busy}
+            aria-label={`Buy ${item.name}`}
+          >
+            {busy ? "Checking…" : "Buy"}
+          </Button>
+          {store}
+        </div>
       )}
     </li>
   );
@@ -642,6 +674,8 @@ export function RoundScreen({
   };
 }) {
   const { round } = view;
+  // Buy on "From their list", when the page wraps this in the Buy sheet (round-buy.tsx).
+  const buy = useListBuySlot();
   const budget = round.budgetCents;
   // A missing account row reads as no allowance: the server refuses anything over the budget then.
   const pct = view.overBudgetPct ?? 0;
@@ -759,6 +793,7 @@ export function RoundScreen({
   return (
     <>
       <p className="-mt-4 text-[13px] text-muted-foreground">{subline}</p>
+      {buy?.notice}
 
       {view.closedText !== null && (
         <p role="status" className="rounded-xl border border-border p-3 text-[15px] font-semibold">
@@ -885,10 +920,14 @@ export function RoundScreen({
           <h2 id="round-yourself" className="text-[17px] font-bold">
             From their list
           </h2>
-          <p className="text-[13px] text-muted-foreground">Also on their list. Buy one on the store&apos;s site, then claim it so nobody doubles up.</p>
+          <p className="text-[13px] text-muted-foreground">
+            {view.buyYourself.some((i) => buy?.ids.includes(i.itemId))
+              ? "Buy here, or at the store."
+              : "Also on their list. Buy one on the store's site, then claim it so nobody doubles up."}
+          </p>
           <ul className="flex flex-col gap-2">
             {view.buyYourself.map((item) => (
-              <BuyYourselfRow key={item.itemId} item={item} />
+              <BuyYourselfRow key={item.itemId} item={item} buy={buy} />
             ))}
           </ul>
         </section>

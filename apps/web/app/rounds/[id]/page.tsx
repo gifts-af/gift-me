@@ -8,13 +8,15 @@ import { BackLink, PageFrame, PageTitle } from "@/components/app-shell/page-fram
 import { TopBar } from "@/components/app-shell/top-bar";
 import { APP_NAME } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/server";
-import { roundAccess, roundView } from "@/modules/concierge";
+import { listBuyOpen, roundAccess, roundView } from "@/modules/concierge";
+import { buyGiftAction, checkGiftAction } from "@/app/_buy/actions";
 import { roundDbDeps, settingInt, zincWiring } from "@/lib/wiring";
 import { holdGateFor } from "@/lib/hold-gate";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { markArrived, pickAgainAction, rejectAction, rejectionOutlookAction, setBudgetAction, skipRoundAction } from "../actions";
 import { OtherAccount } from "../access";
 import { reactionsOpen } from "../reactions-open";
+import { RoundBuy } from "./round-buy";
 import { RoundScreen } from "./round-screen";
 
 // The round screen (ALL-29), from the round emails' button or a person's page. Loading only
@@ -52,8 +54,10 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
   if (access === "missing") notFound();
   if (access === "other") return <OtherAccount />;
 
-  // Everything shown is read as the user, so RLS applies (T26).
-  const view = await roundView(id, supabase as unknown as SupabaseClient<Database>, new Date(), holdGateFor(supabase, userId));
+  // Everything shown is read as the user, so RLS applies (T26). Whether Buy shows on "From their
+  // list" reads settings and the account (listBuyOpen); it never looks a price up (T80).
+  const buyDeps = { db: createAdminClient(), now: new Date() };
+  const view = await roundView(id, supabase as unknown as SupabaseClient<Database>, new Date(), holdGateFor(supabase, userId), () => listBuyOpen(buyDeps, userId));
   if (!view) notFound();
   const name = view.round.personName;
   // "Mark as arrived" shows only while order tracking is on (E7); markArrived checks again.
@@ -63,7 +67,7 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
   const zinc = view.hold?.kind === "funds" ? await zincWiring(createAdminClient()).catch(() => null) : null;
 
   return (
-    <>
+    <RoundBuy view={view} checkAction={checkGiftAction} buyAction={buyGiftAction}>
       {name && <BackLink href={`/people/${view.round.personId}`} label={name} />}
       <PageTitle>{name ? `Gift for ${name}` : "Gift"}</PageTitle>
       <RoundScreen
@@ -76,6 +80,6 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
         reactionsOpen={await reactionsOpen(supabase, view.round.occasionDate, new Date())}
         waysOut={{ pick: pickAgainAction, skip: skipRoundAction }}
       />
-    </>
+    </RoundBuy>
   );
 }
