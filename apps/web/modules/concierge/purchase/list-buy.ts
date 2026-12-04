@@ -5,7 +5,7 @@
 // The round screen's placing code then places it.
 //
 // Money: every Zinc lookup is counted before it's made (take_ and use_list_buy_check, the daily
-// limits), and recorded as a cost. "Most you'll pay" (M) is saved on the check row when Buy shows
+// limits), and recorded as a cost. The cap M ("never charge more than") is saved on the check row when Buy shows
 // it, and Buy now reads it back from there, never from the page. A list-bought gift has its own
 // cap: its estimate plus the price margin, never above M, and no round budget (T104). Nothing is
 // written to rounds, ideas or orders before Buy now's checks pass; a refusal rolls it all back.
@@ -88,7 +88,7 @@ export type ListBuyView = {
   quote: { priceCents: number; shippingCents: number; taxCents: number; goodsCents: number; feeCents: number; totalCents: number };
   /** The (i) breakdown of the GiftsAF fee, at today's settings. */
   fee: FeeSheet;
-  /** "Most you'll pay": the most the card can be charged. */
+  /** The cap ("never charge more than"): the most the card can be charged. */
   neverMoreThanCents: number;
   /** Nearest first; each passes both delivery tests (AC-4). */
   occasions: ListBuyOccasionView[];
@@ -159,7 +159,7 @@ const ON_THEIR_LIST = "On their list";
 
 /**
  * Buy (AC-3): one counted price lookup, then the Buy page's figures. Nothing is written but the
- * check row, which keeps the "Most you'll pay" shown. `occasionId` picks the default occasion
+ * check row, which keeps the cap ("never charge more than") shown. `occasionId` picks the default occasion
  * when it's offered.
  */
 export async function checkListGift(

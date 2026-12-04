@@ -593,8 +593,8 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
       on: true,
       hasCard: false,
       phone: null,
-      payer: { mode: "connect", fees: { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 } },
-      fee: { label: "GiftsAF fee", pricingNote: "At cost, shared by everyone", zincFeeCents: 100, aiCents: 65, runningCents: 35, cardFeeBps: 290, cardFeeFixedCents: 30 },
+      payer: { mode: "connect", fees: { marginCents: 45, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 } },
+      fee: { label: "GiftsAF fee", pricingNote: "At cost, shared by everyone", zincFeeCents: 100, aiCents: 25, runningCents: 20, cardFeeBps: 290, cardFeeFixedCents: 30 },
     });
     await pg.query("update concierge.accounts set stripe_customer_id = 'cus_x', stripe_payment_method_id = 'pm_x' where user_id = $1", [u]);
     expect(await saveCardPhone(deps(), u, "(555) 555-0101")).toBe("ok");

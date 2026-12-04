@@ -67,7 +67,7 @@ export type QuoteDeps = DbDeps & { lookup: { http: ZincHttp; key: string }; reco
  * `zinc_off`: zinc_ordering_enabled isn't 1, so a re-buy would only be held (E7's off switch).
  */
 export type QuoteResult =
-  // `byCard`: the buyer pays by card, so the caller works out a "Most you'll pay" (a wallet buyer has none).
+  // `byCard`: the buyer pays by card, so the caller works out a cap ("never charge more than") (a wallet buyer has none).
   | { oldCents: number; newCents: number; byCard: boolean }
   | "not_allowed"
   /** A card buyer with no saved card: the page asks for one. */
@@ -304,7 +304,7 @@ export async function quoteFailedOrder(input: { userId: string; roundId: string;
 }
 
 /**
- * A card buyer's "Most you'll pay" for replacing a failed gift with one whose whole charge today is
+ * A card buyer's cap ("never charge more than") for replacing a failed gift with one whose whole charge today is
  * `totalCents`, worked out as replaceFailedOrder will (the round's other live orders counted, the
  * over-budget allowance said yes to), so the fix page can show it and send it back as
  * `shownMaxCents`. Null for a wallet buyer, or when it's past the allowance. Only reads.

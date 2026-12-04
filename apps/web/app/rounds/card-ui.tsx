@@ -170,9 +170,9 @@ export function FeeInfo(f: FeeFigures) {
       ? { goods: f.capGoodsCents, cardFee: f.maxChargeCents - f.capGoodsCents - fixed, max: f.maxChargeCents }
       : null;
   const rows: { name: string; why: string; value: string }[] = [
-    { name: "Ordering", why: "placing it with the store", value: times(f.fee.zincFeeCents) },
-    { name: "AI suggestions", why: "finding ideas, including ones nobody picked, our estimate per gift", value: times(f.fee.aiCents) },
-    { name: "Running GiftsAF", why: "website and email, our estimate shared across gifts", value: times(f.fee.runningCents) },
+    { name: "Ordering", why: "Paid to the ordering service that buys it from the store. GiftsAF keeps none of it.", value: times(f.fee.zincFeeCents) },
+    { name: "AI suggestions", why: "the AI that finds ideas and the store lookups that price them, including ones nobody picked, our estimate per gift", value: times(f.fee.aiCents) },
+    { name: "Hosting", why: "the website's servers (Vercel), our estimate per gift", value: times(f.fee.runningCents) },
     {
       name: "Card fee",
       why: `what the card company charges: ${topUpFeeLabel(f.fee.cardFeeBps, f.fee.cardFeeFixedCents)} of ${n === 1 ? cents(f.totalCents) : "each charge"}`,
@@ -225,7 +225,7 @@ export function FeeInfo(f: FeeFigures) {
           {atCap && (
             <p className="text-[13px] text-muted-foreground">
               <b className="text-foreground">If the price goes up</b>
-              {` (up to ${cents(atCap.goods)}), the card fee goes up with it, to at most ${cents(atCap.cardFee)}. So the most you'll pay is ${cents(atCap.max)}.`}
+              {` before we order (up to ${cents(atCap.goods)}), the card fee goes up with it, to at most ${cents(atCap.cardFee)}. We'll never charge more than ${cents(atCap.max)}.`}
             </p>
           )}
           <p className="text-[13px] text-muted-foreground">{FEE_PAYS_FOR}</p>
@@ -235,6 +235,21 @@ export function FeeInfo(f: FeeFigures) {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/**
+ * The one small line under a card buyer's Total, in the cost list: the most we'll charge if the
+ * store's price moves before we order (the cap, capsForPayer). `store` is the store's name when
+ * every gift is from one. Nothing when the cap is the Total itself (no budget, or a confirmed
+ * over-budget round, where a gift may not cost more than shown): the Total already says it.
+ */
+export function CapLine({ store, maxCents, totalCents }: { store: string | null; maxCents: number; totalCents: number }) {
+  if (maxCents <= totalCents) return null;
+  return (
+    <li className="text-[13px] text-muted-foreground">
+      {`If ${store ? `${store}'s` : "the store's"} price changes before we order, we'll never charge more than ${cents(maxCents)}.`}
+    </li>
   );
 }
 

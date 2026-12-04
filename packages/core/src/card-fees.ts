@@ -58,6 +58,20 @@ export function goodsCapCents(maxChargeCents: number, f: FeeInputs): number {
   return goods;
 }
 
+/**
+ * A card gift's own cap on its whole charge (T109): its goods plus the price margin, rounded
+ * down, plus the fee at that price. `chargeTotalCents` is the charge at today's goods;
+ * goodsCapCents turns it back into those goods exactly, since chargeCents rounds up by less
+ * than a cent of goods. Throws RangeError when the charge can't cover the fees.
+ */
+export function cardPickCapCents(chargeTotalCents: number, f: FeeInputs, marginPct: number): number {
+  if (!Number.isFinite(marginPct) || marginPct < 0) {
+    throw new RangeError(`Margin percent must be 0 or more; got ${marginPct}`);
+  }
+  const goods = goodsCapCents(chargeTotalCents, f);
+  return chargeCents(Math.floor((goods * (100 + marginPct)) / 100), f);
+}
+
 /** Each part of the GiftsAF fee for goods costing `goodsCents`, for the (i) breakdown. */
 export function feeParts(
   goodsCents: number,

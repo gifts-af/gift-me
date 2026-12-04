@@ -150,7 +150,7 @@ export function healthReport(
     });
   }
 
-  // A card charged more than the "Most you'll pay" the buyer agreed to: refunded by hand.
+  // A card charged more than the cap ("never charge more than") the buyer agreed to: refunded by hand.
   for (const o of snap.overMaxCharge) {
     problems.push({
       kind: "over_max_charge",

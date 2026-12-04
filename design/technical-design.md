@@ -270,6 +270,7 @@ flowchart LR
   - If checkout comes in higher than `est_total` but still within `max_price`, the purchase goes ahead and the user is told (D28).
   - Zinc's `max_price` covers item, shipping and tax together, and is never exceeded (confirmed in W1-2). It doesn't include Zinc's $1 order fee, so `max_price = approved ceiling − committed spend − order fee`.
   - **Revised by T56 (ALL-32):** each order is also capped at its estimate plus `order_price_margin_pct` (10%): `max_price = min(the rule above, estimate × 1.10 − fee)`. A wallet then holds about the gift's price, not the whole budget. A price above that cap but within budget stops and asks. `held` orders count as committed spend.
+  - **Revised by T109 (ALL-202), card buyers:** the margin applies to the goods (price, shipping and tax), not the whole charge: the cap is `floor(goods × 1.10)` and the most the card can be charged is the fee at that price. Within a budget it only lowers that; with no budget or a confirmed over-budget round each gift stays at its own total. Screens show one Total and, when the cap is above it, "we'll never charge more than $X".
   - **Wallet mode (MVP):** Zinc sets aside `max_price + fee` when the order is placed and refunds what isn't used, so the balance must cover the full cap, not the expected total.
 - Refunded orders release their committed spend (D29).
 - **The order fee is a setting** (T23). It comes from `app_settings`, never from code, and is passed into every budget calculation.

@@ -142,15 +142,16 @@ describe("Buy on the list (AC-1, AC-3)", () => {
     expect(cost).toHaveTextContent("Price, shipping and tax$12.40");
     expect(cost).toHaveTextContent("GiftsAF fee");
     expect(cost).toHaveTextContent("$2.74");
-    expect(cost).toHaveTextContent("Estimated totalAbout $15.14");
-    expect(cost).toHaveTextContent("Most you'll pay$16.42");
+    expect(cost).toHaveTextContent("Total$15.14");
+    expect(cost).toHaveTextContent("If Amazon's price changes before we order, we'll never charge more than $16.42.");
+    expect(cost).not.toHaveTextContent(/Estimated|About|Most you'll pay/);
     expect(screen.getByText("Amazon · From their list")).toBeVisible();
     expect(screen.getByText(/Arrives by Thu, Dec 3/)).toBeVisible();
     expect(screen.getByText("This counts as Jennifer's Christmas gift. We'll stop Christmas reminders.")).toBeVisible();
     expect(screen.getByLabelText("Ships to")).toHaveDisplayValue("Jennifer · Columbus, OH");
     expect(screen.getByText("Saved card")).toBeVisible();
     expect(screen.getByRole("note")).toHaveTextContent("This is a real purchase and can't be undone once placed.");
-    expect(screen.getByRole("button", { name: "Buy now · about $15.14" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Buy now · $15.14" })).toBeVisible();
     expect(buy).not.toHaveBeenCalled();
   });
 
@@ -181,7 +182,7 @@ describe("For: which occasion (AC-4, AC-13)", () => {
     await userEvent.selectOptions(picker, "occ-bday");
     expect(screen.getByText("Your $30 birthday budget for Jennifer · $22.40 already ordered · $7.54 over with this one")).toBeVisible();
     expect(screen.getByText("Joins Jennifer's other birthday gift.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Buy anyway · about $15.14" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Buy anyway · $15.14" })).toBeVisible();
     expect(check).toHaveBeenCalledTimes(1);
   });
 
@@ -191,7 +192,7 @@ describe("For: which occasion (AC-4, AC-13)", () => {
     await userEvent.selectOptions(screen.getByLabelText("Ships to"), "buyer");
     await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
     await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy holidays");
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(sent(buy)).toEqual({ token: TOKEN, itemId: "item-1", occasionId: "occ-xmas", checkId: "check-1", shipTo: "buyer", note: "Happy holidays" });
   });
 
@@ -199,7 +200,7 @@ describe("For: which occasion (AC-4, AC-13)", () => {
     const { buy } = setup({ buy: refused({ error: "claimed" }) });
     await openBuy();
     await userEvent.selectOptions(screen.getByLabelText("For"), "occ-bday");
-    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · $15.14" }));
     expect(sent(buy)).toMatchObject({ occasionId: "occ-bday", over: "1" });
   });
 
@@ -235,7 +236,7 @@ describe("refusals: each says why, with the one thing to do next", () => {
   it("closing a Buy now refusal refreshes the list, which may have changed", async () => {
     setup({ buy: refused({ error: "claimed", text: "Someone else just claimed this." }) });
     await openBuy();
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     router.refresh.mockClear();
     await userEvent.click(screen.getByRole("button", { name: "Back to Jennifer's list" }));
     expect(router.refresh).toHaveBeenCalled();
@@ -267,18 +268,18 @@ describe("refusals: each says why, with the one thing to do next", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
   });
 
-  it("AC-7: the price rose past Most you'll pay: the new figures, Buy at about $new on the fresh check", async () => {
+  it("AC-7: the price rose past the cap: the new figures, Buy at $new on the fresh check", async () => {
     const fresh = view({ checkId: "check-2", quote: { priceCents: 1699, shippingCents: 0, taxCents: 136, goodsCents: 1835, feeCents: 292, totalCents: 2127 }, neverMoreThanCents: 2316 });
     const { buy } = setup({ buy: refused({ error: "price_changed", text: "The price changed. Here's today's.", opened: opened(fresh) }) });
     await openBuy();
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.getByRole("heading", { name: "The price went up" })).toBeVisible();
     const cost = screen.getByRole("list", { name: "What it costs" });
-    expect(cost).toHaveTextContent("Was about$15.14");
-    expect(cost).toHaveTextContent("Now about$21.27");
-    expect(cost).toHaveTextContent("Most you'll pay$23.16");
+    expect(cost).toHaveTextContent("Was$15.14");
+    expect(cost).toHaveTextContent("Now$21.27");
+    expect(cost).toHaveTextContent("we'll never charge more than $23.16.");
     expect(screen.getByText("Nothing was bought and your card wasn't charged.")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Buy at about $21.27" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy at $21.27" }));
     expect(sent(buy, 1)).toMatchObject({ checkId: "check-2" });
   });
 
@@ -290,26 +291,26 @@ describe("refusals: each says why, with the one thing to do next", () => {
     await userEvent.selectOptions(screen.getByLabelText("Ships to"), "buyer");
     await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
     await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy birthday");
-    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · $15.14" }));
     expect(screen.getByLabelText("Ships to")).toHaveDisplayValue("You · Dayton, OH");
     expect(screen.getByLabelText("Gift note (optional)")).toHaveValue("Happy birthday");
-    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · about $21.27" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · $21.27" }));
     expect(sent(buy, 1)).toMatchObject({ checkId: "check-2", occasionId: "occ-bday", shipTo: "buyer", note: "Happy birthday" });
   });
 
   it("the price went up: says which occasion it's for", async () => {
     setup({ buy: refused({ error: "price_changed", text: "The price changed. Here's today's.", opened: opened(view({ checkId: "check-2" })) }) });
     await openBuy();
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.getByText("Amazon · For Christmas")).toBeVisible();
   });
 
   it("the gift changed on their list: the new one, with its words", async () => {
     setup({ buy: refused({ error: "changed", text: "This gift changed on Jennifer's list. Here's the new one.", opened: opened(view({ checkId: "check-3" })) }) });
     await openBuy();
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.getByRole("alert")).toHaveTextContent("This gift changed on Jennifer's list. Here's the new one.");
-    expect(screen.getByRole("button", { name: "Buy now · about $15.14" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Buy now · $15.14" })).toBeVisible();
   });
 
   it.each([
@@ -319,7 +320,7 @@ describe("refusals: each says why, with the one thing to do next", () => {
   ] as const)("Buy now refused %s: its words, and no second Buy now on a spent check", async (error, text, extra) => {
     setup({ buy: refused({ error, text, ...extra }) });
     await openBuy();
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(status()).toHaveTextContent(text);
     expect(screen.queryByRole("button", { name: /Buy now/ })).toBeNull();
     if (error === "needs_you") expect(screen.getByRole("link", { name: "Review the gift" })).toHaveAttribute("href", "/rounds/round-xmas");
@@ -328,7 +329,7 @@ describe("refusals: each says why, with the one thing to do next", () => {
   it("a thrown Buy now never says try again: something may have been bought", async () => {
     setup({ buy: new Error("network") });
     await openBuy();
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong. Check Gifts in progress before trying again.");
   });
 });
@@ -339,7 +340,7 @@ describe("the phone and the card", () => {
     const { buy } = setup({ check: opened(view({ needsPhone: true })) });
     await openBuy();
     await userEvent.type(screen.getByLabelText("Your phone"), "(555) 123-4567");
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(sent(buy)).toMatchObject({ phone: "(555) 123-4567" });
   });
 
@@ -347,7 +348,7 @@ describe("the phone and the card", () => {
     const { buy } = setup();
     await openBuy();
     expect(screen.queryByLabelText("Your phone")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(sent(buy)).not.toHaveProperty("phone");
   });
 
@@ -355,10 +356,10 @@ describe("the phone and the card", () => {
     const { buy } = setup({ check: opened(view({ needsPhone: true })), buy: refused({ error, text: `words for ${error}` }) });
     await openBuy();
     await userEvent.type(screen.getByLabelText("Your phone"), "12");
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.getByRole("alert")).toHaveTextContent(`words for ${error}`);
     expect(screen.getByLabelText("Your phone")).toHaveValue("12");
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(buy).toHaveBeenCalledTimes(2);
   });
 
@@ -369,12 +370,12 @@ describe("the phone and the card", () => {
     await userEvent.selectOptions(screen.getByLabelText("Ships to"), "buyer");
     await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
     await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy holidays");
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Add your phone.");
     await userEvent.type(screen.getByLabelText("Your phone"), "(555) 123-4567");
     expect(screen.getByLabelText("Ships to")).toHaveDisplayValue("You · Dayton, OH");
     expect(screen.getByLabelText("Gift note (optional)")).toHaveValue("Happy holidays");
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(sent(buy, 1)).toMatchObject({ phone: "(555) 123-4567", shipTo: "buyer", note: "Happy holidays" });
   });
 
@@ -397,7 +398,7 @@ describe("after Buy now (AC-14a)", () => {
   it("back on the list: one line linking to Gifts in progress, and the gift claimed by you, ordered", async () => {
     setup();
     await openBuy();
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.queryByRole("heading", { name: "Buy this for Jennifer?" })).toBeNull();
     expect(screen.getByText(/Ordered for Jennifer's Christmas\./)).toBeVisible();
     expect(screen.getByRole("link", { name: "See it in Gifts in progress" })).toHaveAttribute("href", "/gifts");
@@ -409,7 +410,7 @@ describe("after Buy now (AC-14a)", () => {
   it("a gift that's held or failed says so and links to its page", async () => {
     setup({ buy: { ok: true, roundId: "round-xmas", occasion: "christmas", outcome: { orderId: "o1", title: "Cookie butter", status: "failed", reason: "out_of_stock" } } });
     await openBuy();
-    await userEvent.click(screen.getByRole("button", { name: "Buy now · about $15.14" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.getByText(/It's out of stock/)).toBeVisible();
     expect(screen.getByRole("link", { name: "See the gift" })).toHaveAttribute("href", "/rounds/round-xmas");
   });

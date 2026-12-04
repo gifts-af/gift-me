@@ -170,7 +170,7 @@ function shipToOf(form: FormData): ShipTo | undefined | null {
 const overOf = (form: FormData) => field(form, "over") === "1";
 
 /**
- * A card buyer's "Most you'll pay" as the page showed it: undefined when it didn't send one, null
+ * A card buyer's cap ("never charge more than") as the page showed it: undefined when it didn't send one, null
  * when it's malformed. The module refuses a card buy without it (price_changed).
  */
 function shownMaxOf(form: FormData): number | undefined | null {
@@ -247,7 +247,7 @@ export async function checkPriceAction(roundId: string, orderId: string): Promis
     { ...roundDbDeps(new Date()), lookup, recordCost: costRecorder(createAdminClient) },
   );
   if (typeof result === "string") return { ok: false, error: result };
-  // A card buyer's "Most you'll pay" at today's price, which Buy again sends back (AC-4); a wallet buyer has none.
+  // A card buyer's cap ("never charge more than") at today's price, which Buy again sends back (AC-4); a wallet buyer has none.
   const maxCents = result.byCard
     ? await replacementMaxCents(roundDbDeps(new Date()), {
         userId: user.userId,

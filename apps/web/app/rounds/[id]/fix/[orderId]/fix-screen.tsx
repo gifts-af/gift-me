@@ -19,7 +19,8 @@ import {
   outcomeWords,
   type BuyResult,
 } from "../../../outcome";
-import { AddCard, BuyingPaused, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, SavedCard, type StartCardResult } from "../../../card-ui";
+import { AddCard, BuyingPaused, CapLine, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, SavedCard, type StartCardResult } from "../../../card-ui";
+import { storeOf } from "@/lib/store-label";
 import {
   EMPTY_ADDRESS,
   OtherAddressForm,
@@ -41,7 +42,7 @@ import {
 
 export type FixResult = BuyResult;
 export type CheckResult =
-  /** `maxCents`: a card buyer's "Most you'll pay" at today's price; null for a wallet buyer. */
+  /** `maxCents`: a card buyer's cap ("never charge more than") at today's price; null for a wallet buyer. */
   | { ok: true; oldCents: number; newCents: number; maxCents?: number | null }
   | {
       ok: false;
@@ -61,7 +62,7 @@ export type CheckResult =
 /**
  * A card buyer's fix page (mock-ups 3a to 3c). Paused: nothing to add or buy. No card: Add a card,
  * which comes back here and buys nothing. With one: the gift at today's price (or its saved
- * estimate), "Most you'll pay", and Buy again.
+ * estimate), the cap ("never charge more than"), and Buy again.
  */
 export type FixCard = {
   on: boolean;
@@ -74,7 +75,7 @@ export type FixCard = {
   /** The return route's `card=`, when the buyer just came back from Stripe's page. */
   cardReturn: string | null;
   startCard: () => Promise<StartCardResult>;
-  /** "Most you'll pay" for each idea that can be bought here, at its total on the page; null past the allowance. */
+  /** The cap ("never charge more than") for each idea that can be bought here, at its total on the page; null past the allowance. */
   maxFor: Record<string, number | null>;
 };
 
@@ -206,7 +207,7 @@ type Target = {
   totalCents: number;
   shownTotalCents?: number;
   shipTo?: ShipChoice;
-  /** A card buyer's "Most you'll pay" for it, sent back so nothing dearer is bought (AC-4). */
+  /** A card buyer's cap ("never charge more than") for it, sent back so nothing dearer is bought (AC-4). */
   maxCents?: number | null;
 };
 
@@ -230,10 +231,20 @@ export function FixScreen(p: FixScreenProps) {
   const [saveToPerson, setSaveToPerson] = useState(false);
   const [buying, startBuying] = useTransition();
   const maxFor = (ideaId: string) => p.card?.maxFor[ideaId] ?? null;
-  // A card buyer's newer, higher "Most you'll pay" per target, once the server said so (AC-4).
+  // A card buyer's newer, higher cap ("never charge more than") per target, once the server said so (AC-4).
   const [maxNow, setMaxNow] = useState<Record<string, number>>({});
   const card = p.card;
   const maxOf = (t: Target) => maxNow[t.key] ?? t.maxCents ?? null;
+  // A card buyer agrees to the cap a buy button sends, so it's always shown above that button.
+  const capFor = (t: Target, gift: { productUrl: string | null; retailer: string | null }) => {
+    const max = maxOf(t);
+    if (!card || max === null || max <= t.totalCents) return null;
+    return (
+      <ul aria-label="If the price changes" className="flex flex-col">
+        <CapLine store={storeOf(gift)} maxCents={max} totalCents={t.totalCents} />
+      </ul>
+    );
+  };
 
   if (result) return <Outcome result={result} roundId={roundId} />;
 
@@ -298,7 +309,7 @@ export function FixScreen(p: FixScreenProps) {
       <Button
         type="button"
         variant={variant}
-        className="w-full"
+        className="h-auto w-full whitespace-normal py-3"
         disabled={buying}
         aria-busy={buying}
         onClick={() => attempt(t)}
@@ -373,12 +384,12 @@ export function FixScreen(p: FixScreenProps) {
             value={money(total - goods)}
             extra={<FeeInfo fee={c.fee} gifts={1} goodsCents={goods} totalCents={total} capGoodsCents={null} maxChargeCents={max} />}
           />
-          <CostLine label="Estimated total" value={`About ${money(total)}`} strong />
-          {max !== null && <CostLine label="Most you'll pay" value={money(max)} strong />}
+          <CostLine label="Total" value={money(total)} strong />
+          {max !== null && <CapLine store={storeOf(i)} maxCents={max} totalCents={total} />}
         </ul>
         {saved}
         <CardMoneyNotice feeLabel={c.fee.label} />
-        {buyButton(target, `${label} · about ${money(total)}`)}
+        {buyButton(target, `${label} · ${money(total)}`)}
       </div>
     );
   }
@@ -444,7 +455,7 @@ export function FixScreen(p: FixScreenProps) {
                   <span className="text-muted-foreground line-through">
                     {money(check.oldCents)}
                   </span>
-                  <span className="font-semibold">{`Now ${money(check.newCents)}`}</span>
+                  <span className="font-semibold">{card ? `Total ${money(check.newCents)}` : `Now ${money(check.newCents)}`}</span>
                 </span>
               ) : sameAgain && canBuyHere ? (
                 idea.arriveBy && <span className="text-[13px] text-muted-foreground">{`Arrives by ${shortDate(idea.arriveBy)}`}</span>
@@ -511,16 +522,15 @@ export function FixScreen(p: FixScreenProps) {
               </Button>
             </>
           ) : check.ok ? (
-            buyButton(
-              {
-                key: "same",
-                ideaId: idea.id,
-                totalCents: check.newCents,
-                shownTotalCents: check.newCents,
-                maxCents: check.maxCents ?? null,
-              },
-              `Buy at about ${money(check.newCents)}`,
-            )
+            (() => {
+              const t: Target = { key: "same", ideaId: idea.id, totalCents: check.newCents, shownTotalCents: check.newCents, maxCents: check.maxCents ?? null };
+              return (
+                <>
+                  {capFor(t, idea)}
+                  {buyButton(t, card ? `Buy at ${money(check.newCents)}` : `Buy at about ${money(check.newCents)}`)}
+                </>
+              );
+            })()
           ) : (
             <p role="status" className="text-[15px]">
               {CHECK_WORDS[check.error]}
@@ -534,6 +544,8 @@ export function FixScreen(p: FixScreenProps) {
           <h2 id="fix-where" className="text-[17px] font-bold">
             Send it somewhere else
           </h2>
+          {/* The three ways below share one cap; a newer one from the server, for any of them, is shown. */}
+          {capFor({ key: "address", ideaId: idea.id, totalCents: idea.totalCents, maxCents: maxNow.buyer ?? maxNow.recipient ?? maxNow.other ?? maxFor(idea.id) }, idea)}
           {p.buyerAddress ? (
             buyButton(
               {
@@ -543,7 +555,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "buyer" },
               },
-              `Ship it to me · buy for about ${money(idea.totalCents)}`,
+              `Ship it to me · buy for ${card ? "" : "about "}${money(idea.totalCents)}`,
             )
           ) : (
             <Link href={myAddressHref(p.returnPath)} className={linkCls}>
@@ -567,7 +579,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "recipient" },
               },
-              `Ship to ${possessive(personName)} address in ${place(p.recipient)} · buy for about ${money(idea.totalCents)}`,
+              `Ship to ${possessive(personName)} address in ${place(p.recipient)} · buy for ${card ? "" : "about "}${money(idea.totalCents)}`,
               "outline",
             )}
           {other ? (
@@ -577,7 +589,7 @@ export function FixScreen(p: FixScreenProps) {
               canSave={p.recipient.kind !== "shared"}
               saveToPerson={saveToPerson}
               onSaveToPerson={setSaveToPerson}
-              submitLabel={`Ship it here · buy for about ${money(idea.totalCents)}`}
+              submitLabel={`Ship it here · buy for ${card ? "" : "about "}${money(idea.totalCents)}`}
               onUse={(address) =>
                 attempt({
                   key: "other",
@@ -629,6 +641,7 @@ export function FixScreen(p: FixScreenProps) {
               </span>
             </span>
           </div>
+          {capFor({ key: `next:${p.nextBest.id}`, ideaId: p.nextBest.id, totalCents: p.nextBest.totalCents, maxCents: maxFor(p.nextBest.id) }, p.nextBest)}
           {buyButton(
             {
               key: `next:${p.nextBest.id}`,
@@ -657,7 +670,7 @@ export function FixScreen(p: FixScreenProps) {
             {error.error === "no_address"
               ? "Check the address, or choose another."
               : error.error === "price_changed" && card && error.neverMoreThanCents !== undefined
-                ? `The most you'll pay is now ${money(error.neverMoreThanCents)}. Nothing was bought. Tap Buy again to agree to it.`
+                ? `The most we'd charge is now ${money(error.neverMoreThanCents)}. Nothing was bought. Tap Buy again to agree to it.`
                 : outcomeWords(error).body}
           </span>
         </div>

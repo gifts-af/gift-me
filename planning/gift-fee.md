@@ -48,17 +48,20 @@ The second and third rows come from T24, ALL-75 and the technical design; prices
 ## What the buyer sees
 
 ```
-GiftsAF fee                       $3.05
+GiftsAF fee                       $2.13
 Launch pricing: at cost
 
-Ordering          placing it with the store     $1.00
-AI suggestions    finding ideas, including      $0.65
-                  ones nobody picked
-Running GiftsAF   website and email             $0.35
-Card fee          what the card company charges $1.05
+Ordering          Paid to the ordering service that    $1.00
+                  buys it from the store. GiftsAF
+                  keeps none of it.
+AI suggestions    the AI that finds ideas and the      $0.25
+                  store lookups that price them
+Hosting           the website's servers (Vercel),      $0.20
+                  our estimate per gift
+Card fee          what the card company charges        $0.68
 ```
 
-Example: a $22.59 gift, charged $25.64.
+Example: a $10.64 gift, Total $12.77. Under it: "If Amazon's price changes before we order, we'll never charge more than $13.86" ($10.64 + 10% = $11.70, plus the fee at that price; T109. With no budget, or a confirmed over-budget round, the cap is the Total and the line isn't shown). Fee parts from 2026-12-04 (owner): AI 65 → 25 cents, running 35 → 20 cents, now called hosting.
 
 ## Not covered by the fee
 
