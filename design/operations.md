@@ -1033,7 +1033,9 @@ The engine finds gift ideas for a round and on demand (a person's Gift ideas scr
 | Key | Default | What it does |
 |---|---|---|
 | `idea_engine_enabled` | 0 | 1 lets runs happen. Tests set it to 1 with fake vendors |
-| `idea_candidates` | 8 | Candidates per brainstorm |
+| `idea_candidates` | 8 | The most candidates a brainstorm asks for: the ceiling for `idea_candidates_per_open_slot` (T112) |
+| `idea_candidates_per_open_slot` | 3 | Candidates asked for per slot list gifts leave open (`idea_keep_max` less list gifts kept), so a long-list round with 2 slots open asks for 6, not 8 (ALL-211, T112). Set it to `idea_candidates` (8) to always ask for the ceiling |
+| `idea_candidates_min` | 3 | The fewest candidates a brainstorm asks for, however few slots are open (T112). With both this and the per-slot rate at 0, the brainstorm is skipped |
 | `idea_max_searches` | 3 | Web searches per brainstorm |
 | `idea_keep_min` / `idea_keep_max` | 3 / 5 | Fewer survivors than the first is logged as a shortfall; the second is the most ideas kept within budget (plus one over budget) |
 | `idea_ai_timeout_ms` | 60000 | Per AI call |
@@ -1044,7 +1046,7 @@ The engine finds gift ideas for a round and on demand (a person's Gift ideas scr
 | `amazon_shipping_estimate_cents` | 699 | What's counted instead; shows as `gift_ideas.est_shipping_cents` on new ideas |
 | `idea_run_estimate_cents` | 40 | The usual cost shown in the money notice |
 | `idea_list_lookups_max` | 10 | The most Zinc lookups of a person's list gifts in one run (ALL-29, T82). The list pass also stops once `idea_list_keep_max` qualify |
-| `idea_list_keep_max` | 3 | The most list gifts one run keeps; AI ideas fill the rest of `idea_keep_max`, and no list lookup is made past it (ALL-194, T105). Set it to `idea_keep_max` (5) to turn the cap off, which brings back T82's rule. Below 1 keeps no list gifts |
+| `idea_list_keep_max` | 3 | The most list gifts one run keeps; AI ideas fill the rest of `idea_keep_max`, and no list lookup is made past it (ALL-194, T105). Set it to `idea_keep_max` (5) to turn the cap off, which brings back T82's rule (the brainstorm still asks only for the slots left open, T112). Below 1 keeps no list gifts |
 | `idea_list_min` | 3 | With the cap off only: with this many list gifts qualifying the AI brainstorm doesn't run; fewer and it adds ideas up to `idea_keep_max` (ALL-29, T82) |
 | `idea_run_max_cents` | 100 | The most one run may spend (AI plus Zinc), shown in the notice. A run stops resolving at this figure and skips ranking if its worst case wouldn't fit (`stopped: cost_cap`) |
 | `idea_round_runs_max` | 2 | Runs a round may use before it stops and emails the buyer. A new fact allows one more. A run that found nothing (`none`) is never repeated without a newer fact, even with runs left |

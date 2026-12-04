@@ -28,7 +28,12 @@ export function ideaRefusal(word: string): IdeaRefusal {
 /** Every number a run uses, from concierge.app_settings (T23). */
 export type IdeaSettings = {
   enabled: boolean;
+  /** The most candidates the AI is asked for in one run: the ceiling of candidatesPerOpenSlot (T112). */
   candidates: number;
+  /** Candidates asked for per slot left open after list gifts (T112). */
+  candidatesPerOpenSlot: number;
+  /** The fewest candidates asked for, however few slots are open (T112). */
+  candidatesMin: number;
   maxSearches: number;
   aiMaxTokens: number;
   aiTimeoutMs: number;
@@ -151,6 +156,8 @@ export interface IdeaStore {
 const SETTING_KEYS = {
   enabled: "idea_engine_enabled",
   candidates: "idea_candidates",
+  candidatesPerOpenSlot: "idea_candidates_per_open_slot",
+  candidatesMin: "idea_candidates_min",
   maxSearches: "idea_max_searches",
   aiMaxTokens: "idea_ai_max_tokens",
   aiTimeoutMs: "idea_ai_timeout_ms",

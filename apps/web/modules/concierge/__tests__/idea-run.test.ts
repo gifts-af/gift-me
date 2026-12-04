@@ -27,6 +27,8 @@ const SCHEDULE: ScheduleSettings = {
 const settings = (o: Partial<IdeaSettings> = {}): IdeaSettings => ({
   enabled: true,
   candidates: 8,
+  candidatesPerOpenSlot: 3,
+  candidatesMin: 3,
   maxSearches: 3,
   aiMaxTokens: 6000,
   aiTimeoutMs: 60000,
@@ -334,6 +336,8 @@ describe("runIdeas: results", () => {
     // c1–c6 within $30 (2760 delivered), c7 and c8 over (3300, 3408), c9 only used.
     world([2000, 2000, 2000, 2000, 2000, 2000, 2500, 2600, 1000], { zinc, gateway });
     zinc.offers.set("P9", [rawOffer({ price: 1000, condition: "Used - Good" })]);
+    // Nine asked for, so c9 is looked up too.
+    store.s = settings({ candidates: 9 });
 
     const outcome = await runIdeas(req(), deps());
 
@@ -1311,6 +1315,71 @@ describe("runIdeas: the list gift cap leaves room for AI ideas (T105)", () => {
     expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
     expect(gateway.messages).toBeGreaterThan(0);
     expect(store.saved.map((i) => i.listItemId)).toEqual(["item-1", "item-2", "item-3"]);
+  });
+});
+
+describe("runIdeas: fewer candidates when fewer slots are open", () => {
+  /** How many candidates the brainstorm prompt asked for. */
+  const asked = () => Number(/Propose (\d+) distinct/.exec(gateway.bodies.find((b) => b.tools)?.system ?? "")?.[1]);
+  /** Lookups of the AI's candidates: their searches plus offers of their products (P1..Pn), not list gifts'. */
+  const candidateLookups = () => zinc.calls.filter((c) => c.kind === "search" || (c.kind === "offers" && /^P\d+$/.test(c.target))).length;
+
+  it("AC-2: with every slot open the run asks for idea_candidates and looks each one up, as before", async () => {
+    world(Array.from({ length: 8 }, () => 2000), { zinc, gateway });
+
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 5 });
+
+    expect(asked()).toBe(8);
+    expect(zinc.count("search")).toBe(8);
+    expect(candidateLookups()).toBe(16);
+    expect(event("ideas.run")).toMatchObject({ candidates_asked: 8, candidates: 8 });
+  });
+
+  it("AC-3: with 3 list gifts kept and 2 slots open, the run asks for 6 candidates and makes 12 lookups for them, not 16", async () => {
+    store.s = settings({ listKeepMax: 3 });
+    // The AI answers with 8 anyway: only the 6 asked for are looked up.
+    world(Array.from({ length: 8 }, () => 2000), { zinc, gateway });
+    store.in = inputs({ round: ROUND, listGifts: listWorld(3, zinc) });
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 5 });
+
+    expect(asked()).toBe(6);
+    expect(zinc.count("search")).toBe(6);
+    expect(candidateLookups()).toBe(12);
+    expect(store.saved.map((i) => i.source)).toEqual(["list", "list", "list", "generated", "generated"]);
+    expect(event("ideas.run")).toMatchObject({ list_kept: 3, candidates_asked: 6, candidates_returned: 8, candidates: 6 });
+  });
+
+  it("asks for at least idea_candidates_min when one slot is open", async () => {
+    store.s = settings({ listMin: 5, candidatesPerOpenSlot: 2 });
+    world(Array.from({ length: 8 }, () => 2000), { zinc, gateway });
+    store.in = inputs({ round: ROUND, listGifts: listWorld(4, zinc) });
+
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 5 });
+
+    expect(asked()).toBe(3);
+    expect(zinc.count("search")).toBe(3);
+  });
+
+  it("never asks for more than idea_candidates, the ceiling, even with the floor set above it", async () => {
+    store.s = settings({ candidatesPerOpenSlot: 3, candidatesMin: 12 });
+    world(Array.from({ length: 10 }, () => 2000), { zinc, gateway });
+
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 5 });
+
+    expect(asked()).toBe(8);
+    expect(zinc.count("search")).toBe(8);
+  });
+
+  it("settings that ask for no candidates skip the brainstorm and pay nothing for it", async () => {
+    store.s = settings({ candidatesPerOpenSlot: 0, candidatesMin: 0 });
+    world([2000, 2000], { zinc, gateway });
+
+    expect(await runIdeas(req(), deps())).toEqual({ status: "none" });
+
+    expect(gateway.messages).toBe(0);
+    expect(zinc.calls).toEqual([]);
+    expect(event("ideas.run")).toMatchObject({ candidates_asked: 0, cost_cents: 0 });
   });
 });
 

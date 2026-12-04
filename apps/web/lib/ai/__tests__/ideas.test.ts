@@ -80,6 +80,22 @@ describe("brainstorm", () => {
     expect(out.candidates[0].brand).toBe("Kingfisher");
   });
 
+  it("AC-4 (a guard on the prompt, not on idea quality): asking for fewer candidates changes only the count, and the recorded reply reads the same", async () => {
+    const systems: string[] = [];
+    const outs = [];
+    for (const candidates of [8, 4, 3]) {
+      const { h, fetch } = http(() => messagesReply(JSON.stringify(recorded)));
+      outs.push(await brainstorm(h, input, { ...bo, candidates }));
+      systems.push(JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).system);
+    }
+    expect(systems[1]).toBe(systems[0].replace("Propose 8 distinct", "Propose 4 distinct"));
+    expect(systems[2]).toBe(systems[0].replace("Propose 8 distinct", "Propose 3 distinct"));
+    // The wants rule asks for 2 ideas meeting a want, still reachable at the floor of 3.
+    expect(systems[2]).toContain("at least 2 ideas must directly meet those wants");
+    expect(outs[1].candidates).toEqual(outs[0].candidates);
+    expect(outs[2].candidates).toEqual(outs[0].candidates);
+  });
+
   it("bad JSON throws malformed, with no body text in the message", async () => {
     const { h } = http(() => messagesReply("SECRET-BODY not json"));
     const error = await brainstorm(h, input, bo).catch((e) => e);
