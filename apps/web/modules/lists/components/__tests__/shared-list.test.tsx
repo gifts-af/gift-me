@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GiftClaim, SharedGift, SharedList as SharedListData } from "@/modules/lists/lib/lists";
 import { ListBuySlotContext, type ListBuySlot } from "@/lib/list-buy-slot";
@@ -619,9 +619,49 @@ describe("claimed gifts (ALL-201)", () => {
     expect(within(card("Kettle")).queryByTestId("claimed-overlay")).toBeNull();
   });
 
-  it("AC-5: the owner sees no overlay and no warning", () => {
-    render(<SharedList token="t" list={listFor([linked("a", "Drone")], true)} />);
+  it("AC-1: the warning starts keyboard focus on Cancel, not on going ahead", async () => {
+    render(<SharedList token="t" list={listFor([linked("a", "Drone", { name: "Sam", mine: false })])} />);
+    await userEvent.click(screen.getByRole("link", { name: /View on/ }));
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
+  it("AC-2, AC-4: a gift the viewer just bought, before its claim arrives, reads Claimed by you and opens with no box", async () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      render(<SharedList token="t" list={listFor([linked("a", "Drone")])} ordered={["a"]} />);
+      expect(within(card("Drone")).getByTestId("claimed-overlay")).toHaveTextContent(/^Claimed by you$/);
+      await userEvent.click(screen.getByRole("link", { name: /View on/ }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(opened).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
+    } finally {
+      opened.mockRestore();
+    }
+  });
+
+  it("AC-4: un-claiming takes the overlay off without a reload", async () => {
+    vi.mocked(unclaimGift).mockResolvedValue({ ok: true });
+    render(<SharedList token="t" list={listFor([linked("a", "Drone", { name: "Pat", mine: true })])} />);
+    expect(within(card("Drone")).getByTestId("claimed-overlay")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Unclaim Drone" }));
+    expect(within(card("Drone")).queryByTestId("claimed-overlay")).toBeNull();
+  });
+
+  it("AC-5: the owner sees no overlay and no warning, even on a claimed or ordered gift", async () => {
+    render(
+      <SharedList
+        token="t"
+        list={listFor([linked("a", "Drone", { name: "Sam", mine: false }), linked("b", "Mug")], true)}
+        ordered={["b"]}
+      />,
+    );
     expect(screen.queryByTestId("claimed-overlay")).toBeNull();
-    expect(screen.getByRole("link", { name: /View on/ })).toHaveAttribute("href", url);
+    expect(screen.queryByText(/Claimed/)).toBeNull();
+    const links = screen.getAllByRole("link", { name: /View on/ });
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", url);
+      // A plain link: nothing intercepts it to show a box first.
+      expect(fireEvent.click(link)).toBe(true);
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

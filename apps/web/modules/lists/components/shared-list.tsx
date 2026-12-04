@@ -475,7 +475,8 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
           gift={viewing}
           sizes={sizes}
           ownerName={name}
-          claimedBy={viewing.claim?.name ?? null}
+          // Only someone else's claim warns; your own opens the store directly.
+          claimedBy={viewing.claim && !viewing.claim.mine ? viewing.claim.name : null}
           onClose={() => setViewing(null)}
         />
       )}

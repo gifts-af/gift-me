@@ -46,7 +46,8 @@ export default function ViewDialog({ gift, sizes = null, ownerName = null, claim
             <span className="sr-only"> (opens in a new tab)</span>
           </a>
         </Button>
-        <Button type="button" variant="link" size="sm" className="px-1 self-center" onClick={onClose}>
+        {/* Focus starts here, so Enter doesn't go straight to buying a second one. */}
+        <Button type="button" variant="link" size="sm" className="px-1 self-center" onClick={onClose} data-autofocus>
           Cancel
         </Button>
       </Modal>
