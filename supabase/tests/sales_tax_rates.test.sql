@@ -3,7 +3,7 @@
 -- rate plus the safety buffer, else the flat setting). T23: every number is a setting or a row.
 begin;
 \ir _helpers.psql
-select plan(57);
+select plan(59);
 
 select tests.create_user('tax-a@example.com') as a \gset
 select tests.create_user('tax-b@example.com') as b \gset
@@ -99,7 +99,9 @@ select is(tests.tx_rate(:'a', 'ZZ', '12345'), '800 flat', 'a state not in the ta
 select is(tests.tx_rate(:'a', 'TX', '73301'), '920 state', 'Texas with no order to the ZIP: 820 plus the 100 buffer');
 select is(tests.tx_rate(:'a', 'tx', '73301'), '920 state', 'the state code is matched in any case');
 select is(tests.tx_rate(:'a', 'WA', '98101'), '1057 state', 'AC-2: Washington 957 plus the buffer');
-select is(tests.tx_rate(:'a', 'OR', '97201'), '100 state', 'AC-7: Oregon 0 plus the buffer');
+select is(tests.tx_rate(:'a', 'OR', '97201'), '0 state', 'AC-7: Oregon has no sales tax, so no buffer: 0 (owner, 2026-12-04)');
+select is(tests.tx_rate(:'a', 'DE', '19901'), '0 state', 'Delaware, also 0, gets no buffer');
+select is(tests.tx_rate(:'a', 'AK', '99501'), '282 state', 'Alaska (local taxes only, 182) keeps the buffer');
 select is(tests.tx_rate(:'a', 'TX', null), '920 state', 'a state with no ZIP is the state rate');
 
 update concierge.app_settings set value = '0' where key = 'tax_estimate_buffer_bps';
