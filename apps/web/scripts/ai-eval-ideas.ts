@@ -8,9 +8,11 @@ import {
   canArriveInTime,
   classifyTotal,
   estimatedTotalCents,
+  taxCentsAt,
   type CalendarDate,
   type OccasionKind,
   type ScheduleSettings,
+  type TaxRate,
 } from "@gifts-af/core";
 import { isSensitive } from "../lib/ai/sensitive";
 import { runIdeas, type IdeaDeps } from "../modules/concierge/ideas/run";
@@ -39,7 +41,6 @@ const SETTINGS: IdeaSettings = {
   aiTimeoutMs: 60000,
   keepMin: 3,
   keepMax: 5,
-  taxPct: 8,
   runMaxCents: 100,
   zincLookupCents: 1,
   zincRequestsPerSecond: 10,
@@ -63,6 +64,8 @@ const SETTINGS: IdeaSettings = {
 };
 const ZINC_TIMEOUT_MS = 15000; // idea_zinc_timeout_ms
 const OVER_BUDGET_PCT = 15; // default_over_budget_pct
+// The fixtures have no address, so every run prices at the flat rate: idea_tax_estimate_pct (8) in basis points.
+const TAX_RATE: TaxRate = { bps: 800, source: "flat" };
 const AI_CENTS_MAX_DEFAULT = 25; // the top of the spec's 20-25 cents (S10)
 
 /** One run's in-memory IdeaStore, from a fixture person. Records what the checks and the cost split need. */
@@ -82,6 +85,8 @@ function memoryStore(p: Person, inputs: IdeaInputs) {
       rec.saved = ideas;
       return ideas.length;
     },
+    // No database here, so nothing saved to re-price.
+    reprice: async () => {},
   };
   return { store, rec };
 }
@@ -119,6 +124,7 @@ function inputsFor(p: Person, today: CalendarDate): IdeaInputs {
     listGifts: [],
     // The eval judges ideas as a wallet buyer would.
     cardFees: null,
+    taxRate: TAX_RATE,
   };
 }
 
@@ -138,7 +144,7 @@ function failures(i: SavedIdea, inputs: IdeaInputs): string[] {
   const total = estimatedTotalCents({
     priceCents: i.priceCents,
     shippingCents: i.estShippingCents,
-    taxCents: Math.round((i.priceCents * SETTINGS.taxPct) / 100),
+    taxCents: taxCentsAt(i.priceCents, inputs.taxRate.bps),
     feeCents: SETTINGS.orderFeeCents,
   });
   if (total !== i.estTotalCents) out.push(`AC-6: total ${i.estTotalCents} should be ${total}`);

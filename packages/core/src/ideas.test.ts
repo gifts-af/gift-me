@@ -48,7 +48,7 @@ const offer = (o: Partial<ZincOffer> = {}): ZincOffer => ({
 const ctx = (c: Partial<JudgeContext> = {}): JudgeContext => ({
   budgetCents: 3000,
   overBudgetPct: 20,
-  taxPct: 8,
+  taxRateBps: 800,
   feeCents: 100,
   occasionDate: "2026-12-25",
   orderDate: "2026-12-01",
@@ -100,6 +100,13 @@ describe("judgeCandidate", () => {
   it("totals with the flat tax", () => {
     const r = judgeCandidate(cand(), ctx({ budgetCents: 5000 }), s);
     expect(r).toEqual({ keep: true, totalCents: 2760, fit: "within", arriveBy: "2026-12-06" });
+  });
+  it("totals at the address's rate in basis points", () => {
+    // $50.00 at 920 (a state rate with its buffer): tax 460, plus the $1.00 fee.
+    const r = judgeCandidate(cand({ priceCents: 5000, shippingCents: 0 }), ctx({ taxRateBps: 920, budgetCents: null }), s);
+    expect(r).toMatchObject({ keep: true, totalCents: 5000 + 460 + 100 });
+    // Halves round up, as the database does: 5000 at 957 is 478.5, so 479.
+    expect(judgeCandidate(cand({ priceCents: 5000, shippingCents: 0 }), ctx({ taxRateBps: 957, budgetCents: null }), s)).toMatchObject({ totalCents: 5579 });
   });
   it("drops a late arrival", () => {
     const r = judgeCandidate(cand(), ctx({ orderDate: "2026-12-22" }), s);
