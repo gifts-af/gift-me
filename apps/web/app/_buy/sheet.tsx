@@ -54,6 +54,8 @@ export type BuySheetProps = {
   occasion?: { id: string; label: string };
   /** Buy can't be used here yet: it opens these words and body, with no server call. */
   explain?: { text: string; body?: ReactNode };
+  /** The page offers Claim (the shared list, the round's "Buy it yourself"), so a gift we can't buy can be claimed here. */
+  claimHere?: boolean;
   /** The page, which reads Buy from the slot this provides. */
   children: ReactNode;
 };
@@ -180,6 +182,7 @@ export function BuySheet(p: BuySheetProps) {
         {...page}
         gift={screen.gift}
         refused={screen.refused}
+        claimHere={p.claimHere ?? false}
         personId={p.personId}
         returnPath={p.returnPath}
         onClose={close}
@@ -452,6 +455,8 @@ function Explain({ back, backLabel, name, gift, text, body, onClose }: ExplainPr
 type RefusedProps = PageProps & {
   gift: BuyGift;
   refused: BuyRefused;
+  /** The page offers Claim, so "claim it here" is true. */
+  claimHere: boolean;
   personId: string;
   returnPath: string;
   onClose: () => void;
@@ -461,7 +466,7 @@ type RefusedProps = PageProps & {
 };
 
 /** Why it can't be bought (AC-5, AC-6, AC-15, AC-16, AC-17, refusals of Buy now), and the one thing to do next. */
-function Refused({ back, backLabel, name, gift, refused: r, personId, returnPath, onClose, onClaim, onRetry }: RefusedProps) {
+function Refused({ back, backLabel, name, gift, refused: r, claimHere, personId, returnPath, onClose, onClaim, onRetry }: RefusedProps) {
   const retry = ["busy", "generating", "unavailable", "check"].includes(r.error);
   // The page is out of date: only a reload can put it right.
   const reload = ["bad_form", "not_yours", "bad_dates", "address_changed"].includes(r.error);
@@ -473,7 +478,9 @@ function Refused({ back, backLabel, name, gift, refused: r, personId, returnPath
       <p role="status" className="flex flex-col gap-0.5 rounded-xl border border-border p-3 text-[15px]">
         <b>{r.text}</b>
         {r.error === "no_address" && <span>We&apos;ll bring you back here after.</span>}
-        {r.error === "unsupported" && <span>Buy it on their site, then claim it here so nobody else does.</span>}
+        {r.error === "unsupported" && (
+          <span>{claimHere ? "Buy it on their site, then claim it here so nobody else does." : "Buy it on the store's site instead."}</span>
+        )}
       </p>
       {r.error === "needs_you" && r.roundId && (
         <Button asChild variant="outline">

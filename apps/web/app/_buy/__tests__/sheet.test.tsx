@@ -107,6 +107,8 @@ type SetupOptions = {
   entry?: BuyEntry;
   occasion?: { id: string; label: string };
   explain?: { text: string; body: ReactNode };
+  /** The page offers Claim, as the shared list does (the default here). */
+  claimHere?: boolean;
 };
 
 function setup(o: SetupOptions = {}) {
@@ -132,6 +134,7 @@ function setup(o: SetupOptions = {}) {
       returnPath={`/share/${TOKEN}`}
       {...(o.occasion ? { occasion: o.occasion } : {})}
       {...(o.explain ? { explain: o.explain } : {})}
+      claimHere={o.claimHere ?? true}
     >
       <SharedList list={list} token={TOKEN} />
     </BuySheet>,
@@ -348,6 +351,20 @@ describe("refusals: each says why, with the one thing to do next", () => {
     await userEvent.click(screen.getByRole("button", { name: "Claim it" }));
     expect(screen.queryByRole("heading", { name: "Buy this for Jennifer?" })).toBeNull();
     expect(screen.getByRole("dialog")).toBeVisible();
+  });
+
+  it("a store we can't buy from: on a page with Claim, the page says to claim it here", async () => {
+    setup({ check: refused({ error: "unsupported", text: "We can't buy from this store. Buy it on their site." }) });
+    await openBuy();
+    expect(screen.getByText("Buy it on their site, then claim it here so nobody else does.")).toBeVisible();
+  });
+
+  it("a store we can't buy from: on a page without Claim, it never says to claim it here", async () => {
+    setup({ check: refused({ error: "unsupported", text: "We can't buy from this store. Buy it on their site." }), claimHere: false });
+    await openBuy();
+    expect(screen.getByText("Buy it on the store's site instead.")).toBeVisible();
+    expect(screen.queryByText(/claim it here/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Open the store's page" })).toBeVisible();
   });
 
   it("a gift the store has nothing new in stock for offers the store's page and Claim, without blaming the store", async () => {
