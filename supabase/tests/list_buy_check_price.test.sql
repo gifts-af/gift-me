@@ -4,7 +4,7 @@
 -- works, so the app deployed before this migration is unchanged.
 begin;
 \ir _helpers.psql
-select plan(28);
+select plan(39);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -74,15 +74,35 @@ select throws_ok(format('select concierge.show_list_buy_check(%L, %L, 5800, ''Am
 select (concierge.take_list_buy_check(:'u', :'item') ->> 'check_id') as old \gset
 select lives_ok(format('select concierge.show_list_buy_check(%L, %L, 5800, ''Amazon'', ''B0PRICE001'', null)', :'u', :'old'),
   'the six-argument show still works');
-select is((select row(price_cents, shipping_cents, shown_max_cents)::text from concierge.list_buy_checks where id = :'old'),
-  '(,,5800)', 'and leaves the price and shipping empty');
+select is((select row(price_cents, shipping_cents, shown_max_cents, first_shown_max_cents)::text from concierge.list_buy_checks where id = :'old'),
+  '(,,5800,5800)', 'and leaves the price and shipping empty, keeping the first never more than');
 select is(concierge.use_list_buy_check(:'u', :'item', :'old'), 5800, 'and Buy now uses that check as before');
 
 -- ─── reshow_list_buy_check ─────────────────────────────────────────────────────
 select lives_ok(tests.lbp_reshow(:'u', :'k', 'list', :'item', 6100), 'a shown, unused list check is re-shown');
 select is((select shown_max_cents from concierge.list_buy_checks where id = :'k'), 6100, 'with the new never more than');
-select is((select row(price_cents, shipping_cents, used_at is null)::text from concierge.list_buy_checks where id = :'k'),
-  '(5000,0,t)', 'and nothing else changes');
+select is((select row(price_cents, shipping_cents, used_at is null, first_shown_max_cents)::text from concierge.list_buy_checks where id = :'k'),
+  '(5000,0,t,5800)', 'and nothing else changes, the first never more than kept');
+select lives_ok(format('select concierge.show_list_buy_check(%L, %L, 5800, ''Amazon'', ''B0PRICE001'', null, 5000, 0)', :'u', :'k'),
+  'showing the first figures again after a re-show is fine');
+select is((select shown_max_cents from concierge.list_buy_checks where id = :'k'), 6100, 'and keeps the re-shown never more than');
+
+-- A re-show stays within list_buy_reshow_max_increase_pct (15) of the FIRST never more than
+-- shown (5800 → at most 6670), however many re-shows came before.
+select is(concierge.setting_int('list_buy_reshow_max_increase_pct'), 15, 'list_buy_reshow_max_increase_pct is seeded at 15');
+select lives_ok(tests.lbp_reshow(:'u', :'k', 'list', :'item', 6670), 'a re-show at the bound is fine');
+select throws_ok(tests.lbp_reshow(:'u', :'k', 'list', :'item', 6671),
+  'P0001', 'reshow_list_buy_check: too_high', 'a cent above the bound is refused');
+select throws_ok(tests.lbp_reshow(:'u', :'k', 'list', :'item', 7670),
+  'P0001', 'reshow_list_buy_check: too_high', 'the bound is from the first never more than, not the last re-show');
+select is((select shown_max_cents from concierge.list_buy_checks where id = :'k'), 6670, 'a refused re-show changes nothing');
+select lives_ok(tests.lbp_reshow(:'u', :'k', 'list', :'item', 5000), 'a lower one is fine');
+select lives_ok(tests.lbp_reshow(:'u', :'k', 'list', :'item', 6670), 'and doesn''t move the bound: back up to 6670 is fine');
+select lives_ok(tests.lbp_reshow(:'u', :'k', 'list', :'item', 6100), 're-shown back for the checks below');
+delete from concierge.app_settings where key = 'list_buy_reshow_max_increase_pct' returning value::text as pct_value, description as pct_desc \gset
+select throws_ok(tests.lbp_reshow(:'u', :'k', 'list', :'item', 6200),
+  '22023', 'list_buy_check_minutes or list_buy_reshow_max_increase_pct is missing', 'a missing setting raises');
+insert into concierge.app_settings (key, value, description) values ('list_buy_reshow_max_increase_pct', :'pct_value'::jsonb, :'pct_desc');
 
 -- A direct check (a saved gift), matched by source and source_id.
 select gen_random_uuid() as saved \gset

@@ -772,6 +772,7 @@ export type Database = {
         Row: {
           bought_at: string | null;
           created_at: string;
+          first_shown_max_cents: number | null;
           id: string;
           list_item_id: string | null;
           lookups: number;
@@ -791,6 +792,7 @@ export type Database = {
         Insert: {
           bought_at?: string | null;
           created_at?: string;
+          first_shown_max_cents?: number | null;
           id?: string;
           list_item_id?: string | null;
           lookups?: number;
@@ -809,6 +811,7 @@ export type Database = {
         Update: {
           bought_at?: string | null;
           created_at?: string;
+          first_shown_max_cents?: number | null;
           id?: string;
           list_item_id?: string | null;
           lookups?: number;
