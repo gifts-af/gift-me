@@ -198,7 +198,7 @@ describe("ConfirmScreen for a card buyer", () => {
     expect(row("Card fee")).toHaveTextContent("what the card company charges: 2.9% + 30¢ of $25.64$1.05");
     expect(sheet).toHaveTextContent("If the price goes up before we order (up to $24.85), the card fee goes up with it, to at most $1.12. We'll never charge more than $27.97.");
     expect(sheet).toHaveTextContent(
-      "Every penny of this fee pays for what your gift costs to run: the ordering service, the AI ideas and store lookups, hosting the site, and the card company. We add nothing on top.",
+      "Every penny of this fee pays for what your gift costs to run: the ordering service, the AI ideas and store lookups, the app's infrastructure, and the card company. We add nothing on top.",
     );
     expect(sheet).not.toHaveTextContent("We don't make money on the fee yet");
     expect(row("Ordering")).toHaveTextContent("Paid to the ordering service that buys it from the store. GiftsAF keeps none of it.");

@@ -520,7 +520,7 @@ describe("ordered (PRD A-8, owner)", () => {
     expect(wallet.text).not.toContain("At cost");
     const card = TEMPLATES.ordered({ ...s.data, charge: { goodsText: "$25.00", feeText: "$2.00", totalText: "$27.00" } }, s.links);
     expect(card.text).toContain(
-      "At cost, shared by everyone. Every penny of this fee pays for what your gift costs to run: the ordering service, the AI ideas and store lookups, hosting the site, and the card company. We add nothing on top.",
+      "At cost, shared by everyone. Every penny of this fee pays for what your gift costs to run: the ordering service, the AI ideas and store lookups, the app's infrastructure, and the card company. We add nothing on top.",
     );
     expect(card.text.indexOf("See Mom's gift:")).toBeLessThan(card.text.indexOf("At cost, shared"));
   });
