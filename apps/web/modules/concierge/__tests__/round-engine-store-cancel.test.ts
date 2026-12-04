@@ -106,6 +106,28 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     expect(inbox(u).slice(before)).toHaveLength(1);
   });
 
+  it("a cancel before the store bought it is told as a plain failure: no store-cancel or refund wording", async () => {
+    const u = await newUser({ autoTopUp: null });
+    const r = await boughtRound(u);
+    // order.placed never came: the order is still placing.
+    await held.pg.query("update concierge.orders set status = 'placing', placed_at = null where id = $1", [r.orderIds[0]]);
+    const before = inbox(u).length;
+    expect(await storeCancels(u, r.zincIds[0], 1)).toEqual({ status: 200 });
+    expect(await orderRow(r.orderIds[0])).toMatchObject({ status: "failed", failure_type: "failed", resolved: false });
+    expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention" });
+    expect(inbox(u).slice(before)).toEqual(["Sorry, there's a problem with Mary's gift@1"]);
+    const text = lastText(u);
+    expect(text).toContain(`${BASE}/rounds/${r.roundId}/fix/${r.orderIds[0]}`);
+    expect(text).not.toMatch(/cancelled|refund|back in your Zinc wallet/i);
+    expect(await sends(r.roundId)).toContain(`fail:${r.orderIds[0]}`);
+    // Never counted as bought, and the news run has nothing to tell about it.
+    expect(await news(u, 2)).toEqual({ sent: 0 });
+    await advance(r.roundId, 2);
+    expect(inbox(u).slice(before)).toHaveLength(1);
+    const row = (await held.pg.query("select placed_at, refund_cents, failure_code from concierge.orders where id = $1", [r.orderIds[0]])).rows[0];
+    expect(row).toEqual({ placed_at: null, refund_cents: null, failure_code: "zinc_cancelled" });
+  });
+
   it("two store cancels before one look: one summary, each row with the store wording", async () => {
     const u = await newUser({ autoTopUp: null });
     const r = await boughtRound(u, { totals: [4200, 3000], placed: 2 });

@@ -940,6 +940,30 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     });
   });
 
+  it("a card gift Zinc cancelled before the store bought it can be tried again", async () => {
+    await withCards(async () => {
+      const userId = await cardBuyer();
+      const r = await newRound(userId, { totals: [2359] });
+      const F = await todaysFees();
+      await pg.query("update concierge.gift_ideas set goods_cents = 2259 where id = $1", [r.ideaIds[0]]);
+      expect(await approveAndBuy({ userId, roundId: r.roundId, ideaIds: [r.ideaIds[0]], shownMaxCents: most(2259, F) }, deps())).toMatchObject({ ok: true });
+      const cancelled = (await pg.query("select id from concierge.orders where round_id = $1 and status = 'held'", [r.roundId])).rows[0].id as string;
+      await pg.query("update concierge.orders set status = 'placing', hold_reason = null where id = $1", [cancelled]);
+      const res = (await pg.query("select * from concierge.store_cancel_order($1, $2, current_date, null)", [userId, cancelled])).rows[0];
+      expect(res).toMatchObject({ round_status: "needs_attention", applied: true });
+
+      zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
+      const goods = totalAt(5000) - 100;
+      const input = { userId, roundId: r.roundId, failedOrderId: cancelled, ideaId: r.ideaIds[0] };
+      expect(await replaceFailedOrder({ ...input, shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
+      const rows = (await pg.query("select id, status, resolved from concierge.orders where round_id = $1 order by created_at", [r.roundId])).rows;
+      expect(rows).toEqual([
+        { id: cancelled, status: "failed", resolved: true },
+        expect.objectContaining({ status: "held", resolved: false }),
+      ]);
+    });
+  });
+
   it("AC-3: once the retry fails too, the gift can't be tried a third time, and nothing is looked up", async () => {
     await withCards(async () => {
       const userId = await cardBuyer();
