@@ -399,6 +399,58 @@ describe.skipIf(!stack)("buying an AI idea or a saved gift straight (real local 
     expect(await claims(itemId)).toEqual([{ claimer_id: buyer.id, for_order: true }]);
   });
 
+  it("a saved gift whose list twin someone else claimed is refused as claimed, with no check or lookup", async () => {
+    const buyer = await newUser();
+    const k = await katie(buyer);
+    const [itemId] = await linkList(buyer, k, [{ name: "Lodge skillet", url: `https://www.amazon.com/dp/${ASIN}`, asin: ASIN }]);
+    const other = await newUser({ card: false });
+    await pg.query("insert into lists.gift_claims (item_id, claimer_id, claimer_name) values ($1, $2, 'Bea')", [itemId, other.id]);
+    const id = await savedGift(buyer, k);
+    expect(await checkGift({ userId: buyer.id, personId: k.personId, source: saved(id) }, deps())).toEqual({ ok: false, error: "claimed" });
+    expect(lookups()).toBe(0);
+    expect(await checksOf(buyer.id)).toEqual([]);
+  });
+
+  it("the product went onto Katie's list between Buy and Buy now: on_list, nothing written or looked up", async () => {
+    const buyer = await newUser();
+    const k = await katie(buyer);
+    const id = await savedGift(buyer, k);
+    const v = await viewFor(buyer, k, saved(id));
+    await linkList(buyer, k, [{ name: "Lodge skillet", url: `https://www.amazon.com/dp/${ASIN}`, asin: ASIN }]);
+    zinc.requests = [];
+    expect(await buyNow(buyer, k, v)).toEqual({ ok: false, error: "on_list" });
+    expect(lookups()).toBe(0);
+    expect(await roundsOf(k.personId)).toEqual([]);
+    expect((await check(v.checkId)).used_at ?? null).toBeNull();
+  });
+
+  it("an AI idea and a saved gift of one product, both on Buy pages: the second Buy now is refused, one order", async () => {
+    const buyer = await newUser();
+    const k = await katie(buyer);
+    const ideaId = await aiIdea(buyer, k);
+    const savedId = await savedGift(buyer, k);
+    const a = await viewFor(buyer, k, idea(ideaId));
+    const b = await viewFor(buyer, k, saved(savedId));
+    expect(await buyNow(buyer, k, a)).toMatchObject({ ok: true });
+    zinc.requests = [];
+    expect(await buyNow(buyer, k, b, { occasionId: k.anniversary })).toEqual({ ok: false, error: "already_bought" });
+    expect(lookups()).toBe(0);
+    const all = await pg.query("select o.id from concierge.orders o join concierge.gift_rounds r on r.id = o.round_id where r.person_id = $1", [k.personId]);
+    expect(all.rowCount).toBe(1);
+  });
+
+  it("a saved gift whose ASIN was saved in lower case: Buy now buys it or ends, never a fresh check each tap", async () => {
+    const buyer = await newUser();
+    const k = await katie(buyer);
+    const id = await savedGift(buyer, k, { asin: ASIN.toLowerCase() });
+    const v = await viewFor(buyer, k, saved(id));
+    const result = await buyNow(buyer, k, v);
+    // Never "changed" with a fresh view: that would take another counted lookup on every tap.
+    expect(result.ok || result.error === "gone").toBe(true);
+    if (!result.ok) expect(result.view).toBeUndefined();
+    expect(await checksOf(buyer.id)).toHaveLength(1);
+  });
+
   // ─── gone, not yours ──────────────────────────────────────────────────────
 
   it("an idea run replaced the AI idea between Buy and Buy now: gone, nothing written", async () => {

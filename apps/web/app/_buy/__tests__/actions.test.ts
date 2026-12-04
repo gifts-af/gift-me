@@ -59,7 +59,7 @@ const OTHER_PERSON = "66666666-6666-4666-8666-666666666666";
 const TARGET = { kind: "list" as const, personId: PERSON, itemId: ITEM };
 const SHARE = `/share/${TOKEN}`;
 
-const view = { checkId: CHECK, occasions: [{ occasionId: OCCASION, kind: "christmas", blocked: "needs_you", roundId: "r1" }] };
+const view = { checkId: CHECK, gift: { source: { kind: "list", listItemId: ITEM } }, occasions: [{ occasionId: OCCASION, kind: "christmas", blocked: "needs_you", roundId: "r1" }] };
 
 function form(over: Record<string, string | null> = {}) {
   const f = new FormData();

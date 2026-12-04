@@ -134,18 +134,20 @@ async function deps(userId: string): Promise<ListBuyDeps | ListBuyError> {
 }
 
 async function opened(view: ListBuyView, name: string): Promise<BuyOpened> {
+  const direct = view.gift.source.kind !== "list";
   const blockedText: Record<string, string> = {};
   for (const o of view.occasions) {
-    if (o.blocked) blockedText[o.occasionId] = listBuyRefusalText({ ok: false, error: o.blocked }, { name, occasion: o.kind });
+    if (o.blocked) blockedText[o.occasionId] = listBuyRefusalText({ ok: false, error: o.blocked }, { name, occasion: o.kind, direct });
   }
   return { ok: true, view, personName: name, blockedText, giftMessageMax: await settingInt(createAdminClient(), "zinc_gift_message_max_chars") };
 }
 
-async function words(r: ListBuyRefusal, name: string, occasion: OccasionKind | null): Promise<BuyRefused> {
+/** `direct`: the buy is of an AI idea or a saved gift (a fresh view says what it is now). */
+async function words(r: ListBuyRefusal, name: string, occasion: OccasionKind | null, direct = false): Promise<BuyRefused> {
   return {
     ok: false,
     error: r.error,
-    text: listBuyRefusalText(r, { name, occasion }),
+    text: listBuyRefusalText(r, { name, occasion, direct: r.view ? r.view.gift.source.kind !== "list" : direct }),
     ...(r.roundId ? { roundId: r.roundId } : {}),
     ...(r.noOccasion ? { noOccasion: r.noOccasion } : {}),
     ...(r.view ? { opened: await opened(r.view, name) } : {}),
@@ -176,12 +178,12 @@ export async function checkGiftAction(target: BuyTarget, occasionId: string | un
     const d = await deps(userId);
     if (typeof d === "string") {
       tapped(d);
-      return words({ ok: false, error: d }, name, null);
+      return words({ ok: false, error: d }, name, null, t.kind !== "list");
     }
     const ask = { userId, personId, source: sourceOf(t), ...(input.data.occasionId ? { occasionId: input.data.occasionId } : {}) };
     const r = await checkGift(ask, d);
     tapped("checkId" in r ? "opened" : r.error);
-    return "checkId" in r ? opened(r, name) : words(r, name, null);
+    return "checkId" in r ? opened(r, name) : words(r, name, null, t.kind !== "list");
   } catch (error) {
     // Nothing is bought by Buy, so a failure is safe to report as "try again".
     logEvent("list_buy.check_failed", { ...ids, ...errorFields(error) });
@@ -239,7 +241,7 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
   const name = found;
   if (typeof d === "string") {
     tapped(d);
-    return words({ ok: false, error: d }, name, occasion);
+    return words({ ok: false, error: d }, name, occasion, target.kind !== "list");
   }
   // Saved first, as the round's Buy page saves it: an order needs it, and it stays saved even if
   // this buy is refused.
@@ -275,7 +277,7 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
   );
   if (!r.ok) {
     tapped(r.error);
-    return words(r, name, occasion);
+    return words(r, name, occasion, target.kind !== "list");
   }
   tapped(r.outcome.status, { round_id: r.roundId });
   const path = addressReturnPath(f.path);

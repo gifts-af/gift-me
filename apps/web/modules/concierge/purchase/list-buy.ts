@@ -63,6 +63,7 @@ export type ListBuyDeps = PurchaseDeps & { lookup: QuoteDeps["lookup"]; recordCo
 export type GiftSource = { kind: "list"; listItemId: string } | { kind: "idea"; ideaId: string } | { kind: "saved"; savedGiftId: string };
 
 const sourceId = (s: GiftSource) => (s.kind === "list" ? s.listItemId : s.kind === "idea" ? s.ideaId : s.savedGiftId);
+const sameSource = (a: GiftSource, b: GiftSource) => a.kind === b.kind && sourceId(a) === sourceId(b);
 /** The ids an event carries for a gift (E6): a list gift's as before; a direct one's by source. */
 const sourceIds = (s: GiftSource): Record<string, string> => (s.kind === "list" ? { list_item_id: s.listItemId } : { source: s.kind, source_id: sourceId(s) });
 
@@ -235,7 +236,7 @@ export async function checkGift(
   const view = await showView(deps, ctx, g, quote, taken.check_id, input.occasionId);
   if ("ok" in view) return refuse(view);
   // A direct gift on their list was checked as that list gift: the event names both.
-  logEvent("list_buy.checked", { ...ids, ...(ctx.source !== input.source ? sourceIds(ctx.source) : {}), check_id: view.checkId, cents: view.neverMoreThanCents });
+  logEvent("list_buy.checked", { ...ids, ...(sameSource(ctx.source, input.source) ? {} : sourceIds(ctx.source)), check_id: view.checkId, cents: view.neverMoreThanCents });
   return view;
 }
 
@@ -271,7 +272,7 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
   const ctx = await readContext(deps, input);
   if ("ok" in ctx) return refuse(ctx);
   // The product went onto their list since Buy: its check is a direct one, so Buy again (as the list gift).
-  if (ctx.source !== input.source) return refuse({ ok: false, error: "on_list" });
+  if (!sameSource(ctx.source, input.source)) return refuse({ ok: false, error: "on_list" });
   if (!ctx.occasions.some((o) => o.id === input.occasionId)) return refuse({ ok: false, error: "not_yours" });
   const before = await beforeLookup(deps, ctx);
   if (before) return refuse(before);
@@ -349,6 +350,10 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
   if (error) {
     const code = error.code === "P0001" ? refusalOfBuy(error.message) : null;
     if (code === null) throw new Error(`Buying the gift failed: ${error.message}`);
+    // A direct buy's `changed` here means the idea or saved gift no longer names the product
+    // priced (the quote itself was checked above): a fresh view would only fail again, one
+    // counted lookup each time, so it ends here, and the owner looks.
+    if (code === "changed" && source.kind !== "list") return refuse({ ok: false, error: "gone" }, { alert: true });
     if (code === "changed" || code === "price_changed") return fresh(code);
     if (code === "busy") {
       const roundId = ctx.rounds.find((r) => r.occasion_id === input.occasionId && r.occasion_year === occasion.occasionYear)?.id;
@@ -436,14 +441,15 @@ export function refusalOfBuy(message: string): ListBuyError | null {
 }
 
 /** What the Buy page says for a refusal. `name`: the person's name; `occasion`: the one picked. */
-export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasion: OccasionKind | null }): string {
+export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasion: OccasionKind | null; direct?: boolean }): string {
   const gift = `${possessive(o.name)} ${o.occasion ? `${occasionWord(o.occasion)} ` : ""}gift`;
   const other = `${possessive(o.name)} other ${o.occasion ? `${occasionWord(o.occasion)} ` : ""}gift`;
+  // `direct`: an AI idea or a saved gift, which is on no list.
   switch (r.error) {
     case "off":
-      return "Buying from lists is switched off right now.";
+      return o.direct ? "Buying here is switched off right now." : "Buying from lists is switched off right now.";
     case "not_allowed":
-      return "Buying from a list isn't open to your account.";
+      return o.direct ? "Buying here isn't open to your account." : "Buying from a list isn't open to your account.";
     case "no_card":
       return "Add a card to buy this.";
     case "no_phone":
@@ -465,7 +471,7 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
       return "We couldn't check the price just now. Tap Buy again in a few minutes.";
     case "no_occasion":
       return r.noOccasion === "none"
-        ? `${o.name} has no occasions yet. Add one to buy from this list.`
+        ? `${o.name} has no occasions yet. Add one to buy ${o.direct ? "this" : "from this list"}.`
         : `This can't arrive in time for any of ${possessive(o.name)} occasions.`;
     case "no_address":
       return `Add ${possessive(o.name)} address to buy this.`;
@@ -498,7 +504,7 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
     case "on_list":
       return `This gift is on ${possessive(o.name)} list now. Tap Buy again to buy it from there.`;
     case "changed":
-      return `This gift changed on ${possessive(o.name)} list. Here's the new one.`;
+      return o.direct ? "This gift changed. Here's the new one." : `This gift changed on ${possessive(o.name)} list. Here's the new one.`;
     case "price_changed":
       return "The price changed. Here's today's.";
     case "not_yours":
@@ -794,7 +800,7 @@ export async function orderedListItems(deps: DbDeps, userId: string, itemIds: st
     .eq("user_id", userId)
     .in("gift_ideas.list_item_id", itemIds);
   if (error) fail("Loading the gifts' orders failed", error);
-  const live = (data ?? []).filter((o) => !["failed", "cancelled", "refunded"].includes(o.status) || (o.status === "failed" && !o.resolved));
+  const live = (data ?? []).filter(isGiven);
   const ids = new Set(live.map((o) => o.gift_ideas.list_item_id).filter((id): id is string => id !== null));
   return itemIds.filter((id) => ids.has(id));
 }
