@@ -78,8 +78,23 @@ describe("addressReturnPath", () => {
     expect(addressReturnPath(path)).toBe(path);
   });
 
+  // Buying from a person's Gift ideas or Saved gifts comes back there too.
+  it.each([
+    "/people/0b6f3a52-1c2d-4e5f-8a9b-0c1d2e3f4a5b/ideas",
+    "/people/0b6f3a52-1c2d-4e5f-8a9b-0c1d2e3f4a5b/saved-gifts",
+    "/people/0B6F3A52-1C2D-4E5F-8A9B-0C1D2E3F4A5B/ideas?x=1",
+  ])("keeps a person's buying page %s", (path) => {
+    expect(addressReturnPath(path)).toBe(path);
+  });
+
   it.each([
     "/settings",
+    "/people/x/ideas",
+    "/people/0b6f3a52-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
+    "/people/0b6f3a52-1c2d-4e5f-8a9b-0c1d2e3f4a5b/know",
+    "/people/0b6f3a52-1c2d-4e5f-8a9b-0c1d2e3f4a5b/ideas/x",
+    "/people/0b6f3a52-1c2d-4e5f-8a9b-0c1d2e3f4a5b/../../evil/ideas",
+    "//evil/people/0b6f3a52-1c2d-4e5f-8a9b-0c1d2e3f4a5b/ideas",
     "//evil.com/rounds/x",
     "https://evil.com/rounds/x",
     "/\\evil.com",

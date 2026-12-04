@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { OccasionKind } from "@gifts-af/core";
 import { errorFields, logEvent } from "@/lib/log";
+import { addressReturnPath } from "@/lib/safe-next";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { buyingWiring, lookupWiring, settingInt } from "@/lib/wiring";
@@ -19,13 +20,15 @@ import {
   type ListBuyRefusal,
   type ListBuyView,
 } from "@/modules/concierge";
-import { getSharedList } from "@/modules/lists";
 
-// Buy and Buy now on a shared list (T104). Every input is checked here first (E4). The buyer is
-// always the session's user, and the person is the one this list is linked to for them, never
-// anything the page sends. Buy is a tap that runs checkListGiftAction, never a link a prefetch
-// could load, because it costs a counted price lookup (T80). The words for each refusal come
-// from the concierge (listBuyRefusalText), with the person's name and the occasion picked.
+// Buy and Buy now, for every page that buys a gift from a person's list (T104, T111). Every input
+// is checked here first (E4). The buyer is always the session's user. The page names the gift by
+// a target, a person and a gift on their list; the person must be one of the buyer's own (read
+// here for the name, and again by the concierge's readContext) and the gift shared with them
+// (readContext and buy_list_gift), so a forged target buys nothing. Buy is a tap that runs
+// checkGiftAction, never a link a prefetch could load, because it costs a counted price lookup
+// (T80). The words for each refusal come from the concierge (listBuyRefusalText), with the
+// person's name and the occasion picked.
 
 /** The Buy page's figures, with what to say for each occasion Buy now can't be used for. */
 export type BuyOpened = {
@@ -52,10 +55,22 @@ export type BuyRefused = {
 export type BuyDone = { ok: true; roundId: string; outcome: GiftOutcome; occasion: OccasionKind | null };
 
 const Id = z.uuid();
-const CheckInput = z.object({ token: Id, itemId: Id, occasionId: Id.optional() });
+// Only a gift on the person's list for now; an AI idea and a saved gift come with the direct buy.
+const Target = z.object({ kind: z.literal("list"), personId: Id, itemId: Id }).strict();
+/** What Buy is for: a gift on a person's list. */
+export type BuyTarget = z.infer<typeof Target>;
+// Which page Buy was tapped on, for the events (AC-15).
+const Entry = z.enum(["share", "box", "round", "ideas", "saved"]);
+export type BuyEntry = z.infer<typeof Entry>;
+
+const CheckInput = z.object({ target: Target, occasionId: Id.optional(), entry: Entry });
 const BuyInput = z.object({
-  token: Id,
+  kind: z.literal("list"),
+  personId: Id,
   itemId: Id,
+  entry: Entry,
+  // The page to refresh after a buy; only a page that buys is refreshed (addressReturnPath).
+  path: z.string().max(500).optional(),
   occasionId: Id,
   checkId: Id,
   over: z.literal("1").optional(),
@@ -78,18 +93,17 @@ async function sessionUser(): Promise<string | null> {
   return (await (await createClient()).auth.getClaims()).data?.claims?.sub ?? null;
 }
 
-type Target = { userId: string; personId: string; name: string };
-
-/** The buyer, and the person this list is linked to for them; the gift must be on the list. */
-async function target(token: string, itemId: string): Promise<Target | BuyRefused> {
-  const userId = await sessionUser();
-  if (!userId) return refused("session");
-  const list = await getSharedList(token);
-  if (!list) return { ok: false, error: "not_shared", text: "This gift is no longer shared." };
-  // The owner and a list linked to nobody of theirs never show Buy: only a forged call gets here.
-  if (list.isOwner || !list.viewer.signedIn || !list.linkedPerson) return refused("bad_form");
-  if (!list.items.some((g) => g.id === itemId)) return { ok: false, error: "not_shared", text: "This gift is no longer shared." };
-  return { userId, personId: list.linkedPerson.id, name: list.linkedPerson.name };
+/** The person's name, only when they're one of the buyer's own people; null otherwise. */
+async function personName(userId: string, personId: string): Promise<string | null> {
+  const { data, error } = await createAdminClient()
+    .from("people")
+    .select("name")
+    .eq("id", personId)
+    .eq("user_id", userId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) throw new Error(`Loading the person failed: ${error.message}`);
+  return data?.name ?? null;
 }
 
 /** Buying's deps, with the app's own Zinc key for the price lookups; a refusal when buying isn't wired here. */
@@ -121,22 +135,39 @@ async function words(r: ListBuyRefusal, name: string, occasion: OccasionKind | n
   };
 }
 
+/** Not one of the buyer's people: only a forged or stale target gets here. */
+const notYours = () => words({ ok: false, error: "not_yours" }, "", null);
+
 /** Buy (AC-3): one counted price check, and the Buy page's figures. Writes nothing but the check. */
-export async function checkListGiftAction(token: string, itemId: string, occasionId?: string): Promise<BuyOpened | BuyRefused> {
-  const input = CheckInput.safeParse({ token, itemId, occasionId });
+export async function checkGiftAction(target: BuyTarget, occasionId: string | undefined, entry: BuyEntry): Promise<BuyOpened | BuyRefused> {
+  const input = CheckInput.safeParse({ target, occasionId, entry });
   if (!input.success) return refused("bad_form");
-  const t = await target(input.data.token, input.data.itemId);
-  if ("ok" in t) return t;
+  const { personId, itemId } = input.data.target;
+  const userId = await sessionUser();
+  if (!userId) return refused("session");
+  // One event per tap, ids and codes only (AC-15, E6).
+  const ids = { user_id: userId, person_id: personId, list_item_id: itemId, entry: input.data.entry };
+  const tapped = (result: string) => logEvent("buy.check", { ...ids, source: "list", result });
+  let name: string | null = null;
   try {
-    const d = await deps(t.userId);
-    if (typeof d === "string") return words({ ok: false, error: d }, t.name, null);
-    const ask = { userId: t.userId, personId: t.personId, listItemId: input.data.itemId, ...(input.data.occasionId ? { occasionId: input.data.occasionId } : {}) };
+    name = await personName(userId, personId);
+    if (name === null) {
+      tapped("not_yours");
+      return notYours();
+    }
+    const d = await deps(userId);
+    if (typeof d === "string") {
+      tapped(d);
+      return words({ ok: false, error: d }, name, null);
+    }
+    const ask = { userId, personId, listItemId: itemId, ...(input.data.occasionId ? { occasionId: input.data.occasionId } : {}) };
     const r = await checkListGift(ask, d);
-    return "checkId" in r ? opened(r, t.name) : words(r, t.name, null);
+    tapped("checkId" in r ? "opened" : r.error);
+    return "checkId" in r ? opened(r, name) : words(r, name, null);
   } catch (error) {
     // Nothing is bought by Buy, so a failure is safe to report as "try again".
-    logEvent("list_buy.check_failed", { user_id: t.userId, list_item_id: input.data.itemId, ...errorFields(error) });
-    return words({ ok: false, error: "unavailable" }, t.name, null);
+    logEvent("list_buy.check_failed", { ...ids, ...errorFields(error) });
+    return words({ ok: false, error: "unavailable" }, name ?? "", null);
   }
 }
 
@@ -152,61 +183,61 @@ async function kindOf(userId: string, occasionId: string): Promise<OccasionKind 
  * buyFromList is left to the page on purpose, which says to check Gifts in progress first: this
  * action can't tell where it failed, and a purchase may have gone through.
  */
-export async function buyFromListAction(form: FormData): Promise<BuyDone | BuyRefused> {
+export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefused> {
   const get = (k: string) => {
     const v = form.get(k);
     return typeof v === "string" ? v : undefined;
   };
-  const input = BuyInput.safeParse({
-    token: get("token"),
-    itemId: get("itemId"),
-    occasionId: get("occasionId"),
-    checkId: get("checkId"),
-    over: get("over"),
-    shipTo: get("shipTo"),
-    note: get("note"),
-    phone: get("phone"),
-  });
+  const input = BuyInput.safeParse(Object.fromEntries(["kind", "personId", "itemId", "entry", "path", "occasionId", "checkId", "over", "shipTo", "note", "phone"].map((k) => [k, get(k)])));
   if (!input.success) return refused("bad_form");
   const f = input.data;
-  let t: Target | BuyRefused;
-  try {
-    t = await target(f.token, f.itemId);
-  } catch (error) {
-    // Nothing is tried yet. The person isn't known, and "unavailable"'s words don't name them.
-    logEvent("list_buy.buy_failed", { list_item_id: f.itemId, ...errorFields(error) });
-    return words({ ok: false, error: "unavailable" }, "", null);
-  }
-  if ("ok" in t) return t;
+  const userId = await sessionUser();
+  if (!userId) return refused("session");
+  const ids = { user_id: userId, person_id: f.personId, list_item_id: f.itemId, entry: f.entry };
+  // One event per tap, ids and codes only, never the note (AC-15, E6).
+  const tapped = (result: string, extra: object = {}) => logEvent("buy.buy_now", { ...ids, source: "list", result, ...extra });
+  let found: string | null = null;
   let occasion: OccasionKind | null;
   let d: ListBuyDeps | ListBuyError;
   try {
-    occasion = await kindOf(t.userId, f.occasionId);
-    d = await deps(t.userId);
+    found = await personName(userId, f.personId);
+    if (found === null) {
+      tapped("not_yours");
+      return notYours();
+    }
+    occasion = await kindOf(userId, f.occasionId);
+    d = await deps(userId);
   } catch (error) {
     // Nothing is bought before buyFromList, so this one can say "try again".
-    logEvent("list_buy.buy_failed", { user_id: t.userId, list_item_id: f.itemId, ...errorFields(error) });
-    return words({ ok: false, error: "unavailable" }, t.name, null);
+    logEvent("list_buy.buy_failed", { ...ids, ...errorFields(error) });
+    return words({ ok: false, error: "unavailable" }, found ?? "", null);
   }
-  if (typeof d === "string") return words({ ok: false, error: d }, t.name, occasion);
+  const name = found;
+  if (typeof d === "string") {
+    tapped(d);
+    return words({ ok: false, error: d }, name, occasion);
+  }
   // Saved first, as the round's Buy page saves it: an order needs it, and it stays saved even if
   // this buy is refused.
   if (f.phone !== undefined) {
     let saved: Awaited<ReturnType<typeof saveCardPhone>>;
     try {
-      saved = await saveCardPhone({ db: createAdminClient(), now: new Date() }, t.userId, f.phone);
+      saved = await saveCardPhone({ db: createAdminClient(), now: new Date() }, userId, f.phone);
     } catch (error) {
       // Still before buyFromList: nothing is bought, so this one can say "try again" too. Ids only (E6).
-      logEvent("list_buy.phone_failed", { user_id: t.userId, list_item_id: f.itemId, ...errorFields(error) });
-      return words({ ok: false, error: "unavailable" }, t.name, occasion);
+      logEvent("list_buy.phone_failed", { ...ids, ...errorFields(error) });
+      return words({ ok: false, error: "unavailable" }, name, occasion);
     }
-    if (saved === "bad_phone") return words({ ok: false, error: "bad_phone" }, t.name, occasion);
+    if (saved === "bad_phone") {
+      tapped("bad_phone");
+      return words({ ok: false, error: "bad_phone" }, name, occasion);
+    }
     // "not_card" (not a card buyer any more) falls through: buyFromList's gate refuses it in its own words.
   }
   const r = await buyFromList(
     {
-      userId: t.userId,
-      personId: t.personId,
+      userId,
+      personId: f.personId,
       listItemId: f.itemId,
       occasionId: f.occasionId,
       checkId: f.checkId,
@@ -218,7 +249,12 @@ export async function buyFromListAction(form: FormData): Promise<BuyDone | BuyRe
     },
     d,
   );
-  if (!r.ok) return words(r, t.name, occasion);
-  revalidatePath(`/share/${f.token}`);
+  if (!r.ok) {
+    tapped(r.error);
+    return words(r, name, occasion);
+  }
+  tapped(r.outcome.status, { round_id: r.roundId });
+  const path = addressReturnPath(f.path);
+  if (path) revalidatePath(path.split(/[?#]/)[0]);
   return { ok: true, roundId: r.roundId, outcome: r.outcome, occasion };
 }

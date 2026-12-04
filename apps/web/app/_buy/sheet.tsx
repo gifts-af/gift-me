@@ -17,38 +17,52 @@ import { AddCard, CapLine, CardMoneyNotice, CostLine, FeeInfo, PhoneField, Saved
 import { outcomeWords } from "@/app/rounds/outcome";
 import { personAddressHref } from "@/app/rounds/ship-to";
 import type { ListBuyView } from "@/modules/concierge";
-import type { SharedGift } from "@/modules/lists";
-import type { BuyDone, BuyOpened, BuyRefused } from "./buy-actions";
+import type { BuyDone, BuyEntry, BuyOpened, BuyRefused, BuyTarget } from "./actions";
 
-// Buy on a shared list, and the Buy page in place over it (T104; mock-ups
-// design/mockups/ALL-196-buy-from-list.html, owner-approved 2026-11-29). Buy is a button: its tap
-// runs a counted price check (checkAction), so nothing a prefetch loads can spend one (T80). The
-// For picker switches occasions here, from the budget line the first view carries for each, with
-// no server call. Nothing is bought until Buy now (buyAction). The words for every refusal come
-// from the server, which knows the person's name and the occasion.
+// The Buy sheet: Buy on the page it wraps, and the Buy page in place over it (T104, T111; mock-ups
+// design/mockups/ALL-196-buy-from-list.html, owner-approved 2026-11-29). Every page that buys a
+// gift from a person's list uses it, through the slot it provides (lib/list-buy-slot.tsx). Buy is
+// a button: its tap runs a counted price check (checkAction), so nothing a prefetch loads can
+// spend one (T80). The For picker switches occasions here, from the budget line the first view
+// carries for each, with no server call. Nothing is bought until Buy now (buyAction). The words
+// for every refusal come from the server, which knows the person's name and the occasion.
 
-type Check = (token: string, itemId: string, occasionId?: string) => Promise<BuyOpened | BuyRefused>;
+type Check = (target: BuyTarget, occasionId: string | undefined, entry: BuyEntry) => Promise<BuyOpened | BuyRefused>;
 type Buy = (form: FormData) => Promise<BuyDone | BuyRefused>;
 
-export type ListBuyProps = {
-  token: string;
-  /** The person this list is linked to for the buyer: the gift is bought for them. */
-  personId: string;
+/** A gift Buy can be tapped on, as the page shows it. `claim`: someone's claim on it, which hides "Claim it". */
+export type BuyGift = { id: string; name: string; imageUrl: string | null; productUrl: string | null; claim?: unknown };
+
+export type BuySheetProps = {
+  /** The person the gift is bought for; null only with `explain`, when Buy can only say why. */
+  personId: string | null;
   personName: string;
-  /** The list's gifts, as the shared list shows them. */
-  gifts: SharedGift[];
-  /** Gifts that show Buy, and gifts already on the buyer's orders (list-buy-gate.ts). */
+  /** The page's gifts. */
+  gifts: BuyGift[];
+  /** Gifts that show Buy, and gifts already on the buyer's orders. */
   buyable: string[];
   ordered: string[];
   checkAction: Check;
   buyAction: Buy;
-  /** The shared list, which reads Buy from the slot this provides. */
+  /** Which page this is, for the events (AC-15). */
+  entry: BuyEntry;
+  /** Where the page's back button goes, as "Jennifer's list". */
+  backLabel: string;
+  /** This page's path: refreshed after a buy, and where adding an address comes back to (addressReturnPath). */
+  returnPath: string;
+  /** The occasion Buy is for when there's one (a round's): checked first, and named when it's too late (AC-2). */
+  occasion?: { id: string; label: string };
+  /** Buy can't be used here yet: it opens these words and body, with no server call. */
+  explain?: { text: string; body?: ReactNode };
+  /** The page, which reads Buy from the slot this provides. */
   children: ReactNode;
 };
 
+type Claim = (() => void) | undefined;
 type Screen =
-  | { kind: "open"; gift: SharedGift; opened: BuyOpened; claim: () => void; wasCents: number | null; alert: string | null }
-  | { kind: "refused"; gift: SharedGift; refused: BuyRefused; claim: () => void; afterBuy?: boolean };
+  | { kind: "open"; gift: BuyGift; opened: BuyOpened; claim: Claim; wasCents: number | null; alert: string | null }
+  | { kind: "refused"; gift: BuyGift; refused: BuyRefused; claim: Claim; afterBuy?: boolean }
+  | { kind: "explain"; gift: BuyGift };
 
 /** "birthday", "Christmas": as the occasion reads mid-sentence. */
 const word = (kind: OccasionKind) => (kind === "birthday" || kind === "anniversary" ? OCCASION_NAMES[kind].toLowerCase() : OCCASION_NAMES[kind]);
@@ -59,8 +73,8 @@ const STAY = new Set(["bad_phone", "no_phone", "gift_message_too_long"]);
 const THROWN = "Something went wrong. Check Gifts in progress before trying again.";
 const CHECK_FAILED = "We couldn't check the price just now. Try again in a few minutes.";
 
-/** Buy on the shared list it wraps, its Buy page, and the line after a buy. */
-export function ListBuy(p: ListBuyProps) {
+/** Buy on the page it wraps, its Buy page, and the line after a buy. */
+export function BuySheet(p: BuySheetProps) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [screen, setScreen] = useState<Screen | null>(null);
@@ -68,12 +82,17 @@ export function ListBuy(p: ListBuyProps) {
   const [notice, setNotice] = useState<ReactNode>(null);
   const name = p.personName;
 
-  async function check(gift: SharedGift, claim: () => void) {
+  async function check(gift: BuyGift, claim: Claim) {
+    if (p.explain || !p.personId) {
+      setScreen({ kind: "explain", gift });
+      window.scrollTo?.(0, 0);
+      return;
+    }
     setPendingId(gift.id);
     setNotice(null);
     let r: BuyOpened | BuyRefused;
     try {
-      r = await p.checkAction(p.token, gift.id);
+      r = await p.checkAction({ kind: "list", personId: p.personId, itemId: gift.id }, p.occasion?.id, p.entry);
     } catch {
       r = { ok: false, error: "unavailable", text: CHECK_FAILED };
     }
@@ -82,7 +101,7 @@ export function ListBuy(p: ListBuyProps) {
     window.scrollTo?.(0, 0);
   }
 
-  function done(gift: SharedGift, r: BuyDone) {
+  function done(gift: BuyGift, r: BuyDone) {
     setScreen(null);
     const occasion = r.occasion ? `${possessive(name)} ${word(r.occasion)}` : name;
     if (r.outcome.status === "ordered") {
@@ -116,20 +135,24 @@ export function ListBuy(p: ListBuyProps) {
   };
   const back = (
     <Button type="button" variant="link" className="self-start px-0" onClick={close}>
-      {`‹ ${possessive(name)} list`}
+      {`‹ ${p.backLabel}`}
     </Button>
   );
+  const page = { back, backLabel: p.backLabel, name };
 
   let overlay: ReactNode = null;
-  if (screen?.kind === "open") {
+  if (screen?.kind === "explain") {
+    overlay = <Explain {...page} gift={screen.gift} text={p.explain?.text ?? ""} body={p.explain?.body} onClose={close} />;
+  } else if (screen?.kind === "open" && p.personId) {
     overlay = (
       <BuyView
         // Keyed by the gift, not the check: fresh figures after a refusal keep the buyer's choices.
         key={screen.gift.id}
-        back={back}
-        name={name}
-        token={p.token}
+        {...page}
         personId={p.personId}
+        entry={p.entry}
+        returnPath={p.returnPath}
+        askedFor={p.occasion ?? null}
         opened={screen.opened}
         wasCents={screen.wasCents}
         alert={screen.alert}
@@ -150,20 +173,23 @@ export function ListBuy(p: ListBuyProps) {
         }}
       />
     );
-  } else if (screen?.kind === "refused") {
+  } else if (screen?.kind === "refused" && p.personId) {
+    const claim = screen.claim;
     overlay = (
       <Refused
-        back={back}
-        name={name}
+        {...page}
         gift={screen.gift}
         refused={screen.refused}
         personId={p.personId}
-        token={p.token}
+        returnPath={p.returnPath}
         onClose={close}
-        onClaim={() => {
-          close();
-          screen.claim();
-        }}
+        onClaim={
+          claim &&
+          (() => {
+            close();
+            claim();
+          })
+        }
         onRetry={() => check(screen.gift, screen.claim)}
       />
     );
@@ -198,11 +224,14 @@ function GiftBox({ title, sub, photo, price }: { title: string; sub: string | nu
   );
 }
 
-type BuyViewProps = {
-  back: ReactNode;
-  name: string;
-  token: string;
+type PageProps = { back: ReactNode; backLabel: string; name: string };
+
+type BuyViewProps = PageProps & {
   personId: string;
+  entry: BuyEntry;
+  returnPath: string;
+  /** The occasion the page asked for, named when it isn't offered (AC-2). */
+  askedFor: { id: string; label: string } | null;
   opened: BuyOpened;
   /** The total shown before the price went up, for "Was". */
   wasCents: number | null;
@@ -213,7 +242,7 @@ type BuyViewProps = {
 };
 
 /** The Buy page (AC-3, AC-4, AC-13): today's figures, For, Ships to, the gift note, the card, Buy now. */
-function BuyView({ back, name, token, personId, opened, wasCents, alert, buyAction, onDone, onRefused }: BuyViewProps) {
+function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wasCents, alert, buyAction, onDone, onRefused }: BuyViewProps) {
   const v: ListBuyView = opened.view;
   const [occasionId, setOccasionId] = useState(v.occasionId);
   const [phone, setPhone] = useState("");
@@ -233,8 +262,11 @@ function BuyView({ back, name, token, personId, opened, wasCents, alert, buyActi
 
   function buy() {
     const form = new FormData();
-    form.set("token", token);
+    form.set("kind", "list");
+    form.set("personId", personId);
     form.set("itemId", v.gift.listItemId);
+    form.set("entry", entry);
+    form.set("path", returnPath);
     form.set("occasionId", chosen.occasionId);
     form.set("checkId", v.checkId);
     // Only from this button, in its "Buy anyway" state (AC-13).
@@ -275,6 +307,10 @@ function BuyView({ back, name, token, personId, opened, wasCents, alert, buyActi
         </p>
       )}
 
+      {askedFor && !v.occasions.some((o) => o.occasionId === askedFor.id) && (
+        // The occasion asked for can't take it at all: say so, never switch silently (AC-2).
+        <p className="text-[15px] font-semibold">{`Too late for ${askedFor.label}.`}</p>
+      )}
       <div className="flex flex-col gap-2 rounded-xl border border-border p-3">
         <label htmlFor="list-buy-for" className="text-[15px] font-semibold">
           For
@@ -393,20 +429,39 @@ function BuyView({ back, name, token, personId, opened, wasCents, alert, buyActi
   );
 }
 
-type RefusedProps = {
-  back: ReactNode;
-  name: string;
-  gift: SharedGift;
+type ExplainProps = PageProps & { gift: BuyGift; text: string; body: ReactNode; onClose: () => void };
+
+/** Buy that can only say why, in the page's words, with nothing looked up. */
+function Explain({ back, backLabel, name, gift, text, body, onClose }: ExplainProps) {
+  return (
+    <>
+      {back}
+      <PageTitle>{`Buy this for ${name}?`}</PageTitle>
+      <GiftBox title={gift.name} sub={null} photo={gift.imageUrl} price={null} />
+      <p role="status" className="rounded-xl border border-border p-3 text-[15px] font-semibold">
+        {text}
+      </p>
+      {body}
+      <Button type="button" variant="link" className="self-center" onClick={onClose}>
+        {`Back to ${backLabel}`}
+      </Button>
+    </>
+  );
+}
+
+type RefusedProps = PageProps & {
+  gift: BuyGift;
   refused: BuyRefused;
   personId: string;
-  token: string;
+  returnPath: string;
   onClose: () => void;
-  onClaim: () => void;
+  /** Opens the gift's Claim box; undefined on a page with no Claim. */
+  onClaim: (() => void) | undefined;
   onRetry: () => void;
 };
 
 /** Why it can't be bought (AC-5, AC-6, AC-15, AC-16, AC-17, refusals of Buy now), and the one thing to do next. */
-function Refused({ back, name, gift, refused: r, personId, token, onClose, onClaim, onRetry }: RefusedProps) {
+function Refused({ back, backLabel, name, gift, refused: r, personId, returnPath, onClose, onClaim, onRetry }: RefusedProps) {
   const retry = ["busy", "generating", "unavailable", "check"].includes(r.error);
   // The page is out of date: only a reload can put it right.
   const reload = ["bad_form", "not_yours", "bad_dates", "address_changed"].includes(r.error);
@@ -427,7 +482,7 @@ function Refused({ back, name, gift, refused: r, personId, token, onClose, onCla
       )}
       {r.error === "no_address" && (
         <Button asChild variant="outline">
-          <Link href={personAddressHref(personId, `/share/${token}`)}>{`Add ${possessive(name)} address`}</Link>
+          <Link href={personAddressHref(personId, returnPath)}>{`Add ${possessive(name)} address`}</Link>
         </Button>
       )}
       {r.error === "no_card" && (
@@ -446,7 +501,7 @@ function Refused({ back, name, gift, refused: r, personId, token, onClose, onCla
               Open the store&apos;s page
             </a>
           </Button>
-          {!gift.claim && (
+          {onClaim && !gift.claim && (
             <Button type="button" variant="secondary" onClick={onClaim}>
               Claim it
             </Button>
@@ -464,7 +519,7 @@ function Refused({ back, name, gift, refused: r, personId, token, onClose, onCla
         </Button>
       )}
       <Button type="button" variant="link" className="self-center" onClick={onClose}>
-        {`Back to ${possessive(name)} list`}
+        {`Back to ${backLabel}`}
       </Button>
     </>
   );

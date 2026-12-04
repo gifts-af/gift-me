@@ -19,8 +19,8 @@ vi.mock("@/modules/concierge", () => ({ getPerson: vi.fn(), listPeople: vi.fn() 
 vi.mock("@/lib/today", () => ({ todayForRequest: vi.fn() }));
 vi.mock("../actions", () => ({ linkFromShareAction: vi.fn(), unlinkFromShareAction: vi.fn() }));
 // Buy on the list (ALL-196): not part of the preview, and heavy to load.
-vi.mock("../buy-actions", () => ({ buyFromListAction: vi.fn(), checkListGiftAction: vi.fn() }));
-vi.mock("../list-buy", () => ({ ListBuy: vi.fn() }));
+vi.mock("@/app/_buy/actions", () => ({ buyGiftAction: vi.fn(), checkGiftAction: vi.fn() }));
+vi.mock("@/app/_buy/sheet", () => ({ BuySheet: vi.fn() }));
 vi.mock("node:fs/promises", () => ({ readFile: vi.fn(async () => Buffer.from("")) }));
 
 const TOKEN = "11111111-1111-4111-8111-111111111111";
