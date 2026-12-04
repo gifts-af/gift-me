@@ -143,6 +143,6 @@ export function buildHealthEmail(r: HealthReport, runbookBase: string): Outgoing
   if (r.isWeekly && r.weekly) paragraphs.push(`This week: ${weeklyLine(r.weekly)}.`);
 
   const heading = r.problems.length === 0 ? "All clear" : `${plural(r.problems.length, "thing needs", "things need")} you`;
-  const { html, text } = renderEmail({ heading, paragraphs, rows });
+  const { html, text } = renderEmail({ heading, paragraphs, rows, internal: true });
   return { to: SUPPORT_EMAIL, subject: `${APP_NAME} health: ${heading}`, html, text };
 }

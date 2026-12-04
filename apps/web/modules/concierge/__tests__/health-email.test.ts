@@ -2,12 +2,19 @@ import { describe, expect, it } from "vitest";
 import { buildHealthEmail, RUNBOOK_ANCHORS } from "../health/email";
 import { healthReport, type ProblemKind } from "../health/report";
 import { costs, MONDAY, settings, snapshot, TUESDAY, vendors } from "./health-fixtures";
+import { emailBody } from "@/lib/email-layout";
 
 const BASE = "https://example.test/operations.md";
 const build = (snap: ReturnType<typeof snapshot> | null, now = TUESDAY, v = vendors) =>
   buildHealthEmail(healthReport(snap, v, settings, now), BASE);
 
 describe("buildHealthEmail", () => {
+  it("goes to the owner, so it has no customer footer", () => {
+    const e = build(snapshot());
+    expect(e.html).not.toContain("/terms");
+    expect(e.text).not.toContain("support@giftsaf.com");
+  });
+
   it("AC-5 and AC-11 lead lines are the first row", () => {
     const base = snapshot();
     const missed = build({ ...base, tick: { lastOkFinishedAt: "2026-11-23T10:05:00Z", today: null } });
@@ -54,7 +61,7 @@ describe("buildHealthEmail", () => {
     );
     const kinds = every.problems.map((p) => p.kind);
     const email = buildHealthEmail(every, BASE);
-    const hrefs = [...email.html!.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
+    const hrefs = [...emailBody(email.html!).matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
     expect(hrefs).toEqual(kinds.map((k: ProblemKind) => `${BASE}#${RUNBOOK_ANCHORS[k]}`));
   });
 

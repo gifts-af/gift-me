@@ -57,7 +57,9 @@ describe("the terms page", () => {
     render(<TermsPage />);
     expect(section("Buying a gift")).toHaveTextContent("charges your card and places the order with the store, which ships the gift");
     expect(screen.getAllByRole("link", { name: "Privacy policy" })[0]).toHaveAttribute("href", "/privacy");
-    expect(screen.getByRole("link", { name: "support@giftsaf.com" })).toHaveAttribute("href", "mailto:support@giftsaf.com");
+    // In "Reaching us", and again in the shared footer.
+    for (const link of screen.getAllByRole("link", { name: "support@giftsaf.com" })) expect(link).toHaveAttribute("href", "mailto:support@giftsaf.com");
+    expect(section("Reaching us")).toHaveTextContent("support@giftsaf.com");
     expect(document.body).not.toHaveTextContent(/gmail\.com/i);
   });
 });

@@ -170,6 +170,9 @@ describe("Buy on the list (AC-1, AC-3)", () => {
     expect(screen.getByText("Saved card")).toBeVisible();
     expect(screen.getByRole("note")).toHaveTextContent("This is a real purchase and can't be undone once placed.");
     expect(screen.getByRole("button", { name: "Buy now · $15.14" })).toBeVisible();
+    // Where someone commits to a purchase, the Terms and Privacy are a tap away.
+    expect(screen.getByText(/By buying you agree to our/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
     expect(buy).not.toHaveBeenCalled();
   });
 

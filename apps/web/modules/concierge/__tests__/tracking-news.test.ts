@@ -1,5 +1,6 @@
 import { addDays } from "@gifts-af/core";
 import { describe, expect, it, vi } from "vitest";
+import { emailBody } from "@/lib/email-layout";
 import { localStack, ownStaleOrders } from "../../../test/local-db";
 import { createSupabaseRoundStore } from "../rounds/store";
 import { runTrackingNews } from "../tracking/news";
@@ -240,7 +241,8 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
     expect(text).toContain("We're sorry. Walmart cancelled the Stoneware mug set for Mary's Christmas");
     expect(text).toContain("The $34.50 is back in your Zinc wallet.");
     expect(text).toContain("It's too late for us to ship another gift in time.");
-    expect(text).not.toContain("http");
+    // No button: the only links are the legal footer every customer email ends with.
+    expect(emailBody(text)).not.toContain("http");
     expect(await sends(r.roundId)).toContain(`cancel_late:${r.orderId}`);
     expect(await news(u, 32)).toEqual({ sent: 0 });
     expect(inbox(u).slice(before)).toHaveLength(1);

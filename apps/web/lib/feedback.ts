@@ -36,6 +36,7 @@ export async function sendFeedback(
     heading: `${APP_NAME} feedback`,
     paragraphs: message.split(/\n{2,}/),
     footer: email ? `From ${email}. Reply to answer.` : "No email left.",
+    internal: true,
   });
   const sent = await sendEmail(
     { to: SUPPORT_EMAIL, subject: `${APP_NAME} feedback`, html, text, replyTo: email || undefined },

@@ -66,13 +66,14 @@ describe("sign-in and sign-up pages (AC-2)", () => {
     expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", `/auth/login?next=${encodeURIComponent(SHARE)}`);
   });
 
-  it("sign-up says what it's for, and links home and to Privacy", async () => {
+  it("sign-up says what it's for, links home, and says continuing agrees to Terms and Privacy", async () => {
     expect(await show(SignUpPage)).toHaveTextContent(
       "Free. Make a wish list, share one link, and keep your family's lists in one place.",
     );
     expect(screen.getByRole("heading", { name: "Create an account" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /GiftsAF/ })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+    expect(document.body).toHaveTextContent("By continuing you agree to our Terms and Privacy Policy.");
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
     expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
   });
 });

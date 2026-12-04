@@ -1,0 +1,11 @@
+{
+  "account": "aaron.aallen@gmail.com",
+  "screens": [
+    { "file": "s1-give", "path": "/give", "why": "People and their next occasion. First names and photos only." },
+    { "file": "s2-person", "path": "/people/03bf1edf-4fcf-4125-87cb-5f365e728927", "why": "Top of a person page. The shipping address is far below the first screen." },
+    { "file": "s3-know", "path": "/people/03bf1edf-4fcf-4125-87cb-5f365e728927/know/interest", "why": "Their interests, each with where it came from. Approved by the owner, the cause row included." },
+    { "file": "s4-list", "path": "/share/3c650333-c87b-4f5c-8bc3-92b271169a93", "why": "Their shared list with photos, Claim and Buy." },
+    { "file": "s5-costs", "path": "/settings/paying/74d123ff-1de9-4ca1-8f5e-97ecb021e8cb", "goodsCents": 1064, "feeCents": 269, "why": "One payment's cost lines. No card digits, no order number." },
+    { "file": "s6-progress", "path": "/gifts", "why": "Gifts in progress: names, occasions and status only." }
+  ]
+}

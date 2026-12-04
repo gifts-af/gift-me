@@ -30,6 +30,7 @@
     "round-page:check": "node --test scripts/round-page-check.test.mjs && node scripts/round-page-check.mjs",
     "ai:eval": "pnpm --filter @gifts-af/web ai:eval",
     "gallery": "node scripts/db-clean.mjs pnpm --filter @gifts-af/web gallery",
+    "home:shots": "pnpm --filter @gifts-af/web home:shots",
     "live-check": "pnpm --filter @gifts-af/web live-check",
     "extension:package": "pnpm --filter @gifts-af/extension package"
   },

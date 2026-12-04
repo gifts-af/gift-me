@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_DATA, TEMPLATES, type NotificationKind } from "../notify/templates";
+import { emailBody } from "@/lib/email-layout";
 
 const kinds = Object.keys(SAMPLE_DATA) as NotificationKind[];
 
@@ -29,7 +30,7 @@ describe.each(kinds)("template %s", (kind) => {
     expect(mail.html).toContain("https://giftsaf.com/email-logo.png");
     // One teal button; anything else is a plain link (a hold's "Cancel this gift"). The notes
     // emails (ALL-31) have none: the tip is answered by replying, the choices are equal links.
-    expect(mail.html.match(/background:#0f766e/g) ?? []).toHaveLength(NO_BUTTON.includes(kind) ? 0 : 1);
+    expect(emailBody(mail.html).match(/background:#0f766e/g) ?? []).toHaveLength(NO_BUTTON.includes(kind) ? 0 : 1);
     expect(mail.html).toContain("max-width:600px");
     expect(mail.html).not.toContain("<style");
     expect(mail.html).not.toContain("class=");
@@ -69,7 +70,7 @@ describe("heads_up", () => {
       expect(out).toContain("Review or change");
     }
     expect(mail.html).toContain("https://example.com/a/skip-token");
-    expect(mail.html.match(/<a[\s>]/g)).toHaveLength(1);
+    expect(emailBody(mail.html).match(/<a[\s>]/g)).toHaveLength(1);
     expect(mail.html).not.toContain("Nothing is bought until you choose.");
   });
 
@@ -94,7 +95,7 @@ describe("skipped", () => {
     );
     expect(mail.text).not.toContain("sorry");
     expect(mail.html).toContain("Open Mom&#39;s page");
-    expect(mail.html.match(/<a[\s>]/g)).toHaveLength(1);
+    expect(emailBody(mail.html).match(/<a[\s>]/g)).toHaveLength(1);
   });
 });
 
@@ -171,8 +172,8 @@ describe("guided questions link (ALL-26 AC-10)", () => {
     expect(mail.html).toContain(QUESTIONS_URL);
     expect(mail.text).toContain(`Answer 3 quick questions about Mom: ${QUESTIONS_URL}`);
     // The button, the questions link, and a Buy this link per idea (ALL-29).
-    expect(mail.html.match(/<a[\s>]/g)).toHaveLength(2 + 3);
-    expect(mail.html.match(/background:#0f766e/g)).toHaveLength(1);
+    expect(emailBody(mail.html).match(/<a[\s>]/g)).toHaveLength(2 + 3);
+    expect(emailBody(mail.html).match(/background:#0f766e/g)).toHaveLength(1);
     expect(mail.html.indexOf(s.links.choose)).toBeLessThan(mail.html.indexOf(QUESTIONS_URL));
   });
 
@@ -204,7 +205,7 @@ describe.each(HOLDS)("hold email %s", (kind) => {
     const cancel = (SAMPLE_DATA[kind].links as { cancel: string }).cancel;
     expect(mail.text).toMatch(/we'll buy the gift: its price plus Zinc's \$1 fee\./);
     expect(mail.text).toContain(`Changed your mind? Cancel this gift: ${cancel}`);
-    expect(mail.html.match(/<a[\s>]/g)).toHaveLength(2);
+    expect(emailBody(mail.html).match(/<a[\s>]/g)).toHaveLength(2);
   });
 });
 
@@ -264,7 +265,7 @@ describe("failed_several (ALL-116: two or more failed while the round is open)",
     expect(mail.text).toContain(`Review the new price for the Le Creuset mug set: ${s.data.failed[0].url}`);
     expect(mail.text).toContain(`Choose another gift instead of the Linen apron: ${s.data.failed[1].url}`);
     expect(mail.text).toContain("Choose by Thursday, March 5 so it arrives in time.");
-    expect(mail.html.match(/background:#0f766e/g)).toHaveLength(1);
+    expect(emailBody(mail.html).match(/background:#0f766e/g)).toHaveLength(1);
   });
 
   it("says neither when both of two failed, and leaves out the good news when nothing is on its way", () => {
@@ -509,7 +510,7 @@ describe("ordered (PRD A-8, owner)", () => {
     // There is no shipped email, so none is promised.
     expect(mail.text).not.toContain("ships");
     expect(mail.text).toContain("See Mom's gift:");
-    expect(mail.html.match(/<a[\s>]/g)).toHaveLength(1);
+    expect(emailBody(mail.html).match(/<a[\s>]/g)).toHaveLength(1);
   });
 
   it("says the fee is at cost under a card order's button, and nothing for a wallet buyer", () => {
@@ -570,7 +571,7 @@ describe("heads_up funding warning (AC-11)", () => {
       "Your Zinc balance is low. $160 in gifts are due in the next 3 weeks, and you have $40. Add funds or turn on auto top-up in Zinc so nothing waits.",
     );
     expect(warned.text).toContain("Top up your Zinc balance: https://zinc.test/wallet");
-    expect(warned.html.match(/background:#0f766e/g)).toHaveLength(1);
+    expect(emailBody(warned.html).match(/background:#0f766e/g)).toHaveLength(1);
     expect(warned.html.indexOf(s.links.choose)).toBeLessThan(warned.html.indexOf("https://zinc.test/wallet"));
   });
 
@@ -658,7 +659,7 @@ describe("no_ideas (ALL-27 AC-9)", () => {
     expect(mail.text).toContain("Tell us more about Mom");
     expect(mail.text).toContain("before the date passes");
     expect(mail.html).toContain('href="https://x.test/a/questions"');
-    expect(mail.html.match(/background:#0f766e/g)).toHaveLength(1);
+    expect(emailBody(mail.html).match(/background:#0f766e/g)).toHaveLength(1);
   });
 
   it("the again version says it tried with the new facts", () => {
@@ -711,7 +712,7 @@ describe("heads_up for ideas that came back", () => {
     expect(mail.subject).toBe("Mom's birthday: your earlier ideas are still here");
     expect(mail.text).toContain(line);
     expect(mail.text.indexOf(line)).toBeLessThan(mail.text.indexOf("Mom's birthday is Saturday, March 14."));
-    expect(mail.html.match(/Buy this/g)).toHaveLength(3);
+    expect(emailBody(mail.html).match(/Buy this/g)).toHaveLength(3);
   });
 
   it("a plain heads-up says neither", () => {
@@ -751,12 +752,12 @@ describe("the approval emails link each idea (ALL-29 AC-1)", () => {
   it("the heads-up has a Buy this link per idea and one button to the round screen", () => {
     const s = SAMPLE_DATA.heads_up;
     const mail = TEMPLATES.heads_up(s.data, links);
-    expect(mail.html.match(/Buy this/g)).toHaveLength(3);
+    expect(emailBody(mail.html).match(/Buy this/g)).toHaveLength(3);
     for (let i = 0; i < 3; i++) {
       expect(mail.html).toContain(`href="${BUY(i)}"`);
       expect(mail.text).toContain(`Buy this ›: ${BUY(i)}`);
     }
-    expect(mail.html.match(/background:#0f766e/g)).toHaveLength(1);
+    expect(emailBody(mail.html).match(/background:#0f766e/g)).toHaveLength(1);
     expect(mail.html).toMatch(/background:#0f766e[^>]*>Pick several or none of these</);
     expect(mail.html).toContain('href="https://example.com/rounds/r1"');
     expect(mail.text).toContain("Pick several or none of these: https://example.com/rounds/r1");
@@ -786,11 +787,11 @@ describe("the approval emails link each idea (ALL-29 AC-1)", () => {
     const r = SAMPLE_DATA.reminder;
     const f = SAMPLE_DATA.final_notice;
     for (const mail of [TEMPLATES.reminder(r.data, links), TEMPLATES.final_notice(f.data, links)]) {
-      expect(mail.html.match(/Buy this/g)).toHaveLength(3);
+      expect(emailBody(mail.html).match(/Buy this/g)).toHaveLength(3);
       expect(mail.html).toContain(`href="${BUY(2)}"`);
       expect(mail.html).toMatch(/background:#0f766e[^>]*>Pick several or none of these</);
       expect(mail.html).toContain('href="https://example.com/rounds/r1"');
-      expect(mail.html.match(/background:#0f766e/g)).toHaveLength(1);
+      expect(emailBody(mail.html).match(/background:#0f766e/g)).toHaveLength(1);
     }
   });
 
@@ -812,7 +813,7 @@ describe("failure emails link each gift to its own fix page (ALL-29 AC-16)", () 
     expect(a.url).not.toBe(b.url);
     expect(mail.html).toContain(`href="${a.url}"`);
     expect(mail.html).toContain(`href="${b.url}"`);
-    expect(mail.html.match(/background:#0f766e/g)).toHaveLength(1);
+    expect(emailBody(mail.html).match(/background:#0f766e/g)).toHaveLength(1);
   });
 
   it("a single price_up email opens that order's fix page", () => {
@@ -921,7 +922,7 @@ describe("gift_late (one gift may arrive after the occasion)", () => {
   it("no button when the gift hasn't shipped", () => {
     const mail = TEMPLATES.gift_late(s().data, {});
     expect(mail.text).not.toContain("It already arrived");
-    expect(mail.html.match(/background:#0f766e/g) ?? []).toHaveLength(0);
+    expect(emailBody(mail.html).match(/background:#0f766e/g) ?? []).toHaveLength(0);
   });
 });
 
@@ -956,7 +957,7 @@ describe("reaction_prompt (how the gifts went over)", () => {
   it("lists each gift with its own four links, in html and text", () => {
     const mail = TEMPLATES.reaction_prompt(s.data, s.links);
     expect(mail.subject).toBe("How did Mom like the gifts?");
-    expect(mail.html.match(/<a[\s>]/g)).toHaveLength(8);
+    expect(emailBody(mail.html).match(/<a[\s>]/g)).toHaveLength(8);
     for (const label of ["Loved it", "Liked it", "Meh", "Returned it"]) expect(mail.html.split(`>${label}</a>`)).toHaveLength(3);
     const at = (u: string) => mail.text.indexOf(u);
     expect(at(`Returned it: ${s.links.returned0}`)).toBeGreaterThan(at("Cozy throw blanket"));
@@ -1010,7 +1011,7 @@ describe("tracking_news (one daily summary of a buyer's gift news)", () => {
     expect(mail.text).toContain(
       "What you can do for a late or cancelled gift: keep a late one (nothing to do), or get something locally for the day and return the late one once it arrives. Nothing more is bought for these occasions.",
     );
-    expect(mail.html.match(/background:#0f766e/g) ?? []).toHaveLength(0);
+    expect(emailBody(mail.html).match(/background:#0f766e/g) ?? []).toHaveLength(0);
   });
 
   it("only good news: no apology and nothing to do", () => {

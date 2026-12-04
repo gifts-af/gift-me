@@ -1,6 +1,9 @@
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+
 // "How it'll work": a numbered circle, then a title over one line, so a step
 // never wraps mid-sentence (owner, ALL-46). The steps are the concierge loop
-// (ALL-56): it learns your people, then tells you when.
+// (ALL-56): it learns your people, then tells you when. The concierge tour starts here.
 const steps = [
   { title: "Tell us who you buy for", text: "Import from Google or add them by hand." },
   { title: "It learns them", text: "From your notes, their list, and how they liked past gifts." },
@@ -29,6 +32,9 @@ export function Steps() {
           ))}
         </ol>
         <p className="text-[14px] text-muted-foreground">Nothing is ever bought without your OK.</p>
+        <Button asChild variant="outline" className="self-start">
+          <Link href="/tour">Take the tour</Link>
+        </Button>
       </div>
     </section>
   );

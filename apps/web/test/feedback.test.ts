@@ -57,6 +57,9 @@ describe("sendFeedback", () => {
       subject: "GiftsAF feedback",
     });
     expect(body.text).toContain("The share link opened a blank page.");
+    // It goes to us, so no customer footer.
+    expect(body.text).not.toContain("Terms:");
+    expect(body.html).not.toContain("/terms");
   });
 
   it("sends without reply-to when no email is given", async () => {

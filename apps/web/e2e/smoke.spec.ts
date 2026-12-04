@@ -7,7 +7,7 @@ import { TEST_USER } from "./test-user";
 // and sign-in starts from its Sign in link.
 test("sign in, see Home, stay signed in, sign out", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Gifting, handled AF." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "An AI that shops for your people. Only with your yes.", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/auth\/login$/);
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
@@ -37,7 +37,7 @@ test("sign in, see Home, stay signed in, sign out", async ({ page }) => {
   await expect(page).toHaveURL(/\/auth\/login/);
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Gifting, handled AF." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "An AI that shops for your people. Only with your yes.", level: 1 })).toBeVisible();
 });
 
 test("a deep link survives sign-in", async ({ page }) => {

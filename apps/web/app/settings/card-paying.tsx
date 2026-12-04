@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AddCard, CardReturnNotice, PhoneField, type StartCardResult } from "@/app/rounds/card-ui";
+import { LegalLine } from "@/components/legal-line";
 
 // Settings > Paying for gifts for a card buyer (mock-ups 4a to 4c, approved 2026-11-27): the saved
 // card's brand and last four, read live from Stripe (nothing card-related is stored), Replace
@@ -141,6 +142,7 @@ export function CardPaying({ initial, actions }: { initial: CardPayingInitial; a
         <>
           <p className="text-[15px]">No card saved. Add one to buy gifts. Saving a card doesn&apos;t buy anything.</p>
           <AddCard start={actions.startCard} variant="outline" />
+          <LegalLine action="adding a card" />
         </>
       ) : (
         <p role="status" className="text-[15px]">

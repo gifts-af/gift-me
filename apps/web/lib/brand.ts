@@ -15,5 +15,11 @@ export const APP_PITCH = "We remember the dates, find the gift, and ship it. You
 export const HELLO_EMAIL = "hello@giftsaf.com";
 export const SUPPORT_EMAIL = "support@giftsaf.com";
 
+// The builders, as their LinkedIn profiles name them. James always comes first.
+export const BUILDERS = [
+  { name: "James Allen", linkedin: "https://www.linkedin.com/in/ja-james-allen/" },
+  { name: "Aaron Allen", linkedin: "https://www.linkedin.com/in/aarontallen/" },
+] as const;
+
 // The sender on every email we send (T33).
 export const EMAIL_FROM = `${APP_NAME} <hello@giftsaf.com>`;
