@@ -394,7 +394,7 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
     };
     try {
       const q = await listGiftQuote(deps.zinc.http, deps.zinc.key, { url: g.url, asin: g.asin, listPriceCents: g.listPriceCents }, step, s, req.signal);
-      if (q.kind === "stopped" || q.kind === "unsupported") {
+      if (q.kind === "stopped" || q.kind === "unsupported" || q.kind === "no_offer") {
         note(q.kind);
         return null;
       }

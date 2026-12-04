@@ -286,6 +286,8 @@ export type ListGiftQuote =
     }
   | { kind: "listed"; priceCents: number }
   | { kind: "unsupported" }
+  /** Amazon or Walmart found the product but has nothing new and in stock: buyable there later, not an unsupported store. */
+  | { kind: "no_offer"; retailer: "amazon" | "walmart" }
   /** The caller's step said stop (cost cap or time): nothing more was asked of Zinc. */
   | { kind: "stopped" };
 
@@ -316,7 +318,7 @@ export async function listGiftQuote(
     const best = pickOffer(offers);
     return best
       ? { kind: "offer", offer: best, productId: route.productId, imageUrl: null, deliveryKnown: true, shippingKnown: true }
-      : { kind: "unsupported" };
+      : { kind: "no_offer", retailer: route.retailer };
   }
   if (route.kind === "details") {
     const retailer = route.retailer === "shopify" ? route.shop : route.retailer;

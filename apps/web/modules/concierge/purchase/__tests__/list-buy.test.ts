@@ -61,6 +61,15 @@ describe("listBuyRefusalText", () => {
     expect(listBuyRefusalText({ ok: false, error }, who)).toBe(text);
   });
 
+  it("a found gift with nothing new in stock names the store, not 'can't buy from this store'", () => {
+    expect(listBuyRefusalText({ ok: false, error: "out_of_stock", store: "Amazon" }, who)).toBe(
+      "Amazon doesn't have this in stock to send right now. Buy it on their site, then claim it here.",
+    );
+    expect(listBuyRefusalText({ ok: false, error: "out_of_stock", store: "Walmart" }, who)).toBe(
+      "Walmart doesn't have this in stock to send right now. Buy it on their site, then claim it here.",
+    );
+  });
+
   it("says why there's no occasion", () => {
     expect(listBuyRefusalText({ ok: false, error: "no_occasion", noOccasion: "none" }, who)).toBe("Jennifer has no occasions yet. Add one to buy from this list.");
     expect(listBuyRefusalText({ ok: false, error: "no_occasion", noOccasion: "too_late" }, who)).toBe("This can't arrive in time for any of Jennifer's occasions.");

@@ -439,7 +439,7 @@ function Refused({ back, name, gift, refused: r, personId, token, onClose, onCla
           <Link href={`/people/${personId}`}>Add an occasion</Link>
         </Button>
       )}
-      {r.error === "unsupported" && gift.productUrl && (
+      {(r.error === "unsupported" || r.error === "out_of_stock") && gift.productUrl && (
         <>
           <Button asChild variant="outline">
             <a href={gift.productUrl} target="_blank" rel="noopener noreferrer">

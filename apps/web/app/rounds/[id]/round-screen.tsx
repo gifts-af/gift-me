@@ -885,7 +885,7 @@ export function RoundScreen({
           <h2 id="round-yourself" className="text-[17px] font-bold">
             From their list
           </h2>
-          <p className="text-[13px] text-muted-foreground">We can&apos;t buy these for you, but the store can.</p>
+          <p className="text-[13px] text-muted-foreground">Also on their list. Buy one on the store&apos;s site, then claim it so nobody doubles up.</p>
           <ul className="flex flex-col gap-2">
             {view.buyYourself.map((item) => (
               <BuyYourselfRow key={item.itemId} item={item} />
