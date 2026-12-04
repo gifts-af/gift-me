@@ -17,7 +17,7 @@ import { IDEA_MESSAGES, NO_FACTS } from "./messages";
 // A person's Gift ideas screen (ALL-27): the Suggest button with its money notice beside it
 // (design/ui.md > Money notice), then the ideas from the last run, each with Save (ALL-128),
 // which copies it into the person's saved gifts so the next run doesn't lose it. When the page
-// wraps it in the Buy sheet (app/_buy/sheet.tsx), a list gift the sheet names also shows Buy, a
+// wraps it in the Buy sheet (app/_buy/sheet.tsx), a list gift or AI idea the sheet names also shows Buy, a
 // button whose tap checks a price (T80), and the sheet's Buy page shows in place of the screen.
 // A run goes on in the background once started, so the buyer can leave: while the person's last
 // run is going on, the screen says so and checks back every idea_run_poll_ms until it ends.
@@ -81,9 +81,12 @@ function SaveIdea({
   );
 }
 
-/** Buy on a list gift the Buy sheet names, or "Ordered" once it's on one of the buyer's orders. */
+/**
+ * Buy on an idea the Buy sheet names, or "Ordered" once it's on one of the buyer's orders. A list
+ * gift is named by its list gift id (the list buy), an AI idea by its own (the direct buy).
+ */
 function BuyIdea({ idea, buy }: { idea: ShownIdea; buy: ListBuySlot | null }) {
-  const id = idea.listItemId;
+  const id = idea.source === "list" ? idea.listItemId : idea.id;
   if (!buy || id === null) return null;
   if (buy.ordered.includes(id)) {
     return (

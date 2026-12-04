@@ -141,6 +141,8 @@ export type { QuoteDeps, QuoteResult, ReplaceError, ReplaceInput, ReplaceResult 
 // Buying a gift straight from someone's list (T104): Buy, Buy now and what each refusal says.
 export { buyFromList, buyGift, checkGift, checkListGift, directBuyOpen, listBuyOpen, listBuyRefusalText, orderedListItems } from "./purchase/list-buy";
 export type { BuyGiftInput, GiftSource, ListBuyDeps, ListBuyError, ListBuyInput, ListBuyOccasionView, ListBuyRefusal, ListBuyView } from "./purchase/list-buy";
+export { giftsOnOrder } from "./purchase/gifts-on-order";
+export type { GiftOnPage } from "./purchase/gifts-on-order";
 export { placeAddressHeld as placeAddressHeldFor, placeHeldForUser, placeRound, sweepStalePlacing } from "./purchase/place";
 export type { PlaceOutcome } from "./purchase/place";
 export type { PurchaseDeps } from "./purchase/store";

@@ -31,8 +31,12 @@ import { LegalLine } from "@/components/legal-line";
 type Check = (target: BuyTarget, occasionId: string | undefined, entry: BuyEntry) => Promise<BuyOpened | BuyRefused>;
 type Buy = (form: FormData) => Promise<BuyDone | BuyRefused>;
 
-/** A gift Buy can be tapped on, as the page shows it. `claim`: someone's claim on it, which hides "Claim it". */
-export type BuyGift = { id: string; name: string; imageUrl: string | null; productUrl: string | null; claim?: unknown };
+/**
+ * A gift Buy can be tapped on, as the page shows it. `claim`: someone's claim on it, which hides
+ * "Claim it". `kind`: what `id` names when it isn't a list gift, an AI idea or a saved gift (the
+ * direct buy), so one page can show both.
+ */
+export type BuyGift = { id: string; name: string; imageUrl: string | null; productUrl: string | null; claim?: unknown; kind?: "list" | "idea" | "saved" };
 
 export type BuySheetProps = {
   /** The person the gift is bought for; null only with `explain`, when Buy can only say why. */

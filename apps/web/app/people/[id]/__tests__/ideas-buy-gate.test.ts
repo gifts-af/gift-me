@@ -52,11 +52,16 @@ const LIST = [
   gift("item-nolink", { product_url: null }),
 ];
 
-function reads(o: { open?: boolean; ordered?: string[]; list?: IdeasListGift[] | null } = {}) {
+function reads(o: { open?: boolean; ordered?: string[]; list?: IdeasListGift[] | null; direct?: boolean; onOrder?: string[] } = {}) {
   return {
     open: vi.fn(async () => o.open ?? true),
     ordered: vi.fn(async (_userId: string, ids: string[]) => (o.ordered ?? ["item-bought"]).filter((id) => ids.includes(id))),
     list: vi.fn(async () => (o.list === undefined ? LIST : o.list)),
+    direct: {
+      // Off unless a test turns it on, as on production.
+      open: vi.fn(async () => o.direct ?? false),
+      onOrder: vi.fn(async (_u: string, _p: string, gifts: { id: string }[]) => (o.onOrder ?? []).filter((id) => gifts.some((g) => g.id === id))),
+    },
   };
 }
 
@@ -72,11 +77,37 @@ describe("ideasBuyFor", () => {
     expect(r?.gifts).toEqual([{ id: "item-open", name: "Idea open", imageUrl: null, productUrl: "https://www.amazon.com/dp/item-open" }]);
   });
 
-  it("no Buy on an AI idea yet, and nothing read when there are no list gifts", async () => {
+  it("AC-13: no Buy on an AI idea while the direct buy is off, and the list isn't read without list gifts", async () => {
     const r = reads();
     expect(await ideasBuyFor([idea("ai", { source: "generated", listItemId: null })], PERSON, USER, r)).toBeNull();
+    expect(r.direct.open).toHaveBeenCalledWith(USER);
     expect(r.open).not.toHaveBeenCalled();
     expect(r.list).not.toHaveBeenCalled();
+  });
+
+  it("AC-7: with the direct buy on, an AI idea with a link shows Buy by its own id, beside the list gifts' Buy", async () => {
+    const r = await ideasBuyFor(IDEAS, PERSON, USER, reads({ direct: true }));
+    expect(r?.buyable).toEqual(["item-open", "item-mine", "ai"]);
+    expect(r?.gifts.at(-1)).toEqual({ id: "ai", name: "Idea ai", imageUrl: null, productUrl: "https://www.amazon.com/dp/ai", kind: "idea" });
+  });
+
+  it("AC-10: an AI idea whose product is on one of the buyer's orders reads Ordered, keyed by its product", async () => {
+    const r = reads({ direct: true, onOrder: ["ai"] });
+    const shown = await ideasBuyFor(IDEAS, PERSON, USER, r);
+    expect(shown?.ordered).toEqual(["item-bought", "ai"]);
+    expect(shown?.buyable).not.toContain("ai");
+    expect(r.direct.onOrder).toHaveBeenCalledWith(USER, PERSON, [{ id: "ai", url: "https://www.amazon.com/dp/ai", productId: "ai" }]);
+  });
+
+  it("decision D: no Buy on an AI idea with no link", async () => {
+    const r = await ideasBuyFor([idea("ai", { source: "generated", listItemId: null, productUrl: null })], PERSON, USER, reads({ direct: true }));
+    expect(r).toBeNull();
+  });
+
+  it("AI ideas still show Buy when the list buy has nothing to show", async () => {
+    const ai = idea("ai", { source: "generated", listItemId: null });
+    const r = await ideasBuyFor([idea("open"), ai], PERSON, USER, reads({ direct: true, list: null, ordered: [] }));
+    expect(r?.buyable).toEqual(["ai"]);
   });
 
   it("no Buy for a buyer who can't buy (switch off, no card, wallet)", async () => {

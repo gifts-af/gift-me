@@ -38,6 +38,7 @@ export async function listSavedGifts(store: SavedGiftsStore, personId: string): 
     priceCents: r.price_cents,
     productUrl: r.product_url,
     imageUrl: r.image_url,
+    retailerProductId: r.retailer_product_id,
   }));
 }
 

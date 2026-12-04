@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ListBuySlotContext, type ListBuySlot } from "@/lib/list-buy-slot";
 import { SavedGifts, type ShownGift } from "../saved-gifts";
 
 // Saved gifts on a person's page (ALL-93). The actions are faked here; the
@@ -180,5 +181,77 @@ describe("SavedGifts", () => {
     await waitFor(() => expect(remove).toHaveBeenCalled());
     const form = remove.mock.calls[0][1];
     expect([form.get("id"), form.get("gift")]).toEqual(["p1", "g1"]);
+  });
+});
+
+// Buy on a saved gift with a link (AC-7, AC-10), through the Buy sheet's slot (lib/list-buy-slot.tsx).
+// The page decides which gifts show Buy (app/_buy/__tests__/direct-gate.test.ts); the sheet and
+// its Buy page are tested in app/_buy/__tests__/sheet.test.tsx.
+describe("SavedGifts Buy", () => {
+  const MUG: ShownGift = { id: "g2", name: "Coffee mug", priceCents: 1200, productUrl: null, imageUrl: null, store: null };
+  const slot = (o: Partial<ListBuySlot> = {}): ListBuySlot => ({ ids: ["g1"], pendingId: null, onBuy: vi.fn(), ordered: [], overlay: null, notice: null, ...o });
+  const buy = (name: string) => screen.queryByRole("button", { name: `Buy ${name}` });
+
+  function show(s: ListBuySlot | null, gifts: ShownGift[] = [REEL, MUG]) {
+    const action = vi.fn(async () => ({ ok: true as const }));
+    render(
+      <ListBuySlotContext.Provider value={s}>
+        <SavedGifts
+          personId="p1"
+          name="Dad"
+          gifts={gifts}
+          readAction={vi.fn()}
+          saveAction={action}
+          removeAction={action}
+          header={<h1>Saved gifts for Dad</h1>}
+        />
+      </ListBuySlotContext.Provider>,
+    );
+  }
+
+  it("AC-7: Buy on a saved gift the page lists, as the primary button; none on a gift with no link (decision D)", async () => {
+    const s = slot();
+    show(s);
+    const b = buy("Fly-fishing reel")!;
+    expect(b).toHaveTextContent("Buy");
+    // The filled teal button: it must look tappable.
+    expect(b.className).toContain("bg-primary");
+    expect(buy("Coffee mug")).toBeNull();
+    // Remove stays.
+    expect(screen.getByRole("button", { name: "Remove Fly-fishing reel" })).toBeInTheDocument();
+    await userEvent.click(b);
+    expect(s.onBuy).toHaveBeenCalledWith("g1");
+  });
+
+  it("AC-13: no Buy without the Buy sheet (the direct buy off, or a buyer who can't buy)", () => {
+    show(null);
+    expect(buy("Fly-fishing reel")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Saved gifts for Dad" })).toBeVisible();
+  });
+
+  it("reads Checking while its price is checked, and every Buy waits", () => {
+    show(slot({ ids: ["g1", "g3"], pendingId: "g1" }), [REEL, { ...REEL, id: "g3", name: "Waders" }]);
+    expect(buy("Fly-fishing reel")).toHaveTextContent("Checking…");
+    expect(buy("Fly-fishing reel")).toBeDisabled();
+    expect(buy("Waders")).toBeDisabled();
+  });
+
+  it("AC-10: a saved gift on one of the buyer's orders reads Ordered, with no Buy, and stays saved", () => {
+    show(slot({ ids: [], ordered: ["g1"] }));
+    expect(buy("Fly-fishing reel")).toBeNull();
+    expect(screen.getByText("Ordered")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Fly-fishing reel" })).toBeInTheDocument();
+  });
+
+  it("shows the Buy page in place of the screen, its header included", () => {
+    show(slot({ overlay: <p>The Buy page</p> }));
+    expect(screen.getByText("The Buy page")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Saved gifts for Dad", hidden: true })).not.toBeVisible();
+    expect(screen.getByRole("link", { name: "Fly-fishing reel", hidden: true })).not.toBeVisible();
+  });
+
+  it("shows the sheet's line after a buy above the gifts", () => {
+    show(slot({ notice: <p>Ordered for Dad&apos;s Christmas.</p> }));
+    expect(screen.getByText("Ordered for Dad's Christmas.")).toBeVisible();
   });
 });
