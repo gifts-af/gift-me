@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IDEA_RUN_OFF, ideaRunNotice } from "@gifts-af/core";
-import type { IdeaRunOffer, ShownIdea } from "@/modules/concierge";
+import type { IdeaRunOffer, OnDemandRun, ShownIdea } from "@/modules/concierge";
 import { ListBuySlotContext, type ListBuySlot } from "@/lib/list-buy-slot";
 import { IdeasScreen } from "../ideas/ideas-screen";
 import { IDEA_MESSAGES, NO_FACTS } from "../ideas/messages";
@@ -10,7 +10,10 @@ import { IDEA_MESSAGES, NO_FACTS } from "../ideas/messages";
 // The Gift ideas screen (ALL-27) and Save on an idea (ALL-128). The actions are faked here; the
 // real ones run in e2e/suggest-ideas.spec.ts against the fake Gateway and fake Zinc.
 
-type Result = { ok: true; count: number } | { ok: false; error: string };
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
+type Result = { ok: true } | { ok: false; error: string };
 type SaveResult = { ok: true } | { ok: false; error: string };
 
 const VISE: ShownIdea = {
@@ -34,12 +37,13 @@ const OFFER: IdeaRunOffer = { kind: "ready", estimateCents: 40, maxCents: 100 };
 function setup({
   ideas = [VISE],
   offer = OFFER,
-  action = vi.fn(async (...a: [string]): Promise<Result> => (void a, { ok: true, count: 3 })),
+  action = vi.fn(async (...a: [string]): Promise<Result> => (void a, { ok: true })),
   saved = [] as string[],
   saveAction = vi.fn(async (...a: [string, string]): Promise<SaveResult> => (void a, { ok: true })),
   slot = null as ListBuySlot | null,
+  run = null as OnDemandRun,
 } = {}) {
-  render(
+  const view = render(
     <ListBuySlotContext.Provider value={slot}>
       <IdeasScreen
         personId="p1"
@@ -49,11 +53,13 @@ function setup({
         action={action}
         savedProductIds={saved}
         saveAction={saveAction}
+        run={run}
+        pollMs={5000}
         header={<h1>Gift ideas for Dad</h1>}
       />
     </ListBuySlotContext.Provider>,
   );
-  return { action, saveAction };
+  return { action, saveAction, view };
 }
 
 const suggest = () => screen.getByRole("button", { name: "Suggest ideas for Dad" });
@@ -95,9 +101,11 @@ describe("IdeasScreen", () => {
         personName="Dad"
         offer={{ kind: "not_paid" }}
         ideas={[]}
-        action={async () => ({ ok: true, count: 0 })}
+        action={async () => ({ ok: true })}
         savedProductIds={[]}
         saveAction={async () => ({ ok: true })}
+        run={null}
+        pollMs={5000}
         addCard={<p>The prompt</p>}
       />,
     );
@@ -113,7 +121,7 @@ describe("IdeasScreen", () => {
     await userEvent.click(suggest());
     expect(action).toHaveBeenCalledWith("p1");
     await waitFor(() => expect(suggest()).toBeDisabled());
-    finish({ ok: true, count: 3 });
+    finish({ ok: true });
     await waitFor(() => expect(suggest()).toBeEnabled());
     expect(action).toHaveBeenCalledTimes(1);
   });
@@ -129,6 +137,8 @@ describe("IdeasScreen", () => {
           action={async () => ({ ok: false, error })}
           savedProductIds={[]}
           saveAction={async () => ({ ok: true })}
+          run={null}
+          pollMs={5000}
         />,
       );
       await userEvent.click(suggest());
@@ -141,6 +151,57 @@ describe("IdeasScreen", () => {
     await userEvent.click(suggest());
     expect(await screen.findByRole("alert")).toHaveTextContent(NO_FACTS);
     expect(screen.getByRole("link", { name: "Add something" })).toHaveAttribute("href", "/people/p1/know");
+  });
+
+  describe("a run going on in the background", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      refresh.mockClear();
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("AC-3: says ideas are being found and that the buyer can leave, with Suggest off", () => {
+      setup({ run: { running: true } });
+      expect(screen.getByRole("status")).toHaveTextContent("Finding ideas for Dad. This can take a minute or two. You can leave this page; they'll be here when you come back.");
+      expect(suggest()).toBeDisabled();
+      // The last run's ideas stay until the new ones replace them.
+      expect(screen.getByText(VISE.title)).toBeInTheDocument();
+    });
+
+    it("AC-3: checks back every pollMs while it runs, and stops once it has ended", () => {
+      const { view } = setup({ run: { running: true } });
+      act(() => vi.advanceTimersByTime(5000));
+      expect(refresh).toHaveBeenCalledTimes(1);
+      act(() => vi.advanceTimersByTime(10000));
+      expect(refresh).toHaveBeenCalledTimes(3);
+      view.rerender(
+        <IdeasScreen personId="p1" personName="Dad" offer={OFFER} ideas={[VISE]} action={vi.fn()} savedProductIds={[]} saveAction={vi.fn()} run={{ running: false, outcome: "saved" }} pollMs={5000} />,
+      );
+      act(() => vi.advanceTimersByTime(20000));
+      expect(refresh).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(suggest()).toBeEnabled();
+    });
+
+    it("never checks back with no run going on", () => {
+      setup({ run: { running: false, outcome: "saved" } });
+      act(() => vi.advanceTimersByTime(20000));
+      expect(refresh).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ["none", IDEA_MESSAGES.none],
+    ["failed", IDEA_MESSAGES.failed],
+  ] as const)("AC-4: a last run that ended %s says so, as a tap used to", (outcome, message) => {
+    setup({ run: { running: false, outcome } });
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(suggest()).toBeEnabled();
+  });
+
+  it("a last run that saved ideas, or no run yet, says nothing", () => {
+    setup({ run: { running: false, outcome: "saved" } });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows each idea: title, store, price, full cost, arrival and reason, keeping its product id", () => {

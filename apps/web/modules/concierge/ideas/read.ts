@@ -83,3 +83,34 @@ export async function ideaRunOffer(db: Db): Promise<IdeaRunOffer> {
   const [estimateCents, maxCents] = await Promise.all([setting(db, "idea_run_estimate_cents"), setting(db, "idea_run_max_cents")]);
   return { kind: "ready", estimateCents, maxCents };
 }
+
+/**
+ * The person's latest on-demand idea run, as the Gift ideas screen shows it: running while its
+ * idea_runs row is unfinished and inside idea_run_lease_ms (the same lease start_idea_run's
+ * "busy" uses), else how it ended. A run left unfinished past the lease died with its function, so
+ * it reads as failed. Null before any on-demand run. Read with the buyer's client (RLS).
+ */
+export type OnDemandRun = { running: true } | { running: false; outcome: "saved" | "none" | "failed" } | null;
+
+export async function onDemandRun(db: Db, personId: string): Promise<OnDemandRun> {
+  const [{ data, error }, leaseMs] = await Promise.all([
+    db
+      .schema("concierge")
+      .from("idea_runs")
+      .select("started_at, finished_at, outcome")
+      .eq("person_id", personId)
+      .is("round_id", null)
+      .order("started_at", { ascending: false })
+      .limit(1),
+    setting(db, "idea_run_lease_ms"),
+  ]);
+  if (error) throw new Error(`Couldn't load the idea run: ${error.message}`);
+  const last = data[0];
+  if (!last) return null;
+  if (last.finished_at === null) {
+    const live = Date.now() - new Date(last.started_at).getTime() < leaseMs;
+    return live ? { running: true } : { running: false, outcome: "failed" };
+  }
+  if (last.outcome === "saved" || last.outcome === "none") return { running: false, outcome: last.outcome };
+  return { running: false, outcome: "failed" };
+}

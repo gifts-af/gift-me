@@ -71,6 +71,12 @@ export type IdeaDeps = {
   zincShare?: number;
   /** Records what the run cost, once per part, when it ends. Never throws. */
   recordCost: RecordCost;
+  /**
+   * Called once the run's idea_runs row exists, before anything is spent: the Gift ideas screen
+   * returns to the buyer here and lets the run go on in the background. Never called for a run
+   * that was refused or never started. A hook that throws can't change how the run ends.
+   */
+  started?: (runId: string) => void;
 };
 
 /** A true constant: the rate limit is per second. */
@@ -237,6 +243,11 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<Idea
   const runId = started.runId;
   t.runId = runId;
   t.stage = "started";
+  try {
+    deps.started?.(runId);
+  } catch (e) {
+    logEvent("ideas.started_hook_failed", { ...ids(req, runId), ...errorFields(e) });
+  }
   t.keepMin = s.keepMin;
   logEvent("ideas.run_started", ids(req, runId));
 

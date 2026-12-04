@@ -319,6 +319,38 @@ describe("runIdeas: nothing spent", () => {
   });
 });
 
+describe("runIdeas: started", () => {
+  it("says once its run row exists, before anything is spent, so the caller can return while it goes on", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    const seen: { runId: string; messages: number; lookups: number }[] = [];
+    const outcome = await runIdeas(req(), { ...deps(), started: (runId) => seen.push({ runId, messages: gateway.messages, lookups: zinc.calls.length }) });
+    expect(outcome.status).toBe("saved");
+    expect(seen).toEqual([{ runId: "run-1", messages: 0, lookups: 0 }]);
+  });
+
+  it("never says so for a run that was refused or never started", async () => {
+    const seen: string[] = [];
+    const started = (runId: string) => seen.push(runId);
+    store.refusal = "busy";
+    expect(await runIdeas(req(), { ...deps(), started })).toEqual({ status: "refused", reason: "busy" });
+    store.refusal = null;
+    store.in = inputs({ facts: [] });
+    expect(await runIdeas(req(), { ...deps(), started })).toEqual({ status: "no_facts" });
+    expect(seen).toEqual([]);
+  });
+
+  it("a hook that throws can't end the run", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    const outcome = await runIdeas(req(), {
+      ...deps(),
+      started: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(outcome.status).toBe("saved");
+  });
+});
+
 describe("ideaRefusal", () => {
   it("passes every refusal start_idea_run gives", () => {
     for (const word of ["not_found", "not_paid", "done", "busy", "limit", "daily_limit", "closed", "ondemand_limit", "ondemand_total_limit"]) {

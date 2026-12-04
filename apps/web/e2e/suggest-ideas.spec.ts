@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { FAKE_IDEAS } from "./fake-gateway";
+import { FAKE_GATEWAY_URL, FAKE_IDEAS } from "./fake-gateway";
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
 import { saveBudgets } from "./seed";
@@ -29,7 +29,7 @@ async function rest(path: string, init: RequestInit & { profile?: string; merge?
 }
 
 /** A fresh buyer, paid or not, with one person who has one fact and a $100 budget. */
-async function seed(paid: boolean) {
+async function seed(paid: boolean, fact = "a new fly-tying vise") {
   const user = await createFreshUser();
   const userId = (await session(user)).user.id;
   await rest("accounts?on_conflict=user_id", {
@@ -43,7 +43,7 @@ async function seed(paid: boolean) {
   await rest("profile_facts", {
     method: "POST",
     profile: "concierge",
-    body: JSON.stringify({ user_id: userId, person_id: person.id, category: "wants", value: "a new fly-tying vise", source: "note" }),
+    body: JSON.stringify({ user_id: userId, person_id: person.id, category: "wants", value: fact, source: "note" }),
   });
   await saveBudgets(user, person.id, { any: 10000 });
   return { user, personId: person.id as string };
@@ -127,6 +127,45 @@ test("Suggest finds three checked ideas, and a second run replaces them", async 
   await expect(savedGifts).toContainText(vise.productTitle);
   // The same price on both screens.
   await expect(savedGifts).toContainText(`${money(vise.priceCents)} · Amazon`);
+});
+
+test("AC-1, AC-3: Suggest returns at once, the buyer can leave, and the ideas are there on return", async ({ page }) => {
+  test.setTimeout(90_000);
+  // The fake Gateway holds this person's AI calls until released, so the run is still going
+  // while the buyer leaves.
+  const fact = `a held-${Date.now()} fly reel`;
+  const gateway = (what: "hold" | "release") => fetch(`${FAKE_GATEWAY_URL}/__${what}?match=${encodeURIComponent(fact)}`, { method: "POST" });
+  await gateway("hold");
+  try {
+    const { user, personId } = await seed(true, fact);
+    await signIn(page, user);
+    await page.goto(`/people/${personId}/ideas`);
+    const suggest = page.getByRole("button", { name: "Suggest ideas for Ideas Ike" });
+    await suggest.click();
+    await expect(page.getByRole("status")).toContainText("Finding ideas for Ideas Ike");
+    await expect(suggest).toBeDisabled();
+    await page.screenshot({ path: test.info().outputPath("finding-ideas.png"), fullPage: true });
+
+    // Leaving works straight away, with the run still going.
+    await page.getByRole("link", { name: "Ideas Ike" }).click();
+    await expect(page).toHaveURL(new RegExp(`/people/${personId}$`));
+    const row = page.getByRole("link", { name: /^Gift ideas/ });
+    await expect(row).toHaveText(/Finding…/);
+    await page.screenshot({ path: test.info().outputPath("person-finding.png"), fullPage: true });
+    // Coming back while it runs still says so.
+    await row.click();
+    await expect(page.getByRole("status")).toContainText("Finding ideas for Ideas Ike");
+
+    await gateway("release");
+    // The screen checks back on its own and shows the ideas once the run ends.
+    await expect(page.getByRole("list", { name: "Gift ideas" }).getByRole("listitem")).toHaveCount(3, { timeout: 60_000 });
+    await expect(page.getByRole("status")).toHaveCount(0);
+    await expect(suggest).toBeEnabled();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("ideas-back.png"), fullPage: true });
+  } finally {
+    await gateway("release");
+  }
 });
 
 test("without paid features there's no button, only the line saying why", async ({ page }) => {

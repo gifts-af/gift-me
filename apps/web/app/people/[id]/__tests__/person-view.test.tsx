@@ -8,9 +8,10 @@ const getProfile = vi.hoisted(() =>
 );
 const countSavedGifts = vi.hoisted(() => vi.fn(async (...args: unknown[]) => (void args, 0)));
 const onDemandIdeas = vi.hoisted(() => vi.fn(async (...args: unknown[]) => (void args, [] as unknown[])));
+const onDemandRun = vi.hoisted(() => vi.fn(async (...args: unknown[]) => (void args, null as unknown)));
 const readAccess = vi.hoisted(() => vi.fn());
 const hasPastGifts = vi.hoisted(() => vi.fn(async (...args: unknown[]) => (void args, false)));
-vi.mock("@/modules/concierge", () => ({ hasPastGifts, getPerson, getProfile, countSavedGifts, onDemandIdeas }));
+vi.mock("@/modules/concierge", () => ({ hasPastGifts, getPerson, getProfile, countSavedGifts, onDemandIdeas, onDemandRun }));
 vi.mock("@/components/concierge-gate", () => ({ readAccess }));
 // The Add a card prompt reads the card with the service role; what it shows is in add-card-prompt.test.tsx.
 vi.mock("@/components/concierge/add-card-slot", () => ({
@@ -289,6 +290,14 @@ describe("PersonView", () => {
     onDemandIdeas.mockResolvedValueOnce([{ id: "i1" }, { id: "i2" }, { id: "i3" }]);
     await show();
     expect(row()).toHaveTextContent("3");
+  });
+
+  it("the Gift ideas row says ideas are being found while a run goes on in the background", async () => {
+    getPerson.mockResolvedValue(dad);
+    onDemandRun.mockResolvedValueOnce({ running: true });
+    await show();
+    expect(screen.getByRole("link", { name: /^Gift ideas/ })).toHaveTextContent("Finding…");
+    expect(onDemandRun.mock.calls.at(-1)?.[1]).toBe("p1");
   });
 
   it("has a Past gifts row only when there are some", async () => {

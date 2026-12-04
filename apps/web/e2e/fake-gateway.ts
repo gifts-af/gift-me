@@ -65,6 +65,10 @@ export function startFakeGateway(): Promise<Server> {
   // Every message body, for GET /__calls?match=… (how many asked about this text): the approval
   // journeys check a run with enough list gifts makes no AI call (ALL-29 AC-28).
   const bodies: string[] = [];
+  // POST /__hold?match=… keeps every message about that text waiting until POST /__release?match=…,
+  // so a journey can leave the page while its run is still going (the Gift ideas screen's background run).
+  const held = new Map<string, Promise<void>>();
+  const releases = new Map<string, () => void>();
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
@@ -82,11 +86,25 @@ export function startFakeGateway(): Promise<Server> {
         const match = new URL(req.url ?? "/", FAKE_GATEWAY_URL).searchParams.get("match") ?? "";
         return send(200, { count: bodies.filter((b) => match !== "" && b.includes(match)).length });
       }
+      if (route === "POST /__hold" || route === "POST /__release") {
+        const match = new URL(req.url ?? "/", FAKE_GATEWAY_URL).searchParams.get("match") ?? "";
+        if (match === "") return send(400, { error: "match is required" });
+        if (route === "POST /__hold" && !held.has(match)) held.set(match, new Promise((done) => releases.set(match, done)));
+        if (route === "POST /__release") {
+          releases.get(match)?.();
+          releases.delete(match);
+          held.delete(match);
+        }
+        return send(200, { ok: true });
+      }
       if (route === "POST /v1/messages") {
         if (req.headers["x-api-key"] !== FAKE_GATEWAY_KEY) return send(401, { error: "unauthorized" });
-        bodies.push(Buffer.concat(chunks).toString());
-        const body = JSON.parse(Buffer.concat(chunks).toString()) as { tools?: unknown[]; messages: { content: string }[] };
-        return send(200, body.tools ? brainstormReply() : rankReply(body.messages[0].content));
+        const raw = Buffer.concat(chunks).toString();
+        bodies.push(raw);
+        const body = JSON.parse(raw) as { tools?: unknown[]; messages: { content: string }[] };
+        const wait = [...held].find(([match]) => raw.includes(match))?.[1] ?? Promise.resolve();
+        void wait.then(() => send(200, body.tools ? brainstormReply() : rankReply(body.messages[0].content)));
+        return;
       }
       return send(404, { error: "not_found" });
     });

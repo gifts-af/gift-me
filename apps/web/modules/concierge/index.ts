@@ -156,7 +156,7 @@ export { runIdeas } from "./ideas/run";
 export type { IdeaDeps, IdeaOutcome, IdeaRequest } from "./ideas/run";
 export { createSupabaseIdeaStore } from "./ideas/store";
 export type { AdminDb, IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, SavedIdea } from "./ideas/store";
-export { ideaRunOffer, onDemandIdeas, type IdeaRunOffer } from "./ideas/read";
+export { ideaRunOffer, onDemandIdeas, onDemandRun, type IdeaRunOffer, type OnDemandRun } from "./ideas/read";
 export type { ShownIdea } from "./ideas/read";
 // The person's linked list as the buyer sees it, for Buy on Gift ideas' list gifts.
 export { personList } from "./rounds/approval";
