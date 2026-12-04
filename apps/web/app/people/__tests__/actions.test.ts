@@ -15,7 +15,9 @@ vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("@/lib/today", () => ({ todayForRequest: async () => "2026-11-01" }));
 // The Zinc wiring is server-only glue; these tests never place an order.
 const buyingWiring = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/wiring", () => ({ placeHeld: async () => {}, placeAddressHeld: async () => {}, buyingWiring }));
+const placeAddressHeld = vi.hoisted(() => async () => {});
+const repriceIdeasFor = vi.hoisted(() => async () => {});
+vi.mock("@/lib/wiring", () => ({ placeHeld: async () => {}, placeAddressHeld, repriceIdeasFor, buyingWiring }));
 vi.mock("@/lib/app-settings", () => ({ appSettingInt: async () => 20 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
@@ -25,10 +27,11 @@ const setBirthYear = vi.hoisted(() => vi.fn());
 const setDatedOccasion = vi.hoisted(() => vi.fn());
 const removeDatedOccasion = vi.hoisted(() => vi.fn());
 const saveAddress = vi.hoisted(() => vi.fn());
+const removeAddress = vi.hoisted(() => vi.fn());
 vi.mock("@/modules/concierge", async () => {
   const rules = await vi.importActual<typeof import("@/modules/concierge/people/rules")>("@/modules/concierge/people/rules");
   return {
-    deletePerson, addPerson, renamePerson, setRelationship, setBirthYear, setDatedOccasion, removeDatedOccasion, saveAddress,
+    deletePerson, addPerson, renamePerson, setRelationship, setBirthYear, setDatedOccasion, removeDatedOccasion, saveAddress, removeAddress,
     parsePersonForm: rules.parsePersonForm, parseMonthDay: rules.parseMonthDay, parseBirthYear: rules.parseBirthYear,
     parseAddressForm: rules.parseAddressForm,
   };
@@ -37,6 +40,7 @@ vi.mock("@/modules/concierge", async () => {
 import {
   addPersonAction,
   deletePersonAction,
+  removeAddressAction,
   removeDatedOccasionAction,
   renamePersonAction,
   saveAddressAction,
@@ -226,8 +230,17 @@ describe("saveAddressAction", () => {
     }
     expect(await saveAddressAction(null, f)).toEqual({ ok: true });
     expect(saveAddress).toHaveBeenCalledWith("3f2b8c1e-9d4a-4e6b-8a1f-0c5d7e9b2a46", expect.anything(), {
-      placeAddressHeld: expect.any(Function),
+      placeAddressHeld,
+      repriceIdeas: repriceIdeasFor,
     });
     expect(buyingWiring).not.toHaveBeenCalled();
+  });
+});
+
+describe("removeAddressAction", () => {
+  it("removes the address with the re-price wired, so the person's open ideas re-price", async () => {
+    removeAddress.mockResolvedValue({ ok: true });
+    expect(await removeAddressAction(null, form("3f2b8c1e-9d4a-4e6b-8a1f-0c5d7e9b2a46"))).toEqual({ ok: true });
+    expect(removeAddress).toHaveBeenCalledWith("3f2b8c1e-9d4a-4e6b-8a1f-0c5d7e9b2a46", { repriceIdeas: repriceIdeasFor });
   });
 });

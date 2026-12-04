@@ -849,17 +849,76 @@ describe("a person's shipping address (ALL-81)", () => {
   it("re-places this person's address holds after a save, and a failure there never fails the save (ALL-32 AC-21)", async () => {
     const { store, mine, theirs } = setup();
     const placeHeld = vi.fn(async () => {});
-    expect(await saveAddress(store, mine, address, NOW, placeHeld)).toEqual({ ok: true });
+    expect(await saveAddress(store, mine, address, NOW, { placeAddressHeld: placeHeld })).toEqual({ ok: true });
     expect(placeHeld).toHaveBeenCalledWith(ME, mine);
 
     const broken = vi.fn(async () => {
       throw new Error("Zinc down");
     });
-    expect(await saveAddress(store, mine, address, NOW, broken)).toEqual({ ok: true });
+    expect(await saveAddress(store, mine, address, NOW, { placeAddressHeld: broken })).toEqual({ ok: true });
 
     placeHeld.mockClear();
-    await saveAddress(store, theirs, address, NOW, placeHeld);
+    await saveAddress(store, theirs, address, NOW, { placeAddressHeld: placeHeld });
     expect(placeHeld).not.toHaveBeenCalled();
+  });
+
+  describe("re-pricing the person's open ideas (AC-8, AC-17)", () => {
+    it("re-prices once after a save, and once after a removal", async () => {
+      const { store, mine } = setup();
+      const repriceIdeas = vi.fn(async () => {});
+      expect(await saveAddress(store, mine, address, NOW, { repriceIdeas })).toEqual({ ok: true });
+      expect(repriceIdeas).toHaveBeenCalledTimes(1);
+      expect(repriceIdeas).toHaveBeenCalledWith(ME, mine);
+
+      repriceIdeas.mockClear();
+      expect(await removeAddress(store, mine, { repriceIdeas })).toEqual({ ok: true });
+      expect(repriceIdeas).toHaveBeenCalledTimes(1);
+      expect(repriceIdeas).toHaveBeenCalledWith(ME, mine);
+    });
+
+    it("re-prices after the held gifts are tried, with both wired", async () => {
+      const { store, mine } = setup();
+      const calls: string[] = [];
+      const placeAddressHeld = vi.fn(async () => void calls.push("place"));
+      const repriceIdeas = vi.fn(async () => void calls.push("reprice"));
+      expect(await saveAddress(store, mine, address, NOW, { placeAddressHeld, repriceIdeas })).toEqual({ ok: true });
+      expect(calls).toEqual(["place", "reprice"]);
+    });
+
+    it.each([
+      ["someone else's person", "theirs"],
+      ["a made-up id", "not-a-uuid"],
+      ["an address the list owner shares", "shared"],
+    ])("doesn't re-price when the save is refused: %s", async (_label, which) => {
+      const { store, mine, theirs } = setup();
+      const id = which === "theirs" ? theirs : which === "shared" ? mine : which;
+      if (which === "shared") store.shared.set(mine, { city: "Tampa", state: "FL" });
+      const repriceIdeas = vi.fn(async () => {});
+      expect((await saveAddress(store, id, address, NOW, { repriceIdeas })).ok).toBe(false);
+      expect((await removeAddress(store, id, { repriceIdeas })).ok).toBe(false);
+      expect(repriceIdeas).not.toHaveBeenCalled();
+    });
+
+    it("a re-price that throws leaves the save done and logs ids only", async () => {
+      const { store, mine } = setup();
+      const repriceIdeas = vi.fn(async () => {
+        throw new Error("Tampa 33602 12 Oak Lane");
+      });
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      expect(await saveAddress(store, mine, address, NOW, { repriceIdeas })).toEqual({ ok: true });
+      expect(await removeAddress(store, mine, { repriceIdeas })).toEqual({ ok: true });
+      const lines = [...error.mock.calls, ...log.mock.calls].map((c) => c.map(String).join(" "));
+      error.mockRestore();
+      log.mockRestore();
+      const failed = lines.filter((l) => l.includes("person_address_reprice_failed"));
+      expect(failed).toHaveLength(2);
+      for (const l of failed) {
+        expect(l).toContain(mine);
+        expect(l).toContain(ME);
+        for (const t of ADDRESS_TEXT) expect(l).not.toContain(t);
+      }
+    });
   });
 
   it("removes the address in one write (AC-6)", async () => {
