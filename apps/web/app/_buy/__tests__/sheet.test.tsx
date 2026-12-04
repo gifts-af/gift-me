@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import type { ListBuyView } from "@/modules/concierge";
@@ -168,6 +168,17 @@ describe("Buy on an AI idea or a saved gift: the direct buy (ALL-207 AC-7, AC-9)
     const { check } = setup({ kind: "idea", entry: "ideas" });
     await openBuy();
     expect(check).toHaveBeenCalledWith({ kind: "idea", personId: "person-1", ideaId: "item-1" }, undefined, "ideas");
+  });
+
+  it("a page with both list gifts and AI ideas (Gift ideas) checks each gift as its own kind", async () => {
+    // As Gift ideas passes them: list gifts with no kind, AI ideas marked "idea".
+    const items = LIST.items.map((g) => (g.id === "item-2" ? { ...g, kind: "idea" as const } : g));
+    const { check } = setup({ entry: "ideas", list: { ...LIST, items } });
+    await openBuy();
+    expect(check).toHaveBeenLastCalledWith({ kind: "list", personId: "person-1", itemId: "item-1" }, undefined, "ideas");
+    await userEvent.click(screen.getByRole("button", { name: /^‹/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy Cake tester" }));
+    await waitFor(() => expect(check).toHaveBeenLastCalledWith({ kind: "idea", personId: "person-1", ideaId: "item-2" }, undefined, "ideas"));
   });
 
   it("a gift that's on their list comes back as the list gift, and Buy now buys that list gift", async () => {

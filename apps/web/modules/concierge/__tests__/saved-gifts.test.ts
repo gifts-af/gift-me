@@ -150,7 +150,16 @@ describe("listSavedGifts", () => {
       priceCents: 4900,
       productUrl: "https://www.amazon.com/dp/B0TESTREEL",
       imageUrl: null,
+      retailerProductId: null,
     });
+  });
+
+  it("keeps the product id an idea was saved with, for Buy's Ordered (AC-10)", async () => {
+    const store = new FakeSavedGiftsStore();
+    await saveGift(store, vi.fn(), MY_PERSON, REEL);
+    const [row] = await store.list(MY_PERSON);
+    row.retailer_product_id = "B0TESTREEL";
+    expect((await listSavedGifts(store, MY_PERSON))[0].retailerProductId).toBe("B0TESTREEL");
   });
 
   it("returns nothing for an id that isn't one", async () => {

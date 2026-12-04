@@ -823,7 +823,7 @@ async function productGiven(deps: DbDeps, userId: string, personId: string, stor
 }
 
 /** order_is_given: not failed, cancelled or refunded, or failed and not yet resolved. */
-const isGiven = (o: { status: string; resolved: boolean }) => !["failed", "cancelled", "refunded"].includes(o.status) || (o.status === "failed" && !o.resolved);
+export const isGiven = (o: { status: string; resolved: boolean }) => !["failed", "cancelled", "refunded"].includes(o.status) || (o.status === "failed" && !o.resolved);
 
 /**
  * Whether the shared list shows Buy to this buyer (AC-1, AC-2): every switch on, paid features,

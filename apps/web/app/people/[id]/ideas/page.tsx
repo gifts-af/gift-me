@@ -11,7 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { todayForRequest } from "@/lib/today";
 import { appSettingInt } from "@/lib/app-settings";
-import { getPerson, ideaRunOffer, listBuyOpen, onDemandIdeas, onDemandRun, orderedListItems, personList, savedProductIds, type Db } from "@/modules/concierge";
+import { directBuyOpen, getPerson, giftsOnOrder, ideaRunOffer, listBuyOpen, onDemandIdeas, onDemandRun, orderedListItems, personList, savedProductIds, type Db } from "@/modules/concierge";
 import { buyGiftAction, checkGiftAction } from "@/app/_buy/actions";
 import { BuySheet } from "@/app/_buy/sheet";
 import { startCardAction } from "@/app/rounds/actions";
@@ -63,13 +63,18 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
   ]);
   // Without paid features, a card buyer who could add a card is asked to, in place of the "not on your account" line.
   const addCard = offer.kind === "not_paid" ? await readAddCardState() : null;
-  // Buy on list gifts (T104, T111): the user from the session; nothing is looked up until Buy is tapped.
+  // Buy on list gifts and AI ideas (T104, T111): the user from the session; nothing is looked up until Buy is tapped.
   const userId = (await userDb.auth.getClaims()).data?.claims?.sub ?? null;
   const deps = { db: createAdminClient(), now: new Date() };
   const buy = await ideasBuyFor(ideas, person.id, userId, {
     open: (id) => listBuyOpen(deps, id),
     ordered: (id, itemIds) => orderedListItems(deps, id, itemIds),
     list: (personId) => personList(userDb, personId),
+    // AI ideas, the direct buy: shown only while direct_buy_enabled is on (T111).
+    direct: {
+      open: (id) => directBuyOpen(deps, id),
+      onOrder: (id, personId, gifts) => giftsOnOrder(deps, id, personId, gifts),
+    },
   });
 
   const screen = (

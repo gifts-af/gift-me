@@ -1,13 +1,15 @@
 import { unstable_rethrow } from "next/navigation";
 import { errorFields, logEvent } from "@/lib/log";
 import type { ShownIdea } from "@/modules/concierge";
+import { directBuyFor, type DirectBuyReads } from "@/app/_buy/direct-gate";
 import type { BuyGift } from "@/app/_buy/sheet";
 
 // Which gifts on the Gift ideas screen show Buy. A list gift among the ideas is bought as a list
 // buy (T104, T111), by the same rule as everywhere else: the buyer can buy (listBuyOpen), and
 // the gift is still on the list they see, has a store link (no Buy without one, owner decision D),
 // isn't claimed by someone else and isn't on one of their live orders. The page passes the reads
-// in. None looks a price up: that waits for a tap on Buy (T80).
+// in. An AI idea is bought straight, the direct buy (app/_buy/direct-gate.ts), by its own id. None
+// looks a price up: that waits for a tap on Buy (T80).
 
 /** A gift on the person's linked list as the buyer sees it now (lists.person_list). */
 export type IdeasListGift = { id: string; product_url?: string | null; claimed: boolean; claimed_by_me: boolean };
@@ -19,9 +21,11 @@ export type IdeasBuyReads = {
   ordered: (userId: string, itemIds: string[]) => Promise<string[]>;
   /** The person's linked list, or null when it's no longer shared. */
   list: (personId: string) => Promise<IdeasListGift[] | null>;
+  /** The direct buy's reads, for AI ideas. */
+  direct: DirectBuyReads;
 };
 
-/** The gifts the Buy sheet knows (by list gift id), those that show Buy, and those already ordered. */
+/** The gifts the Buy sheet knows (a list gift's id, or an AI idea's), those that show Buy, and those already ordered. */
 export type IdeasBuy = { gifts: BuyGift[]; buyable: string[]; ordered: string[] };
 
 /**
@@ -29,6 +33,17 @@ export type IdeasBuy = { gifts: BuyGift[]; buyable: string[]; ordered: string[] 
  * fails shows the screen as it was before Buy, rather than breaking it.
  */
 export async function ideasBuyFor(ideas: ShownIdea[], personId: string, userId: string | null, reads: IdeasBuyReads): Promise<IdeasBuy | null> {
+  const ai = ideas
+    .filter((i) => i.source === "generated")
+    .map((i) => ({ id: i.id, name: i.title, imageUrl: i.imageUrl, productUrl: i.productUrl, productId: i.retailerProductId }));
+  const [list, direct] = await Promise.all([listBuyFor(ideas, personId, userId, reads), directBuyFor("idea", ai, personId, userId, reads.direct)]);
+  if (!list) return direct;
+  if (!direct) return list;
+  return { gifts: [...list.gifts, ...direct.gifts], buyable: [...list.buyable, ...direct.buyable], ordered: [...list.ordered, ...direct.ordered] };
+}
+
+/** The list gifts among the ideas, bought as list buys. */
+async function listBuyFor(ideas: ShownIdea[], personId: string, userId: string | null, reads: IdeasBuyReads): Promise<IdeasBuy | null> {
   const fromList = ideas.filter((i) => i.source === "list" && i.listItemId !== null);
   if (!userId || fromList.length === 0) return null;
   try {

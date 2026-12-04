@@ -305,11 +305,34 @@ describe("IdeasScreen Buy", () => {
   const slot = (o: Partial<ListBuySlot> = {}): ListBuySlot => ({ ids: ["item-1"], pendingId: null, onBuy: vi.fn(), ordered: [], overlay: null, notice: null, ...o });
   const buy = (name: string) => screen.queryByRole("button", { name: `Buy ${name}` });
 
-  it("AC-6: Buy on a list gift the page lists, beside Save; none on an AI idea", () => {
+  it("AC-6: Buy on a list gift the page lists, beside Save; none on an AI idea the page doesn't list", () => {
     setup({ ideas: [VISE, LIST_IDEA], slot: slot() });
     expect(buy("Cake tester")).toHaveTextContent("Buy");
     expect(screen.getByRole("button", { name: "Save Cake tester" })).toBeInTheDocument();
     expect(buy(VISE.title)).toBeNull();
+  });
+
+  it("AC-7: Buy on an AI idea the page lists, by the idea's own id, as the primary button above Save", async () => {
+    const s = slot({ ids: ["i1"] });
+    setup({ ideas: [VISE], slot: s });
+    const b = buy(VISE.title)!;
+    expect(b).toHaveTextContent("Buy");
+    // The primary (filled teal) button, not an outline one: it must look tappable.
+    expect(b.className).toContain("bg-primary");
+    expect(screen.getByRole("button", { name: `Save ${VISE.title}` }).className).not.toContain("bg-primary");
+    await userEvent.click(b);
+    expect(s.onBuy).toHaveBeenCalledWith("i1");
+  });
+
+  it("AC-10: an AI idea whose product is on one of the buyer's orders reads Ordered, with no Buy", () => {
+    setup({ ideas: [VISE], slot: slot({ ids: [], ordered: ["i1"] }) });
+    expect(buy(VISE.title)).toBeNull();
+    expect(screen.getByText("Ordered")).toBeInTheDocument();
+  });
+
+  it("a list gift's Buy never uses the idea's own id", () => {
+    setup({ ideas: [LIST_IDEA], slot: slot({ ids: ["i-list"] }) });
+    expect(buy("Cake tester")).toBeNull();
   });
 
   it("no Buy on a list gift the page doesn't list", () => {

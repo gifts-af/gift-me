@@ -11,7 +11,8 @@ export type SavedGiftInput = {
   imageUrl: string | null;
 };
 
-export type SavedGift = SavedGiftInput & { id: string };
+/** `retailerProductId`: the product an AI idea was saved with (ALL-128); null for a gift saved by hand. */
+export type SavedGift = SavedGiftInput & { id: string; retailerProductId: string | null };
 
 const MAX_NAME = 200;
 const MAX_URL = 2048;

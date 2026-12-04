@@ -31,8 +31,12 @@ import { LegalLine } from "@/components/legal-line";
 type Check = (target: BuyTarget, occasionId: string | undefined, entry: BuyEntry) => Promise<BuyOpened | BuyRefused>;
 type Buy = (form: FormData) => Promise<BuyDone | BuyRefused>;
 
-/** A gift Buy can be tapped on, as the page shows it. `claim`: someone's claim on it, which hides "Claim it". */
-export type BuyGift = { id: string; name: string; imageUrl: string | null; productUrl: string | null; claim?: unknown };
+/**
+ * A gift Buy can be tapped on, as the page shows it. `claim`: someone's claim on it, which hides
+ * "Claim it". `kind`: what `id` names when it isn't a list gift, an AI idea or a saved gift (the
+ * direct buy), so one page can show both.
+ */
+export type BuyGift = { id: string; name: string; imageUrl: string | null; productUrl: string | null; claim?: unknown; kind?: "list" | "idea" | "saved" };
 
 export type BuySheetProps = {
   /** The person the gift is bought for; null only with `explain`, when Buy can only say why. */
@@ -60,6 +64,7 @@ export type BuySheetProps = {
   /**
    * What the page's gifts are: gifts on the person's list (the default), AI ideas on Gift ideas or
    * saved gifts (the direct buy). `gifts[].id` is the list gift's, the idea's or the saved gift's id.
+   * A gift's own `kind` wins, so Gift ideas can show list gifts and AI ideas on one page.
    */
   kind?: BuyTarget["kind"];
   /** The page, which reads Buy from the slot this provides. */
@@ -112,7 +117,7 @@ export function BuySheet(p: BuySheetProps) {
     setNotice(null);
     let r: BuyOpened | BuyRefused;
     try {
-      r = await p.checkAction(targetOf(p.kind ?? "list", p.personId, gift.id), p.occasion?.id, entry);
+      r = await p.checkAction(targetOf(gift.kind ?? p.kind ?? "list", p.personId, gift.id), p.occasion?.id, entry);
     } catch {
       r = { ok: false, error: "unavailable", text: CHECK_FAILED };
     }

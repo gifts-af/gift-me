@@ -1,14 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { GiftTag, isBlankPhoto } from "@/components/gift-tag";
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useListBuySlot, type ListBuySlot } from "@/lib/list-buy-slot";
 
 // Saved gifts for someone (ALL-93, planning decision 54): gifts the buyer
-// spotted, kept on this page. Only the buyer ever sees them.
+// spotted, kept on this page. Only the buyer ever sees them. When the page wraps it in the Buy
+// sheet (app/_buy/sheet.tsx), a saved gift the sheet names also shows Buy (the direct buy, T111), a
+// button whose tap checks a price (T80), and the sheet's Buy page shows in place of the screen.
 
 type Result = { ok: true } | { ok: false; error: string };
 type Action = (previous: null, formData: FormData) => Promise<Result>;
@@ -39,14 +42,7 @@ function looksLikeLink(value: string): boolean {
   return /^(https?:\/\/)?[^\s/]+\.[^\s/]+/i.test(value.trim());
 }
 
-export function SavedGifts({
-  personId,
-  name,
-  gifts,
-  readAction,
-  saveAction,
-  removeAction,
-}: {
+type Props = {
   personId: string;
   name: string;
   gifts: ShownGift[];
@@ -56,7 +52,60 @@ export function SavedGifts({
   saveAction: Action;
   /** `removeSavedGiftAction` */
   removeAction: Action;
+};
+
+/** Buy on a saved gift the Buy sheet names, or "Ordered" once its product is on one of the buyer's orders. */
+function BuySaved({ gift, buy }: { gift: ShownGift; buy: ListBuySlot | null }) {
+  if (!buy) return null;
+  if (buy.ordered.includes(gift.id)) {
+    return (
+      <span className="flex flex-none items-center gap-1 text-[13px] font-semibold text-success">
+        <Check className="size-4" aria-hidden />
+        Ordered
+      </span>
+    );
+  }
+  if (!buy.ids.includes(gift.id)) return null;
+  const busy = buy.pendingId === gift.id;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      className="shrink-0"
+      onClick={() => buy.onBuy(gift.id)}
+      disabled={buy.pendingId !== null}
+      aria-busy={busy}
+      aria-label={`Buy ${gift.name}`}
+    >
+      {busy ? "Checking…" : "Buy"}
+    </Button>
+  );
+}
+
+export function SavedGifts({
+  header,
+  ...props
+}: Props & {
+  /** The page's back link and title, hidden with the rest while the Buy page shows. */
+  header?: ReactNode;
 }) {
+  // Buy, when the page offers it (lib/list-buy-slot.tsx).
+  const buy = useListBuySlot();
+  const overlay = buy?.overlay ?? null;
+  return (
+    <>
+      {overlay}
+      {/* Kept mounted under the Buy page, so the screen comes back as it was. */}
+      <div hidden={!!overlay} className={overlay ? undefined : "contents"}>
+        {header}
+        {buy?.notice}
+        <Saved {...props} buy={buy} />
+      </div>
+    </>
+  );
+}
+
+function Saved({ personId, name, gifts, readAction, saveAction, removeAction, buy }: Props & { buy: ListBuySlot | null }) {
   const [draft, setDraft] = useState(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -225,13 +274,15 @@ export function SavedGifts({
                 )}
                 <p className="text-[13px] text-muted-foreground">{priceLine(gift)}</p>
               </div>
+              <BuySaved gift={gift} buy={buy} />
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 className="size-11 shrink-0"
                 aria-label={`Remove ${gift.name}`}
-                disabled={busy}
+                // Not while Buy checks a price: the Buy page would only say the gift is gone.
+                disabled={busy || (buy?.pendingId ?? null) !== null}
                 onClick={() => {
                   const form = new FormData();
                   form.set("id", personId);
