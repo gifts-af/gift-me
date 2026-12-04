@@ -13,6 +13,8 @@ Every page, deck, post and README carries the same three points:
 3. **Real costs only.** We pass through what it actually costs (the store, shipping and tax, the ordering service, the card fee, the AI), the same costs you'd pay if you had the expertise to do it yourself. No markup, no subscription.
 4. **Honest and open, always.** That's why we keep every customer informed at each step of a purchase (no silent states), show the actual costs line by line, and say plainly what happens next when something goes wrong.
 
+**Contact addresses in all material:** `hello@giftsaf.com` for general contact, press and partnerships (and the sender of our emails); `support@giftsaf.com` for help with an account, an order or a charge (also Stripe's support email). Both are received through ImprovMX (`design/operations.md`).
+
 ## 1. One platform, three products
 
 | Product | For | Job in the funnel | Status | Lead |
