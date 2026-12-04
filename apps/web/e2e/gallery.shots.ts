@@ -7,7 +7,7 @@ import { holdConnectOn, keepConciergeClosed, whileConciergeOpen, whileConnectOff
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
 import { FAKE_PRODUCTS } from "./fake-zinc";
-import { listBuyer, listFor, personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type ListBuyer, type PastGiftsSeed } from "./rounds";
+import { cardBuyer, listBuyer, listFor, personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type ListBuyer, type PastGiftsSeed } from "./rounds";
 import { addMother, addSavedGift, linkListWithPhotos, saveBudgets, saveOneGiftList, saveSharedShoeAndColor, saveSneakerList } from "./seed";
 import { signIn, session, type Credentials } from "./sign-in";
 
@@ -55,7 +55,7 @@ const SIGNED_OUT: [name: string, url: string][] = [
 
 // Filled in by beforeAll: a fresh account with one person (with a saved gift) and a one-gift list,
 // plus a round awaiting approval and another with a gift to fix (ALL-29), and a friend's shared list.
-type Seeded = { user: Credentials; samsFriend: Credentials; personId: string; linkedId: string; dadId: string; heldId: string; shareToken: string; friendSharePath: string;round: { id: string; ideaIds: string[] }; noAddressRound: { id: string; ideaIds: string[] }; fix: { roundId: string; orderId: string }; fixRemove: { roundId: string; orderId: string }; past: PastGiftsSeed };
+type Seeded = { user: Credentials; samsFriend: Credentials; personId: string; linkedId: string; dadId: string; heldId: string; shareToken: string; friendSharePath: string;round: { id: string; ideaIds: string[] }; fix: { roundId: string; orderId: string }; fixRemove: { roundId: string; orderId: string }; past: PastGiftsSeed };
 const SIGNED_IN: [name: string, url: (s: Seeded) => string][] = [
   ["home", () => "/give"],
   ["gifts", () => "/gifts"],
@@ -86,7 +86,6 @@ const SIGNED_IN: [name: string, url: (s: Seeded) => string][] = [
   ["round", (s) => `/rounds/${s.round.id}`],
   ["round-held", (s) => `/rounds/${s.heldId}`],
   ["round-buy", (s) => `/rounds/${s.round.id}/buy?ideas=${s.round.ideaIds.slice(0, 2).join(",")}`],
-  ["round-buy-no-address", (s) => `/rounds/${s.noAddressRound.id}/buy?ideas=${s.noAddressRound.ideaIds[0]}`],
   ["round-fix", (s) => `/rounds/${s.fix.roundId}/fix/${s.fix.orderId}`],
   ["round-fix-remove", (s) => `/rounds/${s.fixRemove.roundId}/fix/${s.fixRemove.orderId}`],
   ["round-reaction", (s) => `/rounds/${s.past.roundId}/reaction?gift=${s.past.unanswered.orderId}&r=loved`],
@@ -311,6 +310,39 @@ test.describe("list buy", () => {
   });
 });
 
+// The round's buy screen for Sam, who has no address yet, so its Ships to row asks for one. A
+// card buyer with a saved card, as every production account is; Buy now needs paying by card on,
+// which a shot above turns off for a while.
+test.describe("buy with no address", () => {
+  let buyer: { creds: Credentials; id: string };
+  let link: string;
+  let release: (() => void) | null = null;
+  test.beforeEach(async () => {
+    test.setTimeout(300_000);
+    release = await holdConnectOn();
+  });
+  test.afterEach(() => {
+    release?.();
+    release = null;
+  });
+  test.beforeAll(async () => {
+    buyer = await cardBuyer(await createFreshUser());
+    const sam = await personFor(buyer.id, "Sam", { noAddress: true });
+    const { roundId, ideaIds } = await seedRound(buyer.id, sam, {
+      budgetCents: 7500,
+      ideas: [{ title: "Rotary fly-tying vise", totalCents: 3150, goodsCents: 3150, productId: "B0GALLERY3" }],
+    });
+    link = `/rounds/${roundId}/buy?ideas=${ideaIds[0]}`;
+  });
+
+  test("round-buy-no-address", async ({ page }) => {
+    await signIn(page, buyer.creds);
+    await page.goto(link);
+    await expect(page.getByRole("button", { name: /^Ships to.*Add Sam's address/ })).toBeVisible();
+    await shoot(page, "round-buy-no-address");
+  });
+});
+
 // Emails are read on phones, and their colors don't follow dark mode, so only the light phone.
 test("emails", async ({ page }) => {
   test.skip(test.info().project.name !== "phone", "emails are shot on the light phone only");
@@ -380,7 +412,7 @@ async function addOnDemandIdeas(user: Credentials, personId: string): Promise<vo
 // A round awaiting approval for Dad (one idea over his budget), and one for Grandpa whose first
 // pick's price went up, written as the engine and Zinc would leave them (ALL-29). The buyer can buy,
 // so the confirm page shows the fake Zinc's balance.
-async function addRounds(user: Credentials): Promise<Pick<Seeded, "dadId" | "heldId" | "round" | "noAddressRound" | "fix" | "fixRemove" | "past">> {
+async function addRounds(user: Credentials): Promise<Pick<Seeded, "dadId" | "heldId" | "round" | "fix" | "fixRemove" | "past">> {
   const { id } = await readyBuyer(user);
   const ideas = [
     { title: "Rotary fly-tying vise", totalCents: 3150, productId: "B0GALLERY3", reason: "He asked for a new vise, and this one turns as he ties." },
@@ -389,8 +421,6 @@ async function addRounds(user: Credentials): Promise<Pick<Seeded, "dadId" | "hel
   ];
   const dad = await personFor(id, "Dad");
   const round = await seedRound(id, dad, { budgetCents: 7500, ideas });
-  // Sam has no address yet, so the buy screen asks for it in place.
-  const noAddress = await seedRound(id, await personFor(id, "Sam", { noAddress: true }), { budgetCents: 7500, ideas: ideas.slice(0, 1) });
   const grandpa = await personFor(id, "Grandpa");
   const fixRound = await seedRound(id, grandpa, { budgetCents: 7500, ideas });
   const orderId = await seedFailedOrder(id, fixRound.roundId, fixRound.ideaIds[0], "price_up");
@@ -415,7 +445,6 @@ async function addRounds(user: Credentials): Promise<Pick<Seeded, "dadId" | "hel
     heldId: held.roundId,
     dadId: dad.personId,
     round: { id: round.roundId, ideaIds: round.ideaIds },
-    noAddressRound: { id: noAddress.roundId, ideaIds: noAddress.ideaIds },
     fix: { roundId: fixRound.roundId, orderId },
     fixRemove: { roundId: jennifer.roundId, orderId: removeId },
     past: await seedPastGifts(id, "Nora"),
