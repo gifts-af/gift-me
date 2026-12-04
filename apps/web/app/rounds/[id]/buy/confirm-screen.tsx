@@ -448,9 +448,6 @@ function ShipToDialog({
     <OtherAddressForm
       start={typed(k) ?? EMPTY_ADDRESS}
       personName={personName}
-      canSave={false}
-      saveToPerson={false}
-      onSaveToPerson={() => {}}
       saveLine={
         k === "recipient"
           ? recipient.kind === "shared"

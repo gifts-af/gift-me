@@ -73,9 +73,10 @@ export function OtherAddressForm({
 }: {
   start: AddressValues;
   personName: string;
-  canSave: boolean;
-  saveToPerson: boolean;
-  onSaveToPerson: (v: boolean) => void;
+  /** The "Save as" checkbox; left out where the save isn't a choice. */
+  canSave?: boolean;
+  saveToPerson?: boolean;
+  onSaveToPerson?: (v: boolean) => void;
   saveLine?: string | null;
   submitLabel: string;
   onUse: (address: AddressValues) => Promise<void> | void;
@@ -84,11 +85,11 @@ export function OtherAddressForm({
   return (
     <div className="flex flex-col gap-3">
       {typeof saveLine === "string" && <p className="rounded-lg bg-accent px-2.5 py-1.5 text-[13px] text-accent-foreground">{saveLine}</p>}
-      {saveLine === undefined && canSave && (
+      {saveLine === undefined && canSave && onSaveToPerson && (
         <label className="flex min-h-11 items-center gap-3 text-[15px]">
           <input
             type="checkbox"
-            checked={saveToPerson}
+            checked={saveToPerson ?? false}
             onChange={(e) => onSaveToPerson(e.target.checked)}
             className="size-5 flex-none accent-primary"
           />
