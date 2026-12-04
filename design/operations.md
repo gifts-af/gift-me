@@ -317,7 +317,9 @@ Vercel's instant rollback past the gate shows Give and all its pages to every ac
 
 How to do what the privacy page promises (`apps/web/app/privacy/page.tsx`): erase an account, a person from an account, or what's kept about someone with no account. Deleting in the app only hides a person (T27). If a step here changes, change the page too.
 
-**Tried on dev: not yet.** Until it has been, don't run this on production. Record here the date and anything that went wrong; row ids go on the ticket only, because this repo is public.
+**Tried on dev: not yet.** Until it has been, don't run this on production for an account that has orders, files or a shared address. Record here the date and anything that went wrong; row ids go on the ticket only, because this repo is public.
+
+**Tried on production, 2026-12-04, on an empty account** (the launch live check's own test account: one person, no orders, rounds, lists, files or card; the owner waived the dev-first rule for it, ALL-193). Erase an account's steps 1 and 4 ran first in a transaction that was rolled back, then for real; step 6 gave `0, 0, 0, 0, 0, 1`. Nothing went wrong. **Not covered by the steps:** an account that ever opened Stripe's card page has a customer in Stripe (`concierge.accounts.stripe_customer_id`). Note that id before step 4 and delete the customer in the Stripe dashboard afterwards.
 
 **Tried on a local stack, 2026-11-25,** on made-up rows. The search for someone with no account failed (an ambiguous column) and is fixed. Every SQL block below is now run as written, in a transaction that's rolled back, by `apps/web/test/erase-runbook-db.test.ts` (`pnpm test:db`); a new block fails that test until it's tested too.
 
