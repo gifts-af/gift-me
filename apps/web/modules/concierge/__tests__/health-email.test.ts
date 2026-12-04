@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { inboxFor } from "@/lib/brand";
 import { buildHealthEmail, RUNBOOK_ANCHORS } from "../health/email";
 import { healthReport, type ProblemKind } from "../health/report";
 import { costs, MONDAY, settings, snapshot, TUESDAY, vendors } from "./health-fixtures";
@@ -133,8 +132,7 @@ describe("buildHealthEmail", () => {
     expect(e.text).toContain("Waiting on the buyer, deadline close");
   });
 
-  it("it goes only to inboxFor(\"health\")", () => {
-    expect(build(snapshot()).to).toBe(inboxFor("health"));
-    expect(inboxFor("health")).toBe("allensforever711+health@gmail.com");
+  it("it goes only to support@giftsaf.com, never a personal address", () => {
+    expect(build(snapshot()).to).toBe("support@giftsaf.com");
   });
 });

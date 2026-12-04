@@ -1,4 +1,4 @@
-import { APP_NAME, inboxFor } from "@/lib/brand";
+import { APP_NAME, SUPPORT_EMAIL } from "@/lib/brand";
 import { type EmailRow, renderEmail } from "@/lib/email-layout";
 import type { OutgoingEmail } from "@/lib/resend";
 import { costLines } from "./costs";
@@ -144,5 +144,5 @@ export function buildHealthEmail(r: HealthReport, runbookBase: string): Outgoing
 
   const heading = r.problems.length === 0 ? "All clear" : `${plural(r.problems.length, "thing needs", "things need")} you`;
   const { html, text } = renderEmail({ heading, paragraphs, rows });
-  return { to: inboxFor("health"), subject: `${APP_NAME} health: ${heading}`, html, text };
+  return { to: SUPPORT_EMAIL, subject: `${APP_NAME} health: ${heading}`, html, text };
 }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EMAIL_FROM } from "@/lib/brand";
 import { EMAIL_LOGO_URL } from "@/lib/email-layout";
 
-const INBOX = "allensforever711+feedback@gmail.com";
+const INBOX = "support@giftsaf.com";
 import { sendFeedback } from "@/lib/feedback";
 import { sendEmail } from "@/lib/resend";
 
