@@ -95,6 +95,8 @@ function BuyIdea({ idea, buy }: { idea: ShownIdea; buy: ListBuySlot | null }) {
     <Button
       type="button"
       size="sm"
+      // As wide as Save under it.
+      className="self-stretch"
       onClick={() => buy.onBuy(id)}
       disabled={buy.pendingId !== null}
       aria-busy={busy}

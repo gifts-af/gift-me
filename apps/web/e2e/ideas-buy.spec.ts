@@ -38,6 +38,7 @@ async function withIdeas() {
     retailer_product_id: o.productId,
     product_url: o.url,
     price_cents: COOKIE_BUTTER.priceCents,
+    goods_cents: COOKIE_BUTTER.priceCents + 300,
     est_total_cents: COOKIE_BUTTER.priceCents + 500,
     arrive_by: null,
     reason: rank === 1 ? "It's on her list." : "She bakes every weekend.",
