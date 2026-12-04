@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { turnstileMock } from "./turnstile-mock";
-import { FEEDBACK_EMAIL } from "@/lib/brand";
+const SUPPORT = "support@giftsaf.com";
 
 // ALL-68: Cloudflare's widget (stood in for by test/turnstile-mock.tsx) must
 // hand over a token before a public form can be sent.
@@ -85,14 +85,15 @@ describe("the bot check on public forms", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send feedback" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/couldn't confirm you're a person/i);
-    expect(within(alert).getByRole("link", { name: FEEDBACK_EMAIL })).toHaveAttribute("href", `mailto:${FEEDBACK_EMAIL}`);
+    expect(within(alert).getByRole("link", { name: SUPPORT })).toHaveAttribute("href", `mailto:${SUPPORT}`);
+    expect(alert).not.toHaveTextContent(/gmail\.com/i);
   });
 
   it("doesn't show our email until the check has failed", async () => {
     render(<FeedbackButton />);
     fireEvent.click(screen.getByRole("button", { name: "Send feedback" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
-    expect(screen.queryByText(FEEDBACK_EMAIL)).not.toBeInTheDocument();
+    expect(screen.queryByText(SUPPORT)).not.toBeInTheDocument();
   });
 
   it("explains the grey button if the check takes more than a moment, but not straight away", () => {

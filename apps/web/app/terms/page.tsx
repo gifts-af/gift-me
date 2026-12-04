@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { HomeFooter } from "@/components/home/home-footer";
 import { HomeTopBar } from "@/components/home/home-top-bar";
-import { APP_NAME, FEEDBACK_EMAIL } from "@/lib/brand";
+import { APP_NAME, SUPPORT_EMAIL } from "@/lib/brand";
 import { FEE_LONG_BODY, FEE_LONG_HEAD } from "@/lib/fee-wording";
 
 export const metadata: Metadata = {
@@ -152,8 +152,8 @@ export default function TermsPage() {
         <Section title="Reaching us">
           <p>
             Write to{" "}
-            <a href={`mailto:${FEEDBACK_EMAIL}`} className={LINK}>
-              {FEEDBACK_EMAIL}
+            <a href={`mailto:${SUPPORT_EMAIL}`} className={LINK}>
+              {SUPPORT_EMAIL}
             </a>
             , or use{" "}
             <Link href="/feedback" className={LINK}>

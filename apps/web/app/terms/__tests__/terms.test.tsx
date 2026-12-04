@@ -57,9 +57,7 @@ describe("the terms page", () => {
     render(<TermsPage />);
     expect(section("Buying a gift")).toHaveTextContent("charges your card and places the order with the store, which ships the gift");
     expect(screen.getAllByRole("link", { name: "Privacy policy" })[0]).toHaveAttribute("href", "/privacy");
-    expect(screen.getByRole("link", { name: "allensforever711@gmail.com" })).toHaveAttribute(
-      "href",
-      "mailto:allensforever711@gmail.com",
-    );
+    expect(screen.getByRole("link", { name: "support@giftsaf.com" })).toHaveAttribute("href", "mailto:support@giftsaf.com");
+    expect(document.body).not.toHaveTextContent(/gmail\.com/i);
   });
 });

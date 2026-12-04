@@ -20,5 +20,10 @@ export function inboxFor(tag: "access" | "waitlist" | "feedback" | "health"): st
   return `${FEEDBACK_EMAIL.slice(0, at)}+${tag}${FEEDBACK_EMAIL.slice(at)}`;
 }
 
+// Public contact addresses (planning/strategy.md > The message). Mail to both
+// is received through ImprovMX. Never show the admin Gmail address publicly.
+export const HELLO_EMAIL = "hello@giftsaf.com";
+export const SUPPORT_EMAIL = "support@giftsaf.com";
+
 // The sender on every email we send (T33).
 export const EMAIL_FROM = `${APP_NAME} <hello@giftsaf.com>`;

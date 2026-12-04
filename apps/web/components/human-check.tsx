@@ -2,7 +2,7 @@
 
 import { Turnstile } from "@marsidev/react-turnstile";
 import { useCallback, useEffect, useState } from "react";
-import { FEEDBACK_EMAIL } from "@/lib/brand";
+import { SUPPORT_EMAIL } from "@/lib/brand";
 
 // How long a pass can take before we explain the grey button (ALL-69). Most
 // people pass at once, so the note doesn't flash for them.
@@ -60,8 +60,8 @@ export function HumanCheck({ onToken, wayOut = "email" }: { onToken: (token: str
           ) : (
             <>
               Still stuck? Email us at{" "}
-              <a href={`mailto:${FEEDBACK_EMAIL}`} className="underline underline-offset-[3px]">
-                {FEEDBACK_EMAIL}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-[3px]">
+                {SUPPORT_EMAIL}
               </a>
               .
             </>
