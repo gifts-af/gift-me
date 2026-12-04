@@ -65,6 +65,7 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
           </Link>
         </p>
       )}
+      {/* Here an unread access (null) leaves out "we'll learn from it", a promise only the concierge keeps. */}
       <KnowSummary base={base} name={person.name} knowledge={profile} hasAccess={access?.access ?? false} />
       <ReadCaptures personId={person.id} unread={profile.unread} captureRead={profile.captureRead} action={readCapturesAction} />
     </>
