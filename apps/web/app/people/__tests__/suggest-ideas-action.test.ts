@@ -3,16 +3,19 @@ import { IDEA_RUN_OFF } from "@gifts-af/core";
 import { IDEA_MESSAGES, NO_FACTS } from "../[id]/ideas/messages";
 
 // suggestIdeasAction (ALL-27): who may run, the run's time limit, and the words for
-// each outcome. runIdeas is faked; the real run is in e2e/suggest-ideas.spec.ts.
+// each outcome. A run that starts goes on after the action returns (next/server's after), so
+// the buyer can leave the page. runIdeas is faked; the real run is in e2e/suggest-ideas.spec.ts.
 
 const runIdeas = vi.hoisted(() => vi.fn());
 const getPerson = vi.hoisted(() => vi.fn());
 const onDemandIdeaDeps = vi.hoisted(() => vi.fn());
 const revalidatePath = vi.hoisted(() => vi.fn());
+const after = vi.hoisted(() => vi.fn());
 const claims = vi.hoisted(() => ({ sub: "u1" as string | undefined }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("next/server", () => ({ after }));
 vi.mock("@/lib/today", () => ({ todayForRequest: async () => "2026-11-01" }));
 vi.mock("@/lib/wiring", () => ({ placeAddressHeld: async () => {}, onDemandIdeaDeps }));
 vi.mock("@/lib/app-settings", () => ({
@@ -39,18 +42,67 @@ describe("suggestIdeasAction", () => {
     getPerson.mockReset().mockResolvedValue({ id: ID, name: "Dad" });
     onDemandIdeaDeps.mockReset().mockResolvedValue(DEPS);
     revalidatePath.mockClear();
+    after.mockReset();
+  });
+
+  /** A run that starts, then waits to be ended with `end`. */
+  function startedRun() {
+    let end!: (o: unknown) => void;
+    runIdeas.mockImplementation(
+      (_req, deps: { started?: (runId: string) => void }) =>
+        new Promise((resolve) => {
+          end = resolve;
+          deps.started?.("run-1");
+        }),
+    );
+    return (o: unknown) => end(o);
+  }
+
+  it("AC-1: returns as soon as the run has started, and the run goes on after the response", async () => {
+    const end = startedRun();
+    expect(await suggestIdeasAction(ID)).toEqual({ ok: true });
+    // The page re-reads, so it shows the run going on.
+    expect(revalidatePath).toHaveBeenCalledWith(`/people/${ID}/ideas`);
+    expect(revalidatePath).toHaveBeenCalledWith(`/people/${ID}`);
+    // after() keeps the function alive until the run ends (AC-2).
+    expect(after).toHaveBeenCalledTimes(1);
+    let settled = false;
+    const kept = Promise.resolve(after.mock.calls[0][0]()).then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).toBe(false);
+    end({ status: "saved", count: 3 });
+    await kept;
+    expect(settled).toBe(true);
+  });
+
+  it("a run that throws after it started is logged, not left unhandled", async () => {
+    let fail!: (e: unknown) => void;
+    runIdeas.mockImplementation(
+      (_req, deps: { started?: (runId: string) => void }) =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+          deps.started?.("run-1");
+        }),
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await suggestIdeasAction(ID)).toEqual({ ok: true });
+    fail(new Error("db down"));
+    await after.mock.calls[0][0]();
+    const events = log.mock.calls.map((c) => JSON.parse(String(c[0])) as Record<string, unknown>);
+    expect(events).toEqual([expect.objectContaining({ event: "ideas.background_failed", user_id: "u1", person_id: ID })]);
+    log.mockRestore();
   });
 
   it("runs on demand for the signed-in buyer, inside the run's worst-case time, and refreshes", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
-    runIdeas.mockResolvedValue({ status: "saved", count: 3 });
-    expect(await suggestIdeasAction(ID)).toEqual({ ok: true, count: 3 });
+    startedRun();
+    expect(await suggestIdeasAction(ID)).toEqual({ ok: true });
     expect(getPerson).toHaveBeenCalledWith(ID, "2026-11-01");
     expect(onDemandIdeaDeps).toHaveBeenCalledWith("2026-11-01");
     const [req, deps] = runIdeas.mock.calls[0];
     expect(req).toMatchObject({ userId: "u1", personId: ID, roundId: null });
     expect(req.signal).toBeInstanceOf(AbortSignal);
-    expect(deps).toBe(DEPS);
+    expect(deps).toEqual({ ...DEPS, started: expect.any(Function) });
     // 2 × 60s + 2 × 15s, plus the list pass (its start window: 10 lookups at 10 a second and 2 × 15s
     // for batches, then 2 × 15s for a rejected details lookup and its store check) and the photos (15s).
     expect(timeout).toHaveBeenCalledWith(226000);
@@ -59,6 +111,17 @@ describe("suggestIdeasAction", () => {
     timeout.mockRestore();
   });
 
+  it("a run that throws before it started is said and logged once, by the action", async () => {
+    runIdeas.mockRejectedValue(new Error("db down"));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await suggestIdeasAction(ID)).toEqual({ ok: false, error: IDEA_MESSAGES.failed });
+    await after.mock.calls[0][0]();
+    const events = log.mock.calls.map((c) => (JSON.parse(String(c[0])) as { event: string }).event);
+    expect(events).toEqual(["ideas.action_failed"]);
+    log.mockRestore();
+  });
+
+  // Ended before it started (a refusal, no facts, off), or so fast it ended first: said at once.
   it.each([
     [{ status: "none" }, IDEA_MESSAGES.none],
     [{ status: "no_facts" }, NO_FACTS],

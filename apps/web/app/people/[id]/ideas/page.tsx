@@ -10,7 +10,8 @@ import { readAddCardState } from "@/components/concierge/add-card-slot";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { todayForRequest } from "@/lib/today";
-import { getPerson, ideaRunOffer, listBuyOpen, onDemandIdeas, orderedListItems, personList, savedProductIds, type Db } from "@/modules/concierge";
+import { appSettingInt } from "@/lib/app-settings";
+import { getPerson, ideaRunOffer, listBuyOpen, onDemandIdeas, onDemandRun, orderedListItems, personList, savedProductIds, type Db } from "@/modules/concierge";
 import { buyGiftAction, checkGiftAction } from "@/app/_buy/actions";
 import { BuySheet } from "@/app/_buy/sheet";
 import { startCardAction } from "@/app/rounds/actions";
@@ -19,7 +20,8 @@ import { ideasBuyFor } from "./buy-gate";
 import { IdeasScreen } from "./ideas-screen";
 
 // A person's Gift ideas screen (ALL-27), opened from its row on their page. A run can
-// take up to two AI and two Zinc timeouts, so the page's actions get 300 s.
+// take up to two AI and two Zinc timeouts, so the page's actions get 300 s: the run goes on
+// after Suggest's response (after()), and this limit covers it there too.
 // Signed-out visitors are sent to sign in by proxy.ts.
 export const maxDuration = 300;
 
@@ -52,7 +54,13 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
   if (!person) notFound();
   const userDb = await createClient();
   const db = userDb as unknown as Db;
-  const [ideas, offer, saved] = await Promise.all([onDemandIdeas(db, person.id), ideaRunOffer(db), savedProductIds(person.id)]);
+  const [ideas, offer, saved, run, pollMs] = await Promise.all([
+    onDemandIdeas(db, person.id),
+    ideaRunOffer(db),
+    savedProductIds(person.id),
+    onDemandRun(db, person.id),
+    appSettingInt("idea_run_poll_ms", userDb),
+  ]);
   // Without paid features, a card buyer who could add a card is asked to, in place of the "not on your account" line.
   const addCard = offer.kind === "not_paid" ? await readAddCardState() : null;
   // Buy on list gifts (T104, T111): the user from the session; nothing is looked up until Buy is tapped.
@@ -71,6 +79,8 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
       offer={offer}
       ideas={ideas}
       action={suggestIdeasAction}
+      run={run}
+      pollMs={pollMs}
       savedProductIds={saved}
       saveAction={saveIdeaAction}
       addCard={addCard ? <AddCardPrompt {...ideasCardCopy()} start={startCardAction.bind(null, { kind: "ideas", personId: person.id })} paused={addCard === "paused"} /> : undefined}

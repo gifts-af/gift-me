@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { IDEA_RUN_OFF, ideaRunNotice } from "@gifts-af/core";
 import { IdeaPhoto } from "@/components/idea-photo";
@@ -9,7 +10,7 @@ import { shortDate } from "@/lib/occasion-format";
 import { storeLabel } from "@/lib/store-label";
 import { Button } from "@/components/ui/button";
 import { useListBuySlot, type ListBuySlot } from "@/lib/list-buy-slot";
-import type { IdeaRunOffer, ShownIdea } from "@/modules/concierge";
+import type { IdeaRunOffer, OnDemandRun, ShownIdea } from "@/modules/concierge";
 import { money } from "../money";
 import { IDEA_MESSAGES, NO_FACTS } from "./messages";
 
@@ -18,8 +19,11 @@ import { IDEA_MESSAGES, NO_FACTS } from "./messages";
 // which copies it into the person's saved gifts so the next run doesn't lose it. When the page
 // wraps it in the Buy sheet (app/_buy/sheet.tsx), a list gift the sheet names also shows Buy, a
 // button whose tap checks a price (T80), and the sheet's Buy page shows in place of the screen.
+// A run goes on in the background once started, so the buyer can leave: while the person's last
+// run is going on, the screen says so and checks back every idea_run_poll_ms until it ends.
 
-type Result = { ok: true; count: number } | { ok: false; error: string };
+/** `ok: true`: a run started and goes on in the background. */
+type Result = { ok: true } | { ok: false; error: string };
 type SaveResult = { ok: true } | { ok: false; error: string };
 
 /** Save on one idea, or "Saved" once that product is in the person's saved gifts. */
@@ -117,7 +121,13 @@ export function IdeasScreen({
   saveAction,
   addCard,
   header,
+  run,
+  pollMs,
 }: {
+  /** The person's last on-demand run (onDemandRun): going on, or how it ended. */
+  run: OnDemandRun;
+  /** idea_run_poll_ms: how often to check back while it runs. */
+  pollMs: number;
   /** The page's back link and title, hidden with the rest while the Buy page shows. */
   header?: ReactNode;
   /** The Add a card prompt, shown in place of "not on your account" when a card would turn ideas on. */
@@ -140,6 +150,19 @@ export function IdeasScreen({
   const overlay = buy?.overlay ?? null;
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  const running = run?.running === true;
+  // How the last run ended, when the buyer comes back to it; a tap's own answer wins.
+  const ended = offer.kind === "ready" && run && !run.running && run.outcome !== "saved" ? IDEA_MESSAGES[run.outcome] : null;
+  const shownError = pending || running ? null : (error ?? ended);
+
+  // Only while the screen shows the run: not under the Buy page, nor without the button.
+  const polling = running && offer.kind === "ready" && !overlay;
+  useEffect(() => {
+    if (!polling) return;
+    const timer = setInterval(() => router.refresh(), pollMs);
+    return () => clearInterval(timer);
+  }, [polling, pollMs, router]);
 
   function suggest() {
     setError(null);
@@ -163,15 +186,15 @@ export function IdeasScreen({
         {buy?.notice}
         {offer.kind === "ready" ? (
           <div className="flex flex-col gap-2">
-            <Button type="button" className="self-start" disabled={pending} onClick={suggest}>
+            <Button type="button" className="self-start" disabled={pending || running} onClick={suggest}>
               {`Suggest ideas for ${personName}`}
             </Button>
             <p role="note" className="rounded-md bg-warning-soft px-2.5 py-1.5 text-[13px] text-warning">
               {ideaRunNotice(offer.estimateCents, offer.maxCents)}
             </p>
-            {pending && (
+            {(pending || running) && (
               <p role="status" className="text-[13px] text-muted-foreground">
-                Looking. This takes about a minute.
+                {`Finding ideas for ${personName}. This can take a minute or two. You can leave this page; they'll be here when you come back.`}
               </p>
             )}
           </div>
@@ -181,10 +204,10 @@ export function IdeasScreen({
           <p className="text-[13px] text-muted-foreground">{offer.kind === "off" ? IDEA_MESSAGES.off : IDEA_RUN_OFF}</p>
         )}
 
-        {error && (
+        {shownError && (
           <p role="alert" className="text-[13px] text-destructive">
-            {error}
-            {error === NO_FACTS && (
+            {shownError}
+            {shownError === NO_FACTS && (
               <>
                 {" "}
                 <Link href={`/people/${personId}/know`} className="font-semibold underline">
@@ -234,7 +257,7 @@ export function IdeasScreen({
               );
             })}
           </ul>
-        ) : (
+        ) : running ? null : (
           <p className="text-[15px] text-muted-foreground">No ideas yet.</p>
         )}
       </div>

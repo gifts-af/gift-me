@@ -1,3 +1,4 @@
+import { errorFields, logEvent } from "@/lib/log";
 import { Suspense } from "react";
 import { ListChecks } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
@@ -12,7 +13,7 @@ import { readAccess } from "@/components/concierge-gate";
 import { appSettingInt } from "@/lib/app-settings";
 import { createClient } from "@/lib/supabase/server";
 import { todayForRequest } from "@/lib/today";
-import { getPerson, countSavedGifts, getProfile, hasPastGifts, onDemandIdeas, type Db, type PersonDetail, type Profile } from "@/modules/concierge";
+import { getPerson, countSavedGifts, getProfile, hasPastGifts, onDemandIdeas, onDemandRun, type Db, type PersonDetail, type Profile } from "@/modules/concierge";
 import { getPersonListPhotos, getPersonShareToken } from "@/modules/lists";
 import { SettingsRow } from "@/components/settings-row";
 import { deletePersonAction, linkUnlinkedListAction, setOccasionEnabledAction } from "../actions";
@@ -79,10 +80,15 @@ export async function PersonView({
   // the Their list row. Read first, so off also stops the reads behind the link.
   const listAtTop = (await appSettingInt("list_link_card_enabled")) === 1;
   const showList = listAtTop && person.keepsList;
-  const [profile, savedGifts, ideas, pastGifts, listPhotos, listToken, access] = await Promise.all([
+  const [profile, savedGifts, ideas, ideaRun, pastGifts, listPhotos, listToken, access] = await Promise.all([
     getProfile(supabase as unknown as Db, person.id, person.keepsList),
     countSavedGifts(person.id),
     onDemandIdeas(supabase as unknown as Db, person.id),
+    // Only a label: a failed read shows the count instead of taking the page down.
+    onDemandRun(supabase as unknown as Db, person.id).catch((e: unknown) => {
+      logEvent("ideas.run_state_failed", { user_id: userId, person_id: person.id, ...errorFields(e) });
+      return null;
+    }),
     hasPastGifts(person.id, supabase as unknown as Db, new Date()),
     showList ? getPersonListPhotos(person.id) : [],
     showList ? getPersonShareToken(person.id) : null,
@@ -162,7 +168,7 @@ export async function PersonView({
           occasions={person.occasions}
         />
         {hasAccess && (
-          <SettingsRow href={`${base}/ideas`} label="Gift ideas" value={ideas.length > 0 ? String(ideas.length) : "None"} />
+          <SettingsRow href={`${base}/ideas`} label="Gift ideas" value={ideaRun?.running ? "Finding…" : ideas.length > 0 ? String(ideas.length) : "None"} />
         )}
         <SettingsRow
           href={`${base}/saved-gifts`}

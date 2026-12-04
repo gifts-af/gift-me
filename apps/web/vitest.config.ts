@@ -9,6 +9,7 @@ import path from "node:path";
 const LOCAL_DB_TESTS = [
   "modules/concierge/__tests__/code-columns-db.test.ts",
   "modules/concierge/__tests__/cost-record-db.test.ts",
+  "modules/concierge/__tests__/idea-run-state-db.test.ts",
   "lib/__tests__/wiring.test.ts",
   "lib/__tests__/account-sizes-db.test.ts",
   "modules/concierge/__tests__/add-fact-db.test.ts",

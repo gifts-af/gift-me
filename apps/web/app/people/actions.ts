@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { GUIDED_QUESTIONS, IDEA_RUN_OFF, ideaRunWorstMs, parseDate, type OccasionKind } from "@gifts-af/core";
 import { createExtractor } from "@/lib/ai/extract";
 import { AI_MODELS } from "@/lib/ai/models";
@@ -371,13 +372,17 @@ export async function saveIdeaAction(personId: string, ideaId: string): Promise<
 }
 
 // The Gift ideas screen's button (ALL-27): one on-demand run for a person on the buyer's own
-// list, within the run's worst-case time (two AI and two Zinc timeouts). The page has 300 s.
-type SuggestResult = { ok: true; count: number } | { ok: false; error: string };
+// list, within the run's worst-case time (two AI and two Zinc timeouts). It returns once the run
+// has started, or at once with the reason it didn't, and the run goes on after the response
+// (after(), Vercel's waitUntil), so the buyer can leave the page. The screen shows it going on
+// from its idea_runs row. The page's maxDuration (300 s) covers the whole run.
+// `ok: true` means a run is going on in the background.
+type SuggestResult = { ok: true } | { ok: false; error: string };
 
 async function suggestResult(outcome: IdeaOutcome): Promise<SuggestResult> {
   switch (outcome.status) {
     case "saved":
-      return { ok: true, count: outcome.count };
+      return { ok: true };
     case "none":
       return { ok: false, error: IDEA_MESSAGES.none };
     case "no_facts":
@@ -418,13 +423,33 @@ export async function suggestIdeasAction(personId: string): Promise<SuggestResul
       appSettingInt("idea_list_lookups_max"),
       appSettingInt("zinc_requests_per_second"),
     ]);
-    const outcome = await runIdeas(
-      { userId, personId, roundId: null, signal: AbortSignal.timeout(ideaRunWorstMs(aiMs, zincMs, listLookupsMax, zincPerSecond)) },
-      deps,
+    let didStart = false;
+    let markStarted!: () => void;
+    const started = new Promise<"started">(
+      (resolve) =>
+        (markStarted = () => {
+          didStart = true;
+          resolve("started");
+        }),
     );
+    const run = runIdeas(
+      { userId, personId, roundId: null, signal: AbortSignal.timeout(ideaRunWorstMs(aiMs, zincMs, listLookupsMax, zincPerSecond)) },
+      { ...deps, started: markStarted },
+    );
+    // Keeps the function alive until the run ends; ideas.run logs how it ended. A run that throws
+    // before it started is the catch below's, so it's logged once.
+    after(() =>
+      run.then(
+        () => {},
+        (e: unknown) => {
+          if (didStart) logEvent("ideas.background_failed", { user_id: userId, person_id: personId, ...errorFields(e) });
+        },
+      ),
+    );
+    const first = await Promise.race([started, run]);
     revalidatePath(`/people/${personId}/ideas`);
     revalidatePath(`/people/${personId}`);
-    return await suggestResult(outcome);
+    return first === "started" ? { ok: true } : await suggestResult(first);
   } catch (e) {
     logEvent("ideas.action_failed", { user_id: userId, person_id: personId, ...errorFields(e) });
     return { ok: false, error: IDEA_MESSAGES.failed };
