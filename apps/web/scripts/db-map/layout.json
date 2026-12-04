@@ -8,7 +8,7 @@
     "round": ["concierge.gift_rounds", "concierge.gift_ideas", "concierge.orders", "concierge.order_addresses",
               "concierge.idea_runs", "concierge.rejections", "concierge.round_sends", "concierge.notifications",
               "concierge.action_links", "concierge.reactions", "concierge.tick_heartbeats",
-              "concierge.cost_events", "concierge.monthly_bills", "concierge.list_buy_checks"],
+              "concierge.cost_events", "concierge.monthly_bills", "concierge.list_buy_checks", "concierge.sales_tax_rates"],
     "strip": ["concierge.accounts", "concierge.card_sessions", "concierge.card_session_starts", "concierge.budget_defaults", "concierge.zinc_connect_attempts", "concierge.app_settings",
               "concierge.inbound_events", "concierge.inbound_seen", "lists.amazon_lookups", "lists.photo_deletions", "admin.deletion_log"]
   },
@@ -72,6 +72,7 @@
     "concierge.accounts": "wallet, phone, settings",
     "concierge.zinc_connect_attempts": "Zinc sign-in steps",
     "concierge.app_settings": "switches and limits",
+    "concierge.sales_tax_rates": "each state's average sales tax, for estimates",
     "concierge.inbound_events": "webhook dedupe",
     "concierge.inbound_seen": "message dedupe",
     "admin.deletion_log": "hard deletes, audited"
