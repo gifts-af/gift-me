@@ -147,12 +147,11 @@ export type RoundContext = {
   occasionDate: CalendarDate;
   shipByDeadline: CalendarDate;
   /**
-   * The person has a usable address of their own or a list owner's shared one. Read only for the
-   * heads-up (a generating round), which then says the address is asked for at the pick (T115),
-   * and for a gift held for an address. True when it isn't read, or when the heads-up's read
-   * failed, so a failed read leaves the line out instead of stopping the email.
+   * The heads-up says the address is asked for at the pick (T115): a generating round whose person
+   * has no usable address of their own or shared by a list owner. False for any other round, and
+   * when the shared address couldn't be read, so a failed read leaves the line out.
    */
-  hasAddress: boolean;
+  askAddress: boolean;
   /** A list owner shares a usable address for this person; false when it isn't read. */
   hasSharedAddress: boolean;
   /** Guided questions open for the person (ALL-26); the emails link them when above 0. */
@@ -752,7 +751,7 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
         occasionDate: round.occasion_date,
         shipByDeadline: round.ship_by_deadline,
         // The same format check as the address form (T51): an incomplete import still asks.
-        hasAddress: !(forHold || forHeadsUp) || unread || isShippableAddress(draftOf(a)),
+        askAddress: forHeadsUp && !unread && !isShippableAddress(draftOf(a)),
         hasSharedAddress: shared !== null && isShippableAddress(draftOf(shared)),
         openQuestions: open.length,
         ideas: ideas.data.map((i) => ({

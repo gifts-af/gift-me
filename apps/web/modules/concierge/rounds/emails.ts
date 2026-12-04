@@ -106,7 +106,7 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
           ...base,
           kind: "heads_up",
           // With no address yet, the heads-up says it's asked for at the pick (T115).
-          data: { ...occasion, ...asks, mode: "reminder", ideas, allFromList: ctx.ideas.every((i) => i.fromList), late: round.late, ...(ctx.restored ? { restored: ctx.restored } : {}), ...(extra.funding ? { funding: extra.funding } : {}), ...(ctx.hasAddress ? {} : { askAddress: true }) },
+          data: { ...occasion, ...asks, mode: "reminder", ideas, allFromList: ctx.ideas.every((i) => i.fromList), late: round.late, ...(ctx.restored ? { restored: ctx.restored } : {}), ...(extra.funding ? { funding: extra.funding } : {}), ...(ctx.askAddress ? { askAddress: true } : {}) },
           links: { ...approval, ...questionsLink },
         },
         notifyDeps,
