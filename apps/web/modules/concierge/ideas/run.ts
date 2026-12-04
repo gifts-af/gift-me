@@ -87,6 +87,8 @@ type Tally = {
   lookups: number;
   /** List gifts that qualified (ALL-29). */
   listKept: number;
+  /** How many candidates the brainstorm asked for (T112). */
+  asked: number;
   candidates: number;
   resolved: number;
   kept: number;
@@ -118,6 +120,7 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
     ai: 0,
     lookups: 0,
     listKept: 0,
+    asked: 0,
     candidates: 0,
     resolved: 0,
     kept: 0,
@@ -145,6 +148,7 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
     logEvent("ideas.run", {
       ...ids(req, t.runId),
       list_kept: t.listKept,
+      candidates_asked: t.asked,
       candidates: t.candidates,
       resolved: t.resolved,
       kept: t.kept,
@@ -544,6 +548,9 @@ async function brainstormPass(
   // After "Too pricey", the search stays under the cheapest rejected idea's total (AC-12).
   const budgetCents =
     ctx.maxTotalCents === null ? plan.budgetCents : Math.min(plan.budgetCents ?? ctx.maxTotalCents, ctx.maxTotalCents);
+  // Only as many candidates as the open slots need (T112), so a run filling 2 slots doesn't pay to look up 8.
+  const asked = candidateCount(s.keepMax - listed.length, s);
+  t.asked = asked;
   const b = await ai((signal) =>
     brainstorm(
       deps.gateway,
@@ -554,15 +561,17 @@ async function brainstormPass(
         facts,
         avoidTitles: inputs.avoidTitles.map(forAi),
       },
-      { candidates: s.candidates, maxSearches: s.maxSearches, maxTokens: s.aiMaxTokens, overBudgetPct: inputs.overBudgetPct, prices, signal },
+      { candidates: asked, maxSearches: s.maxSearches, maxTokens: s.aiMaxTokens, overBudgetPct: inputs.overBudgetPct, prices, signal },
     ),
   );
   paidAi(t, b.costCents);
-  t.candidates = b.candidates.length;
+  // A reply with more than were asked for doesn't buy more lookups.
+  const candidates = b.candidates.slice(0, asked);
+  t.candidates = candidates.length;
   t.stage = "brainstormed";
   await store.progress(runId, "brainstormed", cents(t.spent));
 
-  const searchable = b.candidates.filter((c) => {
+  const searchable = candidates.filter((c) => {
     if (!mentionsName(c.search, names)) return true;
     dropped("names");
     return false;
@@ -656,6 +665,14 @@ async function brainstormPass(
   const kept = keepIdeas(ranked, Math.max(0, s.keepMax - listed.length));
   if (kept.length === 0) return { end: "none" };
   return { kept: kept.map((k) => toKept(k, s)) };
+}
+
+/**
+ * How many candidates to ask for (T112): idea_candidates_per_open_slot for each slot the list gifts
+ * left open, at least idea_candidates_min and at most idea_candidates.
+ */
+function candidateCount(openSlots: number, s: IdeaSettings): number {
+  return Math.min(s.candidates, Math.max(s.candidatesMin, openSlots * s.candidatesPerOpenSlot));
 }
 
 function toKept(k: Found & { reason: string }, s: IdeaSettings): Kept {

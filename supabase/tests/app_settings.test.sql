@@ -55,6 +55,7 @@ select set_eq(
     'amazon_paste_lookup_enabled', 'amazon_paste_lookups_per_user_per_day', 'amazon_paste_lookup_timeout_ms',
     'amazon_paste_lookups_per_day_total', 'round_fanout_enabled', 'idea_round_runs_per_day',
     'idea_list_lookups_max', 'idea_list_min', 'idea_list_keep_max', 'list_max_items', 'list_max_favorites',
+    'idea_candidates_per_open_slot', 'idea_candidates_min',
     'amazon_short_link_enabled', 'amazon_short_link_timeout_ms',
     'moved_dates_close_rounds',
     'health_email_enabled', 'health_all_clear_weekday', 'ai_credit_low_cents', 'zinc_app_balance_low_cents',
