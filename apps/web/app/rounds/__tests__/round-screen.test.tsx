@@ -1090,6 +1090,32 @@ describe("RoundScreen: Buy on the list gifts under From their list (ALL-207)", (
     expect(screen.getByText("Too late for Mom's birthday.")).toBeVisible();
   });
 
+  it("after buying the last gift with Buy, the refresh keeps the Ordered line and the screen", async () => {
+    const v = listView([item()]);
+    const check = vi.fn(async () => opened("o1"));
+    const done: BuyDone = { ok: true, roundId: "r1", occasion: "christmas", outcome: { orderId: "o9", title: "Pottery class", status: "ordered", reason: null } };
+    const buy = vi.fn(async () => done);
+    const screenProps = {
+      rejectAction: vi.fn(async (): Promise<RejectResult> => ({ ok: true, more: true, saved: true })),
+      setBudgetAction: vi.fn(async (): Promise<BudgetResult> => ({ ok: true })),
+      outlookAction: vi.fn(async () => OUTLOOK),
+      arrivedAction: null,
+      reactionsOpen: false,
+    };
+    const page = (x: RoundPageView) => (
+      <RoundBuy view={x} checkAction={check} buyAction={buy}>
+        <RoundScreen view={x} {...screenProps} />
+      </RoundBuy>
+    );
+    const { rerender } = render(page(v));
+    await userEvent.click(screen.getByRole("button", { name: "Buy Pottery class" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Buy now · / }));
+    expect(screen.getByRole("status")).toHaveTextContent("Ordered for Mom's Christmas.");
+    // The refresh: the gift is this round's now, so nothing is left to Buy here.
+    rerender(page({ ...v, buyYourself: [], listBuy: { open: false } }));
+    expect(screen.getByRole("status")).toHaveTextContent("Ordered for Mom's Christmas.");
+  });
+
   it("no Buy on a closed round: the section isn't shown", () => {
     setupBuy(listView([item()], { closedText: "This gift round was stopped" }));
     expect(screen.queryByRole("button", { name: "Buy Pottery class" })).toBeNull();

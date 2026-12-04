@@ -36,8 +36,11 @@ export function RoundBuy({
 }) {
   const { round } = view;
   const name = round.personName;
-  const buyable = view.buyYourself.filter(roundBuyable).map((i) => i.itemId);
-  if (!view.listBuy.open || view.closedText !== null || !name || buyable.length === 0) return <>{children}</>;
+  if (!name) return <>{children}</>;
+  // The sheet stays mounted whatever the server data says, so a buy's refresh (which can leave
+  // nothing to Buy) keeps its "Ordered" line and the round screen's own state; only Buy goes.
+  const open = view.listBuy.open && view.closedText === null;
+  const buyable = open ? view.buyYourself.filter(roundBuyable).map((i) => i.itemId) : [];
   const label = occasionLabel(name, round.occasionKind);
   return (
     <BuySheet
