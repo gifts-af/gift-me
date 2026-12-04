@@ -16,7 +16,7 @@ export function Pricing({ children }: { children?: ReactNode }) {
       <ul className="ml-5 list-disc text-[16px]">
         <li>the store order</li>
         <li>the AI that finds ideas, including the ones nobody picks</li>
-        <li>keeping the site and emails running</li>
+        <li>the infrastructure that runs the app</li>
         <li>the card company&apos;s cut</li>
       </ul>
       <p className="text-[16px]">
