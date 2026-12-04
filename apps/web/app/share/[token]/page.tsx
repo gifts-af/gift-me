@@ -74,13 +74,14 @@ async function SharedListLoader({ params }: PageProps<"/share/[token]">) {
     open: (id) => listBuyOpen(deps, id),
     ordered: (id, itemIds) => orderedListItems(deps, id, itemIds),
   });
+  const tab = sharedListTab({ signedIn: list.viewer.signedIn, isOwner: list.isOwner });
   // The owner sees their list without claims (product decision 39): the
   // database leaves them out, so there's nothing to spoil and no gate.
   const shared = (
     <SharedList
       list={list}
       token={token}
-      nav={list.viewer.signedIn ? <AppNav current={sharedListTab({ signedIn: list.viewer.signedIn, isOwner: list.isOwner })} /> : undefined}
+      nav={list.viewer.signedIn ? <AppNav current={tab} /> : undefined}
       top={<Card list={list} token={token} season={season} />}
       addToMine={addFromShareAction}
       season={season}
