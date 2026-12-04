@@ -19,7 +19,7 @@ export default function ReceiptPage({ params }: { params: Params }) {
   return (
     <>
       <TopBar>
-        <AppNav />
+        <AppNav current="give" />
       </TopBar>
       <PageFrame>
         <Suspense fallback={<p className="text-[15px] text-muted-foreground">Loading…</p>}>

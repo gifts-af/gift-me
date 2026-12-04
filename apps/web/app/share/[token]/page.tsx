@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AppNav } from "@/components/app-shell/app-nav";
+import { sharedListTab } from "@/components/app-shell/product-tabs";
 import { PageFrame } from "@/components/app-shell/page-frame";
 import { TopBar } from "@/components/app-shell/top-bar";
 import { APP_NAME } from "@/lib/brand";
@@ -79,7 +80,7 @@ async function SharedListLoader({ params }: PageProps<"/share/[token]">) {
     <SharedList
       list={list}
       token={token}
-      nav={list.viewer.signedIn ? <AppNav /> : undefined}
+      nav={list.viewer.signedIn ? <AppNav current={sharedListTab({ signedIn: list.viewer.signedIn, isOwner: list.isOwner })} /> : undefined}
       top={<Card list={list} token={token} season={season} />}
       addToMine={addFromShareAction}
       season={season}

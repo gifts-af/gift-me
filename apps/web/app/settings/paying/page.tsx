@@ -23,7 +23,7 @@ export default function PayingPage({ searchParams }: { searchParams: Search }) {
   return (
     <>
       <TopBar>
-        <AppNav />
+        <AppNav current="give" />
       </TopBar>
       <PageFrame>
         <Suspense fallback={<p className="text-[15px] text-muted-foreground">Loading…</p>}>
