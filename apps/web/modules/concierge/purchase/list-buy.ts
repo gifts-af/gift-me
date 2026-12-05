@@ -657,7 +657,7 @@ async function gate(deps: DbDeps, userId: string, direct = false): Promise<Gate 
   ]);
   if (on !== 1 || ordering !== 1 || connect !== 1 || directOn !== 1) return { ok: false, error: "off" };
   // As approve and replace answer it: asked to add a card while the concierge is open to them.
-  if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps, userId) };
+  if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps) };
   const buyer = await cardBuyer(deps, userId);
   if (buyer.mode !== "connect") return { ok: false, error: "not_allowed" };
   if (!buyer.hasCard) return { ok: false, error: "no_card" };

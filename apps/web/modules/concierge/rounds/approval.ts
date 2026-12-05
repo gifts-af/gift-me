@@ -728,7 +728,7 @@ export async function roundView(
     db.from("occasions").select("kind").eq("id", r.occasion_id).maybeSingle(),
     personList(userDb, r.person_id),
     createSupabaseRoundStore(userDb).scheduleSettings(),
-    readPayer({ db: userDb, now }, r.user_id),
+    readPayer({ db: userDb, now }),
   ]);
   if (ideasRes.error) fail("Loading the round's ideas failed", ideasRes.error);
   if (ordersRes.error) fail("Loading the round's orders failed", ordersRes.error);

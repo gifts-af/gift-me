@@ -5,7 +5,7 @@
 // (T42). Logs carry ids we own and codes only: no customer or card id (E6).
 import { z } from "zod";
 import { errorFields, logEvent } from "@/lib/log";
-import { normalizePhone } from "../zinc/connect";
+import { normalizePhone } from "../zinc/phone";
 import type { DbDeps } from "../zinc/types";
 import { readPayer, type Payer } from "../purchase/payer";
 import { hasPaidFeatures } from "../paid-features";
@@ -502,7 +502,7 @@ async function settingText(d: DbDeps, key: string): Promise<string> {
 
 /** Reads with the service role: the card columns aren't readable by the buyer's own client. */
 export async function cardBuyer(d: DbDeps, userId: string): Promise<CardBuyer> {
-  const payer = await readPayer(d, userId);
+  const payer = await readPayer(d);
   if (payer.mode !== "connect") return { mode: "zinc_wallet" };
   const [account, on, aiCents, runningCents, label, pricingNote] = await Promise.all([
     readAccount(d, userId),
@@ -548,7 +548,7 @@ export function cardGoods(ideas: { id: string; goodsCents: number | null }[]): R
  * a 10-digit US number. It places nothing: held gifts go on the next tick.
  */
 export async function saveCardPhone(d: DbDeps, userId: string, raw: string): Promise<"ok" | "bad_phone" | "not_card"> {
-  if ((await readPayer(d, userId)).mode !== "connect") return "not_card";
+  if ((await readPayer(d)).mode !== "connect") return "not_card";
   const phone = normalizePhone(raw);
   if (!phone) return "bad_phone";
   const { error } = await d.db.schema("concierge").from("accounts").update({ buyer_phone: phone }).eq("user_id", userId);

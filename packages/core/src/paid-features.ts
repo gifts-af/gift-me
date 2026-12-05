@@ -22,10 +22,6 @@ export function dollarsLabel(cents: number): string {
   return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
 }
 
-export function zincFeeNotice(feeCents: number): string {
-  return `Each gift costs its price plus Zinc's ${dollarsLabel(feeCents)} order fee, taken from your Zinc balance.`;
-}
-
 /** "2.9% + 30¢", from the basis points and fixed cents in app_settings (T23). */
 export function topUpFeeLabel(bps: number, fixedCents: number): string {
   return `${bps / 100}% + ${centsLabel(fixedCents)}`;

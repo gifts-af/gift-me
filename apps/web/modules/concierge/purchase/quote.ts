@@ -35,7 +35,7 @@ export async function quoteRound(deps: DbDeps, input: { userId: string; roundId:
 
   // A wallet buyer buys at the saved estimate, so there's nothing to re-price. An account with
   // no row has no card saved, so no card figures either.
-  const payer = await readPayer(deps, userId);
+  const payer = await readPayer(deps);
   if (payer.mode !== "connect") return "not_card";
   const account = await readAccount(deps, userId);
   if (!account) return "not_card";

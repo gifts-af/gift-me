@@ -1,5 +1,5 @@
-// Placing approved gifts from the user's own Zinc wallet (ALL-32 Task 6, ALL-30
-// AC-17 to AC-21). Never over the cap, never twice, never after the round closed:
+// Placing approved gifts on the buyer's card through Zinc Connect (ALL-32 Task 6, ALL-30
+// AC-17 to AC-21, ALL-98). Never over the cap, never twice, never after the round closed:
 //
 // - placeRound runs with the round's lease held, and never writes round status.
 //   Every write goes through the money-path SQL, which locks the round row and
@@ -21,16 +21,14 @@ import {
   listBuyCapCents,
   maxPriceCents,
   PLACEABLE_HOLDS,
-  shortfallCents,
   type AttentionReason,
   type CommittedOrder,
 } from "@gifts-af/core";
 import { errorFields, logEvent } from "@/lib/log";
 import { hasPaidFeatures } from "../paid-features";
-import { getWallet } from "../zinc/account";
 import { failureTypeFor, isAccountCode, PHONE_REFUSED } from "../zinc/card-codes";
 import { ZincError } from "../zinc/client";
-import { alertIfOver, findOrderByReference, placedPrice, type ConnectKey } from "../zinc/orders";
+import { alertIfOver, findOrderByReference, placedPrice } from "../zinc/orders";
 import { placeWithRetry } from "../zinc/retry";
 import type { ZincAddress, ZincPayment } from "../zinc/types";
 import { savedFees } from "./payer";
@@ -41,7 +39,6 @@ import {
   liveOrders,
   readAccount,
   readIdeas,
-  readKey,
   readRound,
   recipientAddress,
   roundRpc,
@@ -54,13 +51,12 @@ import {
   type PurchaseDeps,
   type RoundRow,
   withLease,
-  zincKeyFor,
 } from "./store";
 
 export type PlaceOutcome = "ordered" | "held" | "not_ready";
 
 /** Hold reasons the customer is emailed about at once (reconcile_round rule 5). */
-export const EMAILED_REASONS: readonly string[] = ["funds", "setup", "address", "unconfirmed"];
+export const EMAILED_REASONS: readonly string[] = ["setup", "address", "unconfirmed"];
 /** Failures that need the buyer (reconcile_round's failed row); the customer is always told. */
 export const FAILURE_REASONS: readonly string[] = ["price_up", "out_of_stock", "too_late", "failed"];
 
@@ -140,9 +136,6 @@ function listBuyRecheckedCap(r: RoundRow, o: OrderRow, ideas: CapIdeas, marginPc
   try {
     const idea = ideas.get(o.idea_id);
     if (!idea) throw new RangeError("No idea");
-    if (o.funding_mode !== "connect") {
-      return Math.min(saved, listBuyCapCents({ totalCents: idea.est_total_cents, feeCents: o.fee_cents, marginPct, shownCapCents: saved }));
-    }
     if (idea.goods_cents === null || o.max_charge_cents === null) throw new RangeError("No goods total or charge cap");
     const fees = savedFees(o);
     const total = chargeCents(idea.goods_cents, fees);
@@ -166,11 +159,9 @@ function roundRecheckedCaps(
 ): number[] {
   const saved = held.map((o) => o.max_price_cents);
   try {
-    const card = (o: OrderRow) => o.funding_mode === "connect";
     const totalOf = (o: OrderRow): number => {
       const idea = ideas.get(o.idea_id);
       if (!idea) return 0;
-      if (!card(o)) return idea.est_total_cents;
       // No goods saved: nothing to recompute from, so the saved cap stands.
       if (idea.goods_cents === null) throw new RangeError("No goods total");
       return chargeCents(idea.goods_cents, savedFees(o));
@@ -180,12 +171,11 @@ function roundRecheckedCaps(
     const ceiling = approvalCeilingCents(all.map(totalOf), r.budget_cents, overBudgetPct, true);
     if (ceiling === null) throw new RangeError("No ceiling");
     const fresh = sequentialCaps(
-      // A card order's fee_cents is its whole fee at the cap, so committed spend counts whole charges,
-      // and each card order keeps its own cap (price plus margin, fee at that price, T109), as at
+      // An order's fee_cents is its whole fee at the cap, so committed spend counts whole charges,
+      // and each order keeps its own cap (price plus margin, fee at that price, T109), as at
       // approval, so an earlier pick never takes room a later one was approved with.
       held.map((o) => {
         const totalCents = totalOf(o);
-        if (!card(o)) return { totalCents, feeCents: o.fee_cents };
         return { totalCents, feeCents: 0, capCents: cardPickCapCents(totalCents, savedFees(o), marginPct) };
       }),
       {
@@ -195,7 +185,7 @@ function roundRecheckedCaps(
         marginPct,
       },
     );
-    return saved.map((s, i) => Math.min(s, card(held[i]) ? goodsCapCents(fresh[i], savedFees(held[i])) : fresh[i]));
+    return saved.map((s, i) => Math.min(s, goodsCapCents(fresh[i], savedFees(held[i]))));
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
     // Never above what the buyer approved: the saved cap stands.
@@ -219,9 +209,8 @@ function toZincAddress(a: AddressSnapshot): ZincAddress {
 
 type Result = {
   order_id: string;
-  outcome: "sent" | "insufficient" | "unsent" | "paused" | "rejected" | "unknown";
+  outcome: "sent" | "unsent" | "paused" | "rejected" | "unknown";
   provider_order_id?: string;
-  available_cents?: number;
   failure_type?: string;
 };
 
@@ -268,54 +257,38 @@ export async function placeRound(
   const rank = (ideaId: string) => roundIdeas.get(ideaId)?.rank ?? Number.MAX_SAFE_INTEGER;
   all.sort((a, b) => rank(a.idea_id) - rank(b.idea_id));
   const held = all.filter((o) => o.status === "held");
-  // A round's held orders share one way of paying (begin_placing raises on a mix).
-  const card = held[0].funding_mode === "connect";
 
-  // 1. Gates, before any Zinc call: the kill switch, a card order's card, paid features, setup.
+  // 1. Gates, before any Zinc call: the kill switches, the card, paid features, setup.
   const gate = async (reason: "paused" | "not_allowed" | "setup") =>
     outcomeOf(await roundRpc(deps, "gate_held_orders", { p_round_id: roundId, p_reason: reason }));
   if ((await setting(deps, "zinc_ordering_enabled")) !== 1) {
     logEvent("order.paused", ids);
     return gate("paused");
   }
-  if (card && (await setting(deps, "connect_enabled")) !== 1) {
+  if ((await setting(deps, "connect_enabled")) !== 1) {
     logEvent("order.paused", { ...ids, reason: "connect_off" });
     return gate("paused");
   }
   const account = await readAccount(deps, r.user_id);
-  // A card order is only sent on the card it was approved with. Checked before paid features:
+  // An order is only sent on the card it was approved with. Checked before paid features:
   // removing the card also ends them, and the gift should end card_needed (Buy again with a
   // card), not sit held as not_allowed. begin_placing checks the same under the round's lock.
-  if (card) {
-    let ended: string | null = null;
-    for (const o of held) {
-      if (o.payment_method_id === (account?.stripe_payment_method_id ?? null)) continue;
-      ended = await roundRpc(deps, "fail_order", { p_order_id: o.id, p_failure_type: "card_needed" });
-      logEvent("order.not_placed", { ...ids, order_id: o.id, failure_type: "card_needed" });
-    }
-    if (ended !== null) return outcomeOf(ended);
+  let ended: string | null = null;
+  for (const o of held) {
+    if (o.payment_method_id === (account?.stripe_payment_method_id ?? null)) continue;
+    ended = await roundRpc(deps, "fail_order", { p_order_id: o.id, p_failure_type: "card_needed" });
+    logEvent("order.not_placed", { ...ids, order_id: o.id, failure_type: "card_needed" });
   }
+  if (ended !== null) return outcomeOf(ended);
   if (!(await hasPaidFeatures(deps.db, r.user_id))) return gate("not_allowed");
-  let key: string | ConnectKey;
-  if (card) {
-    // A card buyer needs only a phone; the card itself is checked by begin_placing.
-    if (!account?.buyer_phone) return gate("setup");
-    if (!deps.connectKey) {
-      // Our own setup is missing, not the buyer's: held as paused and the owner alerted.
-      logEvent("zinc.connect_unauthorized", { ...ids, reason: "no_key", alert: true });
-      return gate("paused");
-    }
-    key = deps.connectKey;
-  } else {
-    const walletKey = await readKey(deps, r.user_id);
-    if (!account?.zinc_connected_at || !account.buyer_phone || !walletKey) return gate("setup");
-    if (walletKey.env !== deps.env) {
-      // Never a live order with a test key, or the other way round.
-      logEvent("zinc.env_mismatch", ids);
-      return gate("setup");
-    }
-    key = walletKey.apiKey;
+  // The buyer needs only a phone; the card itself is checked by begin_placing.
+  if (!account?.buyer_phone) return gate("setup");
+  if (!deps.connectKey) {
+    // Our own setup is missing, not the buyer's: held as paused and the owner alerted.
+    logEvent("zinc.connect_unauthorized", { ...ids, reason: "no_key", alert: true });
+    return gate("paused");
   }
+  const key = deps.connectKey;
 
   // 2. Still on time, and still something to buy.
   const ideas = roundIdeas;
@@ -356,7 +329,6 @@ export async function placeRound(
   // If it can't be used now (sharing stopped, or the person now links someone else's
   // list), the order ends with nothing bought (T61, T88, T18).
   const sharedOk = recipient?.source === "shared" && isShippableAddress(recipient.draft);
-  let ended: string | null = null;
   for (const o of held) {
     if (o.ship_to !== "recipient" || o.address_source !== "shared") continue;
     if (sharedOk && o.address_owner_id !== null && recipient.ownerId === o.address_owner_id) continue;
@@ -382,26 +354,6 @@ export async function placeRound(
   // 4. Caps, re-checked: never above the saved one.
   const caps = recheckedCaps(r, held, all, roundIdeas, account.over_budget_pct, deps.settings.marginPct);
 
-  // 5. Known short: only when auto top-up is known to be off; otherwise Zinc may charge the card.
-  // A card order never touches a wallet.
-  if (typeof key === "string" && account.auto_topup_on === false) {
-    let balance: number;
-    try {
-      balance = (await getWallet(deps.http, key)).balanceCents;
-    } catch (e) {
-      // Can't tell; nothing is sent. The hold stays and the next tick tries again.
-      logEvent("zinc.wallet_unavailable", { ...ids, kind: e instanceof ZincError ? e.kind : "unknown" });
-      return "held";
-    }
-    const { error } = await concierge(deps).rpc("set_seen_balance", { p_round_id: roundId, p_cents: balance });
-    if (error) fail("Saving the balance failed", error);
-    const short = shortfallCents(held.map((o, i) => ({ maxPriceCents: caps[i], feeCents: o.fee_cents })), balance);
-    if (short > 0) {
-      logEvent("order.short", { ...ids, shortfall_cents: short });
-      return outcomeOf(await roundRpc(deps, "hold_orders", { p_round_id: roundId, p_reason: "funds" }));
-    }
-  }
-
   // Read before begin_placing, so nothing can fail between it and the POSTs but the POSTs.
   const [budgetMs, attempts, baseMs] = await Promise.all([
     setting(deps, "zinc_place_budget_ms"),
@@ -409,7 +361,7 @@ export async function placeRound(
     setting(deps, "zinc_retry_base_ms"),
   ]);
 
-  // 6. Begin: the final checks under the lock, held → placing, committed before any POST.
+  // 5. Begin: the final checks under the lock, held → placing, committed before any POST.
   const begin = await concierge(deps).rpc("begin_placing", {
     p_round_id: roundId,
     p_lock: lockIso,
@@ -443,24 +395,25 @@ export async function placeRound(
     return outcomeOf((await readRound(deps, roundId))?.status ?? null);
   }
 
-  // 7. POST each one, within the time budget.
+  // 6. POST each one, within the time budget.
   const retry = { attempts, baseMs, sleep: deps.sleep ?? realSleep, random: Math.random };
   const clock = deps.clock ?? Date.now;
   // One budget for the whole run: placeHeldForUser passes its own deadline across rounds.
   const deadline = opts.deadlineMs ?? clock() + budgetMs;
   const results: Result[] = [];
-  let rest: "unsent" | "insufficient" | null = null;
+  let rest: "unsent" | null = null;
   let unauthorized = false;
-  // A code about our own Zinc account or our own bug (ACCOUNT_CODES) on a card order: no new card
-  // fixes it, so the rest are unsent and the round is held paused for the owner, like a 401.
+  // A code about our own Zinc account or our own bug (ACCOUNT_CODES): no new card fixes it, so
+  // the rest are unsent and the round is held paused for the owner, like a 401.
   let accountCode: string | null = null;
-  const mode = card ? "connect" : "zinc_wallet";
-  // A card order is charged to the card it was approved with, never the account's current one,
+  // Each order is charged to the card it was approved with, never the account's current one,
   // and with its own saved margin. Anything missing is refused by sendConnectOrder before it's sent.
-  const paymentOf = (o: (typeof placing)[number]): ZincPayment | null =>
-    card
-      ? { mode: "connect", paymentMethod: o.payment_method_id ?? "", customer: account.stripe_customer_id ?? "", marginCents: o.margin_cents ?? -1 }
-      : null;
+  const paymentOf = (o: (typeof placing)[number]): ZincPayment => ({
+    mode: "connect",
+    paymentMethod: o.payment_method_id ?? "",
+    customer: account.stripe_customer_id ?? "",
+    marginCents: o.margin_cents ?? -1,
+  });
 
   const phoneRefused: string[] = [];
   for (const o of placing) {
@@ -485,26 +438,23 @@ export async function placeRound(
     // A declined card stops the run: the rest stay unsent, and record_outcomes ends any whose
     // card was cleared as card_needed.
     const rejected = (code: string | undefined) => {
-      const failure = failureTypeFor(code, mode);
+      const failure = failureTypeFor(code);
       results.push({ order_id: o.id, outcome: "rejected", failure_type: failure });
       if (failure === "card_declined") rest = "unsent";
-      if (card && isAccountCode(code)) {
+      if (isAccountCode(code)) {
         accountCode = code;
         rest = "unsent";
       }
     };
     try {
       const res = await placeWithRetry(deps.http, key, input, retry);
-      if ("insufficient" in res) {
-        results.push({ order_id: o.id, outcome: "insufficient", available_cents: res.insufficient.availableCents });
-        rest = "insufficient";
-      } else if (res.existing?.status === "failed") {
+      if (res.existing?.status === "failed") {
         rejected(res.existing.errorType);
       } else {
         results.push({ order_id: o.id, outcome: "sent", provider_order_id: res.providerOrderId });
       }
     } catch (e) {
-      if (e instanceof ZincError && e.kind === "rejected" && card && isAccountCode(e.code)) {
+      if (e instanceof ZincError && e.kind === "rejected" && isAccountCode(e.code)) {
         // Refused before Zinc made anything, for a reason that's ours: held paused and sent again
         // once fixed, on a fresh key so Zinc can't answer the retry with the refusal it stored.
         results.push({ order_id: o.id, outcome: "paused" });
@@ -518,8 +468,7 @@ export async function placeRound(
         // retry on the next tick with the same phone, so each gift fails now and is told once.
         if (e.phoneRefused) phoneRefused.push(o.id);
       } else if (e instanceof ZincError && e.kind === "unauthorized") {
-        // The key was revoked: nothing was created. A buyer's own key needs them to set up again;
-        // the app's key is ours to fix.
+        // The app's key was refused: nothing was created, and it's ours to fix.
         results.push({ order_id: o.id, outcome: "unsent" });
         rest = "unsent";
         unauthorized = true;
@@ -532,28 +481,20 @@ export async function placeRound(
     }
   }
 
-  // 8. Record what happened; only orders still placing are touched, so a faster webhook wins.
+  // 7. Record what happened; only orders still placing are touched, so a faster webhook wins.
   let status = await roundRpc(deps, "record_outcomes", { p_round_id: roundId, p_results: results });
   if (phoneRefused.length > 0) await markPhoneRefused(deps, roundId, phoneRefused, ids);
   for (const res of results) {
-    logEvent("order.place_result", {
-      ...ids,
-      order_id: res.order_id,
-      outcome: res.outcome,
-      ...(res.available_cents !== undefined ? { available_cents: res.available_cents } : {}),
-    });
+    logEvent("order.place_result", { ...ids, order_id: res.order_id, outcome: res.outcome });
   }
   if (accountCode !== null) {
     // Our Zinc account or our own code is at fault, not the buyer's card: paused, the owner alerted.
     logEvent("zinc.connect_unauthorized", { ...ids, reason: "account", code: accountCode, alert: true });
     status = await roundRpc(deps, "gate_held_orders", { p_round_id: roundId, p_reason: "paused" });
-  } else if (unauthorized && card) {
+  } else if (unauthorized) {
     // Nobody is asked to fix their setup: paused, and the owner alerted (design/operations.md).
     logEvent("zinc.connect_unauthorized", { ...ids, reason: "refused", alert: true });
     status = await roundRpc(deps, "gate_held_orders", { p_round_id: roundId, p_reason: "paused" });
-  } else if (unauthorized) {
-    logEvent("zinc.unauthorized", ids);
-    status = await roundRpc(deps, "gate_held_orders", { p_round_id: roundId, p_reason: "setup" });
   }
   return outcomeOf(status);
 }
@@ -646,15 +587,13 @@ export async function sweepStalePlacing(deps: PurchaseDeps): Promise<number> {
   for (const o of data ?? []) {
     const ids = { order_id: o.id, round_id: o.round_id, user_id: o.user_id };
     try {
-      // A card order is looked up with the app's key, a wallet order with its buyer's.
-      const key = await zincKeyFor(deps, o);
-      if (!key || key.env !== deps.env) {
-        // Looking it up with no key, or the other environment's, would wrongly find nothing.
-        // An order stuck placing that we can't look up needs the owner (health email, W5-3).
-        logEvent("order.sweep_skipped", { ...ids, reason: key ? "env_mismatch" : "no_key", alert: true });
+      // Looked up with the app's key. Without it, looking up would wrongly find nothing: an order
+      // stuck placing that we can't look up needs the owner (health email, W5-3).
+      if (!deps.connectKey) {
+        logEvent("order.sweep_skipped", { ...ids, reason: "no_key", alert: true });
         continue;
       }
-      const found = await findOrderByReference(deps.http, key.key, o.id);
+      const found = await findOrderByReference(deps.http, deps.connectKey, o.id);
       if (!found) {
         await roundRpc(deps, "mark_unconfirmed", { p_order_id: o.id });
         // The owner settles it by hand (design/operations.md > Unconfirmed orders), so it alerts (E8).
@@ -675,12 +614,12 @@ export async function sweepStalePlacing(deps: PurchaseDeps): Promise<number> {
         p_user_id: o.user_id,
         p_order_id: o.id,
         p_status: found.status,
-        p_failure_type: found.status === "failed" ? failureTypeFor(found.errorType, o.funding_mode) : "failed",
+        p_failure_type: found.status === "failed" ? failureTypeFor(found.errorType) : "failed",
         p_price: price,
       });
       if (settled.error) fail("Settling the order failed", settled.error);
-      if (found.status === "placed" && o.funding_mode === "connect") alertIfOver(o, price);
-      if (found.status === "failed" && o.funding_mode === "connect" && isAccountCode(found.errorType)) {
+      if (found.status === "placed") alertIfOver(o, price);
+      if (found.status === "failed" && isAccountCode(found.errorType)) {
         // Our Zinc account, not the buyer's card: the owner fixes it (design/operations.md > Alerts).
         logEvent("zinc.connect_unauthorized", { ...ids, reason: "account", code: found.errorType, alert: true });
       }

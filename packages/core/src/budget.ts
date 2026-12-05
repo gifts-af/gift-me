@@ -78,7 +78,7 @@ export function approvalCeilingCents(
 export type CommittedOrder = {
   /** Only needed to leave an order out of the sum (`excludeRoundOrderIds`). */
   id?: string;
-  /** `held` is an order waiting on the wallet or setup; it keeps its cap like `placing`. */
+  /** `held` is an order waiting on setup or an address; it keeps its cap like `placing`. */
   status: "placing" | "held" | "placed" | "failed" | "shipped" | "delivered" | "cancelled" | "refunded";
   maxPriceCents: number;
   finalTotalCents: number | null;
@@ -144,11 +144,4 @@ export function maxPriceCents(p: {
     throw new RangeError(`No budget left for this order (max_price would be ${max} cents)`);
   }
   return max;
-}
-
-/** In wallet mode, Zinc sets aside the full cap plus the fee when it places an order. */
-export function walletRequiredCents(maxPrice: number, feeCents: number): number {
-  checkCents(maxPrice, "max_price");
-  checkCents(feeCents, "Fee");
-  return maxPrice + feeCents;
 }

@@ -290,12 +290,12 @@ export async function quoteFailedOrder(input: { userId: string; roundId: string;
   if (!canReplace(round, deps.now)) return "not_open";
   if (!isCurrentFailure(failed, userId, roundId)) return "not_current";
   if (!REQUOTED.includes(failed.failure_type ?? "")) return "not_allowed";
-  if (!(await hasPaidFeatures(deps.db, userId))) return notPaidError(deps, userId);
+  if (!(await hasPaidFeatures(deps.db, userId))) return notPaidError(deps);
   // Stop all ordering stops this paid lookup too: a re-buy would only be held as paused.
   if ((await setting(deps, "zinc_ordering_enabled")) !== 1) return "zinc_off";
   // Once per gift for a price rise (S2); a card that couldn't be charged may be tried again.
   if (failed.failure_type === "price_up" && (await priceRiseFixed(deps, failed.idea_id, failed.id))) return "once";
-  const [payer, feeCents] = await Promise.all([readPayer(deps, userId), setting(deps, "zinc_order_fee_cents")]);
+  const [payer, feeCents] = await Promise.all([readPayer(deps), setting(deps, "zinc_order_fee_cents")]);
   // A gift the store couldn't take is tried again only by card, and only so often.
   if (failed.failure_type === "failed") {
     if (payer.mode !== "connect" || failed.funding_mode !== "connect") return "not_allowed";
@@ -322,7 +322,7 @@ export async function replacementMaxCents(
   deps: DbDeps,
   input: { userId: string; roundId: string; failedOrderId: string; totalCents: number },
 ): Promise<number | null> {
-  const payer = await readPayer(deps, input.userId);
+  const payer = await readPayer(deps);
   if (payer.mode !== "connect") return null;
   const [round, account, orders, failed, marginPct] = await Promise.all([
     readRound(deps, input.roundId),
@@ -362,7 +362,7 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
   // Only the buyer's own round is ever leased, and nothing paid runs without paid features.
   const owned = await readRound(deps, roundId);
   if (!owned || owned.user_id !== userId) return { ok: false, error: "not_found" };
-  if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps, userId) };
+  if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps) };
 
   const lock = await claimRoundNow(deps, roundId);
   if (!lock) return { ok: false, error: "busy" };
@@ -382,7 +382,7 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
     const priceUp = same && failed.failure_type === "price_up";
     const cardNeeded = same && failed.failure_type === "card_needed";
     // What the gift costs this buyer: a card buyer's whole charge at today's fees (AC-5).
-    const payer = await readPayer(deps, userId);
+    const payer = await readPayer(deps);
     // The store couldn't take a card order: the same gift may be tried again, so often.
     const storeRetry = same && failed.failure_type === "failed" && failed.funding_mode === "connect" && payer.mode === "connect";
     if (same ? !(priceUp || addressFailure || cardNeeded || storeRetry) : idea.status !== "proposed") return { ok: false, error: "replaced" };

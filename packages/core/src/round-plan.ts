@@ -19,6 +19,7 @@ export type StepKey =
   | "address_final_notice"
   // A held round's emails; `deadline` is the "still confirming" email for an unconfirmed order.
   | `hold:${number}:${"notice" | "reminder" | "final" | "deadline"}`
+  // Sent only by rounds paid from a buyer's Zinc wallet (planning 72); kept so old records still read.
   | `hold:${number}:short:${string}`
   // Once per round: the store is still unreachable on the final hold day.
   | "hold_trouble"
@@ -57,17 +58,17 @@ export type StepKey =
 export type RenamedStepKey = `${"heads_up" | "reminder_1" | "reminder_2" | "final_notice" | "no_ideas" | "no_ideas_again"}@${number}`;
 
 /** Why an order is held; `unconfirmed` is a round reason only. */
-export type HoldReason = "funds" | "setup" | "address" | "paused" | "not_allowed" | "retry";
+export type HoldReason = "setup" | "address" | "paused" | "not_allowed" | "retry";
 export type AttentionReason = HoldReason | "price_up" | "out_of_stock" | "too_late" | "failed" | "unconfirmed";
 
 /** Holds the user is emailed about. */
-export const EMAILED_HOLDS: readonly AttentionReason[] = ["funds", "setup", "address", "unconfirmed"];
+export const EMAILED_HOLDS: readonly AttentionReason[] = ["setup", "address", "unconfirmed"];
 /**
  * Holds the engine keeps trying to place. `not_allowed` recovers by itself if paid features come back on.
  * Not `address`: the address is missing or Zinc rejected it, so trying again daily would only
  * resend the same address. Saving that person's address places it (placeAddressHeld).
  */
-export const PLACEABLE_HOLDS: readonly AttentionReason[] = ["funds", "setup", "paused", "not_allowed", "retry"];
+export const PLACEABLE_HOLDS: readonly AttentionReason[] = ["setup", "paused", "not_allowed", "retry"];
 /**
  * Failed orders that need the buyer. The engine tells each at once by its own key (`fail:<id>`),
  * outside this plan, so a failure as the round's reason only waits (ALL-116).
@@ -105,17 +106,8 @@ export type RoundView = {
   attentionReason: AttentionReason | null;
   /** How many times the round has gone on hold; numbers the hold emails. */
   holdCount: number;
-  /** The wallet balance the last check saw. */
-  seenBalanceCents: number | null;
-  /** The wallet balance the user was last emailed about. */
-  emailedBalanceCents: number | null;
   /** This run already tried placing the round's held gifts; the reminders come after the try. */
   placeTried: boolean;
-  /**
-   * Ordering is switched off (zinc_ordering_enabled = 0). Pause outranks funds for emailing:
-   * topping up wouldn't buy anything, so a funds hold gets no emails while it's off.
-   */
-  orderingPaused?: boolean;
   /**
    * A run has something to go on: an active fact (ALL-27 AC-13), or a gift on the person's list
    * it can offer (ALL-29 AC-28).
@@ -141,7 +133,7 @@ export type NextAction =
   | { do: "generate" } // scheduled, or an old needs_address row → generating; ideas don't wait for an address (T115)
   | { do: "send"; send: StepKey } // a reminder due today
   | { do: "place" } // a hold the engine can retry placing
-  | { do: "send_hold"; send: StepKey; shortfall?: true } // a hold email due today
+  | { do: "send_hold"; send: StepKey } // a hold email due today
   | { do: "skip"; send: "skipped" } // deadline reached → skipped
   | { do: "wait"; until: CalendarDate }; // nothing due; next due day
 
@@ -179,15 +171,13 @@ function holdAction(r: RoundView, today: CalendarDate, s: ScheduleSettings): Nex
 
   const n = r.holdCount;
   const emailed = EMAILED_HOLDS.includes(reason);
-  const silenced = reason === "funds" && r.orderingPaused === true;
   // A new hold is told before anything else.
-  if (emailed && !silenced) {
+  if (emailed) {
     const notice: StepKey = `hold:${n}:notice`;
     if (!r.sent.has(notice)) return { do: "send_hold", send: notice };
   }
-  // Then one try at placing, so a gift that can now be bought never gets a "top up" email first.
+  // Then one try at placing, so a gift that can now be bought never gets a reminder first.
   if (PLACEABLE_HOLDS.includes(reason) && !r.placeTried) return { do: "place" };
-  if (silenced) return wait;
 
   const finalDue = compareDates(addDays(r.shipByDeadline, -s.holdFinalDays), today) <= 0;
   if (reason === "retry") {
@@ -197,11 +187,6 @@ function holdAction(r: RoundView, today: CalendarDate, s: ScheduleSettings): Nex
   // `unconfirmed` gets its notice now and one more email at the deadline, never reminders.
   if (!emailed || reason === "unconfirmed") return wait;
 
-  if (reason === "funds" && r.seenBalanceCents !== null && r.emailedBalanceCents !== null && r.seenBalanceCents > r.emailedBalanceCents) {
-    // A partial top-up: the new shortfall, at most once a day (AC-22).
-    const short: StepKey = `hold:${n}:short:${today}`;
-    if (!r.sent.has(short)) return { do: "send_hold", send: short, shortfall: true };
-  }
   // Like the approval reminders, only the latest due step is sent.
   const reminder: StepKey = `hold:${n}:reminder`;
   const final: StepKey = `hold:${n}:final`;

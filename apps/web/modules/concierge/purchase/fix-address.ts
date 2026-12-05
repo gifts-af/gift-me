@@ -172,7 +172,7 @@ export async function fixHeldAddress(input: { userId: string; roundId: string; a
     // Placing's own gates, as the round page reads them: anything that would stop it before it
     // sends would drop the typed address, so it's refused here and the page says what it waits on.
     const gate = await readHoldGate(deps.db, userId, { adminDb: deps.db, zincEnv: deps.env });
-    if (!gate.paid) return refuse(await notPaidError(deps, userId));
+    if (!gate.paid) return refuse(await notPaidError(deps));
     if (!gate.orderingOn || !gate.setUp) return refuse("on_hold");
     several = (await liveOrders(deps, roundId)).length > 1;
     const outcome = await placeRound(roundId, lock, deps, { address: true, fixedAddress: { orderIds: fix.held.map((o) => o.id), address } });

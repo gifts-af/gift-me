@@ -40,10 +40,10 @@ export type ZincOrderInput = {
   phone: string;
   giftMessage: string | null;
   /**
-   * A card order's payment (Zinc Connect): null on a wallet order. Without it Zinc pays from the
-   * account's wallet, so sendConnectOrder refuses a card order that lacks it.
+   * The order's payment (Zinc Connect). Without it Zinc pays from the account's own balance, so
+   * sendConnectOrder refuses an order that lacks a valid one.
    */
-  payment: ZincPayment | null;
+  payment: ZincPayment;
 };
 
 /** What Zinc charges a card order to: the card the order was approved with, our Stripe customer, and its saved margin. */

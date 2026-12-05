@@ -10,7 +10,7 @@ import { repriceIdeas } from "../ideas/reprice";
 import { hasPaidFeatures } from "../paid-features";
 import { PHONE_REFUSED } from "../zinc/card-codes";
 import type { DbDeps } from "../zinc/types";
-import { capsForPayer, ideaTotalCents, pricePicksAt, readPayer, type Payer, type PricedPick } from "./payer";
+import { capsForPayer, pricePicksAt, readPayer, type Payer } from "./payer";
 import { EMAILED_REASONS, FAILURE_REASONS, placeRound, sequentialCaps } from "./place";
 import {
   buyerAddress,
@@ -109,19 +109,17 @@ export type ApproveResult =
   | { ok: false; error: ApproveError; neverMoreThanCents?: number };
 
 /**
- * Each pick's price cap, and the most the wallet can be charged for them all (caps plus
- * fees, "never more than"). `committedCents` is what the round's other live orders already
- * hold (committedSpendCents); the budget check counts it with the picks. Shared by
- * approveAndBuy, replaceFailedOrder and the confirm page. `pickCaps`, in the same units as
- * `totals`, is each pick's own tighter cap when the caller has one (capsForPayer, for a card
- * buyer); the budget only ever lowers it.
+ * Each pick's cap on its whole charge, and the most they can come to together ("never more
+ * than"). `committedCents` is what the round's other live orders already hold
+ * (committedSpendCents); the budget check counts it with the picks. `pickCaps`, in the same units
+ * as `totals`, is each pick's own tighter cap (capsForPayer's); the budget only ever lowers it.
  */
 export function capsFor(
   round: Pick<RoundRow, "budget_cents">,
   totals: number[],
   account: Pick<Account, "over_budget_pct">,
   confirmed: boolean,
-  settings: { feeCents: number; marginPct: number },
+  marginPct: number,
   committedCents: number,
   pickCaps?: number[],
 ): { caps: number[]; neverMoreThanCents: number } | ApproveError {
@@ -135,10 +133,10 @@ export function capsFor(
   const ceilingCents = fit === "within" ? (round.budget_cents ?? spend) : spend;
   try {
     const caps = sequentialCaps(
-      totals.map((t, i) => ({ totalCents: t, feeCents: settings.feeCents, ...(pickCaps ? { capCents: pickCaps[i] } : {}) })),
-      { ceilingCents, budgetCents: round.budget_cents, committedCents, marginPct: settings.marginPct },
+      totals.map((t, i) => ({ totalCents: t, feeCents: 0, ...(pickCaps ? { capCents: pickCaps[i] } : {}) })),
+      { ceilingCents, budgetCents: round.budget_cents, committedCents, marginPct },
     );
-    return { caps, neverMoreThanCents: caps.reduce((sum, cap) => sum + cap + settings.feeCents, 0) };
+    return { caps, neverMoreThanCents: caps.reduce((sum, cap) => sum + cap, 0) };
   } catch (e) {
     if (e instanceof RangeError) return "over_budget";
     throw e;
@@ -297,12 +295,11 @@ async function savePersonAddressIfNone(deps: DbDeps, userId: string, personId: s
 }
 
 /**
- * What a new order says about money, as approve_round and replace_failed_order take it. A wallet
- * order sends the wallet fee, as before; a card order sends the fee inputs the buyer was shown,
- * which the SQL checks against today's settings and saves, working out max_charge_cents itself.
+ * What a new order says about money, as approve_round and replace_failed_order take it: the fee
+ * inputs the buyer was shown, which the SQL checks against today's settings and saves, working out
+ * max_charge_cents itself.
  */
 export function moneyFields(p: Payer, maxPriceCents: number): Record<string, number> {
-  if (p.mode === "zinc_wallet") return { max_price_cents: maxPriceCents, fee_cents: p.feeCents };
   return {
     max_price_cents: maxPriceCents,
     margin_cents: p.fees.marginCents,
@@ -313,11 +310,10 @@ export function moneyFields(p: Payer, maxPriceCents: number): Record<string, num
 }
 
 /**
- * A card buyer's "never more than", checked against what the page showed: price_changed with
- * today's figure when it's higher or wasn't shown. Null when it's fine, and always for a wallet.
+ * The "never more than", checked against what the page showed: price_changed with today's figure
+ * when it's higher or wasn't shown. Null when it's fine.
  */
-export function shownTooLow(p: Payer, neverMoreThanCents: number, shownMaxCents: number | undefined): { ok: false; error: "price_changed"; neverMoreThanCents: number } | null {
-  if (p.mode === "zinc_wallet") return null;
+export function shownTooLow(neverMoreThanCents: number, shownMaxCents: number | undefined): { ok: false; error: "price_changed"; neverMoreThanCents: number } | null {
   if (shownMaxCents !== undefined && neverMoreThanCents <= shownMaxCents) return null;
   return { ok: false, error: "price_changed", neverMoreThanCents };
 }
@@ -331,13 +327,12 @@ export function refusalOf(message: string, fn: string): string {
 }
 
 /**
- * Why a buyer without paid features can't buy now: a card buyer who may add a card (the concierge
- * open to them, the rule cardVisitAllowed uses without paid features) is asked to (no_card), since
- * saving one turns paid features on; anyone else isn't allowed, as before the concierge opened.
+ * Why a buyer without paid features can't buy now: with the concierge open (the rule
+ * cardVisitAllowed uses without paid features) they're asked to add a card (no_card), since saving
+ * one turns paid features on; otherwise they aren't allowed, as before the concierge opened.
  */
-export async function notPaidError(deps: DbDeps, userId: string): Promise<"no_card" | "not_allowed"> {
-  const [payer, open] = await Promise.all([readPayer(deps, userId), setting(deps, "concierge_open")]);
-  return payer.mode === "connect" && open === 1 ? "no_card" : "not_allowed";
+export async function notPaidError(deps: DbDeps): Promise<"no_card" | "not_allowed"> {
+  return (await setting(deps, "concierge_open")) === 1 ? "no_card" : "not_allowed";
 }
 
 /** A pick already on one of the round's live orders (not a failure to fix): the buy went through in another tab. */
@@ -374,7 +369,7 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
 
   const refused = await withLease(deps, roundId, lock, async (): Promise<ApproveResult | null> => {
     // 2. Paid features, then the round as it is now, under the lease (AC-9).
-    if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps, userId) };
+    if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps) };
     const round = await readRound(deps, roundId);
     if (!round || round.user_id !== userId) return { ok: false, error: "not_found" };
     const ideas = await readIdeas(deps, input.ideaIds);
@@ -402,25 +397,21 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
     if (!dest) return { ok: false, error: "no_address" };
 
     // 4. The budget check and the caps (AC-6, AC-7, AC-15), on what each gift costs this buyer.
-    //    A card buyer's whole charge, fee included (AC-5), re-priced at the destination's tax rate
-    //    the same way the buy screen's quote is, so the figure checked is the one shown and the
-    //    card hold equals it. A wallet buyer buys at the saved estimate.
-    const payer = await readPayer(deps, userId);
-    let priced: PricedPick[] | null = null;
-    let taxSource: TaxSource | null = null;
-    if (payer.mode === "connect") {
-      const rate = await taxRateFor(deps, userId, destinationPlace(dest));
-      priced = pricePicksAt(
-        picks.map((id) => ideas.get(id)!),
-        rate.bps,
-        payer.fees,
-      );
-      taxSource = rate.source;
-    }
-    const totals = priced ? priced.map((p) => p.chargeCents) : picks.map((id) => ideaTotalCents(ideas.get(id)!, payer));
+    //    The whole charge, fee included (AC-5), re-priced at the destination's tax rate the same
+    //    way the buy screen's quote is, so the figure checked is the one shown and the card hold
+    //    equals it.
+    const payer = await readPayer(deps);
+    const rate = await taxRateFor(deps, userId, destinationPlace(dest));
+    const priced = pricePicksAt(
+      picks.map((id) => ideas.get(id)!),
+      rate.bps,
+      payer.fees,
+    );
+    const taxSource: TaxSource = rate.source;
+    const totals = priced.map((p) => p.chargeCents);
     const fit = capsForPayer(round, totals, account, input.overBudgetConfirmed === true, payer, deps.settings.marginPct, 0);
     if (typeof fit === "string") return { ok: false, error: fit };
-    const changed = shownTooLow(payer, fit.neverMoreThanCents, input.shownMaxCents);
+    const changed = shownTooLow(fit.neverMoreThanCents, input.shownMaxCents);
     if (changed) {
       logEvent("order.approve_refused", { ...ids, reason: "price_changed" });
       return changed;
@@ -435,7 +426,9 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
         ...moneyFields(payer, fit.caps[i]),
         // Saved on the idea with the order, so placing's cap re-check works from the same figures
         // and can't shrink the cap. approve_round refuses them if they don't add up.
-        ...(priced ? { est_tax_cents: priced[i].taxCents, goods_cents: priced[i].goodsCents, est_total_cents: priced[i].estTotalCents } : {}),
+        est_tax_cents: priced[i].taxCents,
+        goods_cents: priced[i].goodsCents,
+        est_total_cents: priced[i].estTotalCents,
         gift_message: giftMessage,
         ship_to: dest.ship_to,
         address_source: dest.address_source,
@@ -463,7 +456,7 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
       return { ok: false, error: "not_open" };
     }
     // The rate's source only, never the place it was read for (E6).
-    logEvent("order.approved", { ...ids, orders: picks.length, ...(taxSource ? { tax_source: taxSource } : {}) });
+    logEvent("order.approved", { ...ids, orders: picks.length, tax_source: taxSource });
     await saveDestination(deps, userId, round.person_id, dest, ids);
 
     // 5. Place them now.

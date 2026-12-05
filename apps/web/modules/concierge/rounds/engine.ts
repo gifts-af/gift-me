@@ -46,12 +46,6 @@ export type EngineZinc = {
   placeRound: (roundId: string, lock: Date, deadlineMs: number, opts?: { address?: boolean }) => Promise<unknown>;
   /** Settles orders left placing (sweepStalePlacing); runs first on each tick. */
   sweep: () => Promise<unknown>;
-  /** The user's wallet; only called for a user with paid features and Zinc connected (AC-11). */
-  wallet: (userId: string) => Promise<{ balanceCents: number | null; autoTopUp: boolean | null }>;
-  /** What the user's rounds due within `days` will need (lookaheadCents). */
-  lookahead: (userId: string, days: number, feeCents: number) => Promise<{ cents: number; atLeast: boolean }>;
-  /** The user's Zinc wallet page, for "Top up your Zinc balance". */
-  walletUrl: string;
 };
 
 /** What a round's ordinary steps need. No placing side: those steps never place a gift. EngineDeps fits it. */
@@ -60,8 +54,6 @@ export type StepDeps = {
   notify: NotifyDeps;
   now: Date;
   generateIdeas: GenerateIdeas;
-  /** For the heads-up's low-balance warning; null where Zinc is off. */
-  zinc: Pick<EngineZinc, "wallet" | "lookahead" | "walletUrl"> | null;
   clock?: () => number;
 };
 
