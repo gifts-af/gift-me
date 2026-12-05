@@ -274,6 +274,23 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
     expect(await ordersFor(j.personId)).toEqual([]);
   });
 
+  it("a card buyer's Buy now without a shown M is price_changed with fresh figures, never bought; the next tap buys", async () => {
+    const buyer = await newUser();
+    for (const kind of ["list", "direct"]) {
+      const j = await jordan(buyer);
+      const [, source] = (await bothSources(buyer, j)).find(([k]) => k === kind)!;
+      const v = await viewFor(buyer, j, source);
+      // A page from before the deploy: it sends no M. Fresh figures for where it ships instead.
+      const result = await buyNow(buyer, j, v, { kind: "recipient", address: NEW_YORK });
+      expect(result, kind).toMatchObject({ ok: false, error: "price_changed", view: { quote: { taxCents: 477 } } });
+      expect(await ordersFor(j.personId), kind).toEqual([]);
+      if (result.ok || !result.view) continue;
+      expect(result.view.checkId, kind).not.toBe(v.checkId);
+      const again = await buyNow(buyer, j, result.view, { kind: "recipient", address: NEW_YORK }, { shownMaxCents: result.view.neverMoreThanCents });
+      expect(again, kind).toMatchObject({ ok: true });
+    }
+  });
+
   it("over budget at the destination needs confirmation (AC-15)", async () => {
     const buyer = await newUser();
     const newYorkM = await mAt(buyer, NEW_YORK);

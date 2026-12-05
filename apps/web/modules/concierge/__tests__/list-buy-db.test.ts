@@ -241,6 +241,8 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
         overBudgetConfirmed: o.confirmed ?? true,
         shipTo: { kind: "recipient" },
         giftMessage: null,
+        // What the Buy page shows, as the sheet sends it.
+        shownMaxCents: v.neverMoreThanCents,
       },
       deps(over),
     );
@@ -822,6 +824,7 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
         overBudgetConfirmed: true,
         shipTo: { kind: "other", address: { firstName: "Jen", lastName: "Allen", line1: "9 Elm St", line2: "", city: "Dayton", state: "OH", zip: "45402" }, saveToPerson: true },
         giftMessage: null,
+        shownMaxCents: v.neverMoreThanCents,
       },
       deps({ db: failingSave }),
     );

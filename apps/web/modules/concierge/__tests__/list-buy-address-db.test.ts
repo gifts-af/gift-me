@@ -184,7 +184,7 @@ describe.skipIf(!stack)("an address typed on the Buy sheet (real local database,
   }
   const buyNow = (buyer: User, j: Person, v: ListBuyView, shipTo: ShipTo, over: Partial<ListBuyDeps> = {}) =>
     buyGift(
-      { userId: buyer.id, personId: j.personId, source: v.gift.source, occasionId: v.occasionId, checkId: v.checkId, overBudgetConfirmed: true, shipTo, giftMessage: null },
+      { userId: buyer.id, personId: j.personId, source: v.gift.source, occasionId: v.occasionId, checkId: v.checkId, overBudgetConfirmed: true, shipTo, giftMessage: null, shownMaxCents: v.neverMoreThanCents },
       deps(over),
     );
 

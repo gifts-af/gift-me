@@ -198,6 +198,8 @@ export type ListBuyInput = {
   overBudgetConfirmed: boolean;
   shipTo: ShipTo;
   giftMessage: string | null;
+  /** The M the page shows; when missing or not the check's saved M, Buy now is refused price_changed with fresh figures. */
+  shownMaxCents?: number;
 };
 
 const ON_THEIR_LIST = "On their list";
@@ -274,11 +276,7 @@ export function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promise<Buy
   return buyGift({ ...rest, source: { kind: "list", listItemId } }, deps);
 }
 
-export type BuyGiftInput = Omit<ListBuyInput, "listItemId"> & {
-  source: GiftSource;
-  /** The M the page shows; when sent and not the check's saved M, Buy now is refused price_changed with fresh figures. */
-  shownMaxCents?: number;
-};
+export type BuyGiftInput = Omit<ListBuyInput, "listItemId"> & { source: GiftSource };
 type BuyResult = { ok: true; roundId: string; outcome: GiftOutcome } | ListBuyRefusal;
 
 /**
@@ -345,9 +343,11 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
   };
   // The gift's link now names another product than the one shown.
   if (!sameProduct(quote, ctx.item.url, shown)) return fresh("changed");
-  // The page shows another M than the check holds (two ship-to quotes answered out of order):
-  // never buy under an M the buyer didn't see; show today's figures for where it's going.
-  if (input.shownMaxCents !== undefined && input.shownMaxCents !== shownMaxCents) return fresh("price_changed");
+  // The page shows another M than the check holds (two ship-to quotes answered out of order), or
+  // sent none: never buy under an M the buyer didn't see (T104, as shownTooLow does on the round
+  // screen); show today's figures for where it's going. A page opened before the M was sent gets
+  // this once, and its next tap sends the fresh view's M. Only card buyers get here (gate).
+  if (input.shownMaxCents !== shownMaxCents) return fresh("price_changed");
 
   const occasion = offeredOccasions(ctx, quote).find((o) => o.occasionId === input.occasionId);
   if (!occasion) return refuse({ ok: false, error: "no_occasion", noOccasion: "too_late" });

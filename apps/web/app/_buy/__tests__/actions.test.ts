@@ -436,6 +436,12 @@ describe("buyGiftAction sends the M the page shows", () => {
     expect(buyGift).toHaveBeenCalledWith(expect.objectContaining({ shownMaxCents: 6400 }), expect.anything());
   });
 
+  it("a form without shownMaxCents (a page from before the deploy) still reaches buyGift, which answers price_changed with fresh figures", async () => {
+    await buyGiftAction(form({}));
+    expect(buyGift).toHaveBeenCalledTimes(1);
+    expect(buyGift.mock.calls[0][0]).not.toHaveProperty("shownMaxCents");
+  });
+
   it.each(["0", "-1", "12.5", "abc", "9".repeat(12)])("refuses shownMaxCents %s as bad_form", async (v) => {
     expect(await buyGiftAction(form({ shownMaxCents: v }))).toMatchObject({ ok: false, error: "bad_form" });
     expect(buyGift).not.toHaveBeenCalled();

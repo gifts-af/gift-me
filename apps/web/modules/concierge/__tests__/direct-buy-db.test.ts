@@ -221,6 +221,8 @@ describe.skipIf(!stack)("buying an AI idea or a saved gift straight (real local 
         overBudgetConfirmed: o.confirmed ?? true,
         shipTo: { kind: "recipient" },
         giftMessage: null,
+        // What the Buy page shows, as the sheet sends it.
+        shownMaxCents: v.neverMoreThanCents,
       },
       deps(over),
     );
