@@ -325,7 +325,7 @@ describe("FixScreen: a failed list gift (AC-22, AC-23)", () => {
   it("priced from the list, an address failure still offers the address fix at the saved estimate", () => {
     fix({ order: { failureType: "address_withdrawn" }, idea: { livePrice: false } });
     expect(screen.getByRole("heading", { name: "Send it somewhere else" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Ship it to me · buy for / })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ship to me · / })).toBeInTheDocument();
   });
 
   it("priced from the list, a card that couldn't be charged still offers Buy again at the saved estimate", () => {

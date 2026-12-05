@@ -51,7 +51,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const hydrated = useHydrated();
     if (asChild) {
       // Usually a link, which works before the page's JavaScript has loaded.
-      return <Slot className={cn(buttonVariants({ variant, size, className }))} ref={ref} {...props} />;
+      return <Slot data-slot="button" className={cn(buttonVariants({ variant, size, className }))} ref={ref} {...props} />;
     }
     // A button in the server's HTML shows before React attaches its click
     // handler, and a tap in that gap does nothing (ALL-104, ALL-110). Until
@@ -63,7 +63,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const submit = props.type !== "button" && props.type !== "reset";
     return (
       <button
-        className={cn(buttonVariants({ variant, size, className }))}
+        data-slot="button" className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
         {...props}
         disabled={props.disabled || (early && submit)}

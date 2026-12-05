@@ -72,19 +72,20 @@
 }
 
 /* The few building blocks of the popup, matching design/mockups/ALL-41.html.
-   Every control is at least 44px tall and shows a teal focus ring. */
+   Every control is at least 44px tall and shows a teal focus ring. Button text
+   never wraps (design/ui.md): shorten the label or give it the full width. */
 @layer components {
   .focus-ring {
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
   }
   .btn-primary {
-    @apply focus-ring inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-primary px-5 text-base font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-45;
+    @apply focus-ring inline-flex whitespace-nowrap min-h-12 w-full items-center justify-center rounded-lg bg-primary px-5 text-base font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-45;
   }
   .btn-secondary {
-    @apply focus-ring inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-secondary px-5 text-base font-semibold text-secondary-foreground disabled:cursor-not-allowed disabled:opacity-45;
+    @apply focus-ring inline-flex whitespace-nowrap min-h-12 w-full items-center justify-center rounded-lg bg-secondary px-5 text-base font-semibold text-secondary-foreground disabled:cursor-not-allowed disabled:opacity-45;
   }
   .btn-link {
-    @apply focus-ring min-h-11 rounded-md px-1 text-[15px] text-muted-foreground underline underline-offset-[3px];
+    @apply focus-ring whitespace-nowrap min-h-11 rounded-md px-1 text-[15px] text-muted-foreground underline underline-offset-[3px];
   }
   .input {
     @apply focus-ring min-h-11 w-full rounded-md border border-input bg-background px-3 py-2.5 text-base font-normal;
@@ -106,7 +107,7 @@
     @apply text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground;
   }
   .btn-outline {
-    @apply focus-ring inline-flex min-h-11 w-full items-center justify-center rounded-lg border-[1.5px] border-primary bg-transparent px-4 text-[15px] font-semibold text-primary disabled:cursor-not-allowed disabled:opacity-45;
+    @apply focus-ring inline-flex whitespace-nowrap min-h-11 w-full items-center justify-center rounded-lg border-[1.5px] border-primary bg-transparent px-4 text-[15px] font-semibold text-primary disabled:cursor-not-allowed disabled:opacity-45;
   }
   /* The product card's smaller labels and boxes (mock-up). Boxes stay 44px tall. */
   .field-sm {
@@ -129,7 +130,7 @@
     @apply flex items-center gap-2.5 text-[13px] text-muted-foreground before:h-px before:flex-1 before:bg-border before:content-[''] after:h-px after:flex-1 after:bg-border after:content-[''];
   }
   .chip {
-    @apply focus-ring inline-flex min-h-11 items-center rounded-full border border-border px-3.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45;
+    @apply focus-ring inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full border border-border px-3.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45;
   }
   .chip-more {
     @apply border-dashed text-primary;

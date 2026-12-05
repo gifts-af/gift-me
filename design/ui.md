@@ -158,6 +158,8 @@ The gift list and the concierge each **work on their own**, and are linked light
 
 No short leftover wraps: a line that would spill one or two words onto the next line is rewritten or split into whole lines on purpose, especially when centred. Text that changes in place (a countdown, a balance) uses tabular figures and a fixed line break so it doesn't jump. Example: the Zinc connect status is two fixed lines, "Waiting for you to click Allow…" and "Code expires in 14 min" (`mockups/ALL-32-settings.html`).
 
+**Button text stays on one line** (owner, 2026-12-05). `Button` and the extension's `btn-*` and `chip` classes set `whitespace-nowrap`; never override it with `whitespace-normal`, except on a label built around someone's name ("Add Sam Lee to your people"), which wraps only when the name is very long rather than spill out. A label that doesn't fit gets shorter, or the button gets the full width (stack two buttons rather than squeeze them side by side). Put the explanation in the text above the button, not in its label. `phoneLayoutProblems` (`apps/web/e2e/phone-layout.ts`) fails a layout test whose button label wraps or spills out, and `pnpm gallery` lists any it finds on every screen in `gallery/wrapped-buttons.txt`.
+
 Headings in the app and in emails use balanced wrapping (`text-wrap: balance`, Tailwind `text-balance`), and paragraphs avoid a lone last word (`text-wrap: pretty`, Tailwind `text-pretty`). The email shell (`apps/web/lib/email-layout.ts`) sets both as inline styles, so every email gets them; keep headings short too (owner, ALL-32 email review).
 
 ## Buttons before the page has loaded (ALL-110)

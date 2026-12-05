@@ -494,7 +494,7 @@ describe("Buy and Ordered (ALL-196)", () => {
       await openBox("Kettle");
       const dialog = within(screen.getByRole("dialog"));
       const buy = dialog.getByRole("button", { name: "Buy Kettle" });
-      const store = dialog.getByRole("link", { name: /Open on Amazon, and I’ll claim it/ });
+      const store = dialog.getByRole("link", { name: /^Open on Amazon\s*\(opens in a new tab\)$/ });
       expect(buy).toBeVisible();
       expect(store).toHaveAttribute("href", url);
       expect(buy.compareDocumentPosition(store) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -69,11 +69,12 @@ export function Learned({
           {error}
         </p>
       )}
-      <div className="flex gap-2.5">
-        <a className="btn-primary flex-1" href={`${config.appOrigin}/people/${personId}/know`} target="_blank" rel="noreferrer">
+      {/* Stacked, not side by side: half the popup can't fit "See {name}'s profile" on one line. */}
+      <div className="flex flex-col gap-2.5">
+        <a className="btn-primary" href={`${config.appOrigin}/people/${personId}/know`} target="_blank" rel="noreferrer">
           See {possessive(name)} profile
         </a>
-        <button className="btn-outline flex-1" type="button" onClick={onAnother} disabled={busy}>
+        <button className="btn-outline" type="button" onClick={onAnother} disabled={busy}>
           Capture another
         </button>
       </div>
