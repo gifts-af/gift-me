@@ -248,7 +248,7 @@ describe.skipIf(!stack)("the tax rate for an address (real local database)", () 
     const p = await person(u, { state: "CA", zip: "94110" });
     const ids = await ideasFor(u, p);
 
-    await expect(repriceIdeas(deps(), { userId: u, personId: p })).resolves.toBeUndefined();
+    await expect(repriceIdeas(deps(), { userId: u, personId: p })).resolves.toBe(2);
 
     expect(await totals(ids)).toEqual([
       { est_tax_cents: 502, goods_cents: 5502, est_total_cents: 5602 },
@@ -280,7 +280,7 @@ describe.skipIf(!stack)("the tax rate for an address (real local database)", () 
       },
     });
 
-    await expect(repriceIdeas(deps(broken), { userId: u, personId: p })).resolves.toBeUndefined();
+    await expect(repriceIdeas(deps(broken), { userId: u, personId: p })).resolves.toBeNull();
 
     expect(await totals(ids)).toEqual([
       { est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5500 },
@@ -296,7 +296,7 @@ describe.skipIf(!stack)("the tax rate for an address (real local database)", () 
     const db = client();
     const broken = { ...db, rpc: db.rpc.bind(db), from: db.from.bind(db), schema: () => ({ rpc: async () => ({ data: null, error: { message: "down", code: "XX000" } }) }) } as unknown as typeof db;
 
-    await expect(repriceIdeas(deps(broken), { userId: u, personId: p })).resolves.toBeUndefined();
+    await expect(repriceIdeas(deps(broken), { userId: u, personId: p })).resolves.toBeNull();
     expect(events()).toEqual([{ event: "ideas.reprice_failed", at: expect.any(String), user_id: u, person_id: p, name: "Error", code: "XX000" }]);
   });
 });

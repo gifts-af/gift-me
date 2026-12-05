@@ -50,6 +50,7 @@ const LOCAL_DB_TESTS = [
   "modules/concierge/__tests__/reactions-race.test.ts",
   "modules/concierge/__tests__/quote-db.test.ts",
   "modules/concierge/__tests__/reprice-db.test.ts",
+  "modules/concierge/__tests__/reprice-open-db.test.ts",
   "modules/concierge/__tests__/replace.test.ts",
   "modules/concierge/__tests__/replace-tax-db.test.ts",
   "modules/concierge/__tests__/round-engine-held-address.test.ts",
