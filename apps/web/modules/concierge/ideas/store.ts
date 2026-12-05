@@ -159,8 +159,7 @@ export type RunEnd = (typeof RUN_ENDS)[number];
 export interface IdeaStore {
   settings(): Promise<IdeaSettings>;
   hasPaidFeatures(userId: string): Promise<boolean>;
-  /** Null when the person (or the round) isn't a live one of this buyer's. */
-  /** `today` is the run's day: an earlier on-demand idea due before it has expired (T120). */
+  /** Null when the person (or the round) isn't a live one of this buyer's. `today` is the run's day: an earlier on-demand idea due before it has expired (T120). */
   inputs(req: { userId: string; personId: string; roundId: string | null; today: CalendarDate }): Promise<IdeaInputs | null>;
   start(
     req: { userId: string; personId: string; roundId: string | null },
