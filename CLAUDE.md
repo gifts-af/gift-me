@@ -138,9 +138,9 @@ The round engine page, https://claude.ai/artifact/Edr5DRi5s53iRPfAsuSnd8, draws 
 
 Edit access works the same as for the roadmap page.
 
-## Updating the screens and emails page
+## The screens and emails page (retired)
 
-The screens and emails page, https://claude.ai/artifact/9mrDvFAgoqxvxmzirJFCz6, shows every main screen (phone light and dark, desktop) and every email, from `pnpm gallery` (`design/operations.md` > Reviewing screens and emails by eye). When a change alters how a screen or email looks, update the page in the same piece of work: run `pnpm gallery` with the local Supabase running, then republish `apps/web/gallery/index.html` to the same URL with the Artifact tool (`url` set to the link, `root` set to `apps/web/gallery`, and every PNG under it in `files`; pass `null` for a picture whose screen was removed). Never publish a copy. The app is the source; the page is a snapshot. Edit access works the same as for the roadmap page.
+The screens and emails page, https://claude.ai/artifact/9mrDvFAgoqxvxmzirJFCz6, is no longer kept up to date (owner, 2026-12-04): don't republish it after a change. `pnpm gallery` still works for reviewing screens and emails by eye locally (`design/operations.md` > Reviewing screens and emails by eye).
 
 ## The database map page
 
