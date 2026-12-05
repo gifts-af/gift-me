@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RoundPageIdea } from "@/modules/concierge";
-import { ConfirmScreen, type BuyResult, type ConfirmScreenProps } from "../[id]/buy/confirm-screen";
+import { ConfirmScreen, ShipToDialog, type BuyResult, type ConfirmScreenProps } from "../[id]/buy/confirm-screen";
 import type { QuoteActionResult } from "../actions";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
@@ -301,6 +301,27 @@ describe("ConfirmScreen", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("radio", { name: "Another address" }));
     expect(within(dialog).getByRole("checkbox", { name: "Save as Sam's address" })).not.toBeChecked();
+  });
+
+  it("ShipToDialog with offerOther false shows no Another address", async () => {
+    render(
+      <ShipToDialog
+        open
+        onOpenChange={() => {}}
+        startKind="recipient"
+        ask={false}
+        choice={{ kind: "recipient" }}
+        onChoose={() => {}}
+        personName="Sam"
+        recipient={{ kind: "own", city: "Albany", state: "NY" }}
+        buyerAddress={{ city: "Columbus", state: "OH" }}
+        buyerAddressUnread={false}
+        offerOther={false}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Sam's address", "My address"]);
+    expect(within(dialog).queryByText("Another address")).toBeNull();
   });
 
   it("ships to me when chosen", async () => {

@@ -146,6 +146,28 @@ function setup(o: SetupOptions = {}) {
 }
 
 const openBuy = () => userEvent.click(screen.getByRole("button", { name: "Buy Lotus Biscoff Cookie Butter, 2 pack" }));
+// The Ships to row: a button whose name starts with its label.
+const shipsTo = () => screen.getByRole("button", { name: /^Ships to/ });
+async function chooseMine() {
+  await userEvent.click(shipsTo());
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("radio", { name: "My address" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+}
+type Typed = { first: string; last: string; line1: string; city: string; state: string; zip: string };
+const PORTLAND: Typed = { first: "Jennifer", last: "Rivera", line1: "1 Main St", city: "Portland", state: "OR", zip: "97201" };
+async function fillAddress(dialog: HTMLElement, a: Typed = PORTLAND) {
+  const w = within(dialog);
+  // No pause between keys: seven fields typed key by key outrun the timeout when the suite runs under load.
+  const user = userEvent.setup({ delay: null });
+  await user.type(w.getByLabelText("First name"), a.first);
+  await user.type(w.getByLabelText("Last name"), a.last);
+  await user.type(w.getByLabelText("Street address"), a.line1);
+  await user.type(w.getByLabelText("City"), a.city);
+  await user.selectOptions(w.getByLabelText("State"), a.state);
+  await user.type(w.getByLabelText("ZIP code"), a.zip);
+  await user.click(w.getByRole("button", { name: "Ship here" }));
+}
 const sent = (buy: ReturnType<typeof setup>["buy"], call = 0) => Object.fromEntries(buy.mock.calls[call][0] as unknown as Iterable<[string, string]>);
 
 beforeEach(() => vi.clearAllMocks());
@@ -207,7 +229,7 @@ describe("Buy on the list (AC-1, AC-3)", () => {
     expect(screen.getByText("Amazon · From their list")).toBeVisible();
     expect(screen.getByText(/Arrives by Thu, Dec 3/)).toBeVisible();
     expect(screen.getByText("This counts as Jennifer's Christmas gift. We'll stop Christmas reminders.")).toBeVisible();
-    expect(screen.getByLabelText("Ships to")).toHaveDisplayValue("Jennifer · Columbus, OH");
+    expect(shipsTo()).toHaveTextContent("Jennifer · Columbus, OH");
     expect(screen.getByText("Saved card")).toBeVisible();
     expect(screen.getByRole("note")).toHaveTextContent("This is a real purchase and can't be undone once placed.");
     expect(screen.getByRole("button", { name: "Buy now · $15.14" })).toBeVisible();
@@ -251,7 +273,7 @@ describe("For: which occasion (AC-4, AC-13)", () => {
   it("Buy now sends the check, the occasion, Ships to and the note; Buy anyway sends over", async () => {
     const { buy } = setup();
     await openBuy();
-    await userEvent.selectOptions(screen.getByLabelText("Ships to"), "buyer");
+    await chooseMine();
     await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
     await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy holidays");
     await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
@@ -378,16 +400,6 @@ describe("refusals: each says why, with the one thing to do next", () => {
     expect(screen.getByRole("link", { name: "Add an occasion" })).toHaveAttribute("href", "/people/person-1");
   });
 
-  it("AC-17: no address links to hers, coming back to this list", async () => {
-    setup({ check: refused({ error: "no_address", text: "Add Jennifer's address to buy this." }) });
-    await openBuy();
-    expect(status()).toHaveTextContent("Add Jennifer's address to buy this.");
-    expect(screen.getByRole("link", { name: "Add Jennifer's address" })).toHaveAttribute(
-      "href",
-      `/people/person-1/address?open=1&next=${encodeURIComponent(`/share/${TOKEN}`)}`,
-    );
-  });
-
   it("AC-15: a store we can't buy from offers the store's page and Claim", async () => {
     setup({ check: refused({ error: "unsupported", text: "We can't buy from this store. Buy it on their site." }) });
     await openBuy();
@@ -449,11 +461,11 @@ describe("refusals: each says why, with the one thing to do next", () => {
     const { buy } = setup({ buy: refused({ error: "price_changed", text: "The price changed. Here's today's.", opened: opened(fresh) }) });
     await openBuy();
     await userEvent.selectOptions(screen.getByLabelText("For"), "occ-bday");
-    await userEvent.selectOptions(screen.getByLabelText("Ships to"), "buyer");
+    await chooseMine();
     await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
     await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy birthday");
     await userEvent.click(screen.getByRole("button", { name: "Buy anyway · $15.14" }));
-    expect(screen.getByLabelText("Ships to")).toHaveDisplayValue("You · Dayton, OH");
+    expect(shipsTo()).toHaveTextContent("You · Dayton, OH");
     expect(screen.getByLabelText("Gift note (optional)")).toHaveValue("Happy birthday");
     await userEvent.click(screen.getByRole("button", { name: "Buy anyway · $21.27" }));
     expect(sent(buy, 1)).toMatchObject({ checkId: "check-2", occasionId: "occ-bday", shipTo: "buyer", note: "Happy birthday" });
@@ -495,6 +507,144 @@ describe("refusals: each says why, with the one thing to do next", () => {
   });
 });
 
+// Typing an address is the slowest thing these tests do, so they get longer than the default.
+describe("Ships to: the row and Where should it go?", { timeout: 15_000 }, () => {
+  const none = (buyer: ListBuyView["shipTo"]["buyer"] = { city: "Dayton", state: "OH" }) => opened(view({ shipTo: { recipient: null, buyer } }));
+
+  it.each([
+    ["even when I have one", { city: "Dayton", state: "OH" }],
+    ["and I have none", null],
+  ] as const)("AC-1, AC-1b: with no address Ships to reads Add Jennifer's address, %s", async (_, buyer) => {
+    setup({ check: none(buyer) });
+    await openBuy();
+    expect(shipsTo()).toHaveTextContent("Add Jennifer's address");
+    expect(screen.queryByRole("combobox", { name: "Ships to" })).toBeNull();
+  });
+
+  it("AC-2: the row or Buy now opens Where should it go? on Jennifer's address with its form; no action is called and the note stays", async () => {
+    const { buy } = setup({ check: none() });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
+    await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy holidays");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    let dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+    expect(within(dialog).getByRole("radio", { name: "Jennifer's address" })).toBeChecked();
+    expect(dialog).toHaveTextContent("Jennifer doesn't have an address yet. Add it once and we'll remember it.");
+    expect(dialog).toHaveTextContent("We'll save this as Jennifer's address when you buy");
+    expect(within(dialog).getByLabelText("Street address")).toBeVisible();
+    expect(buy).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByLabelText("Gift note (optional)")).toHaveValue("Happy holidays");
+    expect(screen.getByLabelText("For")).toHaveDisplayValue("Christmas · Fri, Dec 25");
+    await userEvent.click(shipsTo());
+    dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+    expect(within(dialog).getByLabelText("Street address")).toBeVisible();
+    expect(buy).not.toHaveBeenCalled();
+  });
+
+  it("AC-3: Ship here fills the row and Buy now sends the typed address", async () => {
+    const { buy } = setup({ check: none() });
+    await openBuy();
+    await userEvent.click(shipsTo());
+    await fillAddress(await screen.findByRole("dialog"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(shipsTo()).toHaveTextContent("Jennifer · Portland, OR");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(sent(buy)).toMatchObject({ shipTo: "recipient", firstName: "Jennifer", lastName: "Rivera", line1: "1 Main St", city: "Portland", state: "OR", zip: "97201" });
+  });
+
+  it("AC-4: My address typed with none in Settings ships to me and says it will be saved", async () => {
+    const { buy } = setup({ check: none(null) });
+    await openBuy();
+    await userEvent.click(shipsTo());
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "My address" }));
+    expect(dialog).toHaveTextContent("You don't have an address saved yet. Add it once and we'll remember it.");
+    expect(dialog).toHaveTextContent("We'll save this as your address in Settings when you buy");
+    await fillAddress(dialog, { ...PORTLAND, first: "Aaron", city: "Salem" });
+    expect(shipsTo()).toHaveTextContent("You · Salem, OR");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(sent(buy)).toMatchObject({ shipTo: "buyer", firstName: "Aaron", line1: "1 Main St", city: "Salem" });
+  });
+
+  it("AC-4b: with an address on file the same row and dialog show, two choices and Done, no form", async () => {
+    const { buy } = setup();
+    await openBuy();
+    expect(shipsTo()).toHaveTextContent("Jennifer · Columbus, OH");
+    await userEvent.click(shipsTo());
+    const dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+    expect(within(dialog).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Jennifer's address", "My address"]);
+    expect(within(dialog).queryByText("Another address")).toBeNull();
+    expect(within(dialog).queryByLabelText("Street address")).toBeNull();
+    expect(dialog).toHaveTextContent("Dayton, OH · from Settings");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "My address" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(shipsTo()).toHaveTextContent("You · Dayton, OH");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(sent(buy)).toMatchObject({ shipTo: "buyer" });
+    expect(sent(buy)).not.toHaveProperty("line1");
+  });
+
+  it("AC-4b: a shared address reads Shared through their list and never shows its form", async () => {
+    setup({ check: opened(view({ shipTo: { recipient: { city: "Columbus", state: "OH", shared: true }, buyer: null } })) });
+    await openBuy();
+    await userEvent.click(shipsTo());
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Shared through their list · Columbus, OH");
+    expect(within(dialog).queryByLabelText("Street address")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Done" })).toBeVisible();
+  });
+
+  it("AC-5, AC-11: no_address from Buy now reopens the dialog on that form and keeps the note", async () => {
+    const { buy } = setup({ buy: refused({ error: "no_address", text: "Add Jennifer's address to buy this." }) });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
+    await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy holidays");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+    expect(within(dialog).getByRole("radio", { name: "Jennifer's address" })).toBeChecked();
+    expect(within(dialog).getByLabelText("Street address")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Add Jennifer's address" })).toBeNull();
+    await fillAddress(dialog);
+    expect(screen.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();
+    expect(screen.getByLabelText("Gift note (optional)")).toHaveValue("Happy holidays");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Buy now · $15.14" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(sent(buy, 1)).toMatchObject({ shipTo: "recipient", line1: "1 Main St", note: "Happy holidays" });
+  });
+
+  it("AC-5: no_address for My address reopens the dialog on my form", async () => {
+    setup({ buy: refused({ error: "no_address", text: "Add your address to buy this." }) });
+    await openBuy();
+    await chooseMine();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("radio", { name: "My address" })).toBeChecked();
+    expect(within(dialog).getByLabelText("Street address")).toBeVisible();
+  });
+
+  it.each([
+    ["price_changed", true],
+    ["changed", true],
+    ["bad_phone", false],
+  ] as const)("AC-11: %s keeps the typed address", async (error, fresh) => {
+    const v = view({ checkId: "check-2", shipTo: { recipient: null, buyer: null } });
+    const { buy } = setup({ check: none(null), buy: refused({ error, text: `words for ${error}`, ...(fresh ? { opened: opened(v) } : {}) }) });
+    await openBuy();
+    await userEvent.click(shipsTo());
+    await fillAddress(await screen.findByRole("dialog"));
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    // The refusal has landed, so Buy now is no longer pending.
+    if (error === "price_changed") await screen.findByRole("heading", { name: "The price went up" });
+    else await screen.findByText(`words for ${error}`);
+    expect(shipsTo()).toHaveTextContent("Jennifer · Portland, OR");
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Buy (now|at)/ })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: /^Buy (now|at)/ }));
+    expect(sent(buy, 1)).toMatchObject({ shipTo: "recipient", line1: "1 Main St", city: "Portland" });
+  });
+});
+
 // Saving a card doesn't ask for a phone (ALL-193): the Buy page asks, as the round's Buy page does.
 describe("the phone and the card", () => {
   it("no phone saved: the Buy page asks for it, and Buy now sends it", async () => {
@@ -520,6 +670,8 @@ describe("the phone and the card", () => {
     await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.getByRole("alert")).toHaveTextContent(`words for ${error}`);
     expect(screen.getByLabelText("Your phone")).toHaveValue("12");
+    // The words can show before Buy now stops being pending.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Buy now · $15.14" })).toBeEnabled());
     await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(buy).toHaveBeenCalledTimes(2);
   });
@@ -528,13 +680,13 @@ describe("the phone and the card", () => {
     const { buy } = setup({ buy: refused({ error: "no_phone", text: "Add your phone." }) });
     await openBuy();
     expect(screen.queryByLabelText("Your phone")).toBeNull();
-    await userEvent.selectOptions(screen.getByLabelText("Ships to"), "buyer");
+    await chooseMine();
     await userEvent.click(screen.getByRole("button", { name: /Gift note/ }));
     await userEvent.type(screen.getByLabelText("Gift note (optional)"), "Happy holidays");
     await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Add your phone.");
     await userEvent.type(screen.getByLabelText("Your phone"), "(555) 123-4567");
-    expect(screen.getByLabelText("Ships to")).toHaveDisplayValue("You · Dayton, OH");
+    expect(shipsTo()).toHaveTextContent("You · Dayton, OH");
     expect(screen.getByLabelText("Gift note (optional)")).toHaveValue("Happy holidays");
     await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(sent(buy, 1)).toMatchObject({ phone: "(555) 123-4567", shipTo: "buyer", note: "Happy holidays" });
