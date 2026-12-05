@@ -37,6 +37,7 @@ import {
   type CalendarDate,
   type OccasionKind,
   type OccasionRule,
+  type TaxSource,
   possessive,
 } from "@gifts-af/core";
 import { extractAsin, isAmazonHost, storeName } from "@gifts-af/core/store-page/link";
@@ -439,6 +440,82 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
     logEvent("list_buy.tell_failed", { ...roundIds, ...errorFields(e) });
   }
   return { ok: true, roundId: bought.round_id, outcome: await orderOutcome(deps, bought.round_id, bought.order_id) };
+}
+
+// ─── the quote ──────────────────────────────────────────────────────────────
+
+export type ListBuyQuoteInput = { userId: string; personId: string; source: GiftSource; checkId: string; shipTo: ShipTo };
+export type ListBuyQuote = { ok: true; quote: ListBuyView["quote"]; neverMoreThanCents: number; taxSource: TaxSource };
+
+/**
+ * The Buy page's figures at another ship-to (T116): the price Buy showed, kept on the check, taxed
+ * at the destination's rate, and the check's "never more than" re-saved for it, so Buy now holds
+ * the page to what it showed (T104). No new lookup (T80): nothing is counted, called or costed.
+ * Refused as `check` unless the check is this buyer's, for this gift, shown with a price, unused
+ * and fresh; a typed address follows Buy now's rules (address_changed, no_address).
+ */
+export async function quoteGift(input: ListBuyQuoteInput, deps: ListBuyDeps): Promise<ListBuyQuote | ListBuyRefusal> {
+  const ids = { user_id: input.userId, person_id: input.personId, ...sourceIds(input.source), check_id: input.checkId };
+  const refuse = (r: ListBuyRefusal): ListBuyRefusal => {
+    logEvent("list_buy.quote_refused", { ...ids, reason: r.error });
+    return r;
+  };
+  const g = await gate(deps, input.userId, input.source.kind !== "list");
+  if ("ok" in g) return refuse(g);
+  const person = await deps.db.from("people").select("id").eq("id", input.personId).eq("user_id", input.userId).is("deleted_at", null).maybeSingle();
+  if (person.error) fail("Loading the person failed", person.error);
+  if (!person.data) return refuse({ ok: false, error: "not_yours" });
+
+  const c = concierge(deps);
+  const [row, minutes] = await Promise.all([
+    c.from("list_buy_checks").select("user_id, source, list_item_id, source_id, used_at, created_at, shown_max_cents, price_cents, shipping_cents").eq("id", input.checkId).maybeSingle(),
+    setting(deps, "list_buy_check_minutes"),
+  ]);
+  if (row.error) fail("Reading the price check failed", row.error);
+  const k = row.data;
+  const s = input.source;
+  const forThis = k !== null && k.source === s.kind && (s.kind === "list" ? k.list_item_id === s.listItemId : k.source_id === sourceId(s));
+  const fresh = k !== null && Date.parse(k.created_at) >= deps.now.getTime() - minutes * 60_000;
+  if (!k || k.user_id !== input.userId || !forThis || !fresh || k.used_at !== null || k.shown_max_cents === null || k.price_cents === null) {
+    return refuse({ ok: false, error: "check" });
+  }
+
+  if (await addressAppeared(deps, input.userId, input.personId, input.shipTo)) return refuse({ ok: false, error: "address_changed" });
+  const dest = await destinationFor(deps, input.userId, input.personId, input.shipTo);
+  if (!dest) return refuse({ ok: false, error: "no_address" });
+  const rate = await taxRateFor(deps, input.userId, destinationPlace(dest));
+
+  const priceCents = k.price_cents;
+  const shippingCents = k.shipping_cents ?? 0;
+  const taxCents = taxCentsAt(priceCents, rate.bps);
+  const goodsCents = priceCents + shippingCents + taxCents;
+  const charge = chargeCents(goodsCents, g.payer.fees);
+  const fit = listBuyCapsForPayer(charge, g.payer, deps.settings.marginPct, null);
+  if (typeof fit === "string") return refuse({ ok: false, error: "unsupported" });
+
+  const { error } = await c.rpc("reshow_list_buy_check", {
+    p_user_id: input.userId,
+    p_check_id: input.checkId,
+    p_source: s.kind,
+    p_source_id: sourceId(s),
+    p_shown_max_cents: fit.neverMoreThanCents,
+  });
+  if (error) {
+    const word = error.code === "P0001" ? error.message.replace(/^reshow_list_buy_check: /, "") : "";
+    // Used or expired since the read above.
+    if (word === "check") return refuse({ ok: false, error: "check" });
+    // Anything else, too_high included, is a bug (the cap is worked out here, within the limit for
+    // any rate the table holds), so it's never shown as a price change; the owner looks.
+    logEvent("list_buy.reshow_failed", { ...ids, reason: word === "too_high" ? word : "error", ...errorFields(error), alert: true });
+    fail("Re-saving the price shown failed", error);
+  }
+  logEvent("list_buy.quoted", { ...ids, tax_source: rate.source, cents: fit.neverMoreThanCents });
+  return {
+    ok: true,
+    quote: { priceCents, shippingCents, taxCents, goodsCents, feeCents: charge - goodsCents, totalCents: charge },
+    neverMoreThanCents: fit.neverMoreThanCents,
+    taxSource: rate.source,
+  };
 }
 
 // ─── refusals ───────────────────────────────────────────────────────────────

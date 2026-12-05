@@ -9,7 +9,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, t
 import { addDays, parseDate, type Database } from "@gifts-af/core";
 import { LOCAL_DB, localStack } from "../../../test/local-db";
 import type { ShipTo } from "../purchase/approve";
-import { buyGift, checkGift, type GiftSource, type ListBuyDeps, type ListBuyView } from "../purchase/list-buy";
+import type { Cost } from "../costs/record";
+import { buyGift, checkGift, quoteGift, type GiftSource, type ListBuyDeps, type ListBuyView } from "../purchase/list-buy";
 import { connectKey } from "../zinc/orders";
 import { FakeZinc } from "./fake-zinc";
 
@@ -38,6 +39,7 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
   let was: { key: string; value: string }[];
   let log: MockInstance<typeof console.log>;
   let today: string;
+  const costs: Cost[] = [];
 
   beforeAll(async () => {
     pg = new Client({ connectionString: LOCAL_DB });
@@ -56,6 +58,7 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
     zinc.catalog.set(`amazon:${ASIN}`, { priceCents: 5000 });
     zinc.catalog.set(`amazon:${SAVED_ASIN}`, { priceCents: 5000 });
     log = vi.spyOn(console, "log").mockImplementation(() => {});
+    costs.length = 0;
   });
   afterEach(() => {
     log.mockRestore();
@@ -78,7 +81,7 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
       clock: () => 0,
       connectKey: connectKey(APP_KEY),
       lookup: { http, key: APP_KEY },
-      recordCost: async () => {},
+      recordCost: async (c) => void costs.push(c),
     };
   };
 
@@ -343,6 +346,186 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
     ]);
     const written = JSON.stringify(checked);
     for (const text of ["Austin", "78702", "Oak St", "Jordan"]) expect(written).not.toContain(text);
+  });
+
+  // ─── the quote ────────────────────────────────────────────────────────────
+
+  const quote = (buyer: User, j: Person, v: ListBuyView, shipTo: ShipTo, o: { checkId?: string; source?: GiftSource } = {}) =>
+    quoteGift({ userId: buyer.id, personId: j.personId, source: o.source ?? v.gift.source, checkId: o.checkId ?? v.checkId, shipTo }, deps());
+  const shownMax = async (checkId: string) => (await checkPrice(checkId)).shown_max_cents as number;
+
+  it("quoteGift re-prices the check at a typed New York address and re-saves its never more than (AC-13, AC-16)", async () => {
+    const buyer = await newUser();
+    const newYorkM = await mAt(buyer, NEW_YORK);
+    for (const kind of ["list", "direct"]) {
+      const j = await jordan(buyer);
+      const [, source] = (await bothSources(buyer, j)).find(([k]) => k === kind)!;
+      const v = await viewFor(buyer, j, source);
+      const lookups = zinc.requests.length;
+      costs.length = 0;
+      const q = await quote(buyer, j, v, { kind: "recipient", address: NEW_YORK });
+      expect(q, kind).toMatchObject({ ok: true, quote: { priceCents: 5000, shippingCents: 0, taxCents: 477, goodsCents: 5477, totalCents: 5821 }, neverMoreThanCents: newYorkM, taxSource: "state" });
+      if (!q.ok) continue;
+      expect(q.quote.feeCents, kind).toBe(5821 - 5477);
+      expect(await shownMax(v.checkId), kind).toBe(q.neverMoreThanCents);
+      // Priced from the check's saved price: no Zinc call, no cost.
+      expect(zinc.requests.length, kind).toBe(lookups);
+      expect(costs, kind).toEqual([]);
+    }
+  });
+
+  it("My address and back quote each (AC-13b), and Oregon is untaxed (AC-13c)", async () => {
+    const buyer = await newUser();
+    const j = await jordan(buyer);
+    const v = await viewFor(buyer, j, { kind: "list", listItemId: j.itemId });
+    expect(await quote(buyer, j, v, { kind: "buyer", address: typed(TEXAS) })).toMatchObject({ ok: true, quote: { goodsCents: 5460, totalCents: 5804 } });
+    expect(await quote(buyer, j, v, { kind: "recipient", address: NEW_YORK })).toMatchObject({ ok: true, quote: { goodsCents: 5477, totalCents: 5821 } });
+    expect(await quote(buyer, j, v, { kind: "recipient", address: OREGON })).toMatchObject({ ok: true, quote: { taxCents: 0, goodsCents: 5000, totalCents: 5330 } });
+  });
+
+  it("a quote, then Buy now at its never more than, orders with no price_changed (AC-13, AC-14)", async () => {
+    const buyer = await newUser();
+    const j = await jordan(buyer);
+    const v = await viewFor(buyer, j, { kind: "list", listItemId: j.itemId });
+    const q = await quote(buyer, j, v, { kind: "recipient", address: NEW_YORK });
+    if (!q.ok) throw new Error(`quote refused: ${q.error}`);
+    const result = await buyNow(buyer, j, v, { kind: "recipient", address: NEW_YORK }, { shownMaxCents: q.neverMoreThanCents });
+    expect(result).toMatchObject({ ok: true, outcome: { status: "ordered" } });
+    if (result.ok) expect(await bought(result.roundId)).toEqual([{ max_charge_cents: q.neverMoreThanCents, est_tax_cents: 477 }]);
+  });
+
+  it("78701 quotes at 920 for a typed person or me (AC-17)", async () => {
+    const buyer = await newUser();
+    const linked = await jordan(buyer);
+    await pg.query(
+      `insert into public.account_addresses (user_id, recipient_first_name, recipient_last_name, address_line1, city, state, zip, share_for_gifts)
+       values ($1, 'Sam', 'Rivera', '44 Shared St', 'Austin', 'TX', '78701', true)`,
+      [linked.owner.id],
+    );
+    await pg.query("update public.people set linked_user_id = $2 where id = $1", [linked.personId, linked.owner.id]);
+    await deliveredOrder(buyer, linked.personId, linked.owner.id);
+    const austin = typed({ city: "Austin", state: "TX", zip: "78701" });
+    for (const shipTo of [
+      { kind: "recipient", address: austin },
+      { kind: "buyer", address: austin },
+    ] as ShipTo[]) {
+      const j = await jordan(buyer);
+      const v = await viewFor(buyer, j, { kind: "list", listItemId: j.itemId });
+      expect(await quote(buyer, j, v, shipTo), shipTo.kind).toMatchObject({ ok: true, quote: { taxCents: 460 }, taxSource: "state" });
+    }
+    // The person linked to O quotes at O's address, at the rate learned for it.
+    const w = await viewFor(buyer, linked, { kind: "list", listItemId: linked.itemId });
+    expect(await quote(buyer, linked, w, { kind: "recipient" })).toMatchObject({ ok: true, quote: { taxCents: 388 }, taxSource: "learned" });
+  });
+
+  it("quoteGift refuses foreign, used, expired and other-gift checks, other people and bad addresses (AC-18)", async () => {
+    const buyer = await newUser();
+    const other = await newUser();
+    const j = await jordan(buyer);
+    const v = await viewFor(buyer, j, { kind: "list", listItemId: j.itemId });
+    const ny = { kind: "recipient", address: NEW_YORK } as const;
+    const m = await shownMax(v.checkId);
+
+    // Another buyer's check, for their own Jordan's gift.
+    const theirs = await jordan(other);
+    const t = await viewFor(other, theirs, { kind: "list", listItemId: theirs.itemId });
+    expect(await quote(buyer, j, v, ny, { checkId: t.checkId })).toMatchObject({ ok: false, error: "check" });
+    // A check for another gift of this buyer's.
+    const second = await jordan(buyer);
+    const s2 = await viewFor(buyer, second, { kind: "list", listItemId: second.itemId });
+    expect(await quote(buyer, j, v, ny, { checkId: s2.checkId })).toMatchObject({ ok: false, error: "check" });
+    // A direct check sent as the list gift's.
+    const saved = await viewFor(buyer, j, await savedGift(buyer, j));
+    expect(await quote(buyer, j, v, ny, { checkId: saved.checkId })).toMatchObject({ ok: false, error: "check" });
+    // Another buyer's person.
+    expect(await quoteGift({ userId: buyer.id, personId: theirs.personId, source: v.gift.source, checkId: v.checkId, shipTo: ny }, deps())).toMatchObject({
+      ok: false,
+      error: "not_yours",
+    });
+    // A forged address that isn't one.
+    expect(await quote(buyer, j, v, { kind: "recipient", address: { ...NEW_YORK, zip: "nope" } })).toMatchObject({ ok: false, error: "no_address" });
+    // No address anywhere, nothing typed.
+    expect(await quote(buyer, j, v, { kind: "recipient" })).toMatchObject({ ok: false, error: "no_address" });
+    // An expired check.
+    await pg.query("update concierge.list_buy_checks set created_at = now() - interval '1 day' where id = $1", [v.checkId]);
+    expect(await quote(buyer, j, v, ny)).toMatchObject({ ok: false, error: "check" });
+    expect(await shownMax(v.checkId)).toBe(m);
+    expect(await shownMax(t.checkId)).toBe(t.neverMoreThanCents);
+    expect(await shownMax(s2.checkId)).toBe(s2.neverMoreThanCents);
+    expect(await shownMax(saved.checkId)).toBe(saved.neverMoreThanCents);
+
+    // A used check.
+    const u = await viewFor(buyer, second, { kind: "list", listItemId: second.itemId });
+    const bought1 = await buyNow(buyer, second, u, { kind: "buyer", address: typed(TEXAS) }, { shownMaxCents: u.neverMoreThanCents });
+    expect(bought1).toMatchObject({ ok: true });
+    expect(await quote(buyer, second, u, ny)).toMatchObject({ ok: false, error: "check" });
+  });
+
+  it("a typed address for a person whose list owner shares one is address_changed", async () => {
+    const buyer = await newUser();
+    const j = await jordan(buyer);
+    const v = await viewFor(buyer, j, { kind: "list", listItemId: j.itemId });
+    const m = await shownMax(v.checkId);
+    await pg.query(
+      `insert into public.account_addresses (user_id, recipient_first_name, recipient_last_name, address_line1, city, state, zip, share_for_gifts)
+       values ($1, 'Sam', 'Rivera', '44 Shared St', 'Austin', 'TX', '78701', true)`,
+      [j.owner.id],
+    );
+    await pg.query("update public.people set linked_user_id = $2 where id = $1", [j.personId, j.owner.id]);
+    expect(await quote(buyer, j, v, { kind: "recipient", address: NEW_YORK })).toMatchObject({ ok: false, error: "address_changed" });
+    expect(await shownMax(v.checkId)).toBe(m);
+  });
+
+  it("a quote after a fresh view uses the new check", async () => {
+    const buyer = await newUser();
+    const oregonM = await mAt(buyer, OREGON);
+    const j = await jordan(buyer);
+    const v = await viewFor(buyer, j, { kind: "list", listItemId: j.itemId });
+    // The page sent another M than the check holds: price_changed with a fresh view on a new check.
+    const refused = await buyNow(buyer, j, v, { kind: "recipient", address: OREGON }, { shownMaxCents: oregonM });
+    expect(refused).toMatchObject({ ok: false, error: "price_changed" });
+    if (refused.ok || !refused.view) throw new Error("no fresh view");
+    expect(await quote(buyer, j, v, { kind: "recipient", address: NEW_YORK })).toMatchObject({ ok: false, error: "check" });
+    expect(await quote(buyer, j, refused.view, { kind: "recipient", address: NEW_YORK })).toMatchObject({ ok: true, quote: { totalCents: 5821 } });
+  });
+
+  it("a cap past the re-show limit is a server error, not a price change", async () => {
+    const buyer = await newUser();
+    const j = await jordan(buyer);
+    const v = await viewFor(buyer, j, { kind: "list", listItemId: j.itemId });
+    const m = await shownMax(v.checkId);
+    const was = (await pg.query("select value::text from concierge.app_settings where key = 'list_buy_reshow_max_increase_pct'")).rows[0].value;
+    await pg.query("update concierge.app_settings set value = '0'::jsonb where key = 'list_buy_reshow_max_increase_pct'");
+    try {
+      await expect(quote(buyer, j, v, { kind: "recipient", address: NEW_YORK })).rejects.toThrow(/too_high/);
+      expect(await shownMax(v.checkId)).toBe(m);
+      expect(events("list_buy.reshow_failed")).toEqual([expect.objectContaining({ check_id: v.checkId, reason: "too_high", alert: true })]);
+      expect(events("list_buy.quote_refused")).toEqual([]);
+    } finally {
+      await pg.query("update concierge.app_settings set value = $1::jsonb where key = 'list_buy_reshow_max_increase_pct'", [was]);
+    }
+  });
+
+  it("list_buy.quoted carries tax_source and ids only (AC-20)", async () => {
+    const buyer = await newUser();
+    const j = await jordan(buyer);
+    const v = await viewFor(buyer, j, { kind: "list", listItemId: j.itemId });
+    const q = await quote(buyer, j, v, { kind: "recipient", address: NEW_YORK });
+    if (!q.ok) throw new Error(`quote refused: ${q.error}`);
+    expect(events("list_buy.quoted")).toEqual([
+      {
+        event: "list_buy.quoted",
+        at: expect.any(String),
+        user_id: buyer.id,
+        person_id: j.personId,
+        list_item_id: j.itemId,
+        check_id: v.checkId,
+        tax_source: "state",
+        cents: q.neverMoreThanCents,
+      },
+    ]);
+    const written = JSON.stringify(log.mock.calls);
+    for (const text of ["Albany", "12207", "Juniper", "Rowan", "Quill", "Jordan"]) expect(written).not.toContain(text);
   });
 
   /** A delivered order to O's shared 78701 address: 310 tax on a 4000 subtotal (7.75%). */
