@@ -12,7 +12,7 @@ test("a fictional 555 number is refused, a real-shaped one is saved", async ({ p
 
   await phone.fill("555 555 0100");
   await page.getByRole("button", { name: "Save phone" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Enter a valid 10-digit US phone number.");
+  await expect(page.getByRole("alert").filter({ hasText: "Enter a valid" })).toHaveText("Enter a valid 10-digit US phone number.");
   await phone.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath("refused.png") });
 
