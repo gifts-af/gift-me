@@ -772,13 +772,16 @@ export type Database = {
         Row: {
           bought_at: string | null;
           created_at: string;
+          first_shown_max_cents: number | null;
           id: string;
           list_item_id: string | null;
           lookups: number;
+          price_cents: number | null;
           product_url: string | null;
           reissued_at: string | null;
           retailer: string | null;
           retailer_product_id: string | null;
+          shipping_cents: number | null;
           shown_max_cents: number | null;
           source: string;
           source_id: string | null;
@@ -789,13 +792,16 @@ export type Database = {
         Insert: {
           bought_at?: string | null;
           created_at?: string;
+          first_shown_max_cents?: number | null;
           id?: string;
           list_item_id?: string | null;
           lookups?: number;
+          price_cents?: number | null;
           product_url?: string | null;
           reissued_at?: string | null;
           retailer?: string | null;
           retailer_product_id?: string | null;
+          shipping_cents?: number | null;
           shown_max_cents?: number | null;
           source?: string;
           source_id?: string | null;
@@ -805,13 +811,16 @@ export type Database = {
         Update: {
           bought_at?: string | null;
           created_at?: string;
+          first_shown_max_cents?: number | null;
           id?: string;
           list_item_id?: string | null;
           lookups?: number;
+          price_cents?: number | null;
           product_url?: string | null;
           reissued_at?: string | null;
           retailer?: string | null;
           retailer_product_id?: string | null;
+          shipping_cents?: number | null;
           shown_max_cents?: number | null;
           source?: string;
           source_id?: string | null;
@@ -2423,6 +2432,16 @@ export type Database = {
         Returns: number;
       };
       reserve_card_session: { Args: { p_user_id: string }; Returns: string };
+      reshow_list_buy_check: {
+        Args: {
+          p_check_id: string;
+          p_shown_max_cents: number;
+          p_source: string;
+          p_source_id: string;
+          p_user_id: string;
+        };
+        Returns: undefined;
+      };
       restore_rejected_ideas: {
         Args: { p_lock: string; p_now: string; p_round_id: string };
         Returns: {
@@ -2536,9 +2555,11 @@ export type Database = {
       show_list_buy_check: {
         Args: {
           p_check_id: string;
+          p_price_cents?: number;
           p_product_url?: string;
           p_retailer: string;
           p_retailer_product_id: string;
+          p_shipping_cents?: number;
           p_shown_max_cents: number;
           p_user_id: string;
         };

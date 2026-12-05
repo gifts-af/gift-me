@@ -62,13 +62,13 @@ grant execute on all functions in schema tests to anon, authenticated, service_r
 -- ─── who can call what ─────────────────────────────────────────────────────────
 select ok(not exists (
     select 1 from unnest(array['concierge.count_list_buy_lookup(uuid, uuid)',
-                               'concierge.show_list_buy_check(uuid, uuid, integer, text, text, text)',
+                               'concierge.show_list_buy_check(uuid, uuid, integer, text, text, text, integer, integer)',
                                'concierge.occasion_budget_cents(uuid)']) f,
                   unnest(array['public', 'anon', 'authenticated']) r
      where has_function_privilege(r, f, 'execute')),
   'nobody signed in, no visitor and not public can call the new or changed functions');
 select ok(has_function_privilege('service_role', 'concierge.count_list_buy_lookup(uuid, uuid)', 'execute')
-          and has_function_privilege('service_role', 'concierge.show_list_buy_check(uuid, uuid, integer, text, text, text)', 'execute')
+          and has_function_privilege('service_role', 'concierge.show_list_buy_check(uuid, uuid, integer, text, text, text, integer, integer)', 'execute')
           and has_function_privilege('service_role', 'concierge.occasion_budget_cents(uuid)', 'execute'),
   'the server can count a lookup, show a check and read a new round''s budget');
 
