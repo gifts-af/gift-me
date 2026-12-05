@@ -82,7 +82,8 @@ describe.skipIf(!stack)(
     // ─── fixtures (the round, lease and card setup as approval-db.test.ts has them) ──────────
 
     type User = { id: string };
-    async function buyer(o: { card: boolean } = { card: true }): Promise<User> {
+    /** A buyer with a saved card and a phone (every buyer pays by card, planning 72). */
+    async function buyer(): Promise<User> {
       const { data, error } = await admin!.auth.admin.createUser({
         email: `totals-${randomUUID()}@example.test`,
         password: "local-only-password",
@@ -91,19 +92,14 @@ describe.skipIf(!stack)(
       if (error) throw error;
       users.push(data.user.id);
       await pg.query(
-        `insert into concierge.accounts (user_id, funding_mode, paid_features, over_budget_pct, buyer_phone, stripe_customer_id, stripe_payment_method_id)
-       values ($1, $2, true, 20, '5555550100', $3, $4)`,
-        [
-          data.user.id,
-          o.card ? "connect" : "zinc_wallet",
-          o.card ? `cus_test_${data.user.id}` : null,
-          o.card ? `pm_test_${data.user.id}` : null,
-        ],
+        `insert into concierge.accounts (user_id, paid_features, over_budget_pct, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+       values ($1, true, 20, '5555550100', $2, $3)`,
+        [data.user.id, `cus_test_${data.user.id}`, `pm_test_${data.user.id}`],
       );
       return { id: data.user.id };
     }
 
-    /** A round whose person has an address, with one $50.00 idea saved at the flat 8%: tax 400, goods 5400, total 5500. */
+    /** A round whose person has an address, with one $50.00 idea saved at the flat 8%: tax 400, goods and total 5400 (no order fee in the total, planning 72). */
     async function round(u: User, o: { goods?: number | null } = {}) {
       const person = await pg.query(
         `insert into public.people (user_id, name, relationship, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
@@ -124,7 +120,7 @@ describe.skipIf(!stack)(
       const idea = await pg.query(
         `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_shipping_cents, est_tax_cents, goods_cents, est_total_cents,
                                          handling_days_max, delivery_days_min, delivery_days_max, rank, source)
-       values ($1, $2, $3, 'Mouse pad', 'https://shop.test/p', 5000, 0, 400, $4, 5500, 2, 3, 5, 1, 'generated') returning id`,
+       values ($1, $2, $3, 'Mouse pad', 'https://shop.test/p', 5000, 0, 400, $4, 5400, 2, 3, 5, 1, 'generated') returning id`,
         [u.id, roundId, personId, o.goods === undefined ? 5400 : o.goods],
       );
       return { roundId, personId, ideaId: idea.rows[0].id as string };
@@ -212,7 +208,7 @@ describe.skipIf(!stack)(
         cardOrder(r.ideaId, {
           est_tax_cents: 427,
           goods_cents: 5427,
-          est_total_cents: 5527,
+          est_total_cents: 5427,
         }),
       ]);
       expect(error).toBeNull();
@@ -220,7 +216,7 @@ describe.skipIf(!stack)(
         status: "selected",
         est_tax_cents: 427,
         goods_cents: 5427,
-        est_total_cents: 5527,
+        est_total_cents: 5427,
         over_budget: before.over_budget,
       });
       expect(await orderCount(r.roundId)).toBe(1);
@@ -229,14 +225,14 @@ describe.skipIf(!stack)(
     const BAD: [string, Record<string, unknown>][] = [
       [
         "tax below 0",
-        { est_tax_cents: -1, goods_cents: 4999, est_total_cents: 5099 },
+        { est_tax_cents: -1, goods_cents: 4999, est_total_cents: 4999 },
       ],
       [
         "goods not price + shipping + tax",
-        { est_tax_cents: 427, goods_cents: 5428, est_total_cents: 5528 },
+        { est_tax_cents: 427, goods_cents: 5428, est_total_cents: 5428 },
       ],
       [
-        "total not goods + the fee already in the idea's total",
+        "total not goods + whatever the idea's total already held beyond its goods",
         { est_tax_cents: 427, goods_cents: 5427, est_total_cents: 5528 },
       ],
       ["only est_tax_cents", { est_tax_cents: 427 }],
@@ -246,11 +242,11 @@ describe.skipIf(!stack)(
       ],
       [
         "goods_cents null",
-        { est_tax_cents: 427, goods_cents: null, est_total_cents: 5527 },
+        { est_tax_cents: 427, goods_cents: null, est_total_cents: 5427 },
       ],
       [
         "est_tax_cents null",
-        { est_tax_cents: null, goods_cents: 5427, est_total_cents: 5527 },
+        { est_tax_cents: null, goods_cents: 5427, est_total_cents: 5427 },
       ],
       [
         "est_total_cents null",
@@ -282,7 +278,7 @@ describe.skipIf(!stack)(
         cardOrder(r.ideaId, {
           est_tax_cents: 427,
           goods_cents: 5427,
-          est_total_cents: 5527,
+          est_total_cents: 5427,
         }),
       ]);
       expect(error).toMatchObject({
@@ -306,7 +302,7 @@ describe.skipIf(!stack)(
         status: "selected",
         est_tax_cents: 400,
         goods_cents: 5400,
-        est_total_cents: 5500,
+        est_total_cents: 5400,
       });
       expect(await orderCount(r.roundId)).toBe(1);
     });
@@ -319,40 +315,27 @@ describe.skipIf(!stack)(
         fetch: async () => new Response("{}", { status: 500 }),
       },
       env: "test",
-      webhookBaseUrl: "https://giftsaf.test",
       now: new Date(),
-      settings: { feeCents: 100, marginPct: 10 },
+      settings: { marginPct: 10 },
       advanceRound: async () => "advanced",
     });
 
-    it("approveAndBuy orders by card and wallet; a card buyer's idea is saved at the destination's rate (AC-9h), a wallet buyer's as saved (AC-9w)", async () => {
-      for (const card of [true, false]) {
-        const u = await buyer({ card });
-        const r = await round(u);
-        const result = await approveAndBuy(
-          {
-            userId: u.id,
-            roundId: r.roundId,
-            ideaIds: [r.ideaId],
-            shownMaxCents: card ? 1_000_000 : undefined,
-          },
-          zincDeps(),
-        );
-        expect(result).toMatchObject({ ok: true });
-        expect(await orderCount(r.roundId)).toBe(1);
-        // Card: re-priced at the person's Ohio address (7.29% plus the 1-point buffer: $4.15 on $50.00).
-        // Wallet: bought at the saved flat 8%.
-        expect(await idea(r.ideaId)).toMatchObject(
-          card
-            ? { status: "selected", est_tax_cents: 415, goods_cents: 5415, est_total_cents: 5515 }
-            : { status: "selected", est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5500 },
-        );
-      }
+    it("approveAndBuy orders, and the idea is saved at the destination's rate (AC-9h)", async () => {
+      const u = await buyer();
+      const r = await round(u);
+      const result = await approveAndBuy(
+        { userId: u.id, roundId: r.roundId, ideaIds: [r.ideaId], shownMaxCents: 1_000_000 },
+        zincDeps(),
+      );
+      expect(result).toMatchObject({ ok: true });
+      expect(await orderCount(r.roundId)).toBe(1);
+      // Re-priced at the person's Ohio address (7.29% plus the 1-point buffer: $4.15 on $50.00).
+      expect(await idea(r.ideaId)).toMatchObject({ status: "selected", est_tax_cents: 415, goods_cents: 5415, est_total_cents: 5415 });
     });
 
     it("today's list buy (buy_list_gift, as list-buy-db.test.ts calls it) still orders", async () => {
       const u = await buyer();
-      const owner = await buyer({ card: false });
+      const owner = await buyer();
       const list = await pg.query(
         "insert into lists.lists (owner_id, title) values ($1, 'Mary''s list') returning id",
         [owner.id],

@@ -39,7 +39,7 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     const { data, error } = await admin!.auth.admin.createUser({ email, password, email_confirm: true });
     if (error) throw error;
     users.push(data.user.id);
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', true)", [data.user.id]);
+    await pg.query("insert into concierge.accounts (user_id, paid_features) values ($1, true)", [data.user.id]);
     return { id: data.user.id, email };
   }
 
@@ -67,8 +67,8 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     const idea = async (title: string, status: string, rank: number) =>
       (
         await pg.query(
-          `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, rank, source, status)
-           values ($1, $2, $3, $4, 2000, 2259, $5, 'generated', $6) returning id`,
+          `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, goods_cents, rank, source, status)
+           values ($1, $2, $3, $4, 2000, 2259, 2259, $5, 'generated', $6) returning id`,
           [u.id, roundId, personId, title, rank, status],
         )
       ).rows[0].id as string;
@@ -76,8 +76,9 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     for (const [i, failure] of failures.entries()) {
       const ideaId = await idea(`Mouse pad ${i + 1}`, "selected", i + 1);
       const o = await pg.query(
-        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, failure_type, failed_at, ship_to, ship_city, ship_state)
-         values ($1, $2, $3, 'zinc_wallet', 2300, 100, 'failed', $4, now(), 'recipient', 'Dayton', 'OH') returning id`,
+        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, failure_type, failed_at, ship_to, ship_city, ship_state,
+                                       margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+         values ($1, $2, $3, 'connect', 2300, 0, 'failed', $4, now(), 'recipient', 'Dayton', 'OH', 100, 100, 290, 30, 2700, 'pm_test') returning id`,
         [u.id, roundId, ideaId, failure],
       );
       orderIds.push(o.rows[0].id as string);
@@ -142,12 +143,11 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     const idea = async (title: string, source: string, listItem: string | null, status = "selected") =>
       (
         await pg.query(
-          `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, rank, source, list_item_id, status)
-           values ($1, $2, $3, $4, 2000, 2259, 1, $5, $6, $7) returning id`,
+          `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, goods_cents, rank, source, list_item_id, status)
+           values ($1, $2, $3, $4, 2000, 2259, 2259, 1, $5, $6, $7) returning id`,
           [u.id, roundId, personId, title, source, listItem, status],
         )
       ).rows[0].id as string;
-    // By card, as every list buy is.
     const order = async (ideaId: string, status: string, listBuy: boolean) =>
       (
         await pg.query(
@@ -213,13 +213,14 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     // The same list gift, bought again for another round (another occasion) and on its way.
     const other = await failedRound(u, []);
     const again = await pg.query(
-      `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, rank, source, list_item_id, status)
-       select user_id, $1, person_id, 'Cookie butter', 2000, 2259, 2, 'list', $2, 'selected' from concierge.gift_rounds where id = $1 returning id`,
+      `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, goods_cents, rank, source, list_item_id, status)
+       select user_id, $1, person_id, 'Cookie butter', 2000, 2259, 2259, 2, 'list', $2, 'selected' from concierge.gift_rounds where id = $1 returning id`,
       [other.roundId, r.itemId],
     );
     await pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-       values ($1, $2, $3, 'zinc_wallet', 2300, 100, 'placed', 'recipient', 'Dayton', 'OH')`,
+      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state,
+                                     margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+       values ($1, $2, $3, 'connect', 2300, 0, 'placed', 'recipient', 'Dayton', 'OH', 100, 100, 290, 30, 2700, 'pm_test')`,
       [u.id, other.roundId, again.rows[0].id],
     );
 
@@ -294,8 +295,9 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     const r = await failedRound(u, ["out_of_stock"]);
     // A replacement bought in another tab is being placed.
     await pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-       values ($1, $2, $3, 'zinc_wallet', 1800, 100, 'placing', 'recipient', 'Dayton', 'OH')`,
+      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state,
+                                     margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+       values ($1, $2, $3, 'connect', 1800, 0, 'placing', 'recipient', 'Dayton', 'OH', 100, 100, 290, 30, 2200, 'pm_test')`,
       [u.id, r.roundId, r.mug],
     );
     expect(await skipRound({ userId: u.id, roundId: r.roundId, shownOrderIds: r.orderIds }, deps())).toEqual({ ok: false, error: "on_its_way" });
@@ -313,8 +315,9 @@ describe.skipIf(!dbUp)("a failed gift's ways out (real local database)", () => {
     // The other tab's replace holds the lease and has written its held order.
     await pg.query("select concierge.claim_round_now($1, now())", [r.roundId]);
     const held = await pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
-       values ($1, $2, $3, 'zinc_wallet', 1800, 100, 'held', 'retry', 'recipient', 'Dayton', 'OH') returning id`,
+      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state,
+                                     margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+       values ($1, $2, $3, 'connect', 1800, 0, 'held', 'retry', 'recipient', 'Dayton', 'OH', 100, 100, 290, 30, 2200, 'pm_test') returning id`,
       [u.id, r.roundId, r.mug],
     );
     const heldId = held.rows[0].id as string;

@@ -58,7 +58,7 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     const { data, error } = await admin!.auth.admin.createUser({ email, password: "local-only-password", email_confirm: true });
     if (error) throw error;
     users.push(data.user.id);
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone) values ($1, 'zinc_wallet', $3, $2)", [
+    await pg.query("insert into concierge.accounts (user_id, paid_features, buyer_phone) values ($1, $3, $2)", [
       data.user.id,
       o.phone === undefined ? "5555550100" : o.phone,
       o.paid ?? true,
@@ -80,7 +80,7 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     for (const [i, title] of ["Fly rod", "Reel", "Net"].entries()) {
       const idea = await pg.query(
         `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source)
-         values ($1, $2, $3, $4, 'https://shop.test/p', 4000, 4100, 2, 3, 5, $5, 'generated') returning id`,
+         values ($1, $2, $3, $4, 'https://shop.test/p', 4000, 4000, 2, 3, 5, $5, 'generated') returning id`,
         [userId, roundId, personId, title, i + 1],
       );
       ideaIds.push(idea.rows[0].id as string);
@@ -149,9 +149,9 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
 
       // Someone who already has paid features (the admin flag, or a card to replace) still may.
       expect(await startCardSession(deps(), { userId: flagged, from: "settings" })).toHaveProperty("url");
-      // A saved card on card payments is paid features too: Replace keeps working while closed.
+      // A saved card is paid features too: Replace keeps working while closed.
       await saveCard(flagged);
-      await pg.query("update concierge.accounts set funding_mode = 'connect', paid_features = false where user_id = $1", [flagged]);
+      await pg.query("update concierge.accounts set paid_features = false where user_id = $1", [flagged]);
       expect(await startCardSession(deps(), { userId: flagged, from: "settings" })).toHaveProperty("url");
 
       // Open, anyone may.
@@ -579,21 +579,15 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     await saveCard(u);
     expect(await savedCard(deps(), u)).toEqual({ brand: "visa", last4: "4242" });
   });
-  it("tells the screens how a buyer pays: a wallet buyer gets today's screens", async () => {
-    const u = await newUser();
-    expect(await cardBuyer(deps(), u)).toEqual({ mode: "zinc_wallet" });
-  });
 
   it("AC-12, AC-17: a card buyer's switch, card, phone and today's fee settings, without card details", async () => {
     const u = await newUser({ phone: null });
-    await pg.query("update concierge.accounts set funding_mode = 'connect' where user_id = $1", [u]);
     const before = await cardBuyer(deps(), u);
     expect(before).toMatchObject({
-      mode: "connect",
       on: true,
       hasCard: false,
       phone: null,
-      payer: { mode: "connect", fees: { marginCents: 45, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 } },
+      payer: { fees: { marginCents: 45, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 } },
       fee: { label: "GiftsAF fee", pricingNote: "At cost, shared by everyone", zincFeeCents: 100, aiCents: 25, runningCents: 20, cardFeeBps: 290, cardFeeFixedCents: 30 },
     });
     await pg.query("update concierge.accounts set stripe_customer_id = 'cus_x', stripe_payment_method_id = 'pm_x' where user_id = $1", [u]);
@@ -607,16 +601,12 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     expect(stripe.requests).toEqual([]);
   });
 
-  it("AC-17: saves a card buyer's phone only when it's a valid US number, and never a wallet buyer's here", async () => {
+  it("AC-17: saves a buyer's phone only when it's a valid US number", async () => {
     const card = await newUser({ phone: null });
-    await pg.query("update concierge.accounts set funding_mode = 'connect' where user_id = $1", [card]);
     expect(await saveCardPhone(deps(), card, "123")).toBe("bad_phone");
     // A fictional 555-01xx number, which Zinc refuses at order time.
     expect(await saveCardPhone(deps(), card, "(555) 555-0100")).toBe("bad_phone");
     expect((await account(card)).buyer_phone).toBeNull();
-    const wallet = await newUser({ phone: null });
-    expect(await saveCardPhone(deps(), wallet, "5555550102")).toBe("not_card");
-    expect((await account(wallet)).buyer_phone).toBeNull();
   });
 
   it("AC-17: fifty card-page visits at once from one account reserve exactly card_sessions_per_day (5)", async () => {
@@ -669,7 +659,7 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
   it("AC-2: access is read through has_concierge_access as the signed-in user: a saved card lets an account in with its flag off", async () => {
     const u = await newUser({ paid: false });
     const other = await newUser({ paid: false });
-    await pg.query("update concierge.accounts set funding_mode = 'connect', concierge_access = false where user_id = any($1::uuid[])", [[u, other]]);
+    await pg.query("update concierge.accounts set concierge_access = false where user_id = any($1::uuid[])", [[u, other]]);
     const mine = await signedIn(u);
     const openWas = await openNow();
     try {
@@ -689,9 +679,9 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     }
   });
 
-  it("AC-14: a fresh account with no row is a card buyer with no card, never a wallet buyer", async () => {
+  it("AC-14: a fresh account with no row is a card buyer with no card", async () => {
     const u = await bareUser();
-    expect(await cardBuyer(deps(), u)).toMatchObject({ mode: "connect", on: true, hasCard: false, phone: null });
+    expect(await cardBuyer(deps(), u)).toMatchObject({ on: true, hasCard: false, phone: null });
   });
 
   it("AC-14: a card visit is allowed while the concierge is open, or with paid features, the rule startCardSession uses", async () => {
@@ -711,17 +701,17 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
 
   it("AC-4, Q6: the Add a card prompt shows only while a card visit would be allowed, paused while card payments are", async () => {
     const fresh = await bareUser();
-    const wallet = await newUser({ paid: false });
+    const noCard = await newUser({ paid: false });
     const flagged = await newUser();
-    await pg.query("update concierge.accounts set funding_mode = 'connect' where user_id = $1", [flagged]);
     const carded = await newUser({ paid: false });
-    await pg.query("update concierge.accounts set funding_mode = 'connect', stripe_customer_id = 'cus_x', stripe_payment_method_id = 'pm_x' where user_id = $1", [carded]);
+    await pg.query("update concierge.accounts set stripe_customer_id = 'cus_x', stripe_payment_method_id = 'pm_x' where user_id = $1", [carded]);
     const openWas = await openNow();
     try {
       await setOpen("1");
       expect(await addCardState(deps(), fresh)).toBe("add");
-      // A wallet buyer, an admin-flag account and one with a card are never asked.
-      expect(await addCardState(deps(), wallet)).toBeNull();
+      // An account row with no card is asked too (every buyer pays by card, planning 72).
+      expect(await addCardState(deps(), noCard)).toBe("add");
+      // An admin-flag account and one with a card are never asked.
       expect(await addCardState(deps(), flagged)).toBeNull();
       expect(await addCardState(deps(), carded)).toBeNull();
       await pg.query("update concierge.app_settings set value = '0' where key = 'connect_enabled'");
@@ -749,12 +739,6 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
     await held(u, r.roundId, r.ideaIds[0]);
     await held(u, r.roundId, r.ideaIds[1]);
     await newOrder(u, r.roundId, r.ideaIds[2], "placing", null);
-    const w = await newRound(u);
-    await pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status, hold_reason)
-       values ($1, $2, $3, 'zinc_wallet', 4500, 300, 'recipient', 'Dayton', 'OH', 'held', 'retry')`,
-      [u, w.roundId, w.ideaIds[0]],
-    );
     const o = await newRound(other);
     await held(other, o.roundId, o.ideaIds[0]);
     expect(await waitingCardGifts(admin!, u)).toBe(2);

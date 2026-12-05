@@ -110,8 +110,9 @@ describe.skipIf(!stack)("the tax rate for an address (real local database)", () 
     );
     const order = await pg.query(
       `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, subtotal_cents, tax_cents,
-                                     ship_to, ship_city, ship_state, address_source, address_owner_id)
-       values ($1, $2, $3, 'zinc_wallet', 4500, 100, 'delivered', $4, $5, 'recipient', 'Austin', $6, $7, $8) returning id`,
+                                     ship_to, ship_city, ship_state, address_source, address_owner_id,
+                                     margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+       values ($1, $2, $3, 'connect', 4500, 300, 'delivered', $4, $5, 'recipient', 'Austin', $6, $7, $8, 100, 100, 290, 30, 4900, 'pm_unused') returning id`,
       [userId, round.rows[0].id, idea.rows[0].id, o.subtotal, o.tax, o.state, o.source, o.ownerId],
     );
     await pg.query(

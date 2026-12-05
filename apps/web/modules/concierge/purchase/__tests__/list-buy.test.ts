@@ -16,7 +16,6 @@ describe("refusalOfBuy", () => {
     ["buy_list_gift: arrived", "arrived"],
     ["buy_list_gift: closed", "closed"],
     ["buy_list_gift: generating", "generating"],
-    ["buy_list_gift: wallet", "wallet"],
     ["buy_list_gift: past_ship_by", "past_ship_by"],
     ["buy_list_gift: replaced", "replaced"],
     ["buy_list_gift: price_changed", "price_changed"],
@@ -33,6 +32,8 @@ describe("refusalOfBuy", () => {
 
   it("anything else is not a refusal (a bug, thrown by the caller)", () => {
     expect(refusalOfBuy("buy_list_gift: something_new")).toBeNull();
+    // No round is paid another way since every buyer pays by card (planning 72).
+    expect(refusalOfBuy("buy_list_gift: wallet")).toBeNull();
     expect(refusalOfBuy("approve_round: claimed")).toBeNull();
   });
 });
@@ -48,7 +49,6 @@ describe("listBuyRefusalText", () => {
     ["already_bought", "You've already bought this."],
     ["changed", "This gift changed on Jennifer's list. Here's the new one."],
     ["arrived", "Jennifer's birthday gift has already arrived. Pick another occasion."],
-    ["wallet", "Jennifer's other birthday gift was paid another way. Pick another occasion."],
     ["claimed", "Someone else just claimed this."],
     ["not_shared", "This gift is no longer shared."],
     ["limit_user", "You've checked a lot of prices today. Try again tomorrow."],

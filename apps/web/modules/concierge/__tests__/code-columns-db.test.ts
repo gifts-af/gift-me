@@ -43,8 +43,9 @@ describe.skipIf(!stack)("code column CHECK lists match the app (real local datab
   it("notifications.kind allows exactly the notification kinds (notify/templates.ts), and the retired ones old rows hold", async () => {
     const { TEMPLATES } = await import("@/modules/concierge/notify/templates");
     // The address request email is no longer sent (T115), but rows from before still name it; the
-    // check drops it with the needs_address status, in a later migration (E7).
-    const retired = ["needs_address"];
+    // check drops it with the needs_address status, in a later migration (E7). The same for the
+    // wallet's "top up" email, no longer sent since every buyer pays by card (planning 72).
+    const retired = ["needs_address", "hold_funds"];
     expect(await allowed(pg, "notifications_kind_check")).toEqual(sorted([...Object.keys(TEMPLATES), ...retired]));
   });
 
@@ -88,8 +89,8 @@ describe.skipIf(!stack)("code column CHECK lists match the app (real local datab
     const written = new Set([
       // zinc/card-codes.ts failureTypeFor (placing, the sweep and webhook events): Zinc's error types
       // mapped, anything else plain "failed". Its card_declined is never stored: SQL fail_order_row
-      // turns it into card_needed (below) on a card order, or failed on a wallet one.
-      ...["zinc_wallet", "connect"].flatMap((mode) => zincCodes.map((c) => failureTypeFor(c, mode))).filter((t) => t !== "card_declined"),
+      // turns it into card_needed (below).
+      ...zincCodes.map((c) => failureTypeFor(c)).filter((t) => t !== "card_declined"),
       // purchase/place.ts: placing's own checks before calling Zinc.
       "failed",
       "too_late",

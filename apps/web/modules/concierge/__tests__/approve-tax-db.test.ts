@@ -1,7 +1,7 @@
-// A card buyer's approval prices the picks at where they ship, on the real local database (E5),
-// with only Zinc faked: the figure the buy screen's quote showed is the one approval checks, the
-// card hold and max_price follow it, the re-priced totals are saved on the bought idea, and a
-// wallet buyer still buys at the saved estimate.
+// An approval prices the picks at where they ship, on the real local database (E5), with only
+// Zinc faked: the figure the buy screen's quote showed is the one approval checks, the card hold
+// and max_price follow it, and the re-priced totals are saved on the bought idea. Every buyer pays
+// by card (planning 72).
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
@@ -48,7 +48,7 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
   });
   beforeEach(async () => {
     await pg.query("update concierge.app_settings set value = '1' where key = any($1)", [SWITCHES]);
-    zinc = new FakeZinc((key) => key === APP_KEY || users.some((u) => key === `zn_test_${u}`));
+    zinc = new FakeZinc((key) => key === APP_KEY);
     log = vi.spyOn(console, "log").mockImplementation(() => {});
   });
   afterEach(() => log.mockRestore());
@@ -57,9 +57,8 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
     db,
     http: { base: "https://zinc.test", timeoutMs: 1000, fetch: zinc.fetch },
     env: "test",
-    webhookBaseUrl: "https://giftsaf.test",
     now: new Date(),
-    settings: { feeCents: 100, marginPct: 10 },
+    settings: { marginPct: 10 },
     advanceRound: async () => "advanced",
     sleep: async () => {},
     clock: () => 0,
@@ -71,7 +70,8 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
 
   // ─── fixtures ─────────────────────────────────────────────────────────────
 
-  async function newUser(mode: "connect" | "zinc_wallet"): Promise<string> {
+  /** A buyer with a saved card and a phone. */
+  async function newUser(): Promise<string> {
     const id = randomUUID();
     users.push(id);
     await pg.query(
@@ -79,16 +79,11 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [id, `approve-tax-${id}@example.com`],
     );
-    if (mode === "connect") {
-      await pg.query(
-        `insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, stripe_customer_id, stripe_payment_method_id, over_budget_pct)
-         values ($1, true, '5555550100', 'connect', $2, $3, 10)`,
-        [id, `cus_${id}`, `pm_${id}`],
-      );
-    } else {
-      await pg.query("insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, over_budget_pct) values ($1, true, '5555550100', 'zinc_wallet', 10)", [id]);
-      await pg.query("select concierge.zinc_store_secrets($1, $2, $3, $4, 'test')", [id, `zn_test_${id}`, `zn_whsec_${randomUUID()}`, randomUUID()]);
-    }
+    await pg.query(
+      `insert into concierge.accounts (user_id, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id, over_budget_pct)
+       values ($1, true, '5555550100', $2, $3, 10)`,
+      [id, `cus_${id}`, `pm_${id}`],
+    );
     return id;
   }
 
@@ -101,7 +96,7 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
     return (await pg.query(sql, [userId])).rows[0].id;
   }
 
-  /** A round awaiting approval with one pick per price, each saved at the flat 8% with Zinc's $1.00 fee in its total. */
+  /** A round awaiting approval with one pick per price, each saved at the flat 8%; its total is the goods alone (planning 72). */
   async function round(userId: string, personId: string, budgetCents: number | null, prices: number[]): Promise<{ roundId: string; ideaIds: string[] }> {
     const occasion = await pg.query("insert into concierge.occasions (user_id, person_id, kind) values ($1, $2, 'christmas') returning id", [userId, personId]);
     const r = await pg.query(
@@ -116,7 +111,7 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
         `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_shipping_cents, est_tax_cents, goods_cents, est_total_cents,
                                            handling_days_max, delivery_days_min, delivery_days_max, rank, source)
          values ($1, $2, $3, 'Gift', 'https://shop.test/p', $4, 0, $5, $6, $7, 2, 3, 5, $8, 'generated') returning id`,
-        [userId, r.rows[0].id, personId, price, tax, price + tax, price + tax + 100, n + 1],
+        [userId, r.rows[0].id, personId, price, tax, price + tax, price + tax, n + 1],
       );
       ideaIds.push(idea.rows[0].id);
     }
@@ -160,7 +155,7 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
   // ─── the card buyer ───────────────────────────────────────────────────────
 
   it("AC-9h, AC-11: a typed New York address buys at the quote shown: cap, card hold and the idea's totals at 9.54%", async () => {
-    const u = await newUser("connect");
+    const u = await newUser();
     const p = await person(u);
     const { roundId, ideaIds } = await round(u, p, null, [5000, 5000]);
     const shipTo = { kind: "recipient" as const, address: NY };
@@ -174,16 +169,16 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
     expect(o).toMatchObject({ idea_id: ideaIds[0], status: "placing", max_price_cents: q.capGoodsCents, max_charge_cents: q.neverMoreThanCents });
     expect(zinc.posts).toHaveLength(1);
     expect(zinc.posts[0].maxPrice).toBe(q.capGoodsCents);
-    expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 477, goods_cents: 5477, est_total_cents: 5577 });
+    expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 477, goods_cents: 5477, est_total_cents: 5477 });
     // The address was saved on the person, so their other open idea re-prices at New York's rate.
-    expect(await idea(ideaIds[1])).toEqual({ status: "proposed", est_tax_cents: 477, goods_cents: 5477, est_total_cents: 5577 });
+    expect(await idea(ideaIds[1])).toEqual({ status: "proposed", est_tax_cents: 477, goods_cents: 5477, est_total_cents: 5477 });
     expect(events("order.approved")).toEqual([expect.objectContaining({ round_id: roundId, user_id: u, tax_source: "state" })]);
     // Ids and the rate's source only: no state, ZIP or street (E6).
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/12207|Albany|Main St|"NY"/);
   });
 
   it("AC-9f: Louisiana puts a $90.00 pick over the $102.00 budget; unconfirmed it asks first and nothing is ordered", async () => {
-    const u = await newUser("connect");
+    const u = await newUser();
     const p = await person(u);
     const { roundId, ideaIds } = await round(u, p, 10200, [9000]);
     const shipTo = { kind: "recipient" as const, address: LA };
@@ -197,11 +192,11 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
     // Confirmed, it buys at Louisiana's figures.
     expect(await approveAndBuy({ userId: u, roundId, ideaIds, shipTo, shownMaxCents: q.neverMoreThanCents!, overBudgetConfirmed: true }, deps())).toMatchObject({ ok: true });
     expect(await orders(roundId)).toEqual([expect.objectContaining({ max_price_cents: q.capGoodsCents, max_charge_cents: q.neverMoreThanCents })]);
-    expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 1002, goods_cents: 10002, est_total_cents: 10102 });
+    expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 1002, goods_cents: 10002, est_total_cents: 10002 });
   });
 
   it("AC-11b: Texas's rate raised after the quote refuses price_changed with the higher figure; lowered, it buys at the lower cap", async () => {
-    const u = await newUser("connect");
+    const u = await newUser();
     const p = await person(u, true);
     const { roundId, ideaIds } = await round(u, p, null, [5000]);
     const shown = await quote(u, roundId, ideaIds, { kind: "recipient" });
@@ -224,18 +219,18 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
       expect(lower.neverMoreThanCents!).toBeLessThan(shown.neverMoreThanCents!);
       expect(await approveAndBuy({ userId: u, roundId, ideaIds, shownMaxCents: shown.neverMoreThanCents! }, deps())).toMatchObject({ ok: true });
       expect(await orders(roundId)).toEqual([expect.objectContaining({ max_price_cents: lower.capGoodsCents, max_charge_cents: lower.neverMoreThanCents })]);
-      expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5500 });
+      expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5400 });
     } finally {
       await setTexas(texasWas);
     }
   });
 
   it("AC-21: an idea changed between the pricing and approve_round is refused as bad totals and answered price_changed, never thrown", async () => {
-    const u = await newUser("connect");
+    const u = await newUser();
     const p = await person(u, true);
     const { roundId, ideaIds } = await round(u, p, null, [5000]);
     const q = await quote(u, roundId, ideaIds, { kind: "recipient" });
-    // The fee inside the idea's total moves under the quote.
+    // The idea's total moves under the quote.
     const change = async () => {
       await pg.query("update concierge.gift_ideas set est_total_cents = est_total_cents + 50 where id = $1", [ideaIds[0]]);
     };
@@ -243,15 +238,16 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
     const result = await approveAndBuy({ userId: u, roundId, ideaIds, shownMaxCents: q.neverMoreThanCents! }, deps(beforeApprove(change)));
     expect(result).toEqual({ ok: false, error: "price_changed" });
     expect(await orders(roundId)).toEqual([]);
-    expect(await idea(ideaIds[0])).toEqual({ status: "proposed", est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5550 });
+    expect(await idea(ideaIds[0])).toEqual({ status: "proposed", est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5450 });
     expect(events("order.approve_refused")).toEqual([expect.objectContaining({ round_id: roundId, reason: "bad totals" })]);
   });
 
   it("an idea whose goods isn't price + shipping + tax quotes and then buys, keeping the fee as total less goods", async () => {
-    const u = await newUser("connect");
+    const u = await newUser();
     const p = await person(u);
     const { roundId, ideaIds } = await round(u, p, null, [5000]);
-    // As a fix-page re-buy can leave it: goods 5450 against a $50.00 price and $4.00 tax, fee 150 in the 5600 total.
+    // As a fix-page re-buy of an idea saved before the wallet went (planning 72) can leave it: goods
+    // 5450 against a $50.00 price and $4.00 tax, 150 more in the 5600 total, which a re-price keeps.
     await pg.query("update concierge.gift_ideas set goods_cents = 5450, est_total_cents = 5600 where id = $1", [ideaIds[0]]);
     const shipTo = { kind: "recipient" as const, address: NY };
     const q = await quote(u, roundId, ideaIds, shipTo);
@@ -263,7 +259,7 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
   });
 
   it("with tax_by_address_enabled 0, a card buyer's approval still re-prices, at the flat 8%", async () => {
-    const u = await newUser("connect");
+    const u = await newUser();
     const p = await person(u, true);
     const { roundId, ideaIds } = await round(u, p, null, [5000]);
     await pg.query("update concierge.app_settings set value = '0' where key = 'tax_by_address_enabled'");
@@ -272,20 +268,7 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
 
     expect(await approveAndBuy({ userId: u, roundId, ideaIds, shownMaxCents: q.neverMoreThanCents! }, deps())).toMatchObject({ ok: true });
     expect(await orders(roundId)).toEqual([expect.objectContaining({ max_price_cents: q.capGoodsCents, max_charge_cents: 5742 })]);
-    expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5500 });
+    expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5400 });
     expect(events("order.approved")).toEqual([expect.objectContaining({ round_id: roundId, tax_source: "flat" })]);
-  });
-
-  // ─── the wallet buyer ─────────────────────────────────────────────────────
-
-  it("AC-9w: a wallet buyer typing a New York address buys at the saved $55.00, and the idea's totals stay at 8%", async () => {
-    const u = await newUser("zinc_wallet");
-    const p = await person(u);
-    const { roundId, ideaIds } = await round(u, p, null, [5000, 5000]);
-
-    expect(await approveAndBuy({ userId: u, roundId, ideaIds: [ideaIds[0]], shipTo: { kind: "recipient", address: NY } }, deps())).toMatchObject({ ok: true });
-    // The cap from the saved $55.00: with no budget it's that total less the wallet fee (New York's would be $54.77).
-    expect(await orders(roundId)).toEqual([expect.objectContaining({ idea_id: ideaIds[0], max_price_cents: 5400, max_charge_cents: null })]);
-    expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5500 });
   });
 });

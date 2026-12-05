@@ -36,14 +36,14 @@ describe.skipIf(stack === null)("cardPayments (real local database)", () => {
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [id, `payments-${id}@example.com`],
     );
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'connect', true)", [id]);
+    await pg.query("insert into concierge.accounts (user_id, paid_features) values ($1, true)", [id]);
     return id;
   }
 
   /** A round for `name` with one idea, and one order on it. */
   async function order(
     userId: string,
-    o: { name?: string; title?: string; status: string; funding?: "connect" | "zinc_wallet"; failure?: string; created?: string; charged?: number; goods?: number; refund?: number },
+    o: { name?: string; title?: string; status: string; failure?: string; created?: string; charged?: number; goods?: number; refund?: number },
   ) {
     const person = await pg.query("insert into public.people (user_id, name, relationship) values ($1, $2, 'friend') returning id", [userId, o.name ?? "Jenn"]);
     const personId = person.rows[0].id as string;
@@ -56,20 +56,18 @@ describe.skipIf(stack === null)("cardPayments (real local database)", () => {
     const roundId = round.rows[0].id as string;
     const idea = await pg.query(
       `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, status)
-       values ($1, $2, $3, $4, 'https://shop.test/p', 1000, 1100, 1000, 2, 3, 5, 1, 'generated', 'selected') returning id`,
+       values ($1, $2, $3, $4, 'https://shop.test/p', 1000, 1000, 1000, 2, 3, 5, 1, 'generated', 'selected') returning id`,
       [userId, roundId, personId, o.title ?? "Cake tester"],
     );
-    const card = (o.funding ?? "connect") === "connect";
     const row = await pg.query(
       `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, failure_type, ship_to, ship_city, ship_state,
                                      margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id,
                                      subtotal_cents, shipping_cents, tax_cents, total_cents, final_charge_cents, refund_cents, created_at, placed_at)
-       values ($1, $2, $3, $4, 1200, 233, $5, $6, 'recipient', 'Dayton', 'OH',
-               $7, $8, $9, $10, $11, $12, $13, 0, $14, $15, $16, $17, $18, $19)
+       values ($1, $2, $3, 'connect', 1200, 233, $4, $5, 'recipient', 'Dayton', 'OH',
+               50, 100, 290, 30, 1500, 'pm_test', $6, 0, $7, $8, $9, $10, $11, $12)
        returning id`,
       [
-        userId, roundId, idea.rows[0].id, card ? "connect" : "zinc_wallet", o.status, o.failure ?? null,
-        card ? 50 : null, card ? 100 : null, card ? 290 : null, card ? 30 : null, card ? 1500 : null, card ? "pm_test" : null,
+        userId, roundId, idea.rows[0].id, o.status, o.failure ?? null,
         o.goods === undefined ? null : o.goods - 60, o.goods === undefined ? null : 60, o.goods ?? null, o.charged ?? null, o.refund ?? null,
         o.created ?? new Date().toISOString(), o.charged === undefined ? null : (o.created ?? new Date().toISOString()),
       ],
@@ -81,7 +79,6 @@ describe.skipIf(stack === null)("cardPayments (real local database)", () => {
     const me = await newUser();
     const failed = await order(me, { status: "failed", failure: "failed", created: "2026-12-01T15:00:00Z" });
     const placed = await order(me, { status: "placed", created: "2026-12-03T15:00:00Z", goods: 1100, charged: 1333 });
-    await order(me, { status: "placed", funding: "zinc_wallet", title: "Wallet gift" });
     await pg.query("update concierge.orders set fee_part_ai_cents = 30, fee_part_running_cents = 20 where id = $1", [placed.orderId]);
 
     const rows = await cardPayments(db(), me);
@@ -115,11 +112,12 @@ describe.skipIf(stack === null)("cardPayments (real local database)", () => {
     expect((await cardPayment(db(), me, mine.orderId))?.id).toBe(mine.orderId);
   });
 
-  it("a receipt is null for a wallet order or an id that isn't one", async () => {
+  // An old wallet order (before planning 72) can't be made any more (orders_card_only), so only
+  // ids that aren't an order of theirs are tried here.
+  it("a receipt is null for an id that isn't one", async () => {
     const me = await newUser();
-    const wallet = await order(me, { status: "placed", funding: "zinc_wallet" });
-    expect(await cardPayment(db(), me, wallet.orderId)).toBeNull();
     expect(await cardPayment(db(), me, "not-an-id")).toBeNull();
+    expect(await cardPayment(db(), me, randomUUID())).toBeNull();
   });
 
   it("none at all is an empty list", async () => {

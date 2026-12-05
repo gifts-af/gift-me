@@ -50,7 +50,8 @@ describe.skipIf(!stack)("quoteRound: a card buyer's picks at a ship-to (real loc
 
   // ─── fixtures ─────────────────────────────────────────────────────────────
 
-  async function newUser(mode: "connect" | "zinc_wallet" | null = "connect"): Promise<string> {
+  /** A buyer; with `account` false, no account row at all (so no card). */
+  async function newUser(account = true): Promise<string> {
     const id = randomUUID();
     users.push(id);
     await pg.query(
@@ -58,7 +59,7 @@ describe.skipIf(!stack)("quoteRound: a card buyer's picks at a ship-to (real loc
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [id, `quote-${id}@example.com`],
     );
-    if (mode) await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, over_budget_pct) values ($1, $2, true, 10)", [id, mode]);
+    if (account) await pg.query("insert into concierge.accounts (user_id, paid_features, over_budget_pct) values ($1, true, 10)", [id]);
     return id;
   }
 
@@ -82,7 +83,7 @@ describe.skipIf(!stack)("quoteRound: a card buyer's picks at a ship-to (real loc
   }
   let year = 2030;
 
-  /** A round awaiting approval with one pick per price, each saved at the flat 8% with Zinc's $1.00 fee in its total. */
+  /** A round awaiting approval with one pick per price, each saved at the flat 8%; its total is the goods alone (planning 72). */
   async function round(userId: string, personId: string, budgetCents: number | null, prices: number[]): Promise<{ roundId: string; ideaIds: string[] }> {
     const r = await pg.query(
       `insert into concierge.gift_rounds (user_id, person_id, occasion_id, occasion_year, occasion_date, ship_by_deadline, budget_cents, status, next_action_at)
@@ -95,7 +96,7 @@ describe.skipIf(!stack)("quoteRound: a card buyer's picks at a ship-to (real loc
       const idea = await pg.query(
         `insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_shipping_cents, est_tax_cents, goods_cents, est_total_cents, rank, source)
          values ($1, $2, 'Gift', $3, 0, $4, $5, $6, $7, 'generated') returning id`,
-        [userId, r.rows[0].id, price, tax, price + tax, price + tax + 100, n + 1],
+        [userId, r.rows[0].id, price, tax, price + tax, price + tax, n + 1],
       );
       ideaIds.push(idea.rows[0].id);
     }
@@ -104,7 +105,7 @@ describe.skipIf(!stack)("quoteRound: a card buyer's picks at a ship-to (real loc
 
   /** A list owner sharing an Austin address, and `personId` linked to their list. */
   async function shareWith(buyerId: string, personId: string, zip = "78701"): Promise<string> {
-    const owner = await newUser(null);
+    const owner = await newUser(false);
     await pg.query(
       `insert into public.account_addresses (user_id, recipient_first_name, recipient_last_name, address_line1, city, state, zip, share_for_gifts)
        values ($1, 'Sam', 'Rivera', '44 Shared St', 'Austin', 'TX', $2, true)`,
@@ -130,8 +131,9 @@ describe.skipIf(!stack)("quoteRound: a card buyer's picks at a ship-to (real loc
     );
     const order = await pg.query(
       `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, subtotal_cents, tax_cents,
-                                     ship_to, ship_city, ship_state, address_source, address_owner_id)
-       values ($1, $2, $3, 'zinc_wallet', 4500, 100, 'delivered', 4000, 310, 'recipient', 'Austin', 'TX', 'shared', $4) returning id`,
+                                     ship_to, ship_city, ship_state, address_source, address_owner_id,
+                                     margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+       values ($1, $2, $3, 'connect', 4500, 300, 'delivered', 4000, 310, 'recipient', 'Austin', 'TX', 'shared', $4, 100, 100, 290, 30, 4900, 'pm_unused') returning id`,
       [userId, r.rows[0].id, idea.rows[0].id, ownerId],
     );
     await pg.query(
@@ -164,7 +166,7 @@ describe.skipIf(!stack)("quoteRound: a card buyer's picks at a ship-to (real loc
 
     const ny = await quote(u, roundId, ideaIds, { kind: "recipient", address: NY });
     expect(ny).toEqual({
-      picks: [{ ideaId: ideaIds[0], taxCents: 477, goodsCents: 5477, estTotalCents: 5577, chargeCents: 5821 }],
+      picks: [{ ideaId: ideaIds[0], taxCents: 477, goodsCents: 5477, estTotalCents: 5477, chargeCents: 5821 }],
       totalCents: 5821,
       // No budget: the cap is the Total itself.
       capGoodsCents: 5477,
@@ -229,7 +231,7 @@ describe.skipIf(!stack)("quoteRound: a card buyer's picks at a ship-to (real loc
 
   // ─── the guards (AC-20) ───────────────────────────────────────────────────
 
-  it("AC-20: another user's round, a foreign idea, a bad typed address, a typed address under a shared one, a wallet buyer", async () => {
+  it("AC-20: another user's round, a foreign idea, a bad typed address, a typed address under a shared one, no account", async () => {
     const u = await newUser();
     await settingsInTexas(u);
     const p = await person(u);
@@ -264,11 +266,8 @@ describe.skipIf(!stack)("quoteRound: a card buyer's picks at a ship-to (real loc
     const shared = await round(u, linked, null, [5000]);
     expect(await quote(u, shared.roundId, shared.ideaIds, { kind: "recipient", address: NY })).toBe("no_address");
 
-    // A wallet buyer's screen keeps the saved estimate; an account with no row has no card.
-    const wallet = await newUser("zinc_wallet");
-    const w = await round(wallet, await person(wallet), null, [5000]);
-    expect(await quote(wallet, w.roundId, w.ideaIds, { kind: "recipient", address: NY })).toBe("not_card");
-    const rowless = await newUser(null);
+    // An account with no row has no card.
+    const rowless = await newUser(false);
     const n = await round(rowless, await person(rowless), null, [5000]);
     expect(await quote(rowless, n.roundId, n.ideaIds, { kind: "recipient", address: NY })).toBe("not_card");
 
