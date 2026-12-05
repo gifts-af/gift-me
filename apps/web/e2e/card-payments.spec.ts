@@ -428,6 +428,15 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
   await expect(page.getByText(/Zinc|retailer_unavailable/)).toHaveCount(0);
   await fitsAndShoot(page, "5e-fix-retailer-unavailable");
 
+  // A phone the store refused says to fix it in Settings (ALL-177 AC-6).
+  await rest(`orders?id=eq.${storeFailed}`, { method: "PATCH", body: { failure_code: "invalid_phone_number" } });
+  await page.goto(`/rounds/${plain.roundId}`);
+  await expect(page.getByText("Check your phone number in Settings · nothing was charged")).toBeVisible();
+  await page.goto(`/rounds/${plain.roundId}/fix/${storeFailed}`);
+  await expect(page.getByRole("heading", { name: "Check your phone number in Settings" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Fix your phone in Settings" })).toHaveAttribute("href", "/settings/paying");
+  await fitsAndShoot(page, "5f-fix-phone-refused");
+
   // A card buyer agrees to the cap a buy button sends, so every one shows it (ALL-202):
   // a price rise after the check, and an address the store wouldn't take.
   await rest(`orders?id=eq.${storeFailed}`, { method: "PATCH", body: { failure_type: "price_up", failure_code: null } });
