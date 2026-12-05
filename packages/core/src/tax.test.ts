@@ -66,7 +66,7 @@ describe("mulDivHalfUp", () => {
 
 describe("repricedAt", () => {
   it("re-prices a $50.00 idea saved at 8% to 8.54%, keeping the fee in its total", () => {
-    expect(repricedAt({ priceCents: 5000, shippingCents: 0, taxCents: 400, totalCents: 5500 }, 854)).toEqual({
+    expect(repricedAt({ priceCents: 5000, shippingCents: 0, goodsCents: 5400, totalCents: 5500 }, 854)).toEqual({
       taxCents: 427,
       goodsCents: 5427,
       totalCents: 5527,
@@ -74,7 +74,7 @@ describe("repricedAt", () => {
   });
 
   it("adds shipping to goods but never taxes it", () => {
-    expect(repricedAt({ priceCents: 9000, shippingCents: 599, taxCents: 720, totalCents: 10419 }, 1003)).toEqual({
+    expect(repricedAt({ priceCents: 9000, shippingCents: 599, goodsCents: 10319, totalCents: 10419 }, 1003)).toEqual({
       taxCents: 903,
       goodsCents: 10502,
       totalCents: 10602,
@@ -82,10 +82,19 @@ describe("repricedAt", () => {
   });
 
   it("re-prices to 0 for a state with no sales tax", () => {
-    expect(repricedAt({ priceCents: 5000, shippingCents: 0, taxCents: 400, totalCents: 5500 }, 0)).toEqual({
+    expect(repricedAt({ priceCents: 5000, shippingCents: 0, goodsCents: 5400, totalCents: 5500 }, 0)).toEqual({
       taxCents: 0,
       goodsCents: 5000,
       totalCents: 5100,
+    });
+  });
+
+  it("keeps the fee as the total less the goods, the fee approve_round checks against, when goods isn't price + shipping + tax", () => {
+    // Saved goods 5450 on a $50.00 price with $4.00 tax: the fee in the 5600 total is 150.
+    expect(repricedAt({ priceCents: 5000, shippingCents: 0, goodsCents: 5450, totalCents: 5600 }, 1003)).toEqual({
+      taxCents: 502,
+      goodsCents: 5502,
+      totalCents: 5652,
     });
   });
 });

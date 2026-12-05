@@ -247,6 +247,35 @@ describe.skipIf(!stack)("approveAndBuy prices a card buyer's picks at the destin
     expect(events("order.approve_refused")).toEqual([expect.objectContaining({ round_id: roundId, reason: "bad totals" })]);
   });
 
+  it("an idea whose goods isn't price + shipping + tax quotes and then buys, keeping the fee as total less goods", async () => {
+    const u = await newUser("connect");
+    const p = await person(u);
+    const { roundId, ideaIds } = await round(u, p, null, [5000]);
+    // As a fix-page re-buy can leave it: goods 5450 against a $50.00 price and $4.00 tax, fee 150 in the 5600 total.
+    await pg.query("update concierge.gift_ideas set goods_cents = 5450, est_total_cents = 5600 where id = $1", [ideaIds[0]]);
+    const shipTo = { kind: "recipient" as const, address: NY };
+    const q = await quote(u, roundId, ideaIds, shipTo);
+    expect(q.picks[0]).toMatchObject({ taxCents: 477, goodsCents: 5477, estTotalCents: 5627 });
+
+    expect(await approveAndBuy({ userId: u, roundId, ideaIds, shipTo, shownMaxCents: q.neverMoreThanCents! }, deps())).toMatchObject({ ok: true });
+    expect(await orders(roundId)).toEqual([expect.objectContaining({ max_price_cents: q.capGoodsCents, max_charge_cents: q.neverMoreThanCents })]);
+    expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 477, goods_cents: 5477, est_total_cents: 5627 });
+  });
+
+  it("with tax_by_address_enabled 0, a card buyer's approval still re-prices, at the flat 8%", async () => {
+    const u = await newUser("connect");
+    const p = await person(u, true);
+    const { roundId, ideaIds } = await round(u, p, null, [5000]);
+    await pg.query("update concierge.app_settings set value = '0' where key = 'tax_by_address_enabled'");
+    const q = await quote(u, roundId, ideaIds, { kind: "recipient" });
+    expect(q).toMatchObject({ totalCents: 5742, taxSource: "flat" });
+
+    expect(await approveAndBuy({ userId: u, roundId, ideaIds, shownMaxCents: q.neverMoreThanCents! }, deps())).toMatchObject({ ok: true });
+    expect(await orders(roundId)).toEqual([expect.objectContaining({ max_price_cents: q.capGoodsCents, max_charge_cents: 5742 })]);
+    expect(await idea(ideaIds[0])).toEqual({ status: "selected", est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5500 });
+    expect(events("order.approved")).toEqual([expect.objectContaining({ round_id: roundId, tax_source: "flat" })]);
+  });
+
   // ─── the wallet buyer ─────────────────────────────────────────────────────
 
   it("AC-9w: a wallet buyer typing a New York address buys at the saved $55.00, and the idea's totals stay at 8%", async () => {
