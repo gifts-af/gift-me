@@ -40,15 +40,17 @@ vi.mock("@/lib/wiring", () => ({
 const checkGift = vi.fn();
 const saveCardPhone = vi.fn(async (...args: unknown[]) => (void args, "ok"));
 const buyGift = vi.fn();
+const quoteGift = vi.fn();
 vi.mock("@/modules/concierge", () => ({
   checkGift,
   buyGift,
+  quoteGift,
   costRecorder: () => async () => {},
   saveCardPhone: (...args: unknown[]) => saveCardPhone(...args),
   listBuyRefusalText: (r: { error: string }, o: { name: string; occasion: string | null }) => `${r.error}:${o.name}:${o.occasion}`,
 }));
 
-const { buyGiftAction, checkGiftAction } = await import("../actions");
+const { buyGiftAction, checkGiftAction, quoteGiftAction } = await import("../actions");
 
 const TOKEN = "11111111-1111-4111-8111-111111111111";
 const ITEM = "22222222-2222-4222-8222-222222222222";
@@ -71,6 +73,7 @@ function form(over: Record<string, string | null> = {}) {
     path: SHARE,
     occasionId: OCCASION,
     checkId: CHECK,
+    shownMaxCents: "6400",
     shipTo: "recipient",
     note: "",
     ...over,
@@ -89,7 +92,10 @@ beforeEach(() => {
   personRow.mockResolvedValue({ data: { name: "Jennifer" }, error: null });
   checkGift.mockResolvedValue(view);
   buyGift.mockResolvedValue({ ok: true, roundId: "r1", outcome: { orderId: "o1", title: "Cookie butter", status: "ordered", reason: null } });
+  quoteGift.mockResolvedValue({ ok: true, quote: QUOTE, neverMoreThanCents: 6400, taxSource: "state" });
 });
+
+const QUOTE = { priceCents: 5000, shippingCents: 0, taxCents: 477, goodsCents: 5477, feeCents: 344, totalCents: 5821 };
 
 describe("checkGiftAction (Buy)", () => {
   it("checks the gift for the session's user and the target's person, with every blocked occasion's words", async () => {
@@ -191,6 +197,7 @@ describe("buyGiftAction (Buy now)", () => {
         occasionId: OCCASION,
         checkId: CHECK,
         overBudgetConfirmed: true,
+        shownMaxCents: 6400,
         shipTo: { kind: "buyer" },
         giftMessage: " Happy birthday ",
       },
@@ -257,6 +264,39 @@ describe("buyGiftAction (Buy now)", () => {
   ])("refuses %s before any work", async (_, over) => {
     expect(await buyGiftAction(form(over))).toMatchObject({ ok: false, error: "bad_form" });
     expect(buyGift).not.toHaveBeenCalled();
+  });
+
+  // An address typed in the sheet's "Where should it go?" dialog, as putShipTo writes it.
+  const TYPED = { firstName: "Jordan", lastName: "Lee", line1: "12 Elm St", line2: "", city: "Portland", state: "OR", zip: "97201" };
+
+  it.each(["recipient", "buyer"] as const)("buyGiftAction passes a typed address for the person and for me (%s)", async (kind) => {
+    await buyGiftAction(form({ shipTo: kind, ...TYPED }));
+    expect(buyGift).toHaveBeenCalledWith(expect.objectContaining({ shipTo: { kind, address: TYPED } }), expect.anything());
+  });
+
+  it("without line1 it sends no address", async () => {
+    await buyGiftAction(form({ shipTo: "buyer" }));
+    expect(buyGift).toHaveBeenCalledWith(expect.objectContaining({ shipTo: { kind: "buyer" } }), expect.anything());
+  });
+
+  it.each([
+    ["shipTo=other with an address", { shipTo: "other", ...TYPED }],
+    ["address fields with no line1", { ...TYPED, line1: null }],
+    ["a typed address asking to save to the person", { ...TYPED, saveToPerson: "1" }],
+    ["a huge address field", { ...TYPED, city: "x".repeat(201) }],
+  ])("refuses %s as bad_form before any work", async (_, over) => {
+    expect(await buyGiftAction(form(over))).toMatchObject({ ok: false, error: "bad_form" });
+    expect(personRow).not.toHaveBeenCalled();
+    expect(buyGift).not.toHaveBeenCalled();
+  });
+
+  it("the address is never logged", async () => {
+    await buyGiftAction(form({ ...TYPED }));
+    buyGift.mockResolvedValueOnce({ ok: false, error: "no_address" });
+    await buyGiftAction(form({ ...TYPED }));
+    expect(tapEvent("buy.buy_now")).toEqual({ user_id: "u1", person_id: PERSON, list_item_id: ITEM, entry: "share", source: "list", result: "ordered", round_id: "r1" });
+    const logged = JSON.stringify(logEvent.mock.calls);
+    for (const text of ["Jordan", "Lee", "Elm", "Portland", "97201"]) expect(logged).not.toContain(text);
   });
 
   it("a refusal says why with the occasion picked, and keeps its fresh figures", async () => {
@@ -328,6 +368,83 @@ describe("buyGiftAction (Buy now)", () => {
   it("a failure before anything is bought says try again, not check your gifts", async () => {
     lookupWiring.mockRejectedValueOnce(new Error("vault down"));
     expect(await buyGiftAction(form())).toEqual({ ok: false, error: "unavailable", text: "unavailable:Jennifer:null" });
+    expect(buyGift).not.toHaveBeenCalled();
+  });
+});
+
+describe("quoteGiftAction (the Buy page's figures at another ship-to)", () => {
+  const TYPED = { firstName: "Rowan", lastName: "Quill", line1: "7 Juniper Ave", line2: "", city: "New York", state: "NY", zip: "10001" };
+  /** What the sheet sends: the gift, the check, and putShipTo's fields. */
+  function quoteForm(over: Record<string, string | null> = {}) {
+    const f = new FormData();
+    const fields: Record<string, string | null> = { kind: "list", personId: PERSON, itemId: ITEM, checkId: CHECK, shipTo: "recipient", ...over };
+    for (const [k, v] of Object.entries(fields)) if (v !== null) f.set(k, v);
+    return f;
+  }
+
+  it("quoteGiftAction validates the form, needs a session, and returns the quote", async () => {
+    const r = await quoteGiftAction(quoteForm({ ...TYPED }));
+    expect(quoteGift).toHaveBeenCalledWith(
+      { userId: "u1", personId: PERSON, source: { kind: "list", listItemId: ITEM }, checkId: CHECK, shipTo: { kind: "recipient", address: TYPED } },
+      expect.anything(),
+    );
+    // No tax source: the page never needs to know how the rate was found.
+    expect(r).toEqual({ ok: true, quote: QUOTE, neverMoreThanCents: 6400 });
+
+    await quoteGiftAction(quoteForm({ kind: "saved", shipTo: "buyer" }));
+    expect(quoteGift).toHaveBeenLastCalledWith(expect.objectContaining({ source: { kind: "saved", savedGiftId: ITEM }, shipTo: { kind: "buyer" } }), expect.anything());
+
+    sessionUser = null;
+    expect(await quoteGiftAction(quoteForm())).toMatchObject({ ok: false, error: "session" });
+  });
+
+  it.each([
+    ["no check id", { checkId: null }],
+    ["a bad check id", { checkId: "x" }],
+    ["another address", { shipTo: "other" }],
+    ["address fields with no line1", { ...TYPED, line1: null }],
+    ["a huge address field", { ...TYPED, city: "x".repeat(201) }],
+    ["an unknown kind", { kind: "round" }],
+    ["a bad person id", { personId: "x" }],
+  ])("refuses %s as bad_form before any work", async (_, over) => {
+    expect(await quoteGiftAction(quoteForm(over))).toMatchObject({ ok: false, error: "bad_form" });
+    expect(personRow).not.toHaveBeenCalled();
+    expect(quoteGift).not.toHaveBeenCalled();
+  });
+
+  it("a forged person id is refused as not yours, with nothing quoted", async () => {
+    personRow.mockResolvedValue({ data: null, error: null });
+    expect(await quoteGiftAction(quoteForm({ personId: OTHER_PERSON }))).toMatchObject({ ok: false, error: "not_yours" });
+    expect(quoteGift).not.toHaveBeenCalled();
+  });
+
+  it("quoteGiftAction gives a refusal its words", async () => {
+    quoteGift.mockResolvedValue({ ok: false, error: "no_address" });
+    expect(await quoteGiftAction(quoteForm())).toEqual({ ok: false, error: "no_address", text: "no_address:Jennifer:null" });
+  });
+
+  it("a failure says try again, logged with ids only, never as a price change", async () => {
+    quoteGift.mockRejectedValueOnce(new Error("Re-saving the price shown failed: reshow_list_buy_check: too_high"));
+    expect(await quoteGiftAction(quoteForm({ ...TYPED }))).toEqual({ ok: false, error: "unavailable", text: "We couldn't price it for that address just now. Try again." });
+    expect(logEvent).toHaveBeenCalledWith("list_buy.quote_failed", { user_id: "u1", person_id: PERSON, list_item_id: ITEM, check_id: CHECK });
+    const logged = JSON.stringify(logEvent.mock.calls);
+    for (const text of ["Rowan", "Juniper", "New York", "10001"]) expect(logged).not.toContain(text);
+  });
+});
+
+describe("buyGiftAction sends the M the page shows", () => {
+  it("buyGiftAction passes shownMaxCents", async () => {
+    await buyGiftAction(form({ shownMaxCents: "6400" }));
+    expect(buyGift).toHaveBeenCalledWith(expect.objectContaining({ shownMaxCents: 6400 }), expect.anything());
+  });
+
+  it("a form without shownMaxCents (a page from before the deploy) is bad_form, Reload the page, and buys nothing", async () => {
+    expect(await buyGiftAction(form({ shownMaxCents: null }))).toEqual({ ok: false, error: "bad_form", text: "Something changed. Reload the page." });
+    expect(buyGift).not.toHaveBeenCalled();
+  });
+
+  it.each(["0", "-1", "12.5", "abc", "9".repeat(12)])("refuses shownMaxCents %s as bad_form", async (v) => {
+    expect(await buyGiftAction(form({ shownMaxCents: v }))).toMatchObject({ ok: false, error: "bad_form" });
     expect(buyGift).not.toHaveBeenCalled();
   });
 });

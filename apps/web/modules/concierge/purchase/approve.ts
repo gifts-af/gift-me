@@ -151,6 +151,11 @@ export type Destination = {
   address: AddressSnapshot;
   /** Saved to the person once the order is written (AC-10). */
   saveToPerson?: Address;
+  /**
+   * Typed for a person who had no address: saved to them once the order is written, but only while
+   * they still have none, so one saved meanwhile (another tab) is never overwritten.
+   */
+  saveToPersonIfNone?: Address;
   /** Saved to the buyer's Settings once the order is written, unless Settings has one by then. */
   saveToBuyer?: Address;
 };
@@ -180,7 +185,7 @@ export async function destinationFor(deps: DbDeps, userId: string, personId: str
     if (!now || now.source === "shared") return null;
     // Recorded as the person's, so placing reads it back from them and a rejected address is
     // held and fixed like any of theirs.
-    return { ship_to: "recipient", address_source: "own", address_owner_id: null, address: typedSnapshot(checked.value), saveToPerson: checked.value };
+    return { ship_to: "recipient", address_source: "own", address_owner_id: null, address: typedSnapshot(checked.value), saveToPersonIfNone: checked.value };
   }
   if (shipTo.kind === "buyer" && shipTo.address) {
     const checked = checkAddress(shipTo.address);
@@ -218,11 +223,19 @@ export async function destinationFor(deps: DbDeps, userId: string, personId: str
  * for an address and the buyer is told. Settings is only ever filled, never overwritten.
  */
 export async function saveDestination(deps: PurchaseDeps, userId: string, personId: string, d: Destination, ids: Record<string, string>): Promise<void> {
-  if (d.saveToPerson) {
+  const toPerson = d.saveToPerson ?? d.saveToPersonIfNone;
+  if (toPerson) {
     let saved = false;
     try {
-      await savePersonAddress(deps, userId, personId, d.saveToPerson);
-      saved = true;
+      if (d.saveToPerson) {
+        // "Another address", saved to the person: the buyer chose to replace theirs.
+        await savePersonAddress(deps, userId, personId, d.saveToPerson);
+        saved = true;
+      } else {
+        saved = await savePersonAddressIfNone(deps, userId, personId, toPerson);
+        // Placing reads the person now (D38), so the gift goes to the address they have.
+        if (!saved) logEvent("order.person_address_kept", { ...ids, person_id: personId });
+      }
     } catch (e) {
       logEvent("order.address_save_failed", { ...ids, to: "person", ...errorFields(e) });
     }
@@ -242,6 +255,42 @@ export async function saveDestination(deps: PurchaseDeps, userId: string, person
     if (saved === "kept") logEvent("order.buyer_address_kept", ids);
     if (saved === "failed") logEvent("order.address_save_failed", { ...ids, to: "buyer", ...why });
   }
+}
+
+const PERSON_ADDRESS = ["recipient_first_name", "recipient_last_name", "address_line1", "address_line2", "city", "state", "zip", "country"] as const;
+
+/**
+ * Saves a typed address on the person only while they still have no shippable one of their own and
+ * no list owner shares one: the update matches the row as it was read, so a save landing in
+ * between finds it changed and keeps the other. True when saved.
+ */
+async function savePersonAddressIfNone(deps: DbDeps, userId: string, personId: string, a: Address): Promise<boolean> {
+  const now = await recipientAddress(deps, personId);
+  if (!now || now.source === "shared" || isShippableAddress(now.draft)) return false;
+  const read = await deps.db.from("people").select(PERSON_ADDRESS.join(", ")).eq("id", personId).eq("user_id", userId).is("deleted_at", null).maybeSingle();
+  if (read.error) throw new Error(`Reading the person's address failed: ${read.error.message}`);
+  if (!read.data) return false;
+  const was = read.data as unknown as Record<(typeof PERSON_ADDRESS)[number], string | null>;
+  let update = deps.db
+    .from("people")
+    .update({
+      recipient_first_name: a.firstName,
+      recipient_last_name: a.lastName,
+      address_line1: a.line1,
+      address_line2: a.line2,
+      city: a.city,
+      state: a.state,
+      zip: a.zip,
+      country: "US",
+      address_checked_at: deps.now.toISOString(),
+    })
+    .eq("id", personId)
+    .eq("user_id", userId)
+    .is("deleted_at", null);
+  for (const k of PERSON_ADDRESS) update = was[k] === null ? update.is(k, null) : update.eq(k, was[k]);
+  const { data, error } = await update.select("id");
+  if (error) throw new Error(`Saving the person's address failed: ${error.message}`);
+  return (data ?? []).length > 0;
 }
 
 /**

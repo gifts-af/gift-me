@@ -309,7 +309,7 @@ A clickable, phone-first prototype, published as a private shareable artifact pa
 
 **Open concierge (ALL-193):** [`mockups/ALL-193-open-concierge.html`](mockups/ALL-193-open-concierge.html): home and tour with **Get started free**, Give and the person page with **Add a card to start getting gift ideas**, Gift ideas and Settings without a card, the remove-card confirm, and the off switch's closed card. Approved by the owner, 2026-11-29.
 
-**Buy from a list (ALL-196):** [`mockups/ALL-196-buy-from-list.html`](mockups/ALL-196-buy-from-list.html): **Buy** beside Claim on a linked list, the Buy page with its **For** occasion row, the refusals (over budget, price rose, store, no occasion, needs a fix, busy, already on its way, no address), an unlinked list, after buying, and the unchanged "ordered" email. Waiting for the owner's OK.
+**Buy from a list (ALL-196):** [`mockups/ALL-196-buy-from-list.html`](mockups/ALL-196-buy-from-list.html): **Buy** beside Claim on a linked list, the Buy page with its **For** occasion row, the refusals (over budget, price rose, store, no occasion, needs a fix, busy, already on its way, no address), an unlinked list, after buying, and the unchanged "ordered" email. Waiting for the owner's OK. Its "no address" refusal and Ships to select are superseded by ALL-215 (below).
 
 **Buy everywhere (ALL-207):** one rule for every gift GiftsAF can buy: if a card buyer can see a specific gift, they can buy it there. Every Buy opens the same Buy page (`app/_buy/`), and nothing is looked up until it's tapped. Buy now shows on:
 
@@ -321,6 +321,13 @@ A clickable, phone-first prototype, published as a private shareable artifact pa
 **"Ordered"** replaces Buy wherever the gift's product is already on one of the buyer's orders for this person that hasn't arrived: "Claimed by you · Ordered" on a list, "Ordered" on an AI idea or saved gift. It's the same rule the Buy page refuses "You've already bought this." by, so the screen and the refusal never disagree.
 
 Never on your own list, and never for a guest or a buyer without a saved card. A gift with no store link gets no Buy (there's nothing to order). How it works: [`technical-design.md` §6.5b](technical-design.md). Plan: [`plans/ALL-207-buy-everywhere.md`](plans/ALL-207-buy-everywhere.md).
+
+**The Buy page's Ships to (ALL-215):** the same row and dialog as the round's confirm page, for every buyer; no dropdown. Mock-up: [`mockups/all-215-buy-sheet-address.html`](mockups/all-215-buy-sheet-address.html) (approved by the owner, 2026-12-04).
+
+- **The row** defaults to the person. Filled, it reads "<Name> · <City>, <ST>" or "You · <City>, <ST>". With no address for the person it reads **Add <Name>'s address**, with the to-do look and a chevron, even when the buyer has one in Settings.
+- **Tapping it, or Buy now** while it needs an address, opens **Where should it go?** with two choices, <Name>'s address and My address (no Another address). A choice with no address shows its form, the note "<Name> doesn't have an address yet. Add it once and we'll remember it." (or "You don't have…"), and "We'll save this as <Name>'s address when you buy" (or "…as your address in Settings…"); then **Ship here**. A choice with an address shows it ("Shared through their list · <City>, <ST>" for a shared one, never its form); **Done** closes.
+- **After Ship here or a switch,** the Total, tax and "never more than" update for that address, and Buy now waits until they have.
+- **Nothing leaves the page:** the gift note, the occasion and the typed address stay through every refusal. The old "Add <Name>'s address to buy this." link away is gone.
 
 **Zinc connection (ALL-32):** [`mockups/ALL-32-settings.html`](mockups/ALL-32-settings.html) (Settings, four states), [`mockups/ALL-32-emails.html`](mockups/ALL-32-emails.html) and [`mockups/ALL-32-emails-2.html`](mockups/ALL-32-emails-2.html) (hold, ordered and skipped emails).
 

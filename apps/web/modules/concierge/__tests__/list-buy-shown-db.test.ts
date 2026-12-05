@@ -141,7 +141,7 @@ describe.skipIf(!stack)("Buy on the shared list: who sees it, and what's ordered
     expect(view.needsPhone).toBe(true);
     const before = lookups();
     const r = await buyFromList(
-      { userId: buyer, personId, listItemId: itemIds[0], occasionId: view.occasionId, checkId: view.checkId, overBudgetConfirmed: true, shipTo: { kind: "recipient" }, giftMessage: null },
+      { userId: buyer, personId, listItemId: itemIds[0], occasionId: view.occasionId, checkId: view.checkId, overBudgetConfirmed: true, shipTo: { kind: "recipient" }, giftMessage: null, shownMaxCents: view.neverMoreThanCents },
       deps(),
     );
     expect(r).toEqual({ ok: false, error: "no_phone" });
@@ -176,7 +176,7 @@ describe.skipIf(!stack)("Buy on the shared list: who sees it, and what's ordered
     const view = await checkListGift({ userId: buyer, personId, listItemId: itemIds[0] }, deps());
     if (!("checkId" in view)) throw new Error(`Buy refused: ${JSON.stringify(view)}`);
     const bought = await buyFromList(
-      { userId: buyer, personId, listItemId: itemIds[0], occasionId: view.occasionId, checkId: view.checkId, overBudgetConfirmed: true, shipTo: { kind: "recipient" }, giftMessage: null },
+      { userId: buyer, personId, listItemId: itemIds[0], occasionId: view.occasionId, checkId: view.checkId, overBudgetConfirmed: true, shipTo: { kind: "recipient" }, giftMessage: null, shownMaxCents: view.neverMoreThanCents },
       deps(),
     );
     expect(bought).toMatchObject({ ok: true });

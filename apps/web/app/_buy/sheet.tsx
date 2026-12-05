@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { possessive, type OccasionKind } from "@gifts-af/core";
@@ -15,9 +15,11 @@ import { money } from "@/app/people/[id]/money";
 import { startCardAction } from "@/app/rounds/actions";
 import { AddCard, CapLine, CardMoneyNotice, CostLine, FeeInfo, PhoneField, SavedCard } from "@/app/rounds/card-ui";
 import { outcomeWords } from "@/app/rounds/outcome";
-import { personAddressHref } from "@/app/rounds/ship-to";
+import { needsAddress, putShipTo, shipsToLabel, type RecipientAddress, type ShipChoice } from "@/app/rounds/ship-to";
+import { ShipToDialog } from "@/app/rounds/[id]/buy/confirm-screen";
+import { ChevronRight } from "lucide-react";
 import type { ListBuyView } from "@/modules/concierge";
-import type { BuyDone, BuyEntry, BuyOpened, BuyRefused, BuyTarget } from "./actions";
+import { quoteGiftAction, type BuyDone, type BuyEntry, type BuyOpened, type BuyQuoted, type BuyRefused, type BuyTarget } from "./actions";
 import { LegalLine } from "@/components/legal-line";
 
 // The Buy sheet: Buy on the page it wraps, and the Buy page in place over it (T104, T111; mock-ups
@@ -25,8 +27,10 @@ import { LegalLine } from "@/components/legal-line";
 // gift from a person's list uses it, through the slot it provides (lib/list-buy-slot.tsx). Buy is
 // a button: its tap runs a counted price check (checkAction), so nothing a prefetch loads can
 // spend one (T80). The For picker switches occasions here, from the budget line the first view
-// carries for each, with no server call. Nothing is bought until Buy now (buyAction). The words
-// for every refusal come from the server, which knows the person's name and the occasion.
+// carries for each, with no server call. Each Ships to change asks the server for the figures
+// there (quoteGiftAction), as the round's Buy page does, so the page never holds a tax rate (T116).
+// Nothing is bought until Buy now (buyAction). The words for every refusal come from the server,
+// which knows the person's name and the occasion.
 
 type Check = (target: BuyTarget, occasionId: string | undefined, entry: BuyEntry) => Promise<BuyOpened | BuyRefused>;
 type Buy = (form: FormData) => Promise<BuyDone | BuyRefused>;
@@ -53,7 +57,7 @@ export type BuySheetProps = {
   entry: BuyEntry;
   /** Where the page's back button goes, as "Jennifer's list". */
   backLabel: string;
-  /** This page's path: refreshed after a buy, and where adding an address comes back to (addressReturnPath). */
+  /** This page's path: refreshed after a buy. */
   returnPath: string;
   /** The occasion Buy is for when there's one (a round's): checked first, and named when it's too late (AC-2). */
   occasion?: { id: string; label: string };
@@ -85,7 +89,8 @@ function sourceFields(s: ListBuyView["gift"]["source"]): { kind: BuyTarget["kind
 
 type Claim = (() => void) | undefined;
 type Screen =
-  | { kind: "open"; gift: BuyGift; opened: BuyOpened; claim: Claim; entry: BuyEntry; wasCents: number | null; alert: string | null }
+  // `ask` counts Buy now's no_address answers: each one reopens "Where should it go?" on the page.
+  | { kind: "open"; gift: BuyGift; opened: BuyOpened; claim: Claim; entry: BuyEntry; wasCents: number | null; alert: string | null; ask: number }
   | { kind: "refused"; gift: BuyGift; refused: BuyRefused; claim: Claim; entry: BuyEntry; afterBuy?: boolean }
   | { kind: "explain"; gift: BuyGift };
 
@@ -93,9 +98,10 @@ type Screen =
 const word = (kind: OccasionKind) => (kind === "birthday" || kind === "anniversary" ? OCCASION_NAMES[kind].toLowerCase() : OCCASION_NAMES[kind]);
 
 /** Buy now's refusals that come before its check is used: the page stays, to fix and try again. */
-const STAY = new Set(["bad_phone", "no_phone", "gift_message_too_long"]);
+const STAY = new Set(["bad_phone", "no_phone", "gift_message_too_long", "shown_changed"]);
 
 const THROWN = "Something went wrong. Check Gifts in progress before trying again.";
+const QUOTE_FAILED = "We couldn't price it for that address just now. Try again.";
 const CHECK_FAILED = "We couldn't check the price just now. Try again in a few minutes.";
 
 /** Buy on the page it wraps, its Buy page, and the line after a buy. */
@@ -122,7 +128,7 @@ export function BuySheet(p: BuySheetProps) {
       r = { ok: false, error: "unavailable", text: CHECK_FAILED };
     }
     setPendingId(null);
-    setScreen(r.ok ? { kind: "open", gift, opened: r, claim, entry, wasCents: null, alert: null } : { kind: "refused", gift, refused: r, claim, entry });
+    setScreen(r.ok ? { kind: "open", gift, opened: r, claim, entry, wasCents: null, alert: null, ask: 0 } : { kind: "refused", gift, refused: r, claim, entry });
     window.scrollTo?.(0, 0);
   }
 
@@ -181,17 +187,23 @@ export function BuySheet(p: BuySheetProps) {
         opened={screen.opened}
         wasCents={screen.wasCents}
         alert={screen.alert}
+        ask={screen.ask}
         buyAction={p.buyAction}
         onDone={(r) => done(screen.gift, r)}
-        onRefused={(r) => {
-          // Refused before the check was used: the same page, to fix and tap Buy now again.
-          if (STAY.has(r.error)) {
+        // New figures for another place: "Was" and words about the last place no longer apply.
+        onQuoted={() => setScreen((s) => (s?.kind === "open" ? { ...s, wasCents: null, alert: null } : s))}
+        onRefused={(r, shownTotalCents) => {
+          // Nowhere to ship for the choice sent: ask for it here, keeping the note and the occasion.
+          if (r.error === "no_address") {
+            setScreen({ ...screen, alert: null, ask: screen.ask + 1 });
+          } else if (STAY.has(r.error)) {
+            // Refused before the check was used: the same page, to fix and tap Buy now again.
             // No phone saved any more (cleared in another tab): ask for it here, or every retry refuses again.
             const opened = r.error === "no_phone" ? { ...screen.opened, view: { ...screen.opened.view, needsPhone: true } } : screen.opened;
             setScreen({ ...screen, opened, alert: r.text });
           } else if (r.opened) {
             const priced = r.error === "price_changed";
-            setScreen({ ...screen, opened: r.opened, wasCents: priced ? screen.opened.view.quote.totalCents : null, alert: priced ? null : r.text });
+            setScreen({ ...screen, opened: r.opened, wasCents: priced ? shownTotalCents : null, alert: priced ? null : r.text });
           } else {
             setScreen({ kind: "refused", gift: screen.gift, refused: r, claim: screen.claim, entry: screen.entry, afterBuy: true });
           }
@@ -207,7 +219,6 @@ export function BuySheet(p: BuySheetProps) {
         refused={screen.refused}
         claimHere={p.claimHere ?? false}
         personId={p.personId}
-        returnPath={p.returnPath}
         onClose={close}
         onClaim={
           claim &&
@@ -262,17 +273,108 @@ type BuyViewProps = PageProps & {
   /** The total shown before the price went up, for "Was". */
   wasCents: number | null;
   alert: string | null;
+  /** Buy now's no_address answers so far; a new one reopens the dialog on the choice sent. */
+  ask: number;
   buyAction: Buy;
   onDone: (r: BuyDone) => void;
-  onRefused: (r: BuyRefused) => void;
+  /** Figures came back for a new ship-to. */
+  onQuoted: () => void;
+  /** `shownTotalCents`: the Total the page showed when Buy now was tapped, for "Was". */
+  onRefused: (r: BuyRefused, shownTotalCents: number) => void;
 };
 
+/** An over-budget figure, as budgetLine works it out on the server: what's ordered plus this Total, past the budget. */
+function overBudget(budget: ListBuyView["budget"], totalCents: number): number | null {
+  if (!budget) return null;
+  const over = budget.orderedCents + totalCents - budget.budgetCents;
+  return over > 0 ? over : null;
+}
+
 /** The Buy page (AC-3, AC-4, AC-13): today's figures, For, Ships to, the gift note, the card, Buy now. */
-function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wasCents, alert, buyAction, onDone, onRefused }: BuyViewProps) {
+function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wasCents, alert, ask, buyAction, onDone, onQuoted, onRefused }: BuyViewProps) {
   const v: ListBuyView = opened.view;
+  // The figures for the ship-to chosen on this page, once one is; till then the view's, which are
+  // for the default. Tied to the check they were saved on: fresh figures after a refusal bring a
+  // new check, and the quote for the old one no longer counts.
+  const [quoted, setQuoted] = useState<(BuyQuoted & { checkId: string }) | null>(null);
+  const live = quoted?.checkId === v.checkId ? quoted : null;
+  const quote = live ? live.quote : v.quote;
+  // The "never more than" the page shows, sent back with Buy now so it buys only under that one.
+  const neverMoreThan = live ? live.neverMoreThanCents : v.neverMoreThanCents;
+  const [quoting, setQuoting] = useState(false);
+  const [quoteAlert, setQuoteAlert] = useState<string | null>(null);
+  // The check whose quote for the chosen ship-to failed. Its figures are for the last place, so
+  // Buy now stays off until a quote for this one comes back, as on the round's buy screen; a fresh
+  // view after a refusal (a new check) is priced where it ships, so it clears this.
+  const [failedOn, setFailedOn] = useState<string | null>(null);
+  const quoteFailed = failedOn === v.checkId;
+  // Only the latest ask's answer counts, so a slow one can't put back an earlier place's figures.
+  const quoteAsk = useRef(0);
   const [occasionId, setOccasionId] = useState(v.occasionId);
   const [phone, setPhone] = useState("");
-  const [shipTo, setShipTo] = useState<"recipient" | "buyer">(v.shipTo.recipient ? "recipient" : "buyer");
+  // The person first, even when only the buyer has an address: it's their gift, and the round's
+  // Buy page starts there too. With none on file the row asks for theirs.
+  const [choice, setChoice] = useState<ShipChoice>({ kind: "recipient" });
+  const recipient: RecipientAddress = v.shipTo.recipient
+    ? { kind: v.shipTo.recipient.shared ? "shared" : "own", city: v.shipTo.recipient.city, state: v.shipTo.recipient.state }
+    : { kind: "none" };
+  const buyerAddress = v.shipTo.buyer;
+  const noAddress = needsAddress(choice, recipient, buyerAddress);
+  // Each opening remounts the dialog (`n`), so it starts on the choice it was opened for; `ask`
+  // shows that choice's form even with one on file, after the server found none.
+  const [ship, setShip] = useState<{ open: boolean; n: number; kind: ShipChoice["kind"]; ask: boolean }>({ open: false, n: 0, kind: "recipient", ask: false });
+  const openShip = (kind: ShipChoice["kind"], askFor = false) => setShip((s) => ({ open: true, n: s.n + 1, kind, ask: askFor }));
+  const [asked, setAsked] = useState(ask);
+  if (asked !== ask) {
+    setAsked(ask);
+    openShip(choice.kind, true);
+  }
+  /**
+   * Where it ships changed: the figures are asked for again, for the new place, on the current check.
+   * `keepWords`: a re-quote after shown_changed, whose words stay up with the new figures.
+   */
+  function chooseShipTo(c: ShipChoice, keepWords = false) {
+    setChoice(c);
+    const n = ++quoteAsk.current;
+    setQuoteAlert(null);
+    // Nowhere to ship yet: nothing to price, and Buy now asks for the address before sending anything.
+    if (needsAddress(c, recipient, buyerAddress)) {
+      setQuoted(null);
+      setQuoting(false);
+      setFailedOn(null);
+      return;
+    }
+    setQuoting(true);
+    const form = new FormData();
+    const target = sourceFields(v.gift.source);
+    const checkId = v.checkId;
+    form.set("kind", target.kind);
+    form.set("personId", personId);
+    form.set("itemId", target.itemId);
+    form.set("checkId", checkId);
+    putShipTo(form, c);
+    quoteGiftAction(form).then(
+      (r) => {
+        if (n !== quoteAsk.current) return;
+        setQuoting(false);
+        if (r.ok) {
+          setQuoted({ ...r, checkId });
+          setFailedOn(null);
+          if (!keepWords) onQuoted();
+        } else {
+          // Nothing was saved for the new place: the figures shown are the last place's, so Buy now waits.
+          setQuoteAlert(r.text);
+          setFailedOn(checkId);
+        }
+      },
+      () => {
+        if (n !== quoteAsk.current) return;
+        setQuoting(false);
+        setQuoteAlert(QUOTE_FAILED);
+        setFailedOn(checkId);
+      },
+    );
+  }
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
   const [thrown, setThrown] = useState(false);
@@ -280,13 +382,21 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
 
   const chosen = v.occasions.find((o) => o.occasionId === occasionId) ?? v.occasions[0];
   const blocked = chosen.blocked ? (opened.blockedText[chosen.occasionId] ?? null) : null;
-  const over = chosen.overBudgetCents !== null;
-  const total = money(v.quote.totalCents);
+  // Worked out again for whichever occasion is picked, at the Total shown; Buy now's server check
+  // stays the authority (needs_confirmation).
+  const overCents = overBudget(chosen.budget, quote.totalCents);
+  const over = overCents !== null;
+  const total = money(quote.totalCents);
   const label = over ? `Buy anyway · ${total}` : wasCents !== null ? `Buy at ${total}` : `Buy now · ${total}`;
   const w = word(chosen.kind);
   const inTimeFor = chosen.kind === "birthday" || chosen.kind === "anniversary" ? `${possessive(name)} ${w}` : w;
 
   function buy() {
+    // Nowhere to ship yet: ask on this page, so the note and the occasion stay, and send nothing.
+    if (noAddress) {
+      openShip(choice.kind);
+      return;
+    }
     const form = new FormData();
     const target = sourceFields(v.gift.source);
     form.set("kind", target.kind);
@@ -296,13 +406,17 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
     form.set("path", returnPath);
     form.set("occasionId", chosen.occasionId);
     form.set("checkId", v.checkId);
+    // What the page shows, so the server buys only while that's still the most (T104).
+    form.set("shownMaxCents", String(neverMoreThan));
     // Only from this button, in its "Buy anyway" state (AC-13).
     if (over) form.set("over", "1");
-    form.set("shipTo", shipTo);
+    putShipTo(form, choice);
     if (note.trim()) form.set("note", note);
     // Saved before the buy, as the round's Buy page saves it.
     if (v.needsPhone) form.set("phone", phone);
     setThrown(false);
+    setQuoteAlert(null);
+    const shownTotal = quote.totalCents;
     startTransition(async () => {
       let r: BuyDone | BuyRefused;
       try {
@@ -312,11 +426,14 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
         return;
       }
       if (r.ok) onDone(r);
-      else onRefused(r);
+      else {
+        onRefused(r, shownTotal);
+        // The check holds another place's cap: price this one again, which saves the cap shown.
+        if (r.error === "shown_changed") chooseShipTo(choice, true);
+      }
     });
   }
 
-  const place = (c: { city: string; state: string }) => `${c.city}, ${c.state}`;
   const row = "flex min-h-12 items-center justify-between gap-3 px-3 text-left text-[15px]";
   return (
     <>
@@ -332,12 +449,17 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
               : `${v.gift.store} · ${v.gift.priced === "list" ? "Price from their list" : "From their list"}`
         }
         photo={v.gift.imageUrl}
-        price={money(v.quote.priceCents)}
+        price={money(quote.priceCents)}
       />
-      {alert && (
-        <p role="alert" className="rounded-xl border border-border p-3 text-[15px] font-semibold">
-          {alert}
-        </p>
+      {(quoteAlert ?? alert) && (
+        <div role="alert" className="flex flex-col gap-2 rounded-xl border border-border p-3 text-[15px] font-semibold">
+          <span>{quoteAlert ?? alert}</span>
+          {quoteFailed && !quoting && (
+            <Button type="button" variant="outline" className="w-full" onClick={() => chooseShipTo(choice)}>
+              Try again
+            </Button>
+          )}
+        </div>
       )}
 
       {askedFor && !v.occasions.some((o) => o.occasionId === askedFor.id) && (
@@ -372,16 +494,16 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
           </>
         ) : (
           <>
-            <CostLine label="Price, shipping and tax" value={money(v.quote.goodsCents)} />
+            <CostLine label="Price, shipping and tax" value={money(quote.goodsCents)} />
             <CostLine
               label={v.fee.label}
-              value={money(v.quote.totalCents - v.quote.goodsCents)}
-              extra={<FeeInfo fee={v.fee} gifts={1} goodsCents={v.quote.goodsCents} totalCents={v.quote.totalCents} capGoodsCents={null} maxChargeCents={v.neverMoreThanCents} />}
+              value={money(quote.totalCents - quote.goodsCents)}
+              extra={<FeeInfo fee={v.fee} gifts={1} goodsCents={quote.goodsCents} totalCents={quote.totalCents} capGoodsCents={null} maxChargeCents={neverMoreThan} />}
             />
             <CostLine label="Total" value={total} strong />
           </>
         )}
-        <CapLine store={v.gift.store} maxCents={v.neverMoreThanCents} totalCents={v.quote.totalCents} />
+        <CapLine store={v.gift.store} maxCents={neverMoreThan} totalCents={quote.totalCents} />
       </ul>
       {wasCents !== null && <p className="text-[15px] text-muted-foreground">Nothing was bought and your card wasn&apos;t charged.</p>}
 
@@ -390,7 +512,7 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
           {[
             `Your ${money(chosen.budget.budgetCents)} ${w} budget for ${name}`,
             chosen.budget.orderedCents > 0 ? `${money(chosen.budget.orderedCents)} already ordered` : null,
-            over ? `${money(chosen.overBudgetCents!)} over with this one` : null,
+            over ? `${money(overCents!)} over with this one` : null,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -411,15 +533,16 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
       ) : (
         <>
           <div className="flex flex-col rounded-xl border border-border">
-            <div className="flex flex-col gap-1.5 p-3">
-              <label htmlFor="list-buy-ship" className="text-[15px] text-muted-foreground">
-                Ships to
-              </label>
-              <NativeSelect id="list-buy-ship" value={shipTo} onChange={(e) => setShipTo(e.target.value as "recipient" | "buyer")}>
-                {v.shipTo.recipient && <option value="recipient">{`${name} · ${place(v.shipTo.recipient)}`}</option>}
-                {v.shipTo.buyer && <option value="buyer">{`You · ${place(v.shipTo.buyer)}`}</option>}
-              </NativeSelect>
-            </div>
+            {/* As the round's Buy page draws it: with no address yet the row is the next thing to do, so it reads as one. */}
+            <button type="button" onClick={() => openShip(choice.kind)} className={cn(row, noAddress && "rounded-t-[11px] bg-accent")}>
+              <span className="text-muted-foreground">Ships to</span>
+              <span className="flex min-w-0 items-center gap-1">
+                <span className={cn("min-w-0 [overflow-wrap:anywhere]", noAddress && "font-semibold text-accent-foreground underline underline-offset-[3px]")}>
+                  {shipsToLabel(choice, name, recipient, buyerAddress)}
+                </span>
+                <ChevronRight aria-hidden="true" className={cn("size-4 flex-none", noAddress ? "text-accent-foreground" : "text-muted-foreground")} />
+              </span>
+            </button>
             <div className="border-t border-border">
               {noteOpen ? (
                 <div className="flex flex-col gap-1.5 p-3">
@@ -453,12 +576,29 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
               {THROWN}
             </p>
           )}
-          <Button type="button" className="w-full" disabled={pending} aria-busy={pending} onClick={buy}>
+          <Button type="button" className="w-full" disabled={pending || quoting || quoteFailed} aria-busy={pending || quoting} onClick={buy}>
             {label}
           </Button>
           <LegalLine action="buying" />
         </>
       )}
+
+      <ShipToDialog
+        key={ship.n}
+        open={ship.open}
+        onOpenChange={(open) => setShip((s) => ({ ...s, open }))}
+        startKind={ship.kind}
+        ask={ship.ask}
+        choice={choice}
+        onChoose={chooseShipTo}
+        personName={name}
+        recipient={recipient}
+        buyerAddress={buyerAddress}
+        // The check read Settings, so a missing address there is known to be missing.
+        buyerAddressUnread={false}
+        // No one-off address here: a list buy ships to the person or to the buyer.
+        offerOther={false}
+      />
     </>
   );
 }
@@ -489,7 +629,6 @@ type RefusedProps = PageProps & {
   /** The page offers Claim, so "claim it here" is true. */
   claimHere: boolean;
   personId: string;
-  returnPath: string;
   onClose: () => void;
   /** Opens the gift's Claim box; undefined on a page with no Claim. */
   onClaim: (() => void) | undefined;
@@ -497,7 +636,7 @@ type RefusedProps = PageProps & {
 };
 
 /** Why it can't be bought (AC-5, AC-6, AC-15, AC-16, AC-17, refusals of Buy now), and the one thing to do next. */
-function Refused({ back, backLabel, name, gift, refused: r, claimHere, personId, returnPath, onClose, onClaim, onRetry }: RefusedProps) {
+function Refused({ back, backLabel, name, gift, refused: r, claimHere, personId, onClose, onClaim, onRetry }: RefusedProps) {
   const retry = ["busy", "generating", "unavailable", "check"].includes(r.error);
   // The page is out of date: only a reload can put it right.
   const reload = ["bad_form", "not_yours", "bad_dates", "address_changed"].includes(r.error);
@@ -508,7 +647,6 @@ function Refused({ back, backLabel, name, gift, refused: r, claimHere, personId,
       <GiftBox title={gift.name} sub={null} photo={gift.imageUrl} price={null} />
       <p role="status" className="flex flex-col gap-0.5 rounded-xl border border-border p-3 text-[15px]">
         <b>{r.text}</b>
-        {r.error === "no_address" && <span>We&apos;ll bring you back here after.</span>}
         {r.error === "unsupported" && (
           <span>{claimHere ? "Buy it on their site, then claim it here so nobody else does." : "Buy it on the store's site instead."}</span>
         )}
@@ -517,11 +655,6 @@ function Refused({ back, backLabel, name, gift, refused: r, claimHere, personId,
       {r.error === "needs_you" && r.roundId && (
         <Button asChild variant="outline">
           <Link href={`/rounds/${r.roundId}`}>Review the gift</Link>
-        </Button>
-      )}
-      {r.error === "no_address" && (
-        <Button asChild variant="outline">
-          <Link href={personAddressHref(personId, returnPath)}>{`Add ${possessive(name)} address`}</Link>
         </Button>
       )}
       {r.error === "no_card" && (

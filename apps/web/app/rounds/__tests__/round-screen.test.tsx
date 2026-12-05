@@ -1009,7 +1009,7 @@ describe("RoundScreen: Buy on the list gifts under From their list (ALL-207)", (
       occasionId,
       budget: null,
       overBudgetCents: null,
-      shipTo: { recipient: { city: "Columbus", state: "OH" }, buyer: null },
+      shipTo: { recipient: { city: "Columbus", state: "OH", shared: false }, buyer: null },
       needsPhone: false,
     },
   });

@@ -414,6 +414,7 @@ describe.skipIf(!stack)(
             overBudgetConfirmed: true,
             shipTo: { kind: "recipient" },
             giftMessage: null,
+            shownMaxCents: v.neverMoreThanCents,
           },
           deps,
         );

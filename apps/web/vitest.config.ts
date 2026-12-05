@@ -36,6 +36,8 @@ const LOCAL_DB_TESTS = [
   "modules/concierge/__tests__/list-buy-db.test.ts",
   "modules/concierge/__tests__/direct-buy-db.test.ts",
   "modules/concierge/__tests__/list-buy-shown-db.test.ts",
+  "modules/concierge/__tests__/list-buy-address-db.test.ts",
+  "modules/concierge/__tests__/list-buy-tax-db.test.ts",
   "modules/concierge/__tests__/list-buy-check-price-db.test.ts",
   "modules/concierge/__tests__/gifts-on-order-db.test.ts",
   "modules/concierge/__tests__/mark-arrived.test.ts",

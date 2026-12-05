@@ -453,9 +453,10 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
 /**
  * ALL-41's "Where it goes": the recipient (default), me, or another address. A choice with no
  * address on file shows the address form under it, so the buyer adds one without leaving the
- * page (T42: asked at the pick, saved only with the purchase).
+ * page (T42: asked at the pick, saved only with the purchase). The Buy sheet uses it too, with
+ * `offerOther` false: it has no one-off address.
  */
-function ShipToDialog({
+export function ShipToDialog({
   open,
   onOpenChange,
   startKind,
@@ -466,6 +467,7 @@ function ShipToDialog({
   recipient,
   buyerAddress,
   buyerAddressUnread,
+  offerOther = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -477,6 +479,7 @@ function ShipToDialog({
   recipient: RecipientAddress;
   buyerAddress: Place | null;
   buyerAddressUnread: boolean;
+  offerOther?: boolean;
 }) {
   const [kind, setKind] = useState<ShipChoice["kind"]>(startKind);
   // Unticked even for a person with no address, so the buyer's own or a one-off address isn't
@@ -578,7 +581,7 @@ function ShipToDialog({
             recipient.kind === "shared" ? `Shared through their list · ${place(recipient)}` : recipient.kind === "own" ? place(recipient) : "Not saved yet",
           )}
           {option("buyer", "My address", buyerAddress ? `${place(buyerAddress)} · from Settings` : buyerNone ? "Not saved yet" : null)}
-          {option("other", "Another address", "A party, an office, a neighbour")}
+          {offerOther && option("other", "Another address", "A party, an office, a neighbour")}
         </div>
         {!asks(kind) && (
           <Button

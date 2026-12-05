@@ -89,7 +89,7 @@ async function pictures(page: Page, name: string, dir = SHOTS) {
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
 }
 
-test("the list with Buy and the Buy page fit, and two refusals", { tag: "@layout" }, async ({ page }) => {
+test("the list with Buy and the Buy page fit, a refused store, and no address yet",{ tag: "@layout" }, async ({ page }) => {
   const b = await listBuyer([gift, { name: "Hand-thrown mug", url: "https://shop.e2e.test/products/mug", priceCents: 3400 }]);
   await signIn(page, b.creds);
   await page.goto(`/share/${b.token}`);
@@ -115,14 +115,15 @@ test("the list with Buy and the Buy page fit, and two refusals", { tag: "@layout
   expect(await phoneLayoutProblems(page)).toEqual([]);
   await pictures(page, "3-refused-store");
 
-  // No address for Jennifer or the buyer: a link to add hers that comes back here (AC-17).
+  // No address for Jennifer or the buyer: the Buy page opens anyway and asks for hers in place
+  // (list-buy-address.spec.ts types it and buys).
   const n = await listBuyer([gift], { address: false });
   await signIn(page, n.creds);
   await page.goto(`/share/${n.token}`);
   await buyButton(page).click();
-  await expect(page.getByRole("link", { name: "Add Jennifer's address" })).toHaveAttribute("href", new RegExp(`next=${encodeURIComponent(`/share/${n.token}`)}`));
+  await expect(page.getByRole("button", { name: /^Ships to/ })).toHaveAccessibleName(/Add Jennifer's address/);
   expect(await phoneLayoutProblems(page)).toEqual([]);
-  await pictures(page, "4-refused-no-address");
+  await pictures(page, "4-no-address");
 });
 
 // ─── ALL-207: Buy in the "Going to buy it?" box, and on a list not linked yet ─────
