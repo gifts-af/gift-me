@@ -71,8 +71,38 @@ describe.skipIf(!stack)("repriceOpenIdeas: every open idea at its person's rate,
     ).rows[0].id;
   }
 
+  /** A flat-rate idea left `proposed` in a round that has closed: the re-price skips it. */
+  async function closedRoundIdea(userId: string, personId: string): Promise<string> {
+    const occasion = await pg.query("insert into concierge.occasions (user_id, person_id, kind, month, day) values ($1, $2, 'birthday', 3, 14) returning id", [userId, personId]);
+    const round = await pg.query(
+      `insert into concierge.gift_rounds (user_id, person_id, occasion_id, occasion_year, occasion_date, ship_by_deadline, budget_cents, status)
+       values ($1, $2, $3, 2030, current_date + 44, current_date + 30, 10000, 'delivered') returning id`,
+      [userId, personId, occasion.rows[0].id],
+    );
+    return (
+      await pg.query(
+        `insert into concierge.gift_ideas (user_id, person_id, round_id, title, price_cents, est_shipping_cents, est_tax_cents, goods_cents, est_total_cents, rank, source)
+         values ($1, $2, $3, 'Gift', 5000, 0, 400, 5400, 5500, 1, 'generated') returning id`,
+        [userId, personId, round.rows[0].id],
+      )
+    ).rows[0].id;
+  }
+
   const totals = async (id: string) =>
     (await pg.query("select est_tax_cents, goods_cents, est_total_cents from concierge.gift_ideas where id = $1", [id])).rows[0];
+
+  it("counts and re-prices no idea in a closed round: the dry run reports what the real run changes", async () => {
+    const u = await newUser();
+    const mary = await person(u, true);
+    const closed = await closedRoundIdea(u, mary);
+
+    const dry = await repriceOpenIdeas(deps(), { dryRun: true, userIds: [u] });
+    expect(dry).toMatchObject({ changed: 0, failed: 0 });
+
+    const real = await repriceOpenIdeas(deps(), { dryRun: false, userIds: [u] });
+    expect(real).toMatchObject({ changed: 0, failed: 0 });
+    expect(await totals(closed)).toEqual({ est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5500 });
+  });
 
   it("re-prices only the person with an address, and a second run changes nothing", async () => {
     const u = await newUser();
