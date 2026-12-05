@@ -71,6 +71,8 @@ export type EngineDeps = {
   pruneActionLinks?: () => Promise<number>;
   /** Blanks tracking numbers on old orders and returns how many, bound by the caller (E3). */
   pruneTrackingNumbers?: () => Promise<number>;
+  /** The shipped emails: one per gift first seen shipped, bound by the caller (T121). */
+  shippedEmails?: () => Promise<{ sent: number }>;
   /** The daily tracking news (ALL-33): late, back-on-time and late store-cancel news, one email per buyer. */
   trackingNews?: () => Promise<{ sent: number }>;
   /** Closes answered rounds and asks how the gifts went over (runReactions), bound by the caller. */
@@ -153,6 +155,17 @@ export async function runTick(deps: EngineDeps): Promise<TickSummary> {
       logEvent("housekeeping.tracking_pruned", { cleared });
     } catch (err) {
       logEvent("housekeeping.tracking_prune_failed", { ...errorFields(err) });
+    }
+  }
+
+  // A shipped gift is told from here too, like the news below (T121): on its own so it can't fail
+  // the tick, whatever round_engine_enabled says (its switch is shipped_email_enabled).
+  if (deps.shippedEmails) {
+    try {
+      const { sent } = await deps.shippedEmails();
+      logEvent("tracking.shipped_run", { sent });
+    } catch (err) {
+      logEvent("tracking.shipped_run_failed", { ...errorFields(err), alert: true });
     }
   }
 

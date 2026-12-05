@@ -7,7 +7,7 @@ update concierge.app_settings s set value = v.value::jsonb
   from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
                ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
  where s.key = v.key;
-select plan(44);
+select plan(47);
 
 select tests.create_user('codes@example.com') as u \gset
 insert into public.people (user_id, name, relationship) values (:'u', 'P', 'friend') returning id as p \gset
@@ -45,10 +45,14 @@ select lives_ok(format($$insert into concierge.round_sends (round_id, user_id, s
   from unnest(array[
     'heads_up', 'reminder_1@2', 'hold:1:notice', 'hold:2:short:2030-01-05', 'fail:1:notice',
     'fail:' || :'ord', 'ordered:' || :'ord', 'late_fail:' || :'ord',
-    'late:' || :'ord', 'ontime:' || :'ord', 'cancel_late:' || :'ord', 'late:2:' || :'ord', 'ontime:12:' || :'ord', 'delivered'
+    'late:' || :'ord', 'ontime:' || :'ord', 'cancel_late:' || :'ord', 'late:2:' || :'ord', 'ontime:12:' || :'ord', 'delivered',
+    'shipped:' || :'ord'
   ]) s;
 select throws_ok(format($$insert into concierge.round_sends (round_id, user_id, step) values (%L, %L, %L)$$, :'r', :'u', s), '23514', null, 'step ' || s || ' is refused')
-  from unnest(array['reminder_3', 'fail:abc', 'hold:x:notice', 'late:abc', 'late:1:' || :'ord']) s;
+  from unnest(array['reminder_3', 'fail:abc', 'hold:x:notice', 'late:abc', 'late:1:' || :'ord', 'shipped:abc']) s;
+
+-- The shipped email's switch is seeded on (T121).
+select is((select value from concierge.app_settings where key = 'shipped_email_enabled'), '1', 'shipped_email_enabled is seeded on');
 
 -- ─── rejections.reason_code ─────────────────────────────────────────────────
 

@@ -48,6 +48,7 @@ describe("sampleEmails", () => {
       "delivered",
       "gift_late",
       "gift_on_time",
+      "gift_shipped",
       "check_your_address",
       "notes_tip",
       "who_is_this",

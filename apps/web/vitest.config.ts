@@ -65,6 +65,7 @@ const LOCAL_DB_TESTS = [
   "modules/concierge/__tests__/tax-rate-db.test.ts",
   "modules/concierge/__tests__/tracking-delivered.test.ts",
   "modules/concierge/__tests__/tracking-news.test.ts",
+  "modules/concierge/__tests__/tracking-shipped.test.ts",
   "modules/concierge/__tests__/ways-out-db.test.ts",
   "modules/concierge/__tests__/zinc-connect.test.ts",
   "modules/concierge/__tests__/zinc-app-webhook-db.test.ts",

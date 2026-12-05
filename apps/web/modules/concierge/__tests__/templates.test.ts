@@ -884,6 +884,62 @@ describe("gift_on_time (a late gift is back on time)", () => {
   });
 });
 
+describe("gift_shipped (a bought gift is on its way)", () => {
+  const s = () => SAMPLE_DATA.gift_shipped;
+  const UPS = "https://www.ups.com/track?tracknum=1Z999AA10123456784";
+
+  it("names the gift, who it's for, the carrier and the expected day, with a Track button", () => {
+    const mail = TEMPLATES.gift_shipped(s().data, s().links);
+    expect(mail.subject).toBe("Mom's gift has shipped");
+    expect(mail.text).toContain("The Cozy throw blanket for Mom's birthday on Saturday, March 14 has shipped with UPS.");
+    expect(mail.text).toContain("It's expected Thursday, March 12.");
+    expect(mail.html).toContain(`href="${UPS}"`);
+    expect(mail.text).toContain(`Track the package: ${UPS}`);
+    expect(mail.text).toContain(`See Mom's gift: ${s().links.open}`);
+    expect(mail.text).toContain("What happens next: we'll let you know if it may be late, and when it arrives.");
+    expect(mail.text).not.toMatch(/(she|her)/);
+  });
+
+  it("says when the store's range is all we have", () => {
+    const mail = TEMPLATES.gift_shipped({ ...s().data, expectedText: "Friday, March 13", usual: true }, s().links);
+    expect(mail.text).toContain("It usually arrives by Friday, March 13.");
+  });
+
+  it("a gift expected after the occasion says so plainly, and doesn't promise to warn about lateness", () => {
+    const late = TEMPLATES.gift_shipped({ ...s().data, expectedText: "Monday, March 16", late: true }, s().links);
+    expect(late.text).toContain("It's expected Monday, March 16, after Mom's birthday.");
+    expect(late.text).toContain("What happens next: we'll let you know when it arrives.");
+    expect(late.text).not.toContain("may be late");
+    expect(TEMPLATES.gift_shipped({ ...s().data, expectedText: undefined, late: true }, s().links).text).toContain("It's expected to arrive after Mom's birthday.");
+  });
+
+  it("a split shipment lists each package with its carrier and tracking link, and no button", () => {
+    const mail = TEMPLATES.gift_shipped(
+      { ...s().data, packages: [{ carrierText: "UPS", trackUrl: UPS }, { carrierText: "USPS", trackUrl: "https://tools.usps.com/x" }, { carrierText: "FedEx" }] },
+      s().links,
+    );
+    expect(mail.text).toContain("has shipped in 3 packages.");
+    expect(mail.text).toContain(`Track package 1: ${UPS}`);
+    expect(mail.text).toContain("Track package 2: https://tools.usps.com/x");
+    expect(mail.text).toContain("Package 1 · UPS");
+    expect(mail.text).toContain("Package 3 · FedEx");
+    expect(mail.text).toContain("No tracking link");
+    expect(emailBody(mail.html).match(/background:#0f766e/g) ?? []).toHaveLength(0);
+  });
+
+  it("without a tracking link, no button and says so; without a carrier or date, leaves them out", () => {
+    const { personName, occasion, dateText, giftTitle } = s().data;
+    const mail = TEMPLATES.gift_shipped({ personName, occasion, dateText, giftTitle, packages: [] }, s().links);
+    expect(mail.text).toContain("The Cozy throw blanket for Mom's birthday on Saturday, March 14 has shipped.");
+    expect(mail.text).toContain("There's no tracking link for it. You can see where it is on Mom's page.");
+    expect(mail.text).not.toContain("expected");
+    expect(emailBody(mail.html).match(/background:#0f766e/g) ?? []).toHaveLength(0);
+    const noLink = TEMPLATES.gift_shipped({ personName, occasion, dateText, giftTitle, packages: [{ carrierText: "Amazon" }] }, s().links);
+    expect(noLink.text).toContain("has shipped with Amazon.");
+    expect(noLink.text).toContain("There's no tracking link for it.");
+  });
+});
+
 describe("delivered (every gift of the occasion arrived)", () => {
   it("names each gift with its date, links to the round, and says what happens next without a gender", () => {
     const s = SAMPLE_DATA.delivered;

@@ -33,8 +33,14 @@ export async function GET(request: Request) {
     limit_rows: () => pruneLimitRows(createAdminClient()),
   };
 
-  // ?only=photo_repair forces just that step, without the day's rounds; any other value runs nothing.
-  if (onlyStep(request) !== null) return handleTickStep(request, { cronSecret }, { photo_repair: housekeeping.photo_repair });
+  // ?only=photo_repair or ?only=shipped_emails forces just that step, without the day's rounds; any
+  // other value runs nothing. The shipped emails claim their own keys, so a forced run never repeats one.
+  if (onlyStep(request) !== null) {
+    return handleTickStep(request, { cronSecret }, {
+      photo_repair: housekeeping.photo_repair,
+      shipped_emails: async () => (await buyingWiring(new Date())).engine.shippedEmails?.() ?? { sent: 0 },
+    });
+  }
 
   return handleTick(
     request,

@@ -2469,6 +2469,27 @@ export type Database = {
         Args: { p_round_id: string };
         Returns: string;
       };
+      shipped_order: {
+        Args: { p_order_id: string };
+        Returns: {
+          delivery_days_max: number;
+          est_delivery_date: string;
+          failure_type: string;
+          handling_days_max: number;
+          occasion_date: string;
+          occasion_kind: string;
+          order_id: string;
+          person_name: string;
+          placed_at: string;
+          refund_cents: number;
+          resolved: boolean;
+          round_id: string;
+          sent_steps: string[];
+          status: string;
+          title: string;
+          user_id: string;
+        }[];
+      };
       show_list_buy_check: {
         Args: {
           p_check_id: string;

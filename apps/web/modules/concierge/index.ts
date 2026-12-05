@@ -100,6 +100,7 @@ export { createSupabaseRoundStore } from "./rounds/store";
 export type { Candidate, ClaimedRound, NewRoundRow, RoundContext, RoundFinish, RoundOrder, RoundStore } from "./rounds/store";
 export { clearUnfiledNotes, pruneExpiredActionLinks, pruneLimitRows, pruneTrackingNumbers } from "./inbound/cleanup";
 // The daily tracking news (ALL-33), run by the tick.
+export { runShippedEmails, tellShippedOrder } from "./tracking/shipped";
 export { runTrackingNews } from "./tracking/news";
 // The delivered email (ALL-33), told by the Zinc webhook and retried by the tick.
 export { tellDelivered } from "./tracking/delivered";

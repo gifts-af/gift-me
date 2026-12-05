@@ -52,6 +52,7 @@ test("every email sample was rendered: the concierge's, the health emails, forms
       "tracking_news",
       "gift_late",
       "gift_on_time",
+      "gift_shipped",
       "store_cancelled_late",
       "store_cancelled_late-card",
       "delivered",

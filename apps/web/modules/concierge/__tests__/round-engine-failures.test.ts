@@ -321,6 +321,30 @@ describe("runTick: the daily tracking news (ALL-33)", () => {
   });
 });
 
+describe("runTick: the shipped emails", () => {
+  it("runs before the news; a failed shipped run is an alert and the news still runs", async () => {
+    const h = harness();
+    const order: string[] = [];
+    const shipped = vi.fn(async () => (order.push("shipped"), Promise.reject(new Error("db down for someone@example.com"))));
+    const news = vi.fn(async () => (order.push("news"), { sent: 1 }));
+    await runTick({ ...h.deps(at("2027-01-01")), shippedEmails: shipped, trackingNews: news });
+    expect(order).toEqual(["shipped", "news"]);
+    const failed = named("tracking.shipped_run_failed");
+    expect(failed).toEqual([expect.objectContaining({ alert: true })]);
+    expect(JSON.stringify(failed)).not.toContain("someone@example.com");
+    expect(named("tracking.news_run")).toEqual([expect.objectContaining({ sent: 1 })]);
+  });
+
+  it("logs how many shipped emails went out, with the engine on or off", async () => {
+    for (const on of [1, 0]) {
+      const h = harness();
+      h.store.settings.set("round_engine_enabled", on);
+      await runTick({ ...h.deps(at("2027-01-01")), shippedEmails: async () => ({ sent: 3 }) });
+    }
+    expect(named("tracking.shipped_run")).toEqual([expect.objectContaining({ sent: 3 }), expect.objectContaining({ sent: 3 })]);
+  });
+});
+
 describe("runTick: pruning old tracking numbers", () => {
   it("prune step runs and logs, with the engine on or off", async () => {
     for (const on of [1, 0]) {
