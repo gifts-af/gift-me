@@ -3,7 +3,7 @@
 -- does, the switch, settling, saving and removing a card, and who can read any of it.
 begin;
 \ir _helpers.psql
-select plan(124);
+select plan(127);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -154,8 +154,20 @@ select is((select convalidated from pg_constraint where conname = 'accounts_card
 select throws_ok(format($$insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
                           values (%L, %L, %L, 'zinc_wallet', 1, 1, 'cancelled', 'recipient', 'X', 'Y')$$, :'u', :'r1', tests.cp_idea(:'r1')),
   '23514', null, 'a new wallet order is refused');
-select is((select convalidated from pg_constraint where conname = 'orders_card_only'), false,
-  'the card-only check leaves old wallet orders as they are');
+select throws_ok(format($$update concierge.orders set funding_mode = 'zinc_wallet' where round_id = %L$$, :'r1'),
+  '23514', null, 'a card order can''t be turned into a wallet one');
+-- An old wallet order, written before the trigger existed (it's switched off just for this
+-- insert), delivered long enough ago that its tracking numbers are due to be pruned.
+select tests.cp_round(:'u') as r_old \gset
+alter table concierge.orders disable trigger orders_card_only;
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state,
+                              delivered_at, delivered_by, packages)
+values (:'u', :'r_old', tests.cp_idea(:'r_old'), 'zinc_wallet', 1, 1, 'delivered', 'recipient', 'X', 'Y',
+        now() - interval '400 days', 'zinc', '[{"tracking_number": "1Z999"}]');
+alter table concierge.orders enable trigger orders_card_only;
+select lives_ok('select concierge.prune_tracking_numbers()', 'the daily prune still updates an old wallet order');
+select is((select packages from concierge.orders where round_id = :'r_old'), '[]'::jsonb, 'and clears its tracking numbers');
+select is((select funding_mode from concierge.orders where round_id = :'r_old'), 'zinc_wallet', 'the old wallet order stays as it was');
 
 -- The fees changed after the page loaded.
 select tests.cp_round(:'u') as r2 \gset

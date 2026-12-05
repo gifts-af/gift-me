@@ -29,11 +29,33 @@
 --
 -- Why it's safe on prod (checked 2026-12-05): all 9 accounts pay by card, none has a Zinc
 -- account connected, and no wallet order is open. New rows are card-only from here: the
--- accounts check is validated (every row passes), and the orders check is NOT VALID so the
--- 3 old wallet orders stay as they are.
+-- accounts check is validated (every row passes). Orders get a trigger, not a check: a NOT
+-- VALID check still applies to every new row version, so any update to the 3 old wallet
+-- orders (the daily tracking-number prune, an admin fix, erasing an account) would fail. The
+-- trigger refuses a wallet order when it's inserted or its funding_mode is changed, and lets
+-- any other update to an old one through.
+
+set lock_timeout = '5s';
 
 alter table concierge.accounts add constraint accounts_card_only check (funding_mode = 'connect');
-alter table concierge.orders add constraint orders_card_only check (funding_mode = 'connect') not valid;
+
+create function concierge.orders_card_only()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.funding_mode <> 'connect' then
+    raise exception 'orders: card only' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function concierge.orders_card_only() from public, anon, authenticated;
+
+create trigger orders_card_only before insert or update of funding_mode on concierge.orders
+  for each row execute function concierge.orders_card_only();
+
 alter table concierge.orders alter column funding_mode set default 'connect';
 
 drop function concierge.zinc_store_secrets(uuid, text, text, uuid, text);
