@@ -152,9 +152,9 @@ test("AC-1, AC-3, AC-4, AC-17: add a card, come back, nothing bought; the phone 
   await page.goto(`/rounds/${r.roundId}/buy?ideas=${r.ideaId}`);
 
   const cost = page.getByRole("list", { name: "What it costs" });
-  // Priced for Jimmy's Ohio address: $22.59 + 8.29% tax ($1.87) = $24.46 goods; the card charge on that is $27.00.
+  // Priced for Jimmy's Ohio address: $22.59 + 8.29% tax ($1.87) = $24.46 goods; the card charge on that is $27.00, shown as $27.
   await expect(cost).toContainText(/GiftsAF fee\W*i?\$2\.54/);
-  await expect(cost).toContainText("Total$27.00");
+  await expect(cost).toContainText(/Total\$27(?![.\d])/);
   await expect(cost).toContainText("price changes before we order, we'll never charge more than");
   await expect(page.getByRole("button", { name: /Buy now/ })).toHaveCount(0);
   // No phone is asked for to add a card (ALL-193 AC-5).
@@ -171,7 +171,7 @@ test("AC-1, AC-3, AC-4, AC-17: add a card, come back, nothing bought; the phone 
 
   // With a card and no phone, the phone is asked above Buy now, and Buy now saves it.
   await page.getByLabel("Your phone").fill("(555) 123-4567");
-  await page.getByRole("button", { name: "Buy now · $27.00" }).click();
+  await page.getByRole("button", { name: "Buy now · $27" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Ordered" })).toBeVisible();
   const orders = await ordersOf(r.roundId);
   expect(orders).toHaveLength(1);
