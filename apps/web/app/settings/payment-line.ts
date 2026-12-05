@@ -36,8 +36,8 @@ const CHARGED_STATUS: Record<string, string> = {
 
 /**
  * A card order the store cancelled after it was placed is refunded to the card in full, fee
- * included (as the cancel email says). refund_cents is Zinc's wallet figure, never the card's,
- * so it isn't shown for a card order.
+ * included (as the cancel email says). refund_cents is Zinc's own refund figure, never the card's,
+ * so it isn't shown.
  */
 export function refundedInFull(p: CardPayment): boolean {
   return p.status === "refunded" || (p.status === "failed" && p.failureType === "store_cancelled");

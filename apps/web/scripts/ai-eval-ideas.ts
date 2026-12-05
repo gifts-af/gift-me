@@ -31,7 +31,7 @@ const CATEGORIES = ["interest", "dislike", "size", "brand", "owns", "wants", "st
 // order must be placed this many days from now (like a round's ship-by deadline).
 const OCCASION_IN_DAYS = 28;
 const ORDER_BY_IN_DAYS = 14;
-// The card fee defaults of 20261127120000_card_payments' app_settings rows (margin: fee_part_ai_cents
+// The card fee defaults of 20261130120000_card_payments' app_settings rows (margin: fee_part_ai_cents
 // plus fee_part_running_cents). Change them here if the migration's change.
 const CARD_FEES: FeeInputs = { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
 // The shipping defaults of the migration's app_settings rows (20261117100000_idea_engine, 20261122160000_approval, 20261202120000_idea_list_keep_max, 20261204180000_idea_candidates_per_slot, 20261208100000_idea_topup and earlier),
