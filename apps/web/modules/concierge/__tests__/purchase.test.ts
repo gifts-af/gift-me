@@ -1,22 +1,33 @@
-// Approve, place, sweep (ALL-32 Task 6, ALL-30: AC-15 to AC-21, AC-26, AC-28). Our own
-// database is real (local Supabase, E5); only Zinc is faked. Skipped when the local
-// database isn't running. The kill switch is a shared setting: tests that flip it put it back.
+// Approve, place, sweep (ALL-32 Task 6, ALL-30: AC-15 to AC-21, AC-26, AC-28), for card
+// buyers: every order goes on the app's Zinc key with the buyer's card (planning 72). Our own
+// database is real (local Supabase, E5); only Zinc is faked. Skipped when the local database
+// isn't running. The ordering and card switches are shared settings: tests that flip them put
+// them back. Exact card fees and caps are card-placing-db.test.ts's; here a cap is checked
+// against what was saved and sent.
 import { createHmac, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@gifts-af/core";
 import { LOCAL_DB, localStack, ownStaleOrders } from "../../../test/local-db";
 import { approveAndBuy } from "../purchase/approve";
 import { placeAddressHeld, placeHeldForUser, placeRound, sweepStalePlacing } from "../purchase/place";
 import type { PurchaseDeps } from "../purchase/store";
-import { handleZincWebhook } from "../zinc/events";
+import { handleAppZincWebhook } from "../zinc/events";
+import { connectKey } from "../zinc/orders";
 import { FakeZinc } from "./fake-zinc";
 
 
 const stack = await localStack({ api: true });
 const dbUp = stack !== null;
 const supabase = stack?.supabase ?? null;
+
+const APP_KEY = `zn_test_app_${randomUUID()}`;
+const APP_SECRET = `zn_whsec_app_${randomUUID()}`;
+// Tax is off (a flat 0%) so the caps and budgets here are about the fees; tax is approve-tax-db.test.ts's.
+const SHARED: Record<string, string> = { zinc_ordering_enabled: "1", connect_enabled: "1", tax_by_address_enabled: "0", idea_tax_estimate_pct: "0" };
+/** The "never more than" a buy page showed: high enough that no test here is refused price_changed. */
+const SHOWN = 1_000_000;
 
 // These tests send only order.placed and order.failed, which read no tracking setting.
 const noTrackingSetting = async (key: string): Promise<number> => {
@@ -27,25 +38,37 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
   let pg: Client;
   const users: string[] = [];
   let zinc: FakeZinc;
-  let killSwitchBefore: string;
+  let was: { key: string; value: string }[];
+  /** Today's card fee settings, which approve_round checks an order's fees against. */
+  let fees: { margin_cents: number; zinc_fee_cents: number; card_fee_bps: number; card_fee_fixed_cents: number };
   const advanceRound = vi.fn<(roundId: string) => Promise<unknown>>(async () => "advanced");
 
   beforeAll(async () => {
     pg = new Client({ connectionString: LOCAL_DB });
     await pg.connect();
-    killSwitchBefore = (await pg.query("select value from concierge.app_settings where key = 'zinc_ordering_enabled'")).rows[0].value;
-    await setSwitch(true);
+    was = (await pg.query("select key, value from concierge.app_settings where key = any($1)", [Object.keys(SHARED)])).rows;
+    const setting = async (key: string) => Number((await pg.query("select value from concierge.app_settings where key = $1", [key])).rows[0].value);
+    fees = {
+      margin_cents: (await setting("fee_part_ai_cents")) + (await setting("fee_part_running_cents")),
+      zinc_fee_cents: await setting("zinc_fee_cents"),
+      card_fee_bps: await setting("card_fee_bps"),
+      card_fee_fixed_cents: await setting("card_fee_fixed_cents"),
+    };
   });
   afterAll(async () => {
-    await pg.query("update concierge.app_settings set value = $1 where key = 'zinc_ordering_enabled'", [killSwitchBefore]);
+    for (const { key, value } of was) await pg.query("update concierge.app_settings set value = $1 where key = $2", [value, key]);
     if (users.length) await pg.query("delete from auth.users where id = any($1::uuid[])", [users]);
     await pg.end();
   });
   beforeEach(async () => {
-    // Another test file (placing-race) also sets and restores this shared switch.
-    await setSwitch(true);
-    zinc = new FakeZinc((key) => users.some((u) => key === `zn_test_${u}`));
+    // Other test files (placing-race, card-placing-db) also set and restore these shared switches.
+    for (const [key, value] of Object.entries(SHARED)) await pg.query("update concierge.app_settings set value = $1 where key = $2", [value, key]);
+    zinc = new FakeZinc((key) => key === APP_KEY);
     advanceRound.mockClear();
+  });
+  afterEach(() => {
+    // Every order sent carried the buyer's card: the app's Zinc account must never pay for a gift.
+    for (const p of zinc.posts) expect(p.body.payment).toMatchObject({ mode: "connect", payment_method: expect.stringMatching(/^pm_/), customer: expect.stringMatching(/^cus_/) });
   });
 
   const setSwitch = (on: boolean) =>
@@ -55,14 +78,22 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     db: ownStaleOrders(createClient<Database>(supabase!.url, supabase!.serviceRoleKey, { auth: { persistSession: false } }), users),
     http: { base: "https://zinc.test", timeoutMs: 1000, fetch: zinc.fetch },
     env: "test",
-    webhookBaseUrl: "https://giftsaf.test",
     now: new Date(),
-    settings: { feeCents: 100, marginPct: 10 },
+    settings: { marginPct: 10 },
     advanceRound,
     sleep: async () => {},
     clock: () => 0,
+    connectKey: connectKey(APP_KEY),
     ...over,
   });
+  /** Zinc's event, through the app's webhook as the route hands it over. */
+  const webhook = (body: string) =>
+    handleAppZincWebhook(body, createHmac("sha256", APP_SECRET).update(body).digest("hex"), {
+      ...deps(),
+      secret: APP_SECRET,
+      connectKey: connectKey(APP_KEY),
+      setting: noTrackingSetting,
+    });
 
   /** Our real database, with one named function failing for one round, like a dropped connection would (or with `err`). */
   function failingRpc(name: string, roundId: string, err: { code: string; message: string } = { code: "XX000", message: "down" }) {
@@ -88,8 +119,9 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
 
   // ─── fixtures ─────────────────────────────────────────────────────────────
 
-  type User = { userId: string; webhookId: string; secret: string };
-  async function newUser(o: { paid?: boolean; connected?: boolean; env?: "test" | "live"; autoTopUp?: boolean | null } = {}): Promise<User> {
+  type User = { userId: string };
+  /** A buyer with a saved card and phone; `card: false` has neither a card nor paid features. */
+  async function newUser(o: { card?: boolean } = {}): Promise<User> {
     const userId = randomUUID();
     users.push(userId);
     await pg.query(
@@ -97,17 +129,13 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [userId, `purchase-${userId}@example.com`],
     );
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, auto_topup_on) values ($1, 'zinc_wallet', $2, '5555550100', $3)", [
-      userId,
-      o.paid ?? true,
-      o.autoTopUp ?? null,
-    ]);
-    const webhookId = randomUUID();
-    const secret = `zn_whsec_${randomUUID()}`;
-    if (o.connected ?? true) {
-      await pg.query("select concierge.zinc_store_secrets($1, $2, $3, $4, $5)", [userId, `zn_test_${userId}`, secret, webhookId, o.env ?? "test"]);
-    }
-    return { userId, webhookId, secret };
+    const card = o.card ?? true;
+    await pg.query(
+      `insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+       values ($1, 'connect', $2, '5555550100', $3, $4)`,
+      [userId, card, card ? `cus_${userId}` : null, card ? `pm_${userId}` : null],
+    );
+    return { userId };
   }
 
   type Round = { roundId: string; personId: string; occasionId: string; ideaIds: string[] };
@@ -142,9 +170,10 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
            on conflict (person_id) do nothing`,
           [person.rows[0].id, u.userId, item],
         );
+      // `total` is the goods; the card charge is worked out from it.
       const idea = await pg.query(
-        `insert into concierge.gift_ideas (user_id, round_id, title, product_url, price_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, list_item_id)
-         values ($1, $2, 'Gift', 'https://shop.test/pending', $3, $3, 2, 3, 5, $4, $5, $6) returning id`,
+        `insert into concierge.gift_ideas (user_id, round_id, title, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, list_item_id)
+         values ($1, $2, 'Gift', 'https://shop.test/pending', $3, $3, $3, 2, 3, 5, $4, $5, $6) returning id`,
         [u.userId, roundId, total, i + 1, item ? "list" : "generated", item],
       );
       const id = idea.rows[0].id as string;
@@ -157,7 +186,8 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
 
   /**
    * Approved the way approveAndBuy does it, then "crashed" before placing: held/retry, lease given back.
-   * A shared order names the list owner it was approved for (`owner`).
+   * `cap` is each order's goods cap, with today's card fees. A shared order names the list owner it
+   * was approved for (`owner`).
    */
   async function approvedOnly(u: User, r: Round, cap = 4520, source?: "shared" | "own", owner?: string): Promise<void> {
     const claimed = await pg.query("select locked_until::text from concierge.claim_round_now($1, now())", [r.roundId]);
@@ -165,7 +195,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const orders = r.ideaIds.map((id) => ({
       idea_id: id,
       max_price_cents: cap,
-      fee_cents: 100,
+      ...fees,
       ship_to: "recipient",
       ...(source ? { address_source: source } : {}),
       ...(owner ? { address_owner_id: owner } : {}),
@@ -178,8 +208,8 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
   const orders = async (roundId: string) =>
     (
       await pg.query(
-        `select o.id, o.idea_id, o.status, o.hold_reason, o.failure_type, o.resolved, o.max_price_cents, o.provider_order_id, o.total_cents,
-                o.idempotency_key::text as idem
+        `select o.id, o.idea_id, o.status, o.hold_reason, o.failure_type, o.resolved, o.max_price_cents, o.max_charge_cents, o.provider_order_id,
+                o.total_cents, o.idempotency_key::text as idem
            from concierge.orders o join concierge.gift_ideas i on i.id = o.idea_id
           where o.round_id = $1 order by i.rank, o.created_at, o.id`,
         [roundId],
@@ -188,64 +218,73 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
   const round = async (roundId: string) =>
     (
       await pg.query(
-        "select status::text as status, attention_reason, seen_balance_cents, locked_until, next_action_at <= now() as due from concierge.gift_rounds where id = $1",
+        "select status::text as status, attention_reason, locked_until, next_action_at <= now() as due from concierge.gift_rounds where id = $1",
         [roundId],
       )
     ).rows[0];
 
   // ─── approve ──────────────────────────────────────────────────────────────
 
-  it("approves, caps the order at the pick plus the margin less the fee (4520), and sends it (AC-15, AC-16, AC-18)", async () => {
+  it("approves, caps the order above the pick (the margin), and sends it on the app's key with the card (AC-15, AC-16, AC-18)", async () => {
     const u = await newUser();
     const r = await newRound(u);
-    const result = await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, giftMessage: "Happy holidays" }, deps());
+    const result = await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, giftMessage: "Happy holidays" }, deps());
     expect(result).toEqual({ ok: true, status: "ordered", reason: null });
     const [o] = await orders(r.roundId);
-    expect(o).toMatchObject({ status: "placing", max_price_cents: 4520 });
+    expect(o).toMatchObject({ status: "placing" });
+    expect(o.max_price_cents).toBeGreaterThan(4200);
+    expect(o.max_charge_cents).toBeGreaterThan(o.max_price_cents);
     expect(o.provider_order_id).toMatch(/^zn_/);
-    expect(zinc.posts).toEqual([expect.objectContaining({ ref: o.id, idem: o.idem, maxPrice: 4520, url: urlOf(r.ideaIds[0]), city: "Dayton" })]);
-    expect(zinc.posts[0].key).toBe(`zn_test_${u.userId}`);
+    expect(zinc.posts).toEqual([expect.objectContaining({ ref: o.id, idem: o.idem, maxPrice: o.max_price_cents, url: urlOf(r.ideaIds[0]), city: "Dayton" })]);
+    expect(zinc.posts[0].key).toBe(APP_KEY);
+    expect(zinc.posts[0].body.payment).toMatchObject({ payment_method: `pm_${u.userId}`, customer: `cus_${u.userId}` });
     expect(await round(r.roundId)).toMatchObject({ status: "ordered", attention_reason: null, locked_until: null });
     expect(advanceRound).not.toHaveBeenCalled();
   });
 
-  it("splits a budget between two picks so the caps and fees never pass it (AC-15)", async () => {
+  it("splits a budget between two picks so the most the card can be charged never passes it (AC-15)", async () => {
     const u = await newUser();
     const r = await newRound(u, { totals: [4200, 5000] });
-    await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
     const [a, b] = await orders(r.roundId);
-    expect(a.max_price_cents).toBe(4520);
-    expect(b.max_price_cents).toBe(5280);
-    expect(a.max_price_cents + b.max_price_cents + 200).toBeLessThanOrEqual(10000);
+    expect(a.max_price_cents).toBeGreaterThanOrEqual(4200);
+    expect(b.max_price_cents).toBeGreaterThanOrEqual(5000);
+    expect(a.max_charge_cents + b.max_charge_cents).toBeLessThanOrEqual(10000);
   });
 
   it("refuses a pair past the over-budget limit", async () => {
     const u = await newUser();
     const r = await newRound(u, { totals: [6000, 6000] });
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, overBudgetConfirmed: true }, deps())).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, overBudgetConfirmed: true }, deps())).toEqual({
       ok: false,
       error: "over_budget",
     });
     expect(await orders(r.roundId)).toHaveLength(0);
   });
 
-  it("refuses an over-budget pair unless confirmed, and refuses without paid features, writing nothing", async () => {
+  it("refuses an over-budget pair unless confirmed, and refuses without a card (no paid features), writing nothing", async () => {
     const u = await newUser();
-    const r = await newRound(u, { totals: [6000, 5000] });
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "needs_confirmation" });
+    // Whole charges about $102.60 against a $100 budget: over, inside the allowance.
+    const r = await newRound(u, { totals: [5000, 4500] });
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "needs_confirmation" });
     expect(await orders(r.roundId)).toHaveLength(0);
     expect((await round(r.roundId)).locked_until).toBeNull();
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, overBudgetConfirmed: true }, deps())).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, overBudgetConfirmed: true }, deps())).toEqual({
       ok: true,
       status: "ordered",
       reason: null,
     });
 
-    const v = await newUser({ paid: false });
+    const v = await newUser({ card: false });
     const s = await newRound(v);
-    expect(await approveAndBuy({ userId: v.userId, roundId: s.roundId, ideaIds: s.ideaIds }, deps())).toEqual({ ok: false, error: "not_allowed" });
+    // With the concierge open to everyone, the refusal asks for a card.
+    const open = (await pg.query("select value from concierge.app_settings where key = 'concierge_open'")).rows[0]?.value === "1";
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: v.userId, roundId: s.roundId, ideaIds: s.ideaIds }, deps())).toEqual({
+      ok: false,
+      error: open ? "no_card" : "not_allowed",
+    });
     expect(await orders(s.roundId)).toHaveLength(0);
-    expect(zinc.posts.filter((p) => p.key.endsWith(v.userId))).toHaveLength(0);
+    expect(zinc.posts).toHaveLength(2);
   });
 
   it("a double approve gets busy, and only one set of orders exists (AC-18)", async () => {
@@ -254,16 +293,16 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     let open!: () => void;
     zinc.gate = new Promise<void>((res) => (open = res));
     const posted = new Promise<void>((res) => (zinc.onPost = res));
-    const first = approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    const first = approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
     await posted;
-    const second = await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    const second = await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
     open();
     expect(second).toEqual({ ok: false, error: "busy" });
     expect(await first).toEqual({ ok: true, status: "ordered", reason: null });
     expect(await orders(r.roundId)).toHaveLength(1);
     expect(zinc.posts).toHaveLength(1);
     // Approving again once it's done is refused, not a second order.
-    expect((await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).ok).toBe(false);
+    expect((await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).ok).toBe(false);
     expect(await orders(r.roundId)).toHaveLength(1);
   });
 
@@ -276,12 +315,12 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     await pg.query("insert into lists.gift_claims (item_id, claimer_id, claimer_name) values ($1, $2, 'Bea')", [taken.rows[0].id, owner.userId]);
 
     const r = await newRound(u, { listItems: [item.rows[0].id] });
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: true, status: "ordered", reason: null });
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: true, status: "ordered", reason: null });
     const claim = await pg.query("select claimer_id, for_order from lists.gift_claims where item_id = $1", [item.rows[0].id]);
     expect(claim.rows[0]).toEqual({ claimer_id: u.userId, for_order: true });
 
     const s = await newRound(u, { listItems: [taken.rows[0].id] });
-    expect(await approveAndBuy({ userId: u.userId, roundId: s.roundId, ideaIds: s.ideaIds }, deps())).toEqual({ ok: false, error: "claimed" });
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: s.roundId, ideaIds: s.ideaIds }, deps())).toEqual({ ok: false, error: "claimed" });
     expect(await orders(s.roundId)).toHaveLength(0);
     expect((await round(s.roundId)).locked_until).toBeNull();
   });
@@ -293,7 +332,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const r = await newRound(u);
     await setSwitch(false);
     try {
-      expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: true, status: "held", reason: "paused" });
+      expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: true, status: "held", reason: "paused" });
       expect(zinc.calls).toEqual([]);
       expect(advanceRound).not.toHaveBeenCalled();
       expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "paused", locked_until: null, due: false });
@@ -305,22 +344,36 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     expect(await round(r.roundId)).toMatchObject({ status: "ordered" });
   });
 
-  it("a key saved for the other Zinc environment is setup not finished: no Zinc call, and the buyer is told", async () => {
-    const u = await newUser({ env: "live" });
+  it("no phone by the time it's placed is a setup hold: no Zinc call, and each try that still holds tells the buyer through the engine", async () => {
+    const u = await newUser();
     const r = await newRound(u);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: true, status: "held", reason: "setup" });
+    await approvedOnly(u, r);
+    await pg.query("update concierge.accounts set buyer_phone = null where user_id = $1", [u.userId]);
+    await placeHeldForUser(u.userId, deps());
     expect(zinc.calls).toEqual([]);
     expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "setup", due: true });
     expect(advanceRound).toHaveBeenCalledWith(r.roundId);
+    advanceRound.mockClear();
+    await placeHeldForUser(u.userId, deps());
+    expect(advanceRound).toHaveBeenCalledWith(r.roundId);
   });
 
-  it("not connected is a setup hold, emailed through the engine", async () => {
-    const u = await newUser({ connected: false });
+  it("with the app's Zinc key missing, holds as paused with no Zinc call, and alerts the owner", async () => {
+    const u = await newUser();
     const r = await newRound(u);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: true, status: "held", reason: "setup" });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps({ connectKey: null }))).toEqual({
+        ok: true,
+        status: "held",
+        reason: "paused",
+      });
+      const alerts = log.mock.calls.map((c) => JSON.parse(String(c[0]))).filter((e) => e.event === "zinc.connect_unauthorized");
+      expect(alerts).toEqual([expect.objectContaining({ round_id: r.roundId, reason: "no_key", alert: true })]);
+    } finally {
+      log.mockRestore();
+    }
     expect(zinc.calls).toEqual([]);
-    expect((await round(r.roundId)).attention_reason).toBe("setup");
-    expect(advanceRound).toHaveBeenCalledWith(r.roundId);
   });
 
   it("after a crash right after approving, the next placing sends it (review focus 6)", async () => {
@@ -339,7 +392,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     ["the occasion is switched off", "update concierge.occasions set enabled = false where id = $1", "occasion", "cancelled"],
     ["it is the deadline day", "update concierge.gift_rounds set ship_by_deadline = current_date where id = $1", "round", "held"],
   ] as const)("sends nothing when %s (AC-21)", async (_label, sql, target, after) => {
-    const u = await newUser({ autoTopUp: false });
+    const u = await newUser();
     const r = await newRound(u);
     await approvedOnly(u, r);
     await pg.query(sql, [target === "person" ? r.personId : target === "occasion" ? r.occasionId : r.roundId]);
@@ -348,16 +401,12 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     expect((await orders(r.roundId))[0].status).toBe(after);
   });
 
-  it("paid features switched off holds as not_allowed with no Zinc call; back on, a gift that can no longer arrive in time is too_late, not sent", async () => {
+  // A saved card is itself paid features, and removing it ends the gift card_needed
+  // (card-removed-hold-db.test.ts), so there's no not_allowed hold to show here.
+  it("a gift that can no longer arrive in time when it's placed is too_late, not sent", async () => {
     const u = await newUser();
     const r = await newRound(u);
     await approvedOnly(u, r);
-    await pg.query("update concierge.accounts set paid_features = false where user_id = $1", [u.userId]);
-    await placeHeldForUser(u.userId, deps());
-    expect(zinc.calls).toEqual([]);
-    expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "not_allowed" });
-
-    await pg.query("update concierge.accounts set paid_features = true where user_id = $1", [u.userId]);
     await pg.query("update concierge.gift_ideas set delivery_days_max = 60 where id = $1", [r.ideaIds[0]]);
     await placeHeldForUser(u.userId, deps());
     expect(zinc.calls).toEqual([]);
@@ -366,75 +415,11 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "too_late" });
   });
 
-  it("no held rounds means no wallet call", async () => {
-    const u = await newUser({ autoTopUp: false });
+  it("no held rounds means no Zinc call", async () => {
+    const u = await newUser();
     await newRound(u);
     await placeHeldForUser(u.userId, deps());
     expect(zinc.calls).toEqual([]);
-  });
-
-  // ─── funds ────────────────────────────────────────────────────────────────
-
-  it("auto top-up unknown and a 402: held for funds, with the balance Zinc reported (AC-20)", async () => {
-    const u = await newUser();
-    const r = await newRound(u);
-    zinc.balance = 1500;
-    zinc.plan.set(urlOf(r.ideaIds[0]), ["402"]);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: true, status: "held", reason: "funds" });
-    expect(zinc.calls).not.toContain("GET /wallet/me");
-    const [o] = await orders(r.roundId);
-    expect(o).toMatchObject({ status: "held", hold_reason: "funds" });
-    const rr = await round(r.roundId);
-    expect(rr).toMatchObject({ status: "needs_attention", attention_reason: "funds", seen_balance_cents: 1500, due: true });
-    // The shortfall the hold email shows: caps + fees − balance.
-    expect(o.max_price_cents + 100 - rr.seen_balance_cents).toBe(3120);
-    expect(advanceRound).toHaveBeenCalledWith(r.roundId);
-    // A fresh key, so a cached 402 can't block the retry.
-    expect(o.idem).not.toBe(zinc.posts[0].idem);
-  });
-
-  it("auto top-up known off and short: no POST, held for funds (AC-20)", async () => {
-    const u = await newUser({ autoTopUp: false });
-    const r = await newRound(u);
-    zinc.balance = 4619;
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: true, status: "held", reason: "funds" });
-    expect(zinc.calls).toEqual(["GET /wallet/me"]);
-    expect(await round(r.roundId)).toMatchObject({ attention_reason: "funds", seen_balance_cents: 4619 });
-
-    // Exactly cap + fee is enough (review focus 7).
-    zinc.balance = 4620;
-    await placeHeldForUser(u.userId, deps());
-    expect(zinc.posts).toHaveLength(1);
-  });
-
-  it("a 402 on the second pick leaves the first placed and holds the round for funds (review focus 2)", async () => {
-    const u = await newUser();
-    const r = await newRound(u, { totals: [4200, 5000] });
-    zinc.plan.set(urlOf(r.ideaIds[1]), ["402"]);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({
-      ok: true,
-      status: "held",
-      reason: "funds",
-      gifts: [
-        { orderId: expect.any(String), title: "Gift", status: "ordered", reason: null },
-        { orderId: expect.any(String), title: "Gift", status: "held", reason: "funds" },
-      ],
-    });
-    const [a, b] = await orders(r.roundId);
-    expect(a).toMatchObject({ status: "placing" });
-    expect(a.provider_order_id).toMatch(/^zn_/);
-    expect(b).toMatchObject({ status: "held", hold_reason: "funds" });
-    expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "funds" });
-  });
-
-  it("a re-try that still holds tells the buyer through the engine at once (Settings, address saved, top-up)", async () => {
-    const u = await newUser({ autoTopUp: false });
-    zinc.balance = 100;
-    const r = await newRound(u);
-    await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
-    advanceRound.mockClear();
-    await placeHeldForUser(u.userId, deps());
-    expect(advanceRound).toHaveBeenCalledWith(r.roundId);
   });
 
   // ─── timeouts and the sweep ───────────────────────────────────────────────
@@ -443,7 +428,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u, { totals: [4200, 5000] });
     zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout"]);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({
       ok: true,
       status: "held",
       reason: "retry",
@@ -486,7 +471,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout"]);
-    await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
     const [a] = await orders(r.roundId);
     zinc.orders.set(a.id, { id: "zn_gone", status: "order_failed", job_result: { success: false, error: "Product is currently out of stock", error_type: "out_of_stock", price_components: null, estimated_delivery: null, merchant_order_ids: null } });
     advanceRound.mockClear();
@@ -496,7 +481,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
 
     const v = await newRound(u);
     zinc.plan.set(urlOf(v.ideaIds[0]), ["timeout"]);
-    await approveAndBuy({ userId: u.userId, roundId: v.roundId, ideaIds: v.ideaIds }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: v.roundId, ideaIds: v.ideaIds }, deps());
     const [b] = await orders(v.roundId);
     zinc.orders.set(b.id, { id: "zn_ok", status: "order_placed", job_result: { success: true, error: null, error_type: null, error_details: null, estimated_delivery: null, price_components: null } });
     const orderPlaced = vi.fn(async () => Promise.reject(new Error("email down")));
@@ -510,7 +495,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout"]);
-    await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
     const [a] = await orders(r.roundId);
     zinc.orders.set(a.id, { id: 42 } as never);
     zinc.posts = [];
@@ -533,7 +518,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const r = await newRound(u, { totals: [4200, 5000] });
     zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout"]);
     zinc.plan.set(urlOf(r.ideaIds[1]), ["ok"]);
-    await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
     await placeHeldForUser(u.userId, deps());
     const [a, b] = await orders(r.roundId);
     expect(a.status).toBe("placing");
@@ -565,8 +550,11 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const r = await newRound(u);
     await approvedOnly(u, r, 9000);
     await placeHeldForUser(u.userId, deps());
-    expect(zinc.posts).toEqual([expect.objectContaining({ maxPrice: 4520 })]);
-    expect((await orders(r.roundId))[0].max_price_cents).toBe(4520);
+    const cap = (await orders(r.roundId))[0].max_price_cents;
+    // Lowered to the pick plus the margin, worked out with the fees it was approved with.
+    expect(cap).toBeLessThan(9000);
+    expect(cap).toBeGreaterThan(4200);
+    expect(zinc.posts).toEqual([expect.objectContaining({ maxPrice: cap })]);
   });
 
   it("an address removed holds as address and sends nothing; a valid one saved, it ships there (AC-21)", async () => {
@@ -592,11 +580,10 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
   it("fix_address from a webhook, then the address saved: the replacement is placed (AC-26)", async () => {
     const u = await newUser();
     const r = await newRound(u);
-    await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
     const [first] = await orders(r.roundId);
     const body = JSON.stringify({ event: "order.failed", order_id: first.provider_order_id, data: { error_type: "invalid_shipping_address" } });
-    const sig = createHmac("sha256", u.secret).update(body).digest("hex");
-    expect(await handleZincWebhook(u.webhookId, body, sig, { ...deps(), placeHeld: async () => {}, setting: noTrackingSetting })).toEqual({ status: 200 });
+    expect(await webhook(body)).toEqual({ status: 200 });
     expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "address" });
 
     await pg.query("update public.people set address_line1 = '9 Elm St' where id = $1", [r.personId]);
@@ -651,7 +638,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const shared = await newRound(u);
     const owner = await shareWith(shared, u);
-    await approveAndBuy({ userId: u.userId, roundId: shared.roundId, ideaIds: shared.ideaIds }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: shared.roundId, ideaIds: shared.ideaIds }, deps());
     expect(await orderDetail((await orders(shared.roundId))[0].id)).toMatchObject({
       address_source: "shared",
       address_owner_id: owner,
@@ -659,7 +646,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     });
 
     const own = await newRound(u);
-    await approveAndBuy({ userId: u.userId, roundId: own.roundId, ideaIds: own.ideaIds }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: own.roundId, ideaIds: own.ideaIds }, deps());
     expect(await orderDetail((await orders(own.roundId))[0].id)).toMatchObject({ address_source: "own", address_owner_id: null, ship_city: "Dayton" });
   });
 
@@ -683,7 +670,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
       },
     });
 
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps({ db: racing }))).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps({ db: racing }))).toEqual({
       ok: false,
       error: "busy",
     });
@@ -730,13 +717,13 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     expect((await orders(r.roundId))[0]).toMatchObject({ status: "failed", failure_type: "address_withdrawn" });
   });
 
-  it("ends an order held for funds too, not only one waiting to retry (AC-3)", async () => {
+  it("ends an order held as paused too, not only one waiting to retry (AC-3)", async () => {
     const u = await newUser();
     const r = await newRound(u);
     const owner = await shareWith(r, u);
     await approvedOnly(u, r, 4520, "shared", owner);
-    await pg.query("select concierge.hold_orders($1, 'funds')", [r.roundId]);
-    expect(await round(r.roundId)).toMatchObject({ attention_reason: "funds" });
+    await pg.query("select concierge.hold_orders($1, 'paused')", [r.roundId]);
+    expect(await round(r.roundId)).toMatchObject({ attention_reason: "paused" });
     await stopSharing(owner);
 
     await placeHeldForUser(u.userId, deps());
@@ -831,7 +818,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     await shareWith(r, u);
     zinc.plan.set(urlOf(r.ideaIds[0]), [{ status: 400, code: "invalid_shipping_address" }]);
 
-    await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
 
     expect(zinc.posts).toHaveLength(1);
     const all = await orders(r.roundId);
@@ -844,12 +831,11 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     await shareWith(r, u);
-    await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
     const [first] = await orders(r.roundId);
     const body = JSON.stringify({ event: "order.failed", order_id: first.provider_order_id, data: { error_type: "invalid_shipping_address" } });
-    const sig = createHmac("sha256", u.secret).update(body).digest("hex");
 
-    expect(await handleZincWebhook(u.webhookId, body, sig, { ...deps(), placeHeld: async () => {}, setting: noTrackingSetting })).toEqual({ status: 200 });
+    expect(await webhook(body)).toEqual({ status: 200 });
 
     const all = await orders(r.roundId);
     expect(all).toHaveLength(1);
@@ -884,7 +870,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), [{ status: 400, code: "invalid_product" }]);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: true, status: "failed", reason: "failed" });
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: true, status: "failed", reason: "failed" });
     expect(zinc.posts).toHaveLength(1);
     expect((await orders(r.roundId))[0]).toMatchObject({ status: "failed", failure_type: "failed" });
     expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "failed" });
@@ -900,7 +886,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
       const r = await newRound(u, { totals });
       for (const [i, id] of r.ideaIds.entries()) await pg.query("update concierge.gift_ideas set title = $2 where id = $1", [id, `Gift ${i + 1}`]);
       plan(r);
-      const result = await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+      const result = await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
       return { result, ids: (await orders(r.roundId)).map((o) => o.id as string) };
     }
     const reject = (r: Round, i: number, code: string) => void zinc.plan.set(urlOf(r.ideaIds[i]), [{ status: 400, code }]);
@@ -916,17 +902,12 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
       });
     });
 
-    it("ordered + held on funds", async () => {
-      const { result, ids } = await buyTwo((r) => void zinc.plan.set(urlOf(r.ideaIds[1]), ["402"]));
-      expect(result).toMatchObject({ status: "held", gifts: [row(ids[0], 1, "ordered", null), row(ids[1], 2, "held", "funds")] });
-    });
-
-    it("failed + held", async () => {
+    it("failed + held: one Zinc never answered about", async () => {
       const { result, ids } = await buyTwo((r) => {
         reject(r, 0, "out_of_stock");
-        zinc.plan.set(urlOf(r.ideaIds[1]), ["402"]);
+        zinc.plan.set(urlOf(r.ideaIds[1]), ["timeout"]);
       });
-      expect(result).toMatchObject({ status: "failed", gifts: [row(ids[0], 1, "failed", "out_of_stock"), row(ids[1], 2, "held", "funds")] });
+      expect(result).toMatchObject({ status: "failed", gifts: [row(ids[0], 1, "failed", "out_of_stock"), row(ids[1], 2, "held", "unconfirmed")] });
     });
 
     it("two failed, each with its own reason", async () => {
@@ -974,7 +955,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
       const u = await newUser();
       const two = await newRound(u, { totals: [4200, 5000] });
       reject(two, 0, "out_of_stock");
-      expect(await approveAndBuy({ userId: u.userId, roundId: two.roundId, ideaIds: two.ideaIds }, deps({ db: failingGifts() }))).toEqual({
+      expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: two.roundId, ideaIds: two.ideaIds }, deps({ db: failingGifts() }))).toEqual({
         ok: true,
         status: "failed",
         reason: "out_of_stock",
@@ -982,7 +963,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
       });
       const one = await newRound(u);
       reject(one, 0, "out_of_stock");
-      expect(await approveAndBuy({ userId: u.userId, roundId: one.roundId, ideaIds: one.ideaIds }, deps({ db: failingGifts() }))).toEqual({
+      expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: one.roundId, ideaIds: one.ideaIds }, deps({ db: failingGifts() }))).toEqual({
         ok: true,
         status: "failed",
         reason: "out_of_stock",
@@ -990,24 +971,29 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     });
 
     it("what changed while the buyer was told: all ordered is ordered, and one left speaks for itself", async () => {
+      // The second pick fails, so the buyer is told (advanceRound); `sql` changes things meanwhile.
       const settle = async (sql: string) => {
         const u = await newUser();
         const r = await newRound(u, { totals: [4200, 5000] });
-        zinc.plan.set(urlOf(r.ideaIds[1]), ["402"]);
+        zinc.plan.set(urlOf(r.ideaIds[1]), [{ status: 400, code: "out_of_stock" }]);
         return approveAndBuy(
-          { userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds },
+          { shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds },
           deps({ advanceRound: async () => pg.query(sql, [r.roundId]) }),
         );
       };
-      expect(await settle("update concierge.orders set status = 'placing', hold_reason = null, provider_order_id = 'zn_x' || id where round_id = $1 and status = 'held'")).toEqual({
+      expect(
+        await settle(
+          "update concierge.orders set status = 'placing', failure_type = null, provider_order_id = 'zn_x' || id where round_id = $1 and status = 'failed'",
+        ),
+      ).toEqual({
         ok: true,
         status: "ordered",
         reason: null,
       });
       expect(await settle("update concierge.orders set status = 'cancelled', hold_reason = null where round_id = $1 and status = 'placing'")).toEqual({
         ok: true,
-        status: "held",
-        reason: "funds",
+        status: "failed",
+        reason: "out_of_stock",
       });
       expect(await settle("update concierge.orders set status = 'failed', failure_type = 'out_of_stock', hold_reason = null, resolved = (idea_id in (select id from concierge.gift_ideas where rank = 1)) where round_id = $1")).toEqual({
         ok: true,
@@ -1027,7 +1013,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     await pg.query("update concierge.gift_ideas set delivery_days_max = 60 where id = $1", [r.ideaIds[0]]);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({
       ok: true,
       status: "failed",
       reason: "too_late",
@@ -1090,7 +1076,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     zinc.onPost = () => {
       t += 60_000;
     };
-    await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps({ clock: () => t }));
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps({ clock: () => t }));
     const [a, b] = await orders(r.roundId);
     expect(zinc.posts.map((p) => p.ref)).toEqual([a.id]);
     expect(b).toMatchObject({ status: "held", hold_reason: "retry" });
@@ -1139,27 +1125,34 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
   it("a budget set while approveAndBuy takes the lease caps the order at the new budget", async () => {
     const u = await newUser();
     const r = await newRound(u, { budget: null });
-    expect(await budgetSetByLease(r.roundId, 5000, () => approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps()))).toEqual(
+    expect(await budgetSetByLease(r.roundId, 5000, () => approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps()))).toEqual(
       ORDERED,
     );
-    // Within a 5000 budget the cap is the pick plus the margin less the fee; with no budget it would be 4100.
-    expect((await orders(r.roundId))[0].max_price_cents).toBe(4520);
-    expect(zinc.posts).toEqual([expect.objectContaining({ maxPrice: 4520 })]);
+    // Within a 5000 budget the cap is the pick plus the margin; with no budget it would be the pick (4200) alone.
+    const [o] = await orders(r.roundId);
+    expect(o.max_price_cents).toBeGreaterThan(4200);
+    expect(o.max_charge_cents).toBeLessThanOrEqual(5000);
+    expect(zinc.posts).toEqual([expect.objectContaining({ maxPrice: o.max_price_cents })]);
   });
 
   it("a second tab after the buy went through says already ordered, not replaced", async () => {
     const u = await newUser();
     const r = await newRound(u);
-    const buy = () => approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    const buy = () => approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
     expect(await buy()).toEqual(ORDERED);
     expect(await buy()).toEqual({ ok: false, error: "already_ordered" });
 
-    // Held (setup not finished), so the round can still be leased.
-    const v = await newUser({ connected: false });
+    // Held (ordering paused), so the round can still be leased.
+    const v = await newUser();
     const s = await newRound(v);
-    const buyHeld = () => approveAndBuy({ userId: v.userId, roundId: s.roundId, ideaIds: s.ideaIds }, deps());
-    expect(await buyHeld()).toEqual({ ok: true, status: "held", reason: "setup" });
-    expect(await buyHeld()).toEqual({ ok: false, error: "already_ordered" });
+    const buyHeld = () => approveAndBuy({ shownMaxCents: SHOWN, userId: v.userId, roundId: s.roundId, ideaIds: s.ideaIds }, deps());
+    await setSwitch(false);
+    try {
+      expect(await buyHeld()).toEqual({ ok: true, status: "held", reason: "paused" });
+      expect(await buyHeld()).toEqual({ ok: false, error: "already_ordered" });
+    } finally {
+      await setSwitch(true);
+    }
     expect(await orders(r.roundId)).toHaveLength(1);
     expect(await orders(s.roundId)).toHaveLength(1);
   });
@@ -1169,7 +1162,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const r = await newRound(u);
     const refused = (message: string) =>
       approveAndBuy(
-        { userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds },
+        { shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds },
         deps({ db: failingRpc("approve_round", r.roundId, { code: "P0001", message }) }),
       );
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -1189,9 +1182,9 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
 
   it("a budget that tightens below the pick while approveAndBuy takes the lease asks to confirm and buys nothing", async () => {
     const u = await newUser();
-    // The pick is 4200: within 10000 before the lease, over a 4000 budget (inside the 15% allowance) after.
+    // The pick is 4200 (about 4530 charged): within 10000 before the lease, over a 4100 budget (inside the 15% allowance) after.
     const r = await newRound(u, { budget: 10000 });
-    expect(await budgetSetByLease(r.roundId, 4000, () => approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps()))).toEqual({
+    expect(await budgetSetByLease(r.roundId, 4100, () => approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps()))).toEqual({
       ok: false,
       error: "needs_confirmation",
     });
@@ -1207,7 +1200,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
        values ($1, 'Bo', 'Buyer', '5 Home Rd', 'Columbus', 'OH', '43215')`,
       [u.userId],
     );
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "buyer" } }, deps())).toEqual(ORDERED);
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "buyer" } }, deps())).toEqual(ORDERED);
     const [o] = await orders(r.roundId);
     expect(await destination(o.id)).toEqual({ ship_to: "buyer", address_source: "own", ship_city: "Columbus", address_line1: "5 Home Rd", city: "Columbus" });
     expect(zinc.posts).toEqual([expect.objectContaining({ city: "Columbus" })]);
@@ -1215,7 +1208,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     // No address of their own: nothing is approved.
     const v = await newUser();
     const s = await newRound(v);
-    expect(await approveAndBuy({ userId: v.userId, roundId: s.roundId, ideaIds: s.ideaIds, shipTo: { kind: "buyer" } }, deps())).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: v.userId, roundId: s.roundId, ideaIds: s.ideaIds, shipTo: { kind: "buyer" } }, deps())).toEqual({
       ok: false,
       error: "no_address",
     });
@@ -1227,7 +1220,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const r = await newRound(u);
     const address = { firstName: "Ann", lastName: "Lee", line1: "7 Lake Ave", line2: null, city: "Toledo", state: "OH", zip: "43604" };
     expect(
-      await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "other", address, saveToPerson: true } }, deps()),
+      await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "other", address, saveToPerson: true } }, deps()),
     ).toEqual(ORDERED);
     const [o] = await orders(r.roundId);
     expect(await destination(o.id)).toEqual({ ship_to: "other", address_source: "own", ship_city: "Toledo", address_line1: "7 Lake Ave", city: "Toledo" });
@@ -1237,11 +1230,11 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
 
     // Not saved unless asked, and an address that fails the check is refused.
     const s = await newRound(u);
-    await approveAndBuy({ userId: u.userId, roundId: s.roundId, ideaIds: s.ideaIds, shipTo: { kind: "other", address: { ...address, city: "Lima" }, saveToPerson: false } }, deps());
+    await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: s.roundId, ideaIds: s.ideaIds, shipTo: { kind: "other", address: { ...address, city: "Lima" }, saveToPerson: false } }, deps());
     expect((await pg.query("select city from public.people where id = $1", [s.personId])).rows[0].city).toBe("Dayton");
     const t = await newRound(u);
     expect(
-      await approveAndBuy({ userId: u.userId, roundId: t.roundId, ideaIds: t.ideaIds, shipTo: { kind: "other", address: { ...address, state: "Ohio" }, saveToPerson: true } }, deps()),
+      await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: t.roundId, ideaIds: t.ideaIds, shipTo: { kind: "other", address: { ...address, state: "Ohio" }, saveToPerson: true } }, deps()),
     ).toEqual({ ok: false, error: "no_address" });
     expect(await orders(t.roundId)).toHaveLength(0);
   });
@@ -1280,8 +1273,8 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     await forgetAddress(r.personId);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "no_address" });
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient" } }, deps())).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "no_address" });
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient" } }, deps())).toEqual({
       ok: false,
       error: "no_address",
     });
@@ -1294,7 +1287,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const r = await newRound(u);
     await forgetAddress(r.personId);
     const { result, written } = await withEvents(() =>
-      approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps()),
+      approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps()),
     );
     expect(result).toEqual(ORDERED);
     const [o] = await orders(r.roundId);
@@ -1329,7 +1322,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     });
 
     const { result, events, written } = await withEvents(() =>
-      approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps({ db: peopleWontSave })),
+      approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps({ db: peopleWontSave })),
     );
 
     expect(result).toEqual({ ok: true, status: "held", reason: "address" });
@@ -1347,7 +1340,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     await forgetAddress(r.personId);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual(ORDERED);
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual(ORDERED);
     const [first] = await orders(r.roundId);
     await pg.query("select concierge.settle_order($1, $2, 'failed', 'invalid_shipping_address', null)", [u.userId, first.id]);
     expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "address" });
@@ -1371,7 +1364,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     await forgetAddress(s.personId);
 
     for (const shipTo of [{ kind: "recipient" as const, address: TYPED }, { kind: "buyer" as const, address: TYPED }]) {
-      expect(await approveAndBuy({ userId: u.userId, roundId: s.roundId, ideaIds: s.ideaIds, shipTo }, deps())).toEqual({ ok: false, error: "claimed" });
+      expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: s.roundId, ideaIds: s.ideaIds, shipTo }, deps())).toEqual({ ok: false, error: "claimed" });
     }
     expect(await orders(s.roundId)).toHaveLength(0);
     expect(await personAddress(s.personId)).toMatchObject({ address_line1: null, city: null });
@@ -1383,7 +1376,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     await shareWith(r, u);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual({
       ok: false,
       error: "no_address",
     });
@@ -1393,7 +1386,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const s = await newRound(u);
     await shareWith(s, u);
     expect(
-      await approveAndBuy({ userId: u.userId, roundId: s.roundId, ideaIds: s.ideaIds, shipTo: { kind: "other", address: TYPED, saveToPerson: true } }, deps()),
+      await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: s.roundId, ideaIds: s.ideaIds, shipTo: { kind: "other", address: TYPED, saveToPerson: true } }, deps()),
     ).toEqual(ORDERED);
     expect(zinc.posts).toEqual([expect.objectContaining({ city: "Toledo" })]);
     expect(await personAddress(s.personId)).toEqual({ recipient_first_name: "Mary", address_line1: "12 Oak St", city: "Dayton", zip: "45402" });
@@ -1403,7 +1396,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     // Another tab saved Mary's address after this page loaded with none.
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual({
       ok: false,
       error: "busy",
     });
@@ -1416,7 +1409,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     await pg.query("update public.people set state = 'Ohio' where id = $1", [r.personId]);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual(ORDERED);
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } }, deps())).toEqual(ORDERED);
     expect(zinc.posts).toEqual([expect.objectContaining({ city: "Toledo" })]);
     expect(await personAddress(r.personId)).toEqual({ recipient_first_name: "Ann", address_line1: "7 Lake Ave", city: "Toledo", zip: "43604" });
   });
@@ -1440,7 +1433,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const r = await newRound(u);
     const { result, events, written } = await withEvents(() =>
       approveAndBuy(
-        { userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "other", address: TYPED, saveToPerson: true } },
+        { shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "other", address: TYPED, saveToPerson: true } },
         deps({ db: sharedReadFails() }),
       ),
     );
@@ -1456,7 +1449,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const r = await newRound(u);
     await forgetAddress(r.personId);
     const outcome = await approveAndBuy(
-      { userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } },
+      { shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "recipient", address: TYPED } },
       deps({ db: sharedReadFails() }),
     ).catch((e: unknown) => e);
     expect(outcome).not.toEqual(ORDERED);
@@ -1469,7 +1462,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     const { result, written } = await withEvents(() =>
-      approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "buyer", address: TYPED } }, deps()),
+      approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "buyer", address: TYPED } }, deps()),
     );
     expect(result).toEqual(ORDERED);
     const [o] = await orders(r.roundId);
@@ -1490,7 +1483,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
       [u.userId],
     );
     const { result, events, written } = await withEvents(() =>
-      approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "buyer", address: TYPED } }, deps()),
+      approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shipTo: { kind: "buyer", address: TYPED } }, deps()),
     );
     expect(result).toEqual(ORDERED);
     expect(zinc.posts).toEqual([expect.objectContaining({ city: "Toledo" })]);
@@ -1507,10 +1500,10 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const r = await newRound(u);
     await pg.query("update concierge.gift_ideas set status = 'rejected' where round_id = $1", [r.roundId]);
     await pg.query("update concierge.gift_rounds set status = 'generating' where id = $1", [r.roundId]);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "replaced" });
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "replaced" });
     // The same once the new ideas are in and the round is open again.
     await pg.query("update concierge.gift_rounds set status = 'awaiting_approval' where id = $1", [r.roundId]);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "replaced" });
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "replaced" });
     expect(await orders(r.roundId)).toHaveLength(0);
     expect(zinc.calls).toEqual([]);
   });
@@ -1519,12 +1512,12 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u);
     const max = Number((await pg.query("select value from concierge.app_settings where key = 'zinc_gift_message_max_chars'")).rows[0].value);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, giftMessage: "x".repeat(max + 1) }, deps())).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, giftMessage: "x".repeat(max + 1) }, deps())).toEqual({
       ok: false,
       error: "gift_message_too_long",
     });
     expect(await orders(r.roundId)).toHaveLength(0);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, giftMessage: "x".repeat(max) }, deps())).toEqual(ORDERED);
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, giftMessage: "x".repeat(max) }, deps())).toEqual(ORDERED);
   });
 
   async function listItem(price = 4000): Promise<string> {
@@ -1541,7 +1534,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const r = await newRound(u, { listItems: [await listItem()] });
     await pg.query("delete from lists.person_links where person_id = $1", [r.personId]);
-    expect(await approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "not_shared" });
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toEqual({ ok: false, error: "not_shared" });
     expect(await orders(r.roundId)).toHaveLength(0);
     expect((await round(r.roundId)).locked_until).toBeNull();
     expect(zinc.calls).toEqual([]);
@@ -1551,9 +1544,9 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     const u = await newUser();
     const item = await listItem();
     const first = await newRound(u, { listItems: [item] });
-    expect(await approveAndBuy({ userId: u.userId, roundId: first.roundId, ideaIds: first.ideaIds }, deps())).toEqual(ORDERED);
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: first.roundId, ideaIds: first.ideaIds }, deps())).toEqual(ORDERED);
     const second = await newRound(u, { listItems: [item] });
-    expect(await approveAndBuy({ userId: u.userId, roundId: second.roundId, ideaIds: second.ideaIds }, deps())).toEqual({
+    expect(await approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: second.roundId, ideaIds: second.ideaIds }, deps())).toEqual({
       ok: false,
       error: "already_bought",
     });
@@ -1570,7 +1563,7 @@ describe.skipIf(!dbUp)("approve, place and sweep (real local database, fake Zinc
     let open!: () => void;
     zinc.gate = new Promise<void>((res) => (open = res));
     const posted = new Promise<void>((res) => (zinc.onPost = res));
-    const buying = approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
+    const buying = approveAndBuy({ shownMaxCents: SHOWN, userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, deps());
     await posted;
     expect(await claims()).toEqual([{ claimer_id: u.userId, for_order: true }]);
     open();
