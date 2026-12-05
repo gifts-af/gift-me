@@ -62,7 +62,8 @@ async function fixable(deps: DbDeps, roundId: string): Promise<Fixable> {
     .order("id");
   if (error) fail("Loading the round's orders failed", error);
   const rows = (data ?? []) as OrderRead[];
-  const rejected = rows.filter((o) => o.status === "failed" && o.failure_type === REJECTED);
+  // Only rejections of an address the buyer gave: a person's address is fixed on their page.
+  const rejected = rows.filter((o) => o.status === "failed" && o.failure_type === REJECTED && o.ship_to !== "recipient");
   const held = rows.filter((o) => o.status === "held" && o.ship_to !== "recipient" && rejected.some((x) => x.idea_id === o.idea_id));
   if (held.length === 0) return { kind: "none" };
   const theirs = rejected.filter((x) => held.some((o) => o.idea_id === x.idea_id));
@@ -125,7 +126,8 @@ export type FixAddressError =
   | "bad_address"
   | "same_address";
 export type FixAddressResult =
-  | Extract<ApproveResult, { ok: true }>
+  /** `rejectedAgain`: the store refused the corrected address too, so it's held for an address again. */
+  | (Extract<ApproveResult, { ok: true }> & { rejectedAgain?: true })
   | { ok: false; error: FixAddressError; fields?: Partial<Record<AddressField, string>> };
 
 /**
@@ -158,6 +160,7 @@ export async function fixHeldAddress(input: { userId: string; roundId: string; a
   }
 
   let several = false;
+  let rejectedAgain = false;
   const refused = await withLease(deps, roundId, lock, async (): Promise<FixAddressResult | null> => {
     const r = await readRound(deps, roundId);
     if (!r || r.user_id !== userId) return refuse("not_found");
@@ -176,9 +179,18 @@ export async function fixHeldAddress(input: { userId: string; roundId: string; a
     logEvent("order.address_fixed", { ...ids, orders: fix.held.length, outcome });
     // The person was removed or the occasion turned off since the page loaded: nothing was sent.
     if (outcome === "not_ready") return refuse("not_open");
+    rejectedAgain = await refusedAgain(deps, fix.held.map((o) => o.id));
     return null;
   });
   if (refused) return refused;
   // tellCustomer only ever answers ok: the order is saved by now.
-  return (await tellCustomer(deps, roundId, ids, several)) as Extract<ApproveResult, { ok: true }>;
+  const told = (await tellCustomer(deps, roundId, ids, several)) as Extract<ApproveResult, { ok: true }>;
+  return rejectedAgain ? { ...told, rejectedAgain: true } : told;
+}
+
+/** Whether the store rejected the address of any of these orders just now (fail_order_row marks them failed). */
+async function refusedAgain(deps: DbDeps, orderIds: string[]): Promise<boolean> {
+  const { data, error } = await concierge(deps).from("orders").select("id").in("id", orderIds).eq("status", "failed").eq("failure_type", REJECTED).limit(1);
+  if (error) fail("Reading whether the store rejected the address failed", error);
+  return (data ?? []).length > 0;
 }

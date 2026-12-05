@@ -77,8 +77,16 @@ describe("fixing an address the store rejected", () => {
   });
 
   it("AC-7: rejected again says so", async () => {
-    shown({ result: { ok: true, status: "held" } });
+    shown({ result: { ok: true, status: "held", rejectedAgain: true } });
     await userEvent.click(screen.getByRole("button", { name: "Order with this address" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The store couldn't ship to this address either.");
+  });
+
+  it("held for any other reason never claims the store rejected it", async () => {
+    shown({ result: { ok: true, status: "held" } });
+    await userEvent.click(screen.getByRole("button", { name: "Order with this address" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We couldn't order it just now. Nothing was charged.");
+    expect(alert).not.toHaveTextContent(/either/);
   });
 });

@@ -8,15 +8,17 @@ import { AddressForm, type AddressValues } from "@/components/address/address-fo
 import { money } from "@/app/people/[id]/money";
 
 type Errors = Partial<Record<keyof AddressValues, string>>;
-export type FixAddressResult = { ok: true; status?: string } | { ok: false; error: string; fields?: Errors };
+export type FixAddressResult = { ok: true; status?: string; rejectedAgain?: true } | { ok: false; error: string; fields?: Errors };
 
 /** What each refusal says; a refusal not listed reads as "try again". */
 const SAYS: Record<string, string> = {
   bad_address: "Check the highlighted fields.",
   same_address: "That's the address the store couldn't use. Check the street, apartment and ZIP.",
-  busy: "We're already ordering this gift. Give it a moment.",
+  busy: "Something else is happening with this gift. Give it a moment and try again.",
   session: "Sign in again to fix the address.",
-  held: "The store couldn't ship to this address either. Check it and try again.",
+  rejected: "The store couldn't ship to this address either. Check it and try again.",
+  // Held for another reason that the page can't show (the store couldn't be reached): nothing was sent.
+  held: "We couldn't order it just now. Nothing was charged. Try again in a minute.",
 };
 const MOVED_ON = new Set(["not_open", "not_current", "mixed", "on_hold", "not_allowed", "no_card", "zinc_off"]);
 const TRY_AGAIN = "That didn't go through. Reload the page and try again.";
@@ -40,7 +42,7 @@ export function AddressFixScreen({
   fixAction: (form: FormData) => Promise<FixAddressResult>;
 }) {
   const router = useRouter();
-  const [heldAgain, setHeldAgain] = useState(false);
+  const [notice, setNotice] = useState<"rejected" | "held" | null>(null);
   const start: AddressValues = {
     firstName: rejected.recipient_first_name,
     lastName: rejected.recipient_last_name,
@@ -57,9 +59,9 @@ export function AddressFixScreen({
         The store couldn&apos;t ship <span className="font-semibold">{titles}</span> to this address. Check it, fix what&apos;s wrong, and we&apos;ll
         order it straight away.
       </p>
-      {heldAgain && (
+      {notice && (
         <p role="alert" className="rounded-lg border border-destructive p-2.5 text-[14px]">
-          {SAYS.held}
+          {SAYS[notice]}
         </p>
       )}
       <p className="text-[14px]">
@@ -75,10 +77,10 @@ export function AddressFixScreen({
           const result = await fixAction(form);
           if (result.ok) {
             // Ordered or held again: the page re-reads what happened.
-            if (result.status === "held") setHeldAgain(true);
+            setNotice(result.rejectedAgain ? "rejected" : result.status === "held" ? "held" : null);
             return { ok: true };
           }
-          setHeldAgain(false);
+          setNotice(null);
           // Sorted out meanwhile, or waiting on something else now: the page says which.
           if (MOVED_ON.has(result.error)) return { ok: true };
           return { ok: false, error: SAYS[result.error] ?? TRY_AGAIN, ...(result.fields ? { fields: result.fields } : {}) };

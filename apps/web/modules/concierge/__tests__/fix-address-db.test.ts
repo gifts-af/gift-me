@@ -7,15 +7,18 @@ import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@gifts-af/core";
 import { LOCAL_DB, localStack, ownStaleOrders } from "../../../test/local-db";
+import { approveAndBuy } from "../purchase/approve";
 import { fixHeldAddress, readAddressFix } from "../purchase/fix-address";
 import { placeHeldForUser, placeRound } from "../purchase/place";
 import type { PurchaseDeps } from "../purchase/store";
 import { createSupabaseNotifyStore } from "../notify/store";
+import { connectKey } from "../zinc/orders";
 import { FakeZinc } from "./fake-zinc";
 
 vi.mock("server-only", () => ({}));
 
 const stack = await localStack({ api: true });
+const APP_KEY = `zn_test_app_${randomUUID()}`;
 
 describe.skipIf(!stack)("fixing a rejected address to the buyer or elsewhere (real local database, fake Zinc)", () => {
   let pg: Client;
@@ -37,7 +40,7 @@ describe.skipIf(!stack)("fixing a rejected address to the buyer or elsewhere (re
   });
   beforeEach(async () => {
     await setSwitch(true);
-    zinc = new FakeZinc((key) => users.some((u) => key === `zn_test_${u}`));
+    zinc = new FakeZinc((key) => key === APP_KEY || users.some((u) => key === `zn_test_${u}`));
     advanceRound.mockClear();
   });
 
@@ -53,10 +56,11 @@ describe.skipIf(!stack)("fixing a rejected address to the buyer or elsewhere (re
     advanceRound,
     sleep: async () => {},
     clock: () => 0,
+    connectKey: connectKey(APP_KEY),
     ...over,
   });
 
-  // â”€â”€â”€ fixtures â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ─── fixtures ─────────────────────────────────────────────────────────────
 
   async function newUser(): Promise<string> {
     const userId = randomUUID();
@@ -136,7 +140,7 @@ describe.skipIf(!stack)("fixing a rejected address to the buyer or elsewhere (re
     (await pg.query("select address_line1, address_line2, city, zip from concierge.order_addresses where order_id = $1", [orderId])).rows[0] ?? null;
   const heldOf = async (roundId: string) => (await orders(roundId)).filter((o) => o.status === "held");
 
-  // â”€â”€â”€ placing with a fixed address â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ─── placing with a fixed address ─────────────────────────────────────────
 
   it("placeRound sends a fixed address for a held buyer order with no snapshot, on its own key", async () => {
     const u = await newUser();
@@ -162,7 +166,7 @@ describe.skipIf(!stack)("fixing a rejected address to the buyer or elsewhere (re
     expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "address" });
   });
 
-  // â”€â”€â”€ fixHeldAddress â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ─── fixHeldAddress ───────────────────────────────────────────────────────
 
   it("AC-3: the corrected address is ordered once, the buyer is told, and it's placing", async () => {
     const u = await newUser();
@@ -212,7 +216,7 @@ describe.skipIf(!stack)("fixing a rejected address to the buyer or elsewhere (re
     const r = await rejected(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), [{ status: 400, code: "invalid_shipping_address" }]);
 
-    await fixHeldAddress({ userId: u, roundId: r.roundId, address: FIXED }, deps());
+    expect(await fixHeldAddress({ userId: u, roundId: r.roundId, address: FIXED }, deps())).toMatchObject({ ok: true, status: "held", rejectedAgain: true });
 
     expect(zinc.posts).toHaveLength(1);
     expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "address" });
@@ -355,6 +359,53 @@ describe.skipIf(!stack)("fixing a rejected address to the buyer or elsewhere (re
     expect(zinc.posts).toHaveLength(2);
     // Settings is never changed (owner, 2026-12-05).
     expect((await pg.query("select zip from public.account_addresses where user_id = $1", [u])).rows[0].zip).toBe("80230");
+  });
+
+  it("AC-8, AC-12: a card gift is fixed within its approved charge cap, and waits while card payments are off", async () => {
+    const connectBefore = (await pg.query("select value from concierge.app_settings where key = 'connect_enabled'")).rows[0].value;
+    try {
+      await pg.query("update concierge.app_settings set value = '1' where key = 'connect_enabled'");
+      const u = randomUUID();
+      users.push(u);
+      await pg.query(
+        `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+         values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
+        [u, `fix-address-card-${u}@example.com`],
+      );
+      await pg.query(
+        `insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, stripe_customer_id, stripe_payment_method_id)
+         values ($1, true, '5555550100', 'connect', $2, $3)`,
+        [u, `cus_${u}`, `pm_${u}`],
+      );
+      const r = await newRound(u);
+      // A card buy charges the goods total plus the fee.
+      await pg.query("update concierge.gift_ideas set goods_cents = 4100 where round_id = $1", [r.roundId]);
+      zinc.plan.set(urlOf(r.ideaIds[0]), [{ status: 400, code: "invalid_shipping_address" }, "ok"]);
+      const draft = { firstName: "Alex", lastName: "Morgan", line1: "88 Pine Avenue", line2: "Apt 3B", city: "Denver", state: "CO", zip: "80230" };
+      expect(
+        await approveAndBuy({ userId: u, roundId: r.roundId, ideaIds: r.ideaIds, shownMaxCents: 1_000_000, shipTo: { kind: "other", address: draft, saveToPerson: false } }, deps()),
+      ).toMatchObject({ ok: true });
+      expect(await round(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "address" });
+      const [held] = (await pg.query("select id, max_price_cents, max_charge_cents from concierge.orders where round_id = $1 and status = 'held'", [r.roundId])).rows;
+      expect(held.max_charge_cents).not.toBeNull();
+      const fix = await readAddressFix(deps(), { userId: u, roundId: r.roundId });
+      expect(fix).toMatchObject({ shipTo: "other", byCard: true, capCents: held.max_charge_cents, settingsSame: false });
+      zinc.posts = [];
+
+      await pg.query("update concierge.app_settings set value = '0' where key = 'connect_enabled'");
+      expect(await fixHeldAddress({ userId: u, roundId: r.roundId, address: FIXED }, deps())).toEqual({ ok: false, error: "on_hold" });
+      expect(await heldOf(r.roundId)).toMatchObject([{ hold_reason: "address" }]);
+      await pg.query("update concierge.app_settings set value = '1' where key = 'connect_enabled'");
+
+      expect(await fixHeldAddress({ userId: u, roundId: r.roundId, address: FIXED }, deps())).toMatchObject({ ok: true });
+      expect(zinc.posts).toHaveLength(1);
+      expect(zinc.posts[0].maxPrice).toBeLessThanOrEqual(held.max_price_cents);
+      expect(zinc.requests.find((x) => x.method === "POST")?.body?.payment).toMatchObject({ mode: "connect", payment_method: `pm_${u}` });
+      const after = (await pg.query("select max_charge_cents from concierge.orders where id = $1", [held.id])).rows[0];
+      expect(after.max_charge_cents).toBeLessThanOrEqual(held.max_charge_cents);
+    } finally {
+      await pg.query("update concierge.app_settings set value = $1 where key = 'connect_enabled'", [connectBefore]);
+    }
   });
 
   it("AC-16: the address email's link knows a round whose gift to the buyer or elsewhere was rejected, and keeps knowing", async () => {
