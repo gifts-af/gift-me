@@ -2110,16 +2110,6 @@ export type Database = {
           round_id: string;
         }[];
       };
-      lookahead_rounds: {
-        Args: { p_until: string; p_user_id: string };
-        Returns: {
-          budget_cents: number;
-          orders: Json;
-          round_id: string;
-          ship_by_deadline: string;
-          status: Database["concierge"]["Enums"]["round_status"];
-        }[];
-      };
       mark_delivered: {
         Args: { p_by: string; p_order_id: string; p_user_id: string };
         Returns: {
@@ -2225,71 +2215,6 @@ export type Database = {
           round_id: string;
           user_id: string;
         }[];
-      };
-      reapprove_order: {
-        Args: {
-          p_lock: string;
-          p_max_price_cents: number;
-          p_order_id: string;
-          p_round_id: string;
-          p_user_id: string;
-        };
-        Returns: {
-          address_owner_id: string | null;
-          address_source: string | null;
-          card_fee_bps: number | null;
-          card_fee_fixed_cents: number | null;
-          created_at: string;
-          delivered_at: string | null;
-          delivered_by: string | null;
-          est_delivery_date: string | null;
-          failed_after_close: boolean;
-          failed_at: string | null;
-          failure_code: string | null;
-          failure_type: string | null;
-          fee_cents: number;
-          fee_part_ai_cents: number | null;
-          fee_part_running_cents: number | null;
-          final_charge_cents: number | null;
-          funding_mode: string;
-          gift_message: string | null;
-          hold_reason: string | null;
-          id: string;
-          idea_id: string;
-          idempotency_key: string;
-          is_gift: boolean;
-          list_buy: boolean;
-          margin_cents: number | null;
-          max_charge_cents: number | null;
-          max_price_cents: number;
-          merchant_order_id: string | null;
-          packages: NonNullable<Json>;
-          payment_method_id: string | null;
-          placed_at: string | null;
-          provider: string;
-          provider_order_id: string | null;
-          refund_cents: number | null;
-          resolved: boolean;
-          round_id: string;
-          ship_city: string;
-          ship_state: string;
-          ship_to: string;
-          shipping_cents: number | null;
-          status: string;
-          subtotal_cents: number | null;
-          tax_cents: number | null;
-          total_cents: number | null;
-          tracking_event_at: string | null;
-          updated_at: string;
-          user_id: string;
-          zinc_fee_cents: number | null;
-        }[];
-        SetofOptions: {
-          from: "*";
-          to: "orders";
-          isOneToOne: false;
-          isSetofReturn: true;
-        };
       };
       recent_people: {
         Args: { p_limit: number };
@@ -2516,10 +2441,6 @@ export type Database = {
         };
         Returns: string;
       };
-      set_emailed_balance: {
-        Args: { p_cents: number; p_round_id: string };
-        Returns: undefined;
-      };
       set_last_emailed_reason: {
         Args: { p_reason: string; p_round_id: string };
         Returns: undefined;
@@ -2531,10 +2452,6 @@ export type Database = {
           p_round_id: string;
           p_user_id: string;
         };
-        Returns: undefined;
-      };
-      set_seen_balance: {
-        Args: { p_cents: number; p_round_id: string };
         Returns: undefined;
       };
       setting_int: { Args: { p_key: string }; Returns: number };
@@ -2688,12 +2605,6 @@ export type Database = {
         }[];
       };
       store_key: { Args: { p_retailer: string }; Returns: string };
-      switch_account_to_card: { Args: { p_email: string }; Returns: string };
-      switch_everyone_to_card: {
-        Args: Record<PropertyKey, never>;
-        Returns: Json;
-      };
-      switch_user_to_card: { Args: { p_user: string }; Returns: string };
       take_capture_read: { Args: { p_user_id: string }; Returns: string };
       take_direct_buy_check: {
         Args: { p_source: string; p_source_id: string; p_user_id: string };
@@ -2758,42 +2669,6 @@ export type Database = {
         Args: { p_check_id: string; p_list_item_id: string; p_user_id: string };
         Returns: number;
       };
-      zinc_claim_poll: {
-        Args: { p_now: string; p_user_id: string };
-        Returns: {
-          created_at: string;
-          device_code: string;
-          expires_at: string;
-          interval_sec: number;
-          polling_until: string | null;
-          user_code: string;
-          user_id: string;
-          verification_url: string;
-        };
-        SetofOptions: {
-          from: "*";
-          to: "zinc_connect_attempts";
-          isOneToOne: true;
-          isSetofReturn: false;
-        };
-      };
-      zinc_drop_attempt: { Args: { p_user_id: string }; Returns: undefined };
-      zinc_forget: { Args: { p_user_id: string }; Returns: string };
-      zinc_release_poll: {
-        Args: {
-          p_device_code: string;
-          p_interval_sec: number;
-          p_user_id: string;
-        };
-        Returns: undefined;
-      };
-      zinc_secret_by_webhook: {
-        Args: { p_webhook_id: string };
-        Returns: {
-          user_id: string;
-          webhook_secret: string;
-        }[];
-      };
       zinc_secrets: {
         Args: { p_user_id: string };
         Returns: {
@@ -2802,16 +2677,6 @@ export type Database = {
           webhook_secret: string;
           zinc_env: string;
         }[];
-      };
-      zinc_store_secrets: {
-        Args: {
-          p_api_key: string;
-          p_user_id: string;
-          p_webhook_id: string;
-          p_webhook_secret: string;
-          p_zinc_env: string;
-        };
-        Returns: undefined;
       };
     };
     Enums: {
