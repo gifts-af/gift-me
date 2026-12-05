@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
-import { personFor, readyBuyer, rest, seedPastGifts } from "./rounds";
+import { cardBuyer, personFor, rest, seedPastGifts } from "./rounds";
 import { signIn } from "./sign-in";
 import { TEST_USER } from "./test-user";
 
@@ -268,7 +268,7 @@ const dayFromNow = (n: number) => new Date(Date.now() + n * DAY_MS).toISOString(
 // the old engine left it.
 test("a round left in needs_address gets ideas and the heads-up at the next tick, with no address email (AC-3)", async ({ baseURL }) => {
   const base = baseURL ?? "http://localhost:3100";
-  const buyer = await readyBuyer(await createFreshUser());
+  const buyer = await cardBuyer(await createFreshUser());
   const person = await personFor(buyer.id, "Waiting Wes", { noAddress: true, fact: "a new fly-tying vise" });
   // personFor's birthday is 50 days out; the deadline 10 days before it.
   const occasionDate = dayFromNow(50);
@@ -305,7 +305,7 @@ test("the tick asks about a delivered gift once, the Loved it link and Save clos
   baseURL,
 }) => {
   const base = baseURL ?? "http://localhost:3100";
-  const buyer = await readyBuyer(await createFreshUser());
+  const buyer = await cardBuyer(await createFreshUser());
   const { personId, roundId, unanswered } = await seedPastGifts(buyer.id, "Reaction Rhea");
   await setEngine(false);
   const status = async () => (await roundsFor(personId)).find((r) => r.id === roundId)?.status;

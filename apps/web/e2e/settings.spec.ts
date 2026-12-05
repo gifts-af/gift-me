@@ -100,7 +100,7 @@ test("settings lists every group and row", async ({ page }) => {
   await expect(zoneRow(page)).toBeVisible();
   await expect(page.getByRole("link", { name: /^Email/ })).toContainText("By email");
   await expect(page.getByRole("link", { name: /Over-budget allowance/ })).toContainText("%");
-  await expect(page.getByRole("link", { name: /Zinc/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Card/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /save/i })).not.toBeVisible();
 });
 

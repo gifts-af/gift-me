@@ -17,7 +17,6 @@ import { signIn } from "./sign-in";
 test.skip(!!process.env.E2E_BASE_URL, "needs the fake Zinc and local Supabase");
 
 const SHOTS = path.resolve(__dirname, "screenshots", "ALL-214");
-const ZINC_FEE = 100;
 
 // Card orders need paying by card on; card-payments.spec.ts turns it off for one test.
 let release: (() => void) | null = null;
@@ -45,7 +44,7 @@ async function samsRound(o: { priceCents: number; budgetCents: number | null; ov
     budgetCents: o.budgetCents,
     ideas: [{ title: "Fly-tying kit", totalCents: o.priceCents }],
   });
-  await priceIdea(ideaIds[0], { priceCents: o.priceCents, taxCents: Math.round(o.priceCents * 0.08), zincFeeCents: ZINC_FEE });
+  await priceIdea(ideaIds[0], { priceCents: o.priceCents, taxCents: Math.round(o.priceCents * 0.08) });
   return { b, personId: sam.personId, roundId, ideaId: ideaIds[0] };
 }
 
@@ -148,7 +147,7 @@ test("a pick within budget at 8% is over it in Louisiana, so the button says Buy
 test("saving a California address on Sam's page re-prices Sam's Gift ideas (AC-8)", async ({ page }) => {
   const b = await cardBuyer(await createFreshUser());
   const sam = await personFor(b.id, "Sam", { noAddress: true });
-  const ideaId = await addGiftIdea(b.id, sam.personId, { title: "Fly-tying kit", priceCents: 5000, taxCents: 400, zincFeeCents: ZINC_FEE });
+  const ideaId = await addGiftIdea(b.id, sam.personId, { title: "Fly-tying kit", priceCents: 5000, taxCents: 400 });
   await signIn(page, b.creds);
 
   // A card buyer sees the whole charge: $54.00 at 8% with the fees is $57.42.
@@ -166,6 +165,6 @@ test("saving a California address on Sam's page re-prices Sam's Gift ideas (AC-8
   await page.goto(`/people/${sam.personId}/ideas`);
   await expect(page.getByText("About $58.47 with shipping, tax and fee")).toBeVisible();
   expect(await rest(`gift_ideas?select=est_tax_cents,goods_cents,est_total_cents&id=eq.${ideaId}`)).toEqual([
-    { est_tax_cents: 502, goods_cents: 5502, est_total_cents: 5602 },
+    { est_tax_cents: 502, goods_cents: 5502, est_total_cents: 5502 },
   ]);
 });

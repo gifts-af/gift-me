@@ -43,27 +43,7 @@ export async function rpcAs<T = unknown>(user: Credentials, profile: "concierge"
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const dayFromNow = (n: number) => new Date(Date.now() + n * DAY_MS).toISOString().slice(0, 10);
 
-export type Buyer = { creds: Credentials; id: string; zincKey: string };
-
-/**
- * Makes `creds` a buyer who can buy: paid features (switched on per account), a phone for
- * Zinc, a 20% over-budget allowance, and a connected Zinc account whose key the fake Zinc takes.
- */
-export async function readyBuyer(creds: Credentials): Promise<Buyer> {
-  const id = (await session(creds)).user.id;
-  await rest("accounts?on_conflict=user_id", {
-    method: "POST",
-    upsert: true,
-    body: { user_id: id, funding_mode: "zinc_wallet", paid_features: true, buyer_phone: "5555550100", over_budget_pct: 20 },
-  });
-  const zincKey = `zn_live_e2e_${id}`;
-  // playwright.config.ts runs the app with ZINC_ENV=live, so the key is a live one.
-  await rest("rpc/zinc_store_secrets", {
-    method: "POST",
-    body: { p_user_id: id, p_api_key: zincKey, p_webhook_secret: `zn_whsec_${randomUUID()}`, p_webhook_id: randomUUID(), p_zinc_env: "live" },
-  });
-  return { creds, id, zincKey };
-}
+export type Buyer = { creds: Credentials; id: string };
 
 /**
  * A person with a complete address (so a gift can ship to them) and a birthday occasion, for
@@ -102,9 +82,12 @@ export async function personFor(
 
 export type IdeaSeed = {
   title: string;
+  /**
+   * Price, shipping and tax, saved as the idea's price and its goods total, as the idea run saves
+   * an idea's total (no fee in it). The screens show the card charge on it: the GiftsAF fee on
+   * top, and on the buy screen tax again for where it ships.
+   */
   totalCents: number;
-  /** Price, shipping and tax alone, which a card buyer's screen shows per gift; the idea run saves it. */
-  goodsCents?: number;
   /** Amazon's id, so the price can be checked again; a product link is made from it. */
   productId?: string;
   url?: string;
@@ -165,7 +148,7 @@ export async function seedRound(
       product_url: i.url ?? `https://www.amazon.com/dp/${i.productId ?? `B0E2E${randomUUID().slice(0, 5).toUpperCase()}`}`,
       price_cents: i.totalCents,
       est_total_cents: i.totalCents,
-      ...(i.goodsCents !== undefined ? { goods_cents: i.goodsCents } : {}),
+      goods_cents: i.totalCents,
       handling_days_max: 1,
       delivery_days_min: 2,
       delivery_days_max: 4,
@@ -194,7 +177,7 @@ export async function seedFailedOrder(buyerId: string, roundId: string, ideaId: 
       user_id: buyerId,
       round_id: roundId,
       idea_id: ideaId,
-      funding_mode: "zinc_wallet",
+      ...cardOrder(buyerId, 2900),
       max_price_cents: 2500,
       fee_cents: 100,
       ship_to: "recipient",
@@ -241,12 +224,16 @@ export async function linkList(buyer: Credentials, personId: string, token: stri
   await rpcAs(buyer, "lists", "link_person", { p_token: token, p_person_id: personId });
 }
 
+/** The card cardBuyer saves for `buyerId`. */
+const savedCardOf = (buyerId: string) => `pm_e2e_${buyerId}`;
+
 /**
- * Makes `creds` a card buyer, as every production account is: paying by card, a 20% over-budget
- * allowance, and a phone. The saved card is set with the service role, as only Stripe's page and
- * the card form set it for real.
+ * Makes `creds` a buyer who can buy, as every account pays (planning 72): by card, with a saved
+ * card (which turns paid features on), a phone for the store, and a 20% over-budget allowance.
+ * The saved card is set with the service role, as only Stripe's page and the card form set it for
+ * real. The orders seeded below are on this card.
  */
-export async function cardBuyer(creds: Credentials): Promise<{ creds: Credentials; id: string }> {
+export async function cardBuyer(creds: Credentials): Promise<Buyer> {
   const id = (await session(creds)).user.id;
   await rest("accounts?on_conflict=user_id", {
     method: "POST",
@@ -257,10 +244,28 @@ export async function cardBuyer(creds: Credentials): Promise<{ creds: Credential
       buyer_phone: "5555550100",
       over_budget_pct: 20,
       stripe_customer_id: `cus_e2e_${id}`,
-      stripe_payment_method_id: `pm_e2e_${id}`,
+      stripe_payment_method_id: savedCardOf(id),
     },
   });
   return { creds, id };
+}
+
+/**
+ * A card order's fee inputs, as approve_round saves them (the database refuses a card order
+ * without them), on the buyer's saved card; `maxChargeCents` is the most the card may be charged.
+ */
+function cardOrder(buyerId: string, maxChargeCents: number) {
+  return {
+    funding_mode: "connect",
+    margin_cents: 100,
+    fee_part_ai_cents: 65,
+    fee_part_running_cents: 35,
+    zinc_fee_cents: 100,
+    card_fee_bps: 290,
+    card_fee_fixed_cents: 30,
+    max_charge_cents: maxChargeCents,
+    payment_method_id: savedCardOf(buyerId),
+  };
 }
 
 export type ListBuyer = { creds: Credentials; id: string; personId: string; token: string; itemIds: string[] };
@@ -308,7 +313,7 @@ export async function seedOrder(buyerId: string, roundId: string, ideaId: string
       user_id: buyerId,
       round_id: roundId,
       idea_id: ideaId,
-      funding_mode: "zinc_wallet",
+      ...cardOrder(buyerId, 5000),
       max_price_cents: 4600,
       fee_cents: 100,
       ship_to: "recipient",

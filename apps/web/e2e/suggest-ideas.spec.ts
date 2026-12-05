@@ -1,3 +1,4 @@
+import { chargeCents, type FeeInputs } from "@gifts-af/core";
 import { expect, test } from "@playwright/test";
 import { FAKE_GATEWAY_URL, FAKE_IDEAS } from "./fake-gateway";
 import { createFreshUser } from "./fresh-user";
@@ -36,8 +37,7 @@ async function seed(paid: boolean, fact = "a new fly-tying vise") {
     method: "POST",
     profile: "concierge",
     merge: true,
-    // A wallet buyer, so the estimates below leave out the card fee a card buyer's include.
-    body: JSON.stringify({ user_id: userId, paid_features: paid, funding_mode: "zinc_wallet" }),
+    body: JSON.stringify({ user_id: userId, paid_features: paid }),
   });
   const [person] = await rest("people", { method: "POST", body: JSON.stringify({ user_id: userId, name: "Ideas Ike", relationship: "father" }) });
   await rest("profile_facts", {
@@ -53,7 +53,21 @@ test.beforeAll(async () => {
   await rest("app_settings?key=eq.idea_engine_enabled", { method: "PATCH", profile: "concierge", body: JSON.stringify({ value: 1 }) });
 });
 
-const money = (cents: number) => `$${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+/** As the app writes money: "$75" or "$75.50". */
+const money = (cents: number) => (cents % 100 === 0 ? `$${cents / 100}` : `$${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`);
+
+/** Today's card fees, from the settings the app reads them from. */
+async function cardFees(): Promise<FeeInputs> {
+  const keys = ["fee_part_ai_cents", "fee_part_running_cents", "zinc_fee_cents", "card_fee_bps", "card_fee_fixed_cents"];
+  const rows = (await rest(`app_settings?select=key,value&key=in.(${keys.join(",")})`, { profile: "concierge" })) as { key: string; value: number }[];
+  const v = (key: string) => Number(rows.find((r) => r.key === key)!.value);
+  return {
+    marginCents: v("fee_part_ai_cents") + v("fee_part_running_cents"),
+    zincFeeCents: v("zinc_fee_cents"),
+    cardFeeBps: v("card_fee_bps"),
+    cardFeeFixedCents: v("card_fee_fixed_cents"),
+  };
+}
 
 test("Suggest finds three checked ideas, and a second run finding the same products keeps one copy of each", async ({ page }) => {
   test.setTimeout(90_000);
@@ -71,19 +85,23 @@ test("Suggest finds three checked ideas, and a second run finding the same produ
   await suggest.click();
   await expect(ideas).toHaveCount(3, { timeout: 60_000 });
 
-  // The fake Zinc's prices, in the totals the engine saved, and the fake rank's reasons.
+  // The fake Zinc's prices, in the totals the engine saved, and the fake rank's reasons. Every
+  // buyer pays by card (planning 72), so each estimate is the card charge on the saved goods total.
   const saved = (await rest(
-    `gift_ideas?select=retailer_product_id,price_cents,est_total_cents&person_id=eq.${personId}&round_id=is.null`,
+    `gift_ideas?select=retailer_product_id,price_cents,goods_cents,est_total_cents&person_id=eq.${personId}&round_id=is.null`,
     { profile: "concierge" },
-  )) as { retailer_product_id: string; price_cents: number; est_total_cents: number }[];
+  )) as { retailer_product_id: string; price_cents: number; goods_cents: number; est_total_cents: number }[];
   expect(saved).toHaveLength(3);
+  const fees = await cardFees();
   for (const idea of FAKE_IDEAS) {
     const s = saved.find((x) => x.retailer_product_id === idea.productId);
     expect(s?.price_cents).toBe(idea.priceCents);
+    // No Zinc order fee in an idea's total any more: it's the goods alone.
+    expect(s!.est_total_cents).toBe(s!.goods_cents);
     const item = page.locator(`li[data-retailer-product-id="${idea.productId}"]`);
     await expect(item).toContainText(idea.productTitle);
     await expect(item).toContainText(`${money(s!.price_cents)} · Amazon`);
-    await expect(item).toContainText(`About ${money(s!.est_total_cents)} with shipping, tax and fee`);
+    await expect(item).toContainText(`About ${money(chargeCents(s!.goods_cents, fees))} with shipping, tax and fee`);
     await expect(item).toContainText(idea.reason);
     // No occasion, so no arrival date.
     await expect(item).not.toContainText("Arrives by");

@@ -3,10 +3,10 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { holdConnectOn, whileConnectOff } from "./connect-switch";
 import { FAKE_STRIPE_URL } from "./fake-stripe";
-import { FAKE_PRODUCTS, FAKE_ZINC_URL } from "./fake-zinc";
+import { cardOrdersSent, FAKE_PRODUCTS } from "./fake-zinc";
 import { createFreshUser } from "./fresh-user";
 import { phoneLayoutProblems } from "./phone-layout";
-import { ordersOf, personFor, readyBuyer, rest, seedFailedOrder, seedRound } from "./rounds";
+import { ordersOf, personFor, rest, seedFailedOrder, seedRound } from "./rounds";
 import { session, signIn, type Credentials } from "./sign-in";
 
 // ALL-98: paying by card, against the local Supabase, the fake Stripe (fake-stripe.ts: its API and
@@ -16,13 +16,11 @@ import { session, signIn, type Credentials } from "./sign-in";
 //
 // One journey per main path (T67): add a card and buy; cancel on Stripe's page; a declined card,
 // a new card and Buy again; a held gift whose card was removed, then a card added for another
-// gift; paying by card switched off; and a wallet buyer's page unchanged. What
-// each screen shows in every state is in the component tests (confirm-screen-card, fix-screen-card,
+// gift; and paying by card switched off. What each screen shows in every state is in the component tests (confirm-screen-card, fix-screen-card,
 // card-paying), the money rules in the local-db tests and pgTAP. The pictures at the end are
 // tagged @layout (T62).
 test.skip(!!process.env.E2E_BASE_URL, "needs the fake Stripe, the fake Zinc and local Supabase");
 
-const CONNECT_KEY = "zn_live_E2E_CONNECT_KEY";
 const SHOTS = path.resolve(__dirname, "screenshots", "ALL-98");
 
 type CardBuyer = { creds: Credentials; id: string };
@@ -45,24 +43,19 @@ async function cardBuyer(o: { phone?: string | null } = {}): Promise<CardBuyer> 
   return { creds, id };
 }
 
-/** A round for Jimmy (or `name`) with one idea, priced as the idea run saves it: goods alone, and the wallet total. */
+/** A round for Jimmy (or `name`) with one idea at the store's price, which the buy screen taxes for where it ships. */
 async function roundWith(buyerId: string, product: { productId: string; priceCents: number; title: string }, name = "Jimmy") {
   const p = await personFor(buyerId, name);
   const r = await seedRound(buyerId, p, {
     budgetCents: 4000,
-    ideas: [{ title: product.title, totalCents: product.priceCents + 100, productId: product.productId }],
+    ideas: [{ title: product.title, totalCents: product.priceCents, productId: product.productId }],
   });
-  // seedRound saves the wallet total as the price; the idea run saves the store's price there,
-  // which a card buyer's quote taxes for where it ships (ALL-214).
-  await rest(`gift_ideas?id=eq.${r.ideaIds[0]}`, { method: "PATCH", body: { price_cents: product.priceCents, goods_cents: product.priceCents } });
   return { ...r, ideaId: r.ideaIds[0] };
 }
 
 /** How many orders for this round were sent to the fake Zinc on the app's card key. */
 async function cardOrdersAtZinc(roundId: string): Promise<number> {
-  const ids = (await ordersOf(roundId)).map((o) => o.id).join(",");
-  const res = await fetch(`${FAKE_ZINC_URL}/__posts?key=${CONNECT_KEY}&order_ids=${ids}`);
-  return ((await res.json()) as { count: number }).count;
+  return cardOrdersSent((await ordersOf(roundId)).map((o) => o.id));
 }
 
 const savedCardOf = async (id: string) =>
@@ -312,21 +305,6 @@ test("AC-12: with paying by card off, there's no Add a card, on the gift or in S
   });
 });
 
-test("AC-16: a wallet buyer sees today's buy page, with Zinc's fee and no card", async ({ page }) => {
-  const buyer = await readyBuyer(await createFreshUser());
-  const p = await personFor(buyer.id, "Nora");
-  const r = await seedRound(buyer.id, p, { budgetCents: 4000, ideas: [{ title: "Tote", totalCents: 2300 }] });
-  await signIn(page, buyer.creds);
-  await page.goto(`/rounds/${r.roundId}/buy?ideas=${r.ideaIds[0]}`);
-  const cost = page.getByRole("list", { name: "What it costs" });
-  await expect(cost).toContainText("Zinc's order fee");
-  await expect(cost).toContainText("Never more than");
-  await expect(page.getByText(/taken from your Zinc balance/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Buy now · about $23" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add a card" })).toHaveCount(0);
-  await expect(page.getByText("GiftsAF fee")).toHaveCount(0);
-});
-
 // ─── layout and pictures ─────────────────────────────────────────────────────
 
 /** Checks the page fits, then saves it light and dark (e2e/screenshots/ALL-98, for the ticket). */
@@ -396,10 +374,6 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
   // A card gift the store couldn't take says nothing was charged and can be tried again.
   const plain = await roundWith(buyer.id, FAKE_PRODUCTS.cardBuy, "Nora");
   const storeFailed = await seedFailedOrder(buyer.id, plain.roundId, plain.ideaId, "failed");
-  await rest(`orders?id=eq.${storeFailed}`, {
-    method: "PATCH",
-    body: { funding_mode: "connect", margin_cents: 100, zinc_fee_cents: 100, card_fee_bps: 290, card_fee_fixed_cents: 30, max_charge_cents: 2900, payment_method_id: "pm_e2e_store_failed" },
-  });
   await page.goto(`/rounds/${plain.roundId}`);
   await expect(page.getByText("The store couldn't take the order · nothing was charged")).toBeVisible();
   await fitsAndShoot(page, "5a-round-store-failed");

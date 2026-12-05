@@ -4,7 +4,7 @@ import { SECOND_USER, TEST_USER } from "./test-user";
 import { createFreshUser } from "./fresh-user";
 import { phoneLayoutProblems } from "./phone-layout";
 import { addMother, addSavedGift, linkListWithPhotos, saveBudgets } from "./seed";
-import { personFor, readyBuyer, rest, seedFailedOrder, seedRound } from "./rounds";
+import { cardBuyer, personFor, rest, seedFailedOrder, seedRound } from "./rounds";
 import { session, signIn } from "./sign-in";
 
 // ALL-21: add someone, see their card, switch occasions and budgets, link their
@@ -245,7 +245,7 @@ test("About Mom: each field saves on its own", async ({ page }) => {
 
 // Moving a birthday ends a round nobody chose from, and leaves a gift that's set where it is.
 test("moving a birthday ends its open round, or says the gift keeps its date", async ({ page }) => {
-  const buyer = await readyBuyer(await createFreshUser());
+  const buyer = await cardBuyer(await createFreshUser());
   const open = await personFor(buyer.id, "Olive");
   const { roundId } = await seedRound(buyer.id, open, { ideas: [{ title: "Vase", totalCents: 2000 }] });
   const set = await personFor(buyer.id, "Sage");

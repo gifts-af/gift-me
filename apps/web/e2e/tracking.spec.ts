@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createFreshUser } from "./fresh-user";
 import { phoneLayoutProblems } from "./phone-layout";
-import { dayFromNow, personFor, readyBuyer, rest, seedOrder, seedRound } from "./rounds";
+import { cardBuyer, dayFromNow, personFor, rest, seedOrder, seedRound } from "./rounds";
 import { signIn } from "./sign-in";
 
 // ALL-33: a bought gift shows where it is on the round screen, and the buyer can say it arrived,
@@ -20,7 +20,7 @@ const notificationsOf = (roundId: string) => rest<{ kind: string }[]>(`notificat
 // AC-11, AC-14: a shipped gift shows its due date and the carrier's tracking page; Mark as arrived
 // marks it delivered, the round with it, and the delivered email goes.
 test("a shipped gift shows Shipped, due and Track it; Mark as arrived makes it Delivered", async ({ page }) => {
-  const b = await readyBuyer(await createFreshUser());
+  const b = await cardBuyer(await createFreshUser());
   const person = await personFor(b.id, "Nora");
   const { roundId, ideaIds } = await seedRound(b.id, person, { budgetCents: 5000, ideas: [{ title: "Cozy throw blanket", totalCents: 4218 }] });
   const orderId = await seedOrder(b.id, roundId, ideaIds[0], {
@@ -60,7 +60,7 @@ async function checkBothSchemes(page: Page, open: () => Promise<void>, shot?: st
 }
 
 test("the round screen's Your gifts list fits the screen in light and dark", { tag: "@layout" }, async ({ page }, info) => {
-  const b = await readyBuyer(await createFreshUser());
+  const b = await cardBuyer(await createFreshUser());
   const person = await personFor(b.id, "Nora");
   // The occasion is 50 days out (seedRound: ship-by in 40, plus 10).
   const { roundId, ideaIds } = await seedRound(b.id, person, {

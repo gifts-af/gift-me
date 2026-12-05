@@ -7,7 +7,7 @@ import { holdConnectOn, keepConciergeClosed, whileConciergeOpen, whileConnectOff
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
 import { FAKE_PRODUCTS } from "./fake-zinc";
-import { cardBuyer, dayFromNow, listBuyer, listFor, personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type ListBuyer, type PastGiftsSeed } from "./rounds";
+import { cardBuyer, dayFromNow, listBuyer, listFor, personFor, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type ListBuyer, type PastGiftsSeed } from "./rounds";
 import { addMother, addSavedGift, linkListWithPhotos, saveBudgets, saveOneGiftList, saveSharedShoeAndColor, saveSneakerList } from "./seed";
 import { signIn, session, type Credentials } from "./sign-in";
 
@@ -273,7 +273,7 @@ for (const [name, url, connectOn] of OPEN) {
 }
 
 // Buying from a list (ALL-196): a card buyer on Jennifer's linked list, with Buy, and its Buy page.
-// Its own buyer, so the other screens keep a buyer with no card. Buy checks the price on the fake
+// Its own buyer, whose only person is Jennifer. Buy checks the price on the fake
 // Zinc; nothing is bought. Buy needs paying by card on, which a shot above turns off for a while.
 test.describe("list buy", () => {
   let buyer: ListBuyer;
@@ -330,7 +330,7 @@ test.describe("buy with no address", () => {
     const sam = await personFor(buyer.id, "Sam", { noAddress: true });
     const { roundId, ideaIds } = await seedRound(buyer.id, sam, {
       budgetCents: 7500,
-      ideas: [{ title: "Rotary fly-tying vise", totalCents: 3150, goodsCents: 3150, productId: "B0GALLERY3" }],
+      ideas: [{ title: "Rotary fly-tying vise", totalCents: 3150, productId: "B0GALLERY3" }],
     });
     link = `/rounds/${roundId}/buy?ideas=${ideaIds[0]}`;
   });
@@ -368,6 +368,8 @@ async function addOnDemandIdeas(user: Credentials, personId: string): Promise<vo
     product_url: `https://www.amazon.com/dp/B0GALLERY${rank}`,
     retailer_product_id: `B0GALLERY${rank}`,
     price_cents: cents,
+    // Price, shipping and tax, as the idea run saves them; the screen shows the card charge on it.
+    goods_cents: cents + 500,
     est_total_cents: cents + 500,
     // Relative, so the ideas never expire (T120) and drop off the screenshots.
     arrive_by: dayFromNow(5),
@@ -410,11 +412,12 @@ async function addOnDemandIdeas(user: Credentials, personId: string): Promise<vo
   if (!saved.ok) throw new Error(`saving the vise failed: ${saved.status} ${await saved.text()}`);
 }
 
-// A round awaiting approval for Dad (one idea over his budget), and one for Grandpa whose first
-// pick's price went up, written as the engine and Zinc would leave them (ALL-29). The buyer can buy,
-// so the confirm page shows the fake Zinc's balance.
+// A round awaiting approval for Dad (one idea over his budget), one for Grandpa whose first pick's
+// price went up, and one for Uncle Bob held for an address, written as the engine and Zinc would
+// leave them (ALL-29). The buyer pays by card with a card saved, as every buyer does (planning 72),
+// so the confirm page shows Buy now on the saved card.
 async function addRounds(user: Credentials): Promise<Pick<Seeded, "dadId" | "heldId" | "round" | "fix" | "fixRemove" | "past">> {
-  const { id } = await readyBuyer(user);
+  const { id } = await cardBuyer(user);
   const ideas = [
     { title: "Rotary fly-tying vise", totalCents: 3150, productId: "B0GALLERY3", reason: "He asked for a new vise, and this one turns as he ties." },
     { title: "Waterproof fly box", totalCents: 1890, productId: "B0GALLERY4", reason: "Keeps the flies he ties dry on the river." },
@@ -425,9 +428,10 @@ async function addRounds(user: Credentials): Promise<Pick<Seeded, "dadId" | "hel
   const grandpa = await personFor(id, "Grandpa");
   const fixRound = await seedRound(id, grandpa, { budgetCents: 7500, ideas });
   const orderId = await seedFailedOrder(id, fixRound.roundId, fixRound.ideaIds[0], "price_up");
-  const held = await seedRound(id, await personFor(id, "Uncle Bob"), { budgetCents: 7500, ideas });
-  await seedOrder(id, held.roundId, held.ideaIds[0], { status: "held", hold_reason: "funds", provider_order_id: null, total_cents: null });
-  await rest(`gift_rounds?id=eq.${held.roundId}`, { method: "PATCH", body: { status: "needs_attention", attention_reason: "funds" } });
+  // Uncle Bob has no address, so his gift waits for one (Add address).
+  const held = await seedRound(id, await personFor(id, "Uncle Bob", { noAddress: true }), { budgetCents: 7500, ideas });
+  await seedOrder(id, held.roundId, held.ideaIds[0], { status: "held", hold_reason: "address", provider_order_id: null, total_cents: null });
+  await rest(`gift_rounds?id=eq.${held.roundId}`, { method: "PATCH", body: { status: "needs_attention", attention_reason: "address" } });
   // Jennifer's cake tester is on its way and the cookie butter bought from her list is out of
   // stock: its fix page offers See Jennifer's list and Remove this gift (T104).
   const butter = "Lotus Biscoff cookie butter, 2 pack";

@@ -13,8 +13,8 @@ type User = { email: string; password: string; displayName: string };
 // with email and password (local Supabase has no Google). Safe to run again.
 export default async function globalSetup() {
   for (const user of [TEST_USER, SECOND_USER]) await createUser(user);
-  // Zinc's stand-in for paying-for-gifts.spec.ts (ALL-32), and the AI Gateway's for the idea
-  // engine (ALL-27). Not needed against a deployed site.
+  // Stand-ins for Zinc (products and card orders), the AI Gateway (the idea engine) and Stripe
+  // (the card page). Not needed against a deployed site.
   if (process.env.E2E_BASE_URL) return;
   const servers = [await startFakeZinc(), await startFakeGateway(), await startFakeStripe()];
   clearSwitches();
@@ -38,11 +38,9 @@ const RUN_SETTINGS: Record<string, number> = {
   google_import_enabled: 1,
   idea_rounds_per_tick: 100,
   idea_round_runs_per_day: 100,
-  // Paying by card on, as on production: new accounts start on card, so every spec whose
-  // account isn't put on the wallet buys by card.
+  // Paying by card on, as on production: every buyer pays by card (planning 72).
   connect_enabled: 1,
-  // Buying from a list on (ALL-196), as it will be on production: only card buyers with a saved
-  // card see Buy, and only list-buy.spec.ts and the gallery make them.
+  // Buying from a list on (ALL-196), as it will be on production: only buyers with a saved card see Buy.
   list_buy_enabled: 1,
   // Buying an AI idea or a saved gift straight (ALL-207), off on production until the owner's live
   // buy: on for the run so direct-buy.spec.ts can buy. Again only card buyers with a saved card see Buy.
