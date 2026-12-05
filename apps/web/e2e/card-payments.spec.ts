@@ -170,14 +170,14 @@ test("AC-1, AC-3, AC-4, AC-17: add a card, come back, nothing bought; the phone 
   expect(await savedCardOf(buyer.id)).toMatch(/^pm_/);
 
   // With a card and no phone, the phone is asked above Buy now, and Buy now saves it.
-  await page.getByLabel("Your phone").fill("(555) 123-4567");
+  await page.getByLabel("Your phone").fill("(555) 234-5678");
   await page.getByRole("button", { name: "Buy now · $27" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Ordered" })).toBeVisible();
   const orders = await ordersOf(r.roundId);
   expect(orders).toHaveLength(1);
   expect(orders[0].status).not.toBe("failed");
   expect(await cardOrdersAtZinc(r.roundId)).toBe(1);
-  expect((await rest<{ buyer_phone: string }[]>(`accounts?select=buyer_phone&user_id=eq.${buyer.id}`))[0].buyer_phone).toBe("5551234567");
+  expect((await rest<{ buyer_phone: string }[]>(`accounts?select=buyer_phone&user_id=eq.${buyer.id}`))[0].buyer_phone).toBe("5552345678");
 
   // Settings shows the card read from Stripe. While the order is still being bought (`placing`),
   // Remove is refused and the card stays (AC-13). Zinc's answer or the sweep can move the order on

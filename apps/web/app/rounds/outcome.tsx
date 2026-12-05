@@ -79,7 +79,7 @@ const ERRORS: Record<BuyError, Words> = {
   connect_off: { title: "Buying is paused", body: "We can't buy gifts right now. Nothing was bought. We'll email you when it's back on." },
   session: { title: "Your session ended", body: "Sign in again. Nothing was bought." },
   bad_form: { title: "That didn't go through", body: "Nothing was bought. Reload and try again." },
-  bad_phone: { title: "Check your phone number", body: "Enter a 10-digit phone number. Nothing was bought." },
+  bad_phone: { title: "Check your phone number", body: "Enter a valid 10-digit US phone number. Nothing was bought." },
   try_again: { title: "That didn't go through", body: "Nothing was bought. Try again in a minute." },
 };
 

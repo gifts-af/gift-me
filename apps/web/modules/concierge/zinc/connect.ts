@@ -409,17 +409,22 @@ export async function getPaymentSummary(userId: string, db: ZincDeps["db"], zinc
   return attempt && new Date(attempt.expires_at) > now ? "waiting" : "not_connected";
 }
 
-/** Digits only, a leading US country code dropped. Null when it isn't 10 digits. */
+/**
+ * Digits only, a leading US country code dropped. Null unless it's a number the North American
+ * plan could assign: area code and exchange start 2-9, and not a fictional 555-01xx, which Zinc
+ * refuses at order time.
+ */
 export function normalizePhone(raw: string): string | null {
   let digits = raw.replace(/\D/g, "");
   if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
-  return digits.length === 10 ? digits : null;
+  if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(digits)) return null;
+  return /^\d{3}55501\d{2}$/.test(digits) ? null : digits;
 }
 
 export async function savePhone(userId: string, raw: string, deps: ZincDeps, placeHeld: PlaceHeld): Promise<PaymentResult> {
   if (!(await hasPaidFeatures(deps.db, userId))) return NOT_ALLOWED;
   const phone = normalizePhone(raw);
-  if (!phone) return { error: "Enter a 10-digit phone number." };
+  if (!phone) return { error: "Enter a valid 10-digit US phone number." };
   const account = await readAccount(userId, deps);
   if (!account.zinc_connected_at) return { error: "Connect Zinc first." };
 

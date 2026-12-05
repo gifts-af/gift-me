@@ -25,7 +25,7 @@ export type PayingActions = {
  */
 export type PayingInitial = PaymentStatus | { kind: "message"; text: string; canDisconnect?: boolean };
 
-/** "(555) 123-4567" from the 10 digits we keep. */
+/** "(555) 234-5678" from the 10 digits we keep. */
 function phoneLabel(digits: string | null): string {
   return digits && digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : (digits ?? "");
 }
@@ -308,7 +308,7 @@ function ConnectedView({
             type="tel"
             inputMode="tel"
             autoComplete="tel"
-            placeholder="(555) 123-4567"
+            placeholder="(555) 234-5678"
             value={phone}
             onChange={(event) => {
               setPhone(event.target.value);

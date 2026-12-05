@@ -197,12 +197,16 @@ test.describe("paying for gifts, in order on one account", () => {
 
     await page.getByLabel("Your phone").fill("12");
     await page.getByRole("button", { name: "Save phone" }).click();
-    await expect(section(page).getByRole("alert")).toHaveText("Enter a 10-digit phone number.");
-    await page.getByLabel("Your phone").fill("555 123 4567");
+    await expect(section(page).getByRole("alert")).toHaveText("Enter a valid 10-digit US phone number.");
+    // A fictional 555-01xx number is one Zinc refuses at order time.
+    await page.getByLabel("Your phone").fill("555 555 0100");
+    await page.getByRole("button", { name: "Save phone" }).click();
+    await expect(section(page).getByRole("alert")).toHaveText("Enter a valid 10-digit US phone number.");
+    await page.getByLabel("Your phone").fill("555 234 5678");
     await page.getByRole("button", { name: "Save phone" }).click();
     await expect(section(page).getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
     await page.reload();
-    await expect(page.getByLabel("Your phone")).toHaveValue("(555) 123-4567");
+    await expect(page.getByLabel("Your phone")).toHaveValue("(555) 234-5678");
     await shoot(page, browser, "4-connected");
 
     // Disconnect, behind a confirm; the webhook is cleared at Zinc and the page says to revoke the key.

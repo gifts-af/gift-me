@@ -213,13 +213,13 @@ export async function removeCardAction(): Promise<RemoveCardResult> {
 /** Settings > Your phone for a card buyer (Zinc needs one on every order). */
 export async function saveCardPhoneAction(raw: string): Promise<SavePhoneResult> {
   const value = z.string().max(40).safeParse(raw);
-  if (!value.success) return { ok: false, error: "Enter a 10-digit phone number." };
+  if (!value.success) return { ok: false, error: "Enter a valid 10-digit US phone number." };
   const supabase = await createClient();
   const userId = (await supabase.auth.getClaims()).data?.claims?.sub;
   if (!userId) return { ok: false, error: "Your session ended. Sign in again." };
   try {
     const out = await saveCardPhone({ db: createAdminClient(), now: new Date() }, userId, value.data);
-    if (out === "bad_phone") return { ok: false, error: "Enter a 10-digit phone number." };
+    if (out === "bad_phone") return { ok: false, error: "Enter a valid 10-digit US phone number." };
     if (out === "not_card") return { ok: false, error: "That didn't work. Reload and try again." };
     refreshPaying();
     return { ok: true };

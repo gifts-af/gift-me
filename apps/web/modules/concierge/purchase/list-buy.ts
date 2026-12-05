@@ -578,7 +578,7 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
     case "no_phone":
       return "Add your phone number to buy this. Stores need one for delivery.";
     case "bad_phone":
-      return "Enter a 10-digit phone number.";
+      return "Enter a valid 10-digit US phone number.";
     case "check":
       return "This price check has run out. Tap Buy again.";
     case "limit_user":
