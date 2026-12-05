@@ -216,7 +216,7 @@ test.describe("signed in", () => {
   test("shared-list-name-match", async ({ page }) => {
     await signIn(page, seeded.samsFriend);
     await page.goto(seeded.friendSharePath);
-    await expect(page.getByRole("button", { name: "Link to Sam" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Yes, link them" })).toBeVisible();
     await shoot(page, "shared-list-name-match");
   });
 

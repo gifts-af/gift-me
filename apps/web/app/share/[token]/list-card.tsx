@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 
+const ADD_BUTTON = "Add to your people";
+
 type Result = { ok: true } | { ok: false; error: string };
 type Action = (token: string, personId: string) => Promise<Result>;
 
@@ -68,10 +70,12 @@ export function ListCard({
   unlinkAction: Action;
 }) {
   const addLabel = `Add ${displayName ?? "them"} to your people`;
+  // A button's label stays on one line (design/ui.md), so the name goes in the
+  // text links and the page heading, not on the button.
 
   return (
     <section aria-label="This list and your people" className={`flex flex-col rounded-xl border border-border bg-card ${state === "signed-out" ? "gap-1 p-3 sm:gap-3 sm:p-4" : "gap-3 p-4"}`}>
-      {state === "signed-out" && <SignedOut token={token} addLabel={addLabel} displayName={displayName} season={season} />}
+      {state === "signed-out" && <SignedOut token={token} displayName={displayName} season={season} />}
       {state === "add" && <Add token={token} addLabel={addLabel} displayName={displayName} candidates={candidates} linkAction={linkAction} />}
       {state === "linked" && linked && <Linked token={token} linked={linked} unlinkAction={unlinkAction} />}
     </section>
@@ -80,12 +84,10 @@ export function ListCard({
 
 function SignedOut({
   token,
-  addLabel,
   displayName,
   season,
 }: {
   token: string;
-  addLabel: string;
   displayName: string | null;
   season: string | null;
 }) {
@@ -101,8 +103,8 @@ function SignedOut({
       ) : (
         <p className="text-[15px] font-semibold [overflow-wrap:anywhere]">Keep {whose} list, and make your own. Free.</p>
       )}
-      <Button asChild className="max-w-full self-start whitespace-normal py-2 [overflow-wrap:anywhere]">
-        <Link href={`/auth/sign-up?${next}`}>{addLabel}</Link>
+      <Button asChild className="self-start">
+        <Link href={`/auth/sign-up?${next}`}>{ADD_BUTTON}</Link>
       </Button>
       <p className="text-[13px]">
         <Link href={`/auth/login?${next}`} className="inline-flex min-h-11 items-center underline underline-offset-[3px]">
@@ -150,11 +152,11 @@ function Add({
           <p className="text-[15px] font-semibold [overflow-wrap:anywhere]">Is this your {match.name}?</p>
           <Button
             type="button"
-            className="max-w-full self-start whitespace-normal py-2 [overflow-wrap:anywhere]"
+            className="self-start"
             disabled={busy}
             onClick={() => void link(match.id)}
           >
-            Link to {match.name}
+            Yes, link them
           </Button>
           <p className="text-[13px]">
             Not them?{" "}
@@ -164,8 +166,8 @@ function Add({
           </p>
         </>
       ) : (
-        <Button asChild className="max-w-full self-start whitespace-normal py-2 [overflow-wrap:anywhere]">
-          <Link href={`/people/new?list=${token}`}>{addLabel}</Link>
+        <Button asChild className="self-start">
+          <Link href={`/people/new?list=${token}`}>{ADD_BUTTON}</Link>
         </Button>
       )}
       {/* Hidden, not empty, when nobody is left to link (Review 4). */}

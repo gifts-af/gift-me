@@ -53,7 +53,7 @@ test("add a list's owner from their link, open their list from their page, and r
   // 1. The share link: whose list it is, and the add card (AC-1, AC-6).
   await page.goto(sharePath);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${possessive(name)} list`);
-  await card(page).getByRole("link", { name: `Add ${name} to your people` }).click();
+  await card(page).getByRole("link", { name: "Add to your people" }).click();
 
   // 2. The form starts with their name; the relationship is asked as usual (AC-7).
   await expect(page).toHaveURL(/\/people\/new\?list=/);
@@ -85,7 +85,7 @@ test("add a list's owner from their link, open their list from their page, and r
   // 6. Remove, then Unlink: the add card comes back (AC-12).
   await card(page).getByRole("button", { name: "Remove" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Unlink" }).click();
-  await expect(card(page).getByRole("link", { name: `Add ${name} to your people` })).toBeVisible();
+  await expect(card(page).getByRole("link", { name: "Add to your people" })).toBeVisible();
 
   // 7. They're still in your people, now with the prompt to link a list (AC-12, AC-14).
   await page.goto(personUrl);
@@ -107,7 +107,7 @@ test("a signed-out visitor sees sign-up and sign-in, which both return to the li
   await page.goto(sharePath);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${possessive(name)} list`);
   const next = `next=${encodeURIComponent(sharePath)}`;
-  await expect(card(page).getByRole("link", { name: `Add ${name} to your people` })).toHaveAttribute("href", `/auth/sign-up?${next}`);
+  await expect(card(page).getByRole("link", { name: "Add to your people" })).toHaveAttribute("href", `/auth/sign-up?${next}`);
   await expect(card(page).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", `/auth/login?${next}`);
   await expect(card(page).getByRole("link")).toHaveCount(2);
   await expect(page.locator("body")).not.toContainText(/invite only/i);
@@ -134,7 +134,7 @@ test("a signed-out visitor who claims a gift is offered their own list, and the 
 });
 
 test("a signed-out relative signs in from a shared list and lands back on it (AC-2)", async ({ page }) => {
-  const { name, sharePath } = await ownerWithList();
+  const { sharePath } = await ownerWithList();
   const user = await createFreshUser(undefined, { access: false });
   await page.goto(sharePath);
   await card(page).getByRole("link", { name: "Sign in" }).click();
@@ -143,11 +143,11 @@ test("a signed-out relative signs in from a shared list and lands back on it (AC
   await page.getByLabel("Password").fill(user.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(new RegExp(`${sharePath}$`));
-  await expect(card(page).getByRole("link", { name: `Add ${name} to your people` })).toHaveAttribute("href", /^\/people\/new\?list=/);
+  await expect(card(page).getByRole("link", { name: "Add to your people" })).toHaveAttribute("href", /^\/people\/new\?list=/);
 });
 
 test("a signed-out relative signs up by email, confirms in another browser, and lands signed in on the list (AC-2)", async ({ page, browser, baseURL }) => {
-  const { name, sharePath } = await ownerWithList();
+  const { sharePath } = await ownerWithList();
   const email = `e2e-${randomUUID()}@example.test`;
   const password = "e2e-local-only-password";
 
@@ -160,7 +160,7 @@ test("a signed-out relative signs up by email, confirms in another browser, and 
     await route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { id: randomUUID(), aud: "authenticated", email, identities: [] } });
   });
   await page.goto(sharePath);
-  await card(page).getByRole("link", { name: `Add ${name} to your people` }).click();
+  await card(page).getByRole("link", { name: "Add to your people" }).click();
   await expect(page).toHaveURL(/\/auth\/sign-up\?next=/);
   await page.getByLabel("Email").fill(email);
   // eslint-disable-next-line no-restricted-syntax -- this tests the sign-up form
@@ -186,21 +186,21 @@ test("a signed-out relative signs up by email, confirms in another browser, and 
     const other = await elsewhere.newPage();
     await other.goto(`/auth/confirm?token_hash=${hashed_token}&type=email&next=${redirectTo}`);
     await expect(other).toHaveURL(new RegExp(`${sharePath}$`));
-    await expect(card(other).getByRole("link", { name: `Add ${name} to your people` })).toHaveAttribute("href", /^\/people\/new\?list=/);
+    await expect(card(other).getByRole("link", { name: "Add to your people" })).toHaveAttribute("href", /^\/people\/new\?list=/);
   } finally {
     await elsewhere.close();
   }
 });
 
 // AC-18: the card fits a phone and desktop, light and dark (T62). A long name,
-// so the "Add … to your people" button has to wrap (it ran off a phone in CI).
+// which once ran the button off a phone; the button no longer carries it.
 test("the card on a shared list fits the screen", { tag: "@layout" }, async ({ page }) => {
-  const { name, sharePath } = await ownerWithList(true);
+  const { sharePath } = await ownerWithList(true);
   await signIn(page, await createFreshUser());
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto(sharePath);
-    await expect(card(page).getByRole("link", { name: `Add ${name} to your people` })).toBeVisible();
+    await expect(card(page).getByRole("link", { name: "Add to your people" })).toBeVisible();
     expect(await phoneLayoutProblems(page)).toEqual([]);
   }
 });

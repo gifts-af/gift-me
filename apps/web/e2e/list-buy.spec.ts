@@ -168,7 +168,7 @@ test("the box's Buy opens the Buy page; an unlinked list's Buy says to add them,
   await pictures(page, "2-unlinked-explain", SHOTS_207);
 
   // Linking from that page brings the list back with Buy that buys for her.
-  await page.getByRole("button", { name: "Link to Jennifer" }).click();
+  await page.getByRole("button", { name: "Yes, link them" }).click();
   await expect(page.getByText("is in your people")).toBeVisible();
   await buyButton(page).click();
   await expect(page.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();

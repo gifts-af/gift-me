@@ -51,6 +51,11 @@ test("doesn't flag a button whose icon pokes out but whose label fits", { tag: "
   expect(await phoneLayoutProblems(page)).toEqual([]);
 });
 
+test("doesn't flag content marked data-wraps inside a button", { tag: "@layout" }, async ({ page }) => {
+  await page.setContent(`<button style="width:80px;min-height:44px"><span data-wraps>noise-cancelling headphones</span></button>`);
+  expect(await phoneLayoutProblems(page)).toEqual([]);
+});
+
 // T62: a layout check runs on all three browsers only when its test is tagged
 // @layout, so the helpers refuse to run in an untagged test (ALL-107). The title
 // can't say "@layout": Playwright reads any @word in a title as a tag.

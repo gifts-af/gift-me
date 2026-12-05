@@ -84,6 +84,8 @@ export async function wrappedButtons(page: Page): Promise<string[]> {
         if (!node.textContent?.trim()) continue;
         // Screen-reader-only text is clipped to 1px, so it always "wraps".
         if (node.parentElement?.closest(".sr-only")) continue;
+        // Content inside a button, such as a fact on What we know, may wrap.
+        if (node.parentElement?.closest("[data-wraps]")) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
         const rects = [...range.getClientRects()].filter((r) => r.width > 0);

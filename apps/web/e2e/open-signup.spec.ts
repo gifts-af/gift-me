@@ -146,7 +146,7 @@ test("without access, you can add people, from scratch or a shared list, and use
   await saveList(owner);
   const [list] = await rest<{ share_token: string }[]>(`lists?select=share_token&owner_id=eq.${(await session(owner)).user.id}`, { profile: "lists" });
   await page.goto(`/share/${list.share_token}`);
-  await page.getByRole("link", { name: "Add Odalys to your people" }).click();
+  await page.getByRole("link", { name: "Add to your people" }).click();
   await expect(page.getByLabel("Name")).toHaveValue("Odalys");
   await expect(page.getByRole("main").getByText(/waiting on an address/)).toHaveCount(0);
   await page.getByLabel("Who are they to you?").selectOption({ label: "Mother" });
