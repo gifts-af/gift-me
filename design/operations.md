@@ -879,6 +879,18 @@ Passed so far: step 1's first real card order (2026-12-03, 7:24 PM ET) and step 
 
 Zinc should refund the whole card charge (assumption A5). Five days after a cancel, check the charge in Stripe. If it isn't refunded, refund it from the Stripe dashboard and note it on the order's ticket.
 
+### A customer wants to return a gift
+
+Returns are handled by hand for now (owner, 2026-12-05). The terms promise that a buyer who writes to us gets help with the store (giftsaf.com/terms > Cancellations and returns). Card orders are bought on Zinc's own store accounts, so neither the buyer nor the person who got the gift can start an Amazon or Walmart return themselves; it goes through us.
+
+1. **The request** comes to support@giftsaf.com. Make sure it's from the buyer's sign-in address. If the person who got the gift writes in, ask them to go through the buyer.
+2. **Find the order** (`concierge.orders`, by the buyer's rounds and the gift) and its `provider_order_id`.
+3. **Start the return in the owner's Zinc dashboard** for that order, within the store's return window. Tell the buyer what happens next and roughly when.
+4. **Check the refund.** About five days after the store gets the gift back, look at the charge in Stripe. Refund the item, shipping and tax. **The GiftsAF fee is kept on a return** (owner, 2026-12-05); it's refunded only when the store cancels. If Zinc didn't refund the card, refund it from the Stripe dashboard.
+5. **Tell the buyer** the amount refunded, and note the return on the order's ticket. Nothing sets the order's `refunded` status yet, so it still shows as delivered in the app.
+
+Not known yet (ask Zinc): whether a store refund on a return reaches the customer's card automatically, as a store cancel does; who pays return shipping or a restocking fee; whether the person who got the gift can start a return. Automating returns (Zinc's `return.*` events, a Return button) waits until returns actually come in.
+
 ### A card hold that's getting old
 
 A card order that stays `placing` or `unconfirmed` for days may outlive the bank's hold (about 7 days). The health email lists one once it's been that way for more than `card_hold_alert_days` (5) since it was sent. Follow **Unconfirmed orders**, using the owner's Zinc dashboard (card orders are on the app's account), and ask Zinc what happens when the hold lapses.
