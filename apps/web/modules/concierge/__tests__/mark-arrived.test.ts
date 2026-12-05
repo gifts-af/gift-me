@@ -33,10 +33,11 @@ describe.skipIf(!stack)("Mark as arrived (real local database)", () => {
     const { data, error } = await held.client().auth.admin.createUser({ email, password, email_confirm: true });
     if (error) throw error;
     held.users.push(data.user.id);
-    await held.pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, auto_topup_on) values ($1, 'zinc_wallet', true, '5555550100', null)", [
-      data.user.id,
-    ]);
-    await held.connect(data.user.id);
+    // A card buyer (planning 72): a saved card (fake Stripe ids) and a phone.
+    await held.pg.query(
+      "insert into concierge.accounts (user_id, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id) values ($1, true, '5555550100', $2, $3)",
+      [data.user.id, `cus_${data.user.id}`, `pm_${data.user.id}`],
+    );
     return { userId: data.user.id, email };
   }
 

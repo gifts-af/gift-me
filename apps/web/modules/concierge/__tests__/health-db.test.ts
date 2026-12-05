@@ -100,9 +100,9 @@ describe.skipIf(!stack)("runHealthCheck (real local database)", () => {
     ).rows[0].id;
     return (
       await pg.query(
-        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason,
+        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, status, hold_reason,
                                        ship_to, ship_city, ship_state)
-         select user_id, id, $2, 'zinc_wallet', 4500, 100, $3, $4, 'recipient', 'Dayton', 'OH' from concierge.gift_rounds where id = $1
+         select user_id, id, $2, 'connect', 4500, 372, 100, 100, 290, 30, 4872, 'pm_test', $3, $4, 'recipient', 'Dayton', 'OH' from concierge.gift_rounds where id = $1
          returning id`,
         [roundId, idea, status, holdReason],
       )
@@ -203,15 +203,18 @@ describe.skipIf(!stack)("runHealthCheck (real local database)", () => {
 
     expect(sent).toHaveLength(1);
     for (const id of [stuck, unconfirmed, placing, held, u]) expect(sent[0].text).toContain(id);
-    expect(sent[0].text.split(unconfRound)).toHaveLength(2);
+    // Once as unconfirmed, and once as a card hold getting old (every order is a card order,
+    // planning 72, and this check runs two days on); never again as a stuck round.
+    expect(sent[0].text.split(unconfRound)).toHaveLength(3);
+    expect(sent[0].text).toContain("A card hold is getting old");
     expect(checked()).toMatchObject({ result: "sent", sent: true, weekly: false });
   });
 
-  /** Nothing the owner can act on: an address 20 days from its deadline, and a funds hold. */
+  /** Nothing the owner can act on: an address 20 days from its deadline, and a gift waiting on the buyer's phone (setup). */
   async function buyerWaits(today: string) {
     const u = await user();
     await round(u, "needs_address", null, addDays(today, 20));
-    await order(await round(u, "needs_attention", "funds", addDays(today, 30)), "held", "funds");
+    await order(await round(u, "needs_attention", "setup", addDays(today, 30)), "held", "setup");
   }
 
   /** Runs `body` with health_launch_numbers set to `value`, then puts it back. */
@@ -265,7 +268,7 @@ describe.skipIf(!stack)("runHealthCheck (real local database)", () => {
     expect(sent[0].subject).toContain("All clear");
     expect(sent[0].text).toContain("All clear");
     expect(sent[0].text).toContain("1 waiting on an address");
-    expect(sent[0].text).toContain("1 waiting on funds");
+    expect(sent[0].text).toContain("1 waiting on setup");
     expect(checked()).toMatchObject({ result: "sent", problems: 0, sent: true, weekly: true });
   });
 

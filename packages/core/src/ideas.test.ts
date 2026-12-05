@@ -49,12 +49,12 @@ const ctx = (c: Partial<JudgeContext> = {}): JudgeContext => ({
   budgetCents: 3000,
   overBudgetPct: 20,
   taxRateBps: 800,
-  feeCents: 100,
   occasionDate: "2026-12-25",
   orderDate: "2026-12-01",
   excluded: new Set(),
   maxTotalCents: null,
-  cardFees: null,
+  // A flat $1.00 fee and no card fee, so a judged charge is the goods plus 100.
+  cardFees: { marginCents: 100, zincFeeCents: 0, cardFeeBps: 0, cardFeeFixedCents: 0 },
   ...c,
 });
 
@@ -99,14 +99,15 @@ describe("judgeCandidate", () => {
   const cand = (o: Partial<ZincOffer> = {}) => ({ productId: "p1", offer: offer(o) });
   it("totals with the flat tax", () => {
     const r = judgeCandidate(cand(), ctx({ budgetCents: 5000 }), s);
-    expect(r).toEqual({ keep: true, totalCents: 2760, fit: "within", arriveBy: "2026-12-06" });
+    // The total kept is the goods: 2000 + 500 shipping + 160 tax.
+    expect(r).toEqual({ keep: true, totalCents: 2660, fit: "within", arriveBy: "2026-12-06" });
   });
   it("totals at the address's rate in basis points", () => {
-    // $50.00 at 920 (a state rate with its buffer): tax 460, plus the $1.00 fee.
+    // $50.00 at 920 (a state rate with its buffer): tax 460.
     const r = judgeCandidate(cand({ priceCents: 5000, shippingCents: 0 }), ctx({ taxRateBps: 920, budgetCents: null }), s);
-    expect(r).toMatchObject({ keep: true, totalCents: 5000 + 460 + 100 });
+    expect(r).toMatchObject({ keep: true, totalCents: 5000 + 460 });
     // Halves round up, as the database does: 5000 at 957 is 478.5, so 479.
-    expect(judgeCandidate(cand({ priceCents: 5000, shippingCents: 0 }), ctx({ taxRateBps: 957, budgetCents: null }), s)).toMatchObject({ totalCents: 5579 });
+    expect(judgeCandidate(cand({ priceCents: 5000, shippingCents: 0 }), ctx({ taxRateBps: 957, budgetCents: null }), s)).toMatchObject({ totalCents: 5479 });
   });
   it("drops a late arrival", () => {
     const r = judgeCandidate(cand(), ctx({ orderDate: "2026-12-22" }), s);
@@ -123,12 +124,12 @@ describe("judgeCandidate", () => {
   it("never says over budget with no budget", () => {
     expect(judgeCandidate(cand(), ctx({ budgetCents: null }), s)).toMatchObject({ keep: true, fit: "within" });
   });
-  it("judges a card buyer's budget on the whole charge, GiftsAF fee included, and keeps the wallet total", () => {
-    // Goods 2000 + 500 + 160 = 2660; charged 2977 with these fees; 2760 by wallet.
+  it("judges the budget on the whole charge, GiftsAF fee included, and keeps the goods total", () => {
+    // Goods 2000 + 500 + 160 = 2660; charged 2977 with these fees; 2760 with the flat $1.00.
     const cardFees = { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
-    expect(judgeCandidate(cand(), ctx({ budgetCents: 2800 }), s)).toMatchObject({ keep: true, fit: "within", totalCents: 2760 });
-    expect(judgeCandidate(cand(), ctx({ budgetCents: 2800, cardFees }), s)).toMatchObject({ keep: true, fit: "over", totalCents: 2760 });
-    // Limit 2880 at 20% over 2400: the wallet total is over, the card charge past it.
+    expect(judgeCandidate(cand(), ctx({ budgetCents: 2800 }), s)).toMatchObject({ keep: true, fit: "within", totalCents: 2660 });
+    expect(judgeCandidate(cand(), ctx({ budgetCents: 2800, cardFees }), s)).toMatchObject({ keep: true, fit: "over", totalCents: 2660 });
+    // Limit 2880 at 20% over 2400: the flat-fee charge is over, the card charge past it.
     expect(judgeCandidate(cand(), ctx({ budgetCents: 2400 }), s)).toMatchObject({ keep: true, fit: "over" });
     expect(judgeCandidate(cand(), ctx({ budgetCents: 2400, cardFees }), s)).toEqual({ keep: false, reason: "over_limit" });
   });
@@ -136,9 +137,9 @@ describe("judgeCandidate", () => {
     expect(judgeCandidate(cand(), ctx({ excluded: new Set(["p1"]) }), s)).toEqual({ keep: false, reason: "given_or_rejected" });
   });
   it("judgeCandidate drops a total at or above maxTotalCents", () => {
-    // 2000 + 500 shipping + 160 tax + 100 fee = 2760.
-    expect(judgeCandidate(cand(), ctx({ maxTotalCents: 2760 }), s)).toEqual({ keep: false, reason: "over_limit" });
-    expect(judgeCandidate(cand(), ctx({ maxTotalCents: 2761 }), s)).toMatchObject({ keep: true, totalCents: 2760 });
+    // 2000 + 500 shipping + 160 tax = 2660.
+    expect(judgeCandidate(cand(), ctx({ maxTotalCents: 2660 }), s)).toEqual({ keep: false, reason: "over_limit" });
+    expect(judgeCandidate(cand(), ctx({ maxTotalCents: 2661 }), s)).toMatchObject({ keep: true, totalCents: 2660 });
     expect(judgeCandidate(cand(), ctx({ maxTotalCents: null }), s)).toMatchObject({ keep: true });
   });
   it("drops an unavailable offer", () => {

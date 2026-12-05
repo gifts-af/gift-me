@@ -234,11 +234,9 @@ describe("runTick with fan-out", () => {
 });
 
 // Checked by the type checker, never run: a round message can't reach the placing side.
-void ((zinc: NonNullable<StepDeps["zinc"]>) => {
-  // @ts-expect-error a round message never places a gift
-  void zinc.placeRound;
-  // @ts-expect-error nor settles orders left placing
-  void zinc.sweep;
+void ((deps: StepDeps) => {
+  // @ts-expect-error a round message never places a gift nor settles orders left placing
+  void deps.zinc;
 });
 
 describe("runRoundMessage and runBuyerMessage", () => {
@@ -273,9 +271,6 @@ describe("runRoundMessage and runBuyerMessage", () => {
     zinc: {
       placeRound,
       sweep: async () => {},
-      wallet: async () => ({ balanceCents: null, autoTopUp: null }),
-      lookahead: async () => ({ cents: 0, atLeast: false }),
-      walletUrl: "https://zinc.test/wallet",
     },
     ...over,
   });
@@ -505,11 +500,8 @@ describe("runRoundMessage and runBuyerMessage", () => {
     expect([...store.sends.get("r1")!]).toEqual(["heads_up"]);
   });
 
-  it("warns of a low wallet balance in a round message's heads-up (AC-13)", async () => {
+  it("sends a round message's heads-up with only the step deps, no placing side (AC-13)", async () => {
     addRound("r1", { status: "scheduled", attentionReason: null, headsUpOn: null });
-    store.settings.set("funding_lookahead_days", 21);
-    store.settings.set("zinc_order_fee_cents", 100);
-    vi.spyOn(store, "canBuy").mockResolvedValue(true);
     const bodies: string[] = [];
     const { notify } = deps();
     const round: StepDeps & { sendJobs: SendJobs } = {
@@ -517,18 +509,13 @@ describe("runRoundMessage and runBuyerMessage", () => {
       notify: { ...notify, channels: [{ name: "email", send: async (e) => (bodies.push(e.text), { ok: true as const, id: "m" }) }] },
       now: NOW,
       generateIdeas,
-      zinc: {
-        wallet: async () => ({ balanceCents: 1000, autoTopUp: false }),
-        lookahead: async () => ({ cents: 5000, atLeast: false }),
-        walletUrl: "https://zinc.test/wallet",
-      },
       clock: () => clockMs,
       sendJobs: async () => ({ sent: 0, failed: 0 }),
     };
     expect(await runRoundMessage({ kind: "round", roundId: "r1" }, round)).toBe("advanced");
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toContain("Your Zinc balance is low. $50 in gifts are due in the next 3 weeks, and you have $10.");
-    expect(bodies[0]).toContain("https://zinc.test/wallet");
+    // Every buyer pays by card (planning 72): the heads-up never talks about a Zinc balance.
+    expect(bodies[0]).not.toContain("Zinc");
   });
 
   it("runs the step as the tick would when the person was deleted since the tick (review focus 2)", async () => {

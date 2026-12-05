@@ -60,8 +60,8 @@ describe.skipIf(!stack)("giftsOnOrder (real local database)", () => {
       [userId, round.rows[0].id, personId, o.retailer, o.productId],
     );
     await pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status, resolved)
-       values ($1, $2, $3, 'zinc_wallet', 4500, 100, 'recipient', 'Dayton', 'OH', $4, $5)`,
+      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, ship_to, ship_city, ship_state, status, resolved)
+       values ($1, $2, $3, 'connect', 4500, 372, 100, 100, 290, 30, 4872, 'pm_test', 'recipient', 'Dayton', 'OH', $4, $5)`,
       [userId, round.rows[0].id, idea.rows[0].id, o.status ?? "placed", o.resolved ?? false],
     );
   }

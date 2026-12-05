@@ -29,9 +29,9 @@ describe.skipIf(!stack)("asking how the gifts went (real local database)", () =>
     const orderIds: string[] = [];
     for (const ideaId of r.ideaIds) {
       const { rows } = await held.pg.query(
-        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, delivered_at,
+        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, status, delivered_at,
                                        ship_to, ship_city, ship_state, created_at)
-         values ($1, $2, $3, 'zinc_wallet', 4500, 100, 'delivered', '2001-01-05T12:00:00Z', 'recipient', 'Dayton', 'OH', now() + $4 * interval '1 second')
+         values ($1, $2, $3, 'connect', 4500, 372, 100, 100, 290, 30, 4872, 'pm_test', 'delivered', '2001-01-05T12:00:00Z', 'recipient', 'Dayton', 'OH', now() + $4 * interval '1 second')
          returning id`,
         [u.userId, r.roundId, ideaId, orderIds.length],
       );

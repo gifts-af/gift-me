@@ -18,8 +18,6 @@ const s: ScheduleSettings = {
 const NO_HOLD = {
   attentionReason: null,
   holdCount: 0,
-  seenBalanceCents: null,
-  emailedBalanceCents: null,
   placeTried: false,
   // A person with facts (or list gifts) and a round with runs left: the idea checks (ALL-27) pass.
   hasInputs: true,
@@ -316,10 +314,9 @@ describe("nextAction: money holds (AC-20, AC-22, AC-23)", () => {
     shipByDeadline: "2027-03-22",
     headsUpOn: "2027-02-22",
     sent: new Set(),
-    attentionReason: "funds",
+    // A missing phone: the one hold that's both emailed and placed again (planning 72 took out funds).
+    attentionReason: "setup",
     holdCount: 1,
-    seenBalanceCents: 1000,
-    emailedBalanceCents: 1000,
     placeTried: false,
     hasInputs: true,
     ideaRunsLeft: true,
@@ -329,17 +326,17 @@ describe("nextAction: money holds (AC-20, AC-22, AC-23)", () => {
     ...over,
   });
   // The rest of a run, once it has tried placing today: the reminders come after the try,
-  // so a gift that just got bought never gets a "top up" email.
+  // so a gift that just got bought never gets a reminder.
   const tried = (over: Partial<RoundView> = {}) => hold({ placeTried: true, ...over });
   const sent = (...keys: StepKey[]) => new Set<StepKey>(keys);
   const wait = { do: "wait", until: "2027-03-22" };
 
-  it("sends the notice first for a funds hold, even before placing", () => {
+  it("sends the notice first for a setup hold, even before placing", () => {
     expect(nextAction(hold(), "2027-03-01", s)).toEqual({ do: "send_hold", send: "hold:1:notice" });
   });
 
-  it("sends the notice for setup, address and unconfirmed holds too", () => {
-    for (const attentionReason of ["setup", "address", "unconfirmed"] as const) {
+  it("sends the notice for address and unconfirmed holds too", () => {
+    for (const attentionReason of ["address", "unconfirmed"] as const) {
       expect(nextAction(hold({ attentionReason }), "2027-03-01", s)).toEqual({ do: "send_hold", send: "hold:1:notice" });
     }
   });
@@ -362,47 +359,8 @@ describe("nextAction: money holds (AC-20, AC-22, AC-23)", () => {
     expect(PLACEABLE_HOLDS).not.toContain("address");
   });
 
-  // S8: with ordering switched off, topping up wouldn't buy anything, so a funds hold gets no
-  // more emails (the deadline sends missed_on_us instead, in the engine).
-  it("sends no funds emails while ordering is switched off", () => {
-    const paused = { orderingPaused: true };
-    expect(nextAction(tried({ ...paused }), "2027-03-01", s)).toEqual(wait);
-    expect(nextAction(tried({ ...paused, sent: sent("hold:1:notice") }), "2027-03-15", s)).toEqual(wait);
-    expect(nextAction(tried({ ...paused, sent: sent("hold:1:notice") }), "2027-03-20", s)).toEqual(wait);
-    expect(nextAction(tried({ ...paused, sent: sent("hold:1:notice"), seenBalanceCents: 2000 }), "2027-03-01", s)).toEqual(wait);
-    // It still tries placing (the gate holds it as paused), and other holds still tell the buyer.
-    expect(nextAction(hold({ ...paused, sent: sent("hold:1:notice") }), "2027-03-01", s)).toEqual({ do: "place" });
-    expect(nextAction(tried({ ...paused, attentionReason: "setup", sent: sent("hold:1:notice") }), "2027-03-15", s)).toEqual({
-      do: "send_hold",
-      send: "hold:1:reminder",
-    });
-  });
-
   it("waits once it has tried placing and nothing is due", () => {
     expect(nextAction(tried({ sent: sent("hold:1:notice") }), "2027-03-01", s)).toEqual(wait);
-  });
-
-  it("sends a short notice with today's key when the balance rose but is still short", () => {
-    const r = tried({ sent: sent("hold:1:notice"), seenBalanceCents: 2000 });
-    expect(nextAction(r, "2027-03-01", s)).toEqual({ do: "send_hold", send: "hold:1:short:2027-03-01", shortfall: true });
-  });
-
-  it("does not send the short notice twice the same day, but can on another", () => {
-    const r = tried({ sent: sent("hold:1:notice", "hold:1:short:2027-03-01"), seenBalanceCents: 2000 });
-    expect(nextAction(r, "2027-03-01", s)).toEqual(wait);
-    expect(nextAction(r, "2027-03-02", s)).toEqual({ do: "send_hold", send: "hold:1:short:2027-03-02", shortfall: true });
-  });
-
-  it("sends no short notice when a balance is unknown or not higher", () => {
-    const base = { sent: sent("hold:1:notice") };
-    expect(nextAction(tried({ ...base, seenBalanceCents: null }), "2027-03-01", s)).toEqual(wait);
-    expect(nextAction(tried({ ...base, emailedBalanceCents: null }), "2027-03-01", s)).toEqual(wait);
-    expect(nextAction(tried({ ...base, seenBalanceCents: 500 }), "2027-03-01", s)).toEqual(wait);
-  });
-
-  it("sends no short notice for other reasons", () => {
-    const r = tried({ attentionReason: "setup", sent: sent("hold:1:notice"), seenBalanceCents: 2000 });
-    expect(nextAction(r, "2027-03-01", s)).toEqual(wait);
   });
 
   it("sends the reminder 7 days before the deadline and the final notice 2 days before", () => {

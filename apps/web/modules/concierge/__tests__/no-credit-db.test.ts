@@ -119,8 +119,6 @@ describe.skipIf(!stack)("a no_credit run doesn't count (real local database)", (
         lockedUntil: new Date(),
         attentionReason: null,
         holdCount: 0,
-        seenBalanceCents: null,
-        emailedBalanceCents: null,
       },
       ctx,
       sent,

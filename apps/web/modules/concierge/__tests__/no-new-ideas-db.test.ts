@@ -94,7 +94,7 @@ describe.skipIf(!stack)("a search that finds nothing (real local database)", () 
     const userId = made.data.user.id;
     users.push(userId);
     const one = async (sql: string, args: unknown[]) => (await pg.query(sql, args)).rows[0].id as string;
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, over_budget_pct) values ($1, 'zinc_wallet', true, 20)", [userId]);
+    await pg.query("insert into concierge.accounts (user_id, paid_features, over_budget_pct) values ($1, true, 20)", [userId]);
     const personId = await one(
       `insert into public.people (user_id, name, relationship, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
        values ($1, 'Mom', 'mother', 'Mary', 'Allen', '12 Oak St', 'Dayton', 'OH', '45402', 'US') returning id`,
@@ -114,8 +114,8 @@ describe.skipIf(!stack)("a search that finds nothing (real local database)", () 
     for (const [i, title] of ["Mug set", "Herb planter"].entries()) {
       ideaIds.push(
         await one(
-          `insert into concierge.gift_ideas (user_id, round_id, person_id, title, retailer, retailer_product_id, product_url, price_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank)
-           values ($1, $2, $3, $4, 'amazon', $5, 'https://shop.test/p', 3000, 3500, 1, 2, $6, $7) returning id`,
+          `insert into concierge.gift_ideas (user_id, round_id, person_id, title, retailer, retailer_product_id, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank)
+           values ($1, $2, $3, $4, 'amazon', $5, 'https://shop.test/p', 3000, 3500, 3500, 1, 2, $6, $7) returning id`,
           [userId, roundId, personId, title, `NN${roundId}${i}`, o.days ?? 4, i + 1],
         ),
       );
@@ -139,7 +139,6 @@ describe.skipIf(!stack)("a search that finds nothing (real local database)", () 
     db: client(fetcher),
     http: { base: "https://zinc.test", timeoutMs: 1000, fetch: async () => new Response("{}", { status: 500 }) },
     env: "test",
-    webhookBaseUrl: "https://giftsaf.test",
     now: new Date(),
   });
   /** "None of these" through the real rejection code. */
@@ -284,8 +283,8 @@ describe.skipIf(!stack)("a search that finds nothing (real local database)", () 
     await pg.query("update concierge.rejections set created_at = now() - interval '1 hour' where round_id = $1", [r.roundId]);
     const second = (
       await pg.query(
-        `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank)
-         values ($1, $2, $3, 'Scarf', 3000, 3500, 1, 2, 4, 3) returning id`,
+        `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank)
+         values ($1, $2, $3, 'Scarf', 3000, 3500, 3500, 1, 2, 4, 3) returning id`,
         [r.userId, r.roundId, r.personId],
       )
     ).rows[0].id;
@@ -790,8 +789,8 @@ describe.skipIf(!stack)("a search that finds nothing (real local database)", () 
     const r = await newRound({ days: 60 });
     await reject(r);
     await pg.query(
-      `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank)
-       values ($1, $2, $3, 'Scarf', 3000, 3500, 1, 2, 60, 3)`,
+      `insert into concierge.gift_ideas (user_id, round_id, person_id, title, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank)
+       values ($1, $2, $3, 'Scarf', 3000, 3500, 3500, 1, 2, 60, 3)`,
       [r.userId, r.roundId, r.personId],
     );
     await runRow(r, "saved", "30 seconds");
