@@ -23,7 +23,7 @@ insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_tot
 values (:'u', :'r', 'Apron', 3000, 3500, 2) returning id as i2 \gset
 insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
 values (:'u', :'r', :'i1', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, 'held', 'retry', 'recipient', 'Dayton', 'OH') returning id as o1 \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
 values (:'u', :'r', :'i2', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 3500, 100, 'held', 'retry', 'recipient', 'Dayton', 'OH') returning id as o2 \gset
 
 select tests.act_as_server();

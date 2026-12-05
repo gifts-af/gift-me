@@ -10,7 +10,7 @@ update concierge.app_settings s set value = v.value::jsonb
   from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
                ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
  where s.key = v.key;
-select plan(33);
+select plan(32);
 
 create function tests.as_round(p_user uuid)
 returns uuid language plpgsql as $$
@@ -102,15 +102,6 @@ select concierge.begin_placing(:'r1', :'r1_lock', current_date, jsonb_build_arra
                                 'city', 'Akron', 'state', 'OH', 'zip', '44301', 'country', 'US'))));
 select is((select status || '/' || address_source || '/' || ship_city from concierge.orders where id = :'r1_order'),
   'placing/own/Akron', 'begin_placing saves the source with the fresh address');
-
--- ─── reapprove_order keeps it ────────────────────────────────────
-
-select tests.as_round(:'buyer') as r2 \gset
-select tests.as_order(:'r2', 'failed', 'shared', null, 'price_up') as r2_old \gset
-update concierge.gift_rounds set locked_until = now() + interval '10 minutes' where id = :'r2' returning locked_until as r2_lock \gset
-select concierge.reapprove_order(:'r2', :'buyer', :'r2_lock', :'r2_old', 4600);
-select is((select address_source from concierge.orders where round_id = :'r2' and status = 'held'), 'shared',
-  'a re-approved order keeps the source, so a later withdrawal still ends it');
 
 -- ─── a rejected shared address ends the order ────────────────────
 

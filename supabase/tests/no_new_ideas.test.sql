@@ -434,9 +434,9 @@ update concierge.app_settings set value = '1' where key = 'idea_engine_enabled';
 update concierge.app_settings set value = '0' where key = 'round_engine_enabled';
 select is(tests.nn_case('rounds', :'a', 'select 1'), '0 - rejected rejected', 'AC-9: with the round engine off, nothing comes back');
 update concierge.app_settings set value = '1' where key = 'round_engine_enabled';
-update concierge.accounts set paid_features = false where user_id = :'a';
+update concierge.accounts set paid_features = false, stripe_payment_method_id = null where user_id = :'a';
 select is(tests.nn_case('unpaid', :'a', 'select 1'), '0 - rejected rejected', 'AC-9: for a buyer who isn''t paid, nothing comes back');
-update concierge.accounts set paid_features = true where user_id = :'a';
+update concierge.accounts set paid_features = true, stripe_payment_method_id = 'pm_test' where user_id = :'a';
 select is(tests.nn_case('run left', :'a', $$insert into concierge.profile_facts (user_id, person_id, category, value, source) values ($user, $person, 'interest', 'New', 'note')$$),
   '0 - rejected rejected', 'AC-9: while a run is allowed, nothing comes back');
 select is(tests.nn_case('never', :'a', $$delete from concierge.rejections where round_id = $round$$),

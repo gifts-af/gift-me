@@ -14,6 +14,8 @@ select plan(6);
 
 select tests.create_user('buyer@example.com') as a \gset
 select tests.create_user('friend@example.com') as b \gset
+insert into concierge.accounts (user_id, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+values (:'a', '5555550100', 'cus_test', 'pm_test');
 
 insert into lists.lists (owner_id, title) values (:'b', 'Wish list') returning id as list_id \gset
 insert into lists.list_items (list_id, position, name, price_cents) values (:'list_id', 0, 'Vase', 4000) returning id as item \gset

@@ -3,13 +3,7 @@
 -- re-judged on the buyer's whole charge, a Gift ideas idea keeps its flag. It reads no address.
 begin;
 \ir _helpers.psql
--- Card payments on, at the launch fees the fixtures' card orders were approved with.
-update concierge.app_settings set value = '1' where key = 'connect_enabled';
-update concierge.app_settings s set value = v.value::jsonb
-  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
-               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
- where s.key = v.key;
-select plan(27);
+select plan(26);
 
 -- Fees as seeded, so a card charge is known: margin 45, Zinc 100, card 2.9% + 30.
 update concierge.app_settings set value = '25' where key = 'fee_part_ai_cents';
@@ -20,10 +14,9 @@ update concierge.app_settings set value = '30' where key = 'card_fee_fixed_cents
 update concierge.app_settings set value = '1' where key = 'tax_by_address_enabled';
 
 select tests.create_user('reprice-card@example.com') as card \gset
-select tests.create_user('reprice-wallet@example.com') as wallet \gset
 select tests.create_user('reprice-bare@example.com') as bare \gset
 select tests.create_user('reprice-other@example.com') as other \gset
-insert into concierge.accounts (user_id, funding_mode) values (:'card', 'connect'), (:'wallet', 'zinc_wallet'), (:'other', 'connect');
+insert into concierge.accounts (user_id, funding_mode) values (:'card', 'connect'), (:'other', 'connect');
 
 create function tests.rp_person(p_user uuid)
 returns uuid language sql as $$
@@ -47,7 +40,7 @@ begin
   return v_round;
 end $$;
 
--- An idea at the flat 8% with Zinc's $1.00 fee in its total: tax 8% of price, goods = price + tax.
+-- An idea at the flat 8% saved before the wallet went, with Zinc's old $1.00 fee in its total: tax 8% of price, goods = price + tax.
 create function tests.rp_idea(p_user uuid, p_round uuid, p_person uuid, p_price integer,
                               p_status text default 'proposed', p_over boolean default false)
 returns uuid language sql as $$
@@ -70,8 +63,8 @@ select tests.rp_idea(:'card', :'r', null, 5000) as in_round \gset
 select tests.rp_idea(:'card', null, :'p', 5000) as on_gift_ideas \gset
 select tests.rp_idea(:'card', :'r', null, 5000, 'selected') as selected \gset
 select tests.rp_idea(:'card', :'r', null, 5000, 'rejected') as rejected \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, max_charge_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
-values (:'card', :'r', :'selected', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 6000, null, 400, 'held', 'retry', 'recipient', 'Dayton', 'OH');
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
+values (:'card', :'r', :'selected', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 6000, 400, 'held', 'retry', 'recipient', 'Dayton', 'OH');
 -- Another person of the same buyer, and another buyer's idea for a person of their own.
 select tests.rp_person(:'card') as p2 \gset
 select tests.rp_idea(:'card', null, :'p2', 5000) as other_person \gset
@@ -84,7 +77,7 @@ select is(tests.rp_totals(:'in_round'), '(502,5502,5602,f)', 'AC-8: a round idea
 select is(tests.rp_totals(:'on_gift_ideas'), '(502,5502,5602,f)', 'AC-8: a Gift ideas idea re-priced too');
 select is(tests.rp_totals(:'selected'), '(400,5400,5500,f)', 'AC-8: a selected idea is never re-priced');
 select is(tests.rp_totals(:'rejected'), '(400,5400,5500,f)', 'AC-8: a rejected idea is left as priced');
-select is((select (max_price_cents, max_charge_cents)::text from concierge.orders where idea_id = :'selected'), '(6000,)',
+select is((select (max_price_cents, max_charge_cents)::text from concierge.orders where idea_id = :'selected'), '(6000,99999)',
   'AC-8: the order''s caps are unchanged');
 select is(tests.rp_totals(:'other_person'), '(400,5400,5500,f)', 'another person''s idea is unchanged');
 select is(tests.rp_totals(:'other_buyer'), '(400,5400,5500,f)', 'another buyer''s idea is unchanged');
@@ -118,14 +111,7 @@ select concierge.reprice_person_ideas(:'card', :'pc', 1003);
 select is(tests.rp_totals(:'card_idea'), '(903,9903,10003,t)', 'AC-10: card buyer, the whole charge (10379) is past the $102.00 budget');
 select is(tests.rp_totals(:'gift_flag'), '(100,1100,1200,t)', 'a Gift ideas idea keeps its over_budget flag');
 
--- Wallet: the new total itself (10003) is within the $102.00 budget, so a stale flag clears.
-select tests.rp_person(:'wallet') as pw \gset
-select tests.rp_round(:'wallet', :'pw', 10200) as rw \gset
-select tests.rp_idea(:'wallet', :'rw', null, 9000, 'proposed', true) as wallet_idea \gset
-select concierge.reprice_person_ideas(:'wallet', :'pw', 1003);
-select is(tests.rp_totals(:'wallet_idea'), '(903,9903,10003,f)', 'AC-10: a wallet buyer''s round idea is judged on its new total');
-
--- No accounts row: a card buyer, as readPayer reads it.
+-- No accounts row: priced as a card buyer too.
 select tests.rp_person(:'bare') as pb \gset
 select tests.rp_round(:'bare', :'pb', 10200) as rb \gset
 select tests.rp_idea(:'bare', :'rb', null, 9000) as bare_idea \gset

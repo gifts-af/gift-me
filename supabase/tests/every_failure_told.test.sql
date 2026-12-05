@@ -123,9 +123,9 @@ select is(tests.ef_untold(:'r5'), array[:'k']::uuid[], 'a failure after that ema
 -- ─── a hold next to a failure is still a new hold to tell (plan review B1) ───
 select tests.ef_round(:'u', :'p', :'o', 2036, 2) as r8 \gset
 select concierge.fail_order(tests.ef_order(:'r8', 1), 'price_up');
-select concierge.hold_orders(:'r8', 'funds');
-select is((select attention_reason || '/' || hold_count from concierge.gift_rounds where id = :'r8'), 'funds/1',
-          'a funds hold next to a told-or-not failure becomes the reason, a new hold (hold_count 1)');
+select concierge.hold_orders(:'r8', 'setup');
+select is((select attention_reason || '/' || hold_count from concierge.gift_rounds where id = :'r8'), 'setup/1',
+          'a setup hold next to a told-or-not failure becomes the reason, a new hold (hold_count 1)');
 select ok((select next_action_at <= now() from concierge.gift_rounds where id = :'r8'), 'and its notice is due now');
 
 -- ─── a failure written directly gets failed_at too (the trigger) ───

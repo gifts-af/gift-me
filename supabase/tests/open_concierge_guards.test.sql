@@ -3,7 +3,7 @@
 -- orders checked for their card before paid features, and who can see or call any of it.
 begin;
 \ir _helpers.psql
-select plan(56);
+select plan(55);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -214,16 +214,6 @@ select is(concierge.remove_card(:'k'), 'ok', 'the buyer removes their card');
 update concierge.accounts set paid_features = false where user_id = :'k';
 select is(tests.og_place(:'rk'), 0, 'nothing is placed');
 select is(tests.og_state(:'rk'), 'failed/card_needed', 'the held card gift ends card_needed, not not_allowed');
-
--- A wallet order still meets the paid gate first.
-select tests.create_user('og-wallet@example.com') as w \gset
-insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id)
-values (:'w', 'connect', true, '5555550101', 'cus_test', 'pm_test');
-select tests.og_round(:'w') as rw \gset
-select tests.og_approve(:'rw');
-update concierge.accounts set paid_features = false where user_id = :'w';
-select tests.og_place(:'rw');
-select is(tests.og_state(:'rw'), 'held/not_allowed', 'a wallet order without paid features is held not_allowed, as before');
 
 select * from finish();
 rollback;

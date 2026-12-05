@@ -230,7 +230,7 @@ select is(
   'cost_per_gift returns exactly the CostPerGift keys');
 select is((:'r1'::jsonb ->> 'gifts')::int, 5, 'gifts counts placed, shipped and delivered orders in the window, start excluded and p_now included, not excluded accounts');
 select is((:'r1'::jsonb ->> 'windowDays')::int, 90, 'windowDays comes from the setting');
-select is((:'r1'::jsonb ->> 'orderFeeCents')::int, concierge.setting_int('zinc_order_fee_cents'), 'orderFeeCents comes from the setting');
+select is((:'r1'::jsonb ->> 'orderFeeCents')::int, concierge.setting_int('zinc_fee_cents'), 'orderFeeCents comes from Zinc''s fee setting');
 select is(:'r1'::jsonb ->> 'since', '2090-04-01T12:00:00.000Z', 'since is the window start when that is later than cost_tracking_since');
 select is((:'r1'::jsonb ->> 'aiCents')::numeric, 15.75::numeric, 'aiCents adds ai_ideas and ai_capture in the window, not excluded, start excluded, p_now included');
 select is((:'r1'::jsonb ->> 'lookupCents')::numeric, 5::numeric, 'lookupCents adds lookup_ideas and lookup_price_check');
@@ -310,7 +310,7 @@ end;
 $$;
 select ok(tests.ct_without('cost_window_days') like '%cost_window_days%', 'a missing cost_window_days raises');
 select ok(tests.ct_without('cost_tracking_since') like '%cost_tracking_since%', 'a missing cost_tracking_since raises');
-select ok(tests.ct_without('zinc_order_fee_cents') like '%zinc_order_fee_cents%', 'a missing zinc_order_fee_cents raises');
+select ok(tests.ct_without('zinc_fee_cents') like '%zinc_fee_cents%', 'a missing zinc_fee_cents raises');
 select ok(tests.ct_without('cost_tracking_enabled') like '%cost_tracking_enabled%', 'a missing cost_tracking_enabled raises');
 
 select * from finish();

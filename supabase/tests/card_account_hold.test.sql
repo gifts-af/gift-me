@@ -3,7 +3,7 @@
 -- card holds getting old.
 begin;
 \ir _helpers.psql
-select plan(22);
+select plan(20);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -87,19 +87,6 @@ update concierge.gift_rounds set closed_at = now() where id = :'r2';
 select concierge.record_outcomes(:'r2', jsonb_build_array(jsonb_build_object('order_id', (tests.ah_order(:'r2')).id, 'outcome', 'paused')));
 select is((select o.status || '/' || o.failure_type from tests.ah_order(:'r2') o), 'cancelled/round_closed', 'a closed round''s paused order is cancelled');
 
--- paused is only for a card order: a wallet order is held for funds, never paused.
-select tests.create_user('wallet-hold@example.com') as w \gset
-insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode)
-values (:'w', true, '5555550101', 'zinc_wallet');
-select tests.ah_round(:'w') as rw \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status,
-                              ship_to, ship_city, ship_state)
-select :'w', :'rw', i.id, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 2485, 100, 'placing', 'recipient', 'Dayton', 'OH'
-  from concierge.gift_ideas i where i.round_id = :'rw';
-select throws_ok(format($$select concierge.record_outcomes(%L, jsonb_build_array(jsonb_build_object('order_id', %L, 'outcome', 'paused')))$$,
-                        :'rw', (tests.ah_order(:'rw')).id),
-                 '22023', null, 'a wallet order can''t be paused for the card account');
-
 -- ─── health_snapshot: charged over the maximum ───────────────────
 
 update concierge.app_settings set value = '7' where key = 'over_max_charge_days';
@@ -147,8 +134,6 @@ select ok((select e ? 'since' from jsonb_array_elements(:'old'::jsonb -> 'card_h
 select ok(not (concierge.health_snapshot(now() + interval '4 days') -> 'card_hold_old')
               @> jsonb_build_array(jsonb_build_object('order_id', (tests.ah_order(:'r4', 'Placing')).id)),
           'not before card_hold_alert_days');
-select ok(not (:'old'::jsonb -> 'card_hold_old') @> jsonb_build_array(jsonb_build_object('order_id', (tests.ah_order(:'rw')).id)),
-          'a wallet order has no card hold');
 select ok(not (:'old'::jsonb -> 'card_hold_old') @> jsonb_build_array(jsonb_build_object('order_id', (tests.ah_order(:'r3', 'Over')).id)),
           'a placed card order is not listed');
 

@@ -5,7 +5,7 @@
 -- way it was bought. buy_list_gift gains the same product check.
 begin;
 \ir _helpers.psql
-select plan(109);
+select plan(107);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -22,9 +22,6 @@ update concierge.app_settings set value = '1'
 select tests.create_user('db-buyer@example.com', 'Aaron') as u \gset
 insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, stripe_customer_id, stripe_payment_method_id)
 values (:'u', true, '5555550100', 'connect', 'cus_1', 'pm_1');
-select tests.create_user('db-wallet@example.com', 'Wally') as w \gset
-insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id)
-values (:'w', 'connect', true, '5555550101', 'cus_test', 'pm_test');
 select tests.create_user('db-other@example.com', 'Olive') as other \gset
 insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, stripe_customer_id, stripe_payment_method_id)
 values (:'other', true, '5555550102', 'connect', 'cus_2', 'pm_2');
@@ -738,12 +735,6 @@ select throws_ok(tests.db_refused('ordered', 'held'), 'P0001', 'buy_direct_gift:
 select throws_ok(tests.db_refused('generating'), 'P0001', 'buy_direct_gift: generating', 'refused while ideas are being found');
 select throws_ok(tests.db_refused('delivered', 'delivered'), 'P0001', 'buy_direct_gift: arrived', 'refused once the gift arrived');
 select throws_ok(tests.db_refused('skipped'), 'P0001', 'buy_direct_gift: closed', 'refused on a skipped round');
-select throws_ok(tests.db_refused('ordered', 'placed', 'zinc_wallet'), 'P0001', 'buy_direct_gift: wallet',
-  'refused next to a live wallet order');
-select * from tests.db_person(:'w') \gset w_
-select tests.db_ai(:'w', :'w_person_id', 'B0W') as w_ai \gset
-select throws_ok(tests.db_sql(:'w', :'w_person_id', :'w_occasion_id', 'idea', :'w_ai', 'B0W'), 'P0001', 'buy_direct_gift: wallet',
-  'a wallet buyer can''t buy directly');
 select * from tests.db_person(:'u') \gset cl_
 select tests.db_round(:'u', :'cl_person_id', :'cl_occasion_id', 'ordered') as cl_round \gset
 update concierge.gift_rounds set closed_at = now() where id = :'cl_round';
