@@ -25,6 +25,7 @@ const TRY_AGAIN = "That didn't go through. Reload the page and try again.";
 
 /** The fix page's form: the address the store rejected, corrected and ordered at once. */
 export function AddressFixScreen({
+  roundId,
   titles,
   shipTo,
   rejected,
@@ -33,6 +34,7 @@ export function AddressFixScreen({
   settingsSame,
   fixAction,
 }: {
+  roundId: string;
   titles: string;
   shipTo: "buyer" | "other";
   rejected: AddressSnapshot;
@@ -86,6 +88,8 @@ export function AddressFixScreen({
           return { ok: false, error: SAYS[result.error] ?? TRY_AGAIN, ...(result.fields ? { fields: result.fields } : {}) };
         }}
         onDone={() => router.refresh()}
+        cancelLabel="Back to the gift"
+        onCancel={() => router.push(`/rounds/${roundId}`)}
       />
       <p className="text-[13px] text-muted-foreground">
         Still never more than {money(capCents)}

@@ -140,7 +140,7 @@ test("a held gift's reason and its action fit the round page in light and dark",
   expect(problems).toEqual([]);
 });
 
-test("a gift going to the buyer whose address the store rejected is fixed on its own page, which fits in light and dark", { tag: "@layout" }, async ({ page }) => {
+test("a gift going to the buyer whose address the store rejected is fixed on its own page, which fits in light and dark", { tag: "@layout" }, async ({ page }, info) => {
   const b = await readyBuyer(await createFreshUser());
   const p = await personFor(b.id, "Flo");
   const { roundId, ideaIds } = await seedRound(b.id, p, { ideas: IDEAS });
@@ -150,6 +150,7 @@ test("a gift going to the buyer whose address the store rejected is fixed on its
     method: "POST",
     body: {
       order_id: failed,
+      user_id: b.id,
       recipient_first_name: "Alex",
       recipient_last_name: "Morgan",
       address_line1: "88 Pine Avenue",
@@ -164,6 +165,7 @@ test("a gift going to the buyer whose address the store rejected is fixed on its
   await rest(`gift_rounds?id=eq.${roundId}`, { method: "PATCH", body: { status: "needs_attention", attention_reason: "address" } });
   await signIn(page, b.creds);
   await page.goto(`/rounds/${roundId}`);
+  await page.screenshot({ path: info.outputPath("round-row.png"), fullPage: true });
   await page.getByRole("link", { name: "Fix the address" }).click();
   await expect(page).toHaveURL(new RegExp(`/rounds/${roundId}/address$`));
   const problems: string[] = [];
@@ -172,6 +174,7 @@ test("a gift going to the buyer whose address the store rejected is fixed on its
     await expect(page.getByRole("heading", { name: "Fix the address" })).toBeVisible();
     await expect(page.getByLabel("ZIP code")).toHaveValue("80230");
     await expect(page.getByRole("button", { name: "Order with this address" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`fix-page-${scheme}.png`), fullPage: true });
     problems.push(...(await phoneLayoutProblems(page)).map((x) => `${scheme}: ${x}`));
   }
   expect(problems).toEqual([]);

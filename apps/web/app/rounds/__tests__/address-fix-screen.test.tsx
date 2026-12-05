@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { AddressFixScreen, type FixAddressResult } from "../[id]/address/address-fix-screen";
 
 const refresh = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push }) }));
 
 const REJECTED = {
   recipient_first_name: "Alex",
@@ -22,6 +23,7 @@ function shown(o: { shipTo?: "buyer" | "other"; settingsSame?: boolean; byCard?:
   const fixAction = vi.fn(async () => o.result ?? ({ ok: true, status: "placing" } as FixAddressResult));
   render(
     <AddressFixScreen
+      roundId="r1"
       titles="Ceramic pour-over coffee set"
       shipTo={o.shipTo ?? "buyer"}
       rejected={REJECTED}
@@ -50,6 +52,13 @@ describe("fixing an address the store rejected", () => {
     shown({ shipTo: "other", byCard: true });
     expect(screen.getByText(/Ships to/).closest("p")).toHaveTextContent("Ships to Another address");
     expect(screen.getByText(/Still never more than/)).toHaveTextContent("$43.40 on your card");
+  });
+
+  it("never offers a bare Cancel that reads as cancelling the gift; going back opens the gift", async () => {
+    shown();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Back to the gift" }));
+    expect(push).toHaveBeenCalledWith("/rounds/r1");
   });
 
   it("AC-4: points at Settings when it holds the rejected address, and changes nothing there", () => {

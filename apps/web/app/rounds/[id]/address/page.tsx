@@ -78,6 +78,7 @@ async function Loaded({ params }: { params: Params }) {
         {back}
         <PageTitle>Fix the address</PageTitle>
         <AddressFixScreen
+          roundId={id}
           titles={titles}
           shipTo={fix.shipTo}
           rejected={fix.rejected}
