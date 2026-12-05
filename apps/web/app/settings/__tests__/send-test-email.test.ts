@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getClaims: m.getClaims }, schema: () => ({ rpc: m.rpc }) }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
-vi.mock("@/lib/wiring", () => ({ placeHeld: vi.fn(), zincWiring: vi.fn() }));
+vi.mock("@/lib/wiring", () => ({ stripeWiring: vi.fn() }));
 vi.mock("@/modules/concierge", async (original) => ({
   ...(await original<typeof import("@/modules/concierge")>()),
   createSupabaseNotifyStore: () => ({}),

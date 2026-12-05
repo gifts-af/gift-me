@@ -6,10 +6,6 @@ const m = vi.hoisted(() => ({
   saveMyAddress: vi.fn(),
   removeMyAddress: vi.fn(),
   setSharing: vi.fn(),
-  startConnect: vi.fn(),
-  pollConnect: vi.fn(),
-  disconnectZinc: vi.fn(),
-  zincWiring: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: m.revalidatePath }));
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
@@ -23,11 +19,8 @@ vi.mock("@/lib/account-address", () => ({
   removeMyAddress: m.removeMyAddress,
   setSharing: m.setSharing,
 }));
-vi.mock("@/modules/concierge", () => ({ startConnect: m.startConnect, pollConnect: m.pollConnect, disconnectZinc: m.disconnectZinc }));
-vi.mock("@/lib/wiring", () => ({ placeHeld: vi.fn(), zincWiring: m.zincWiring }));
 
 import { removeMyAddressAction, saveMyAddressAction, setSharingAction } from "../address-actions";
-import { disconnectZincAccount, pollZincConnect, startZincConnect } from "../actions";
 
 const paths = () => m.revalidatePath.mock.calls.map((c) => c[0]);
 
@@ -51,32 +44,5 @@ describe("address actions revalidate the address page (ALL-115)", () => {
     m.setSharing.mockResolvedValue("ok");
     await setSharingAction(true);
     expect(paths()).toContain("/settings/address");
-  });
-});
-
-describe("Zinc actions revalidate the list only; the paying page keeps its own state (ALL-115)", () => {
-  it("connect", async () => {
-    m.zincWiring.mockResolvedValue({ deps: {}, walletUrl: "" });
-    m.startConnect.mockResolvedValue({ ok: true });
-    await startZincConnect();
-    expect(paths()).toEqual(["/settings"]);
-  });
-  it("poll while waiting does not revalidate", async () => {
-    m.zincWiring.mockResolvedValue({ deps: {}, walletUrl: "" });
-    m.pollConnect.mockResolvedValue({ kind: "waiting" });
-    await pollZincConnect();
-    expect(m.revalidatePath).not.toHaveBeenCalled();
-  });
-  it("poll that connects revalidates", async () => {
-    m.zincWiring.mockResolvedValue({ deps: {}, walletUrl: "" });
-    m.pollConnect.mockResolvedValue({ kind: "connected" });
-    await pollZincConnect();
-    expect(paths()).toEqual(["/settings"]);
-  });
-  it("disconnect", async () => {
-    m.zincWiring.mockResolvedValue(null);
-    m.disconnectZinc.mockResolvedValue({ ok: true });
-    await disconnectZincAccount();
-    expect(paths()).toEqual(["/settings"]);
   });
 });

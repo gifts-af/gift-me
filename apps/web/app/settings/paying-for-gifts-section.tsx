@@ -63,8 +63,8 @@ export async function PayingForGiftsSection({ cardReturn = null }: { cardReturn?
     userId = auth?.claims?.sub;
     if (!userId) return null;
     const db = createAdminClient();
-    const buyer = await cardBuyer({ db, now: new Date() }, userId);
     if (await cardVisitAllowed({ db, now: new Date() }, userId)) {
+      const buyer = await cardBuyer({ db, now: new Date() }, userId);
       const [saved, waitingGifts, rows] = await Promise.all([
         buyer.hasCard ? liveCard(db, userId) : null,
         waitingCardGifts(db, userId),

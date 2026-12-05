@@ -846,7 +846,6 @@ describe("a held gift", () => {
         outlookAction={vi.fn()}
         arrivedAction={null}
         reactionsOpen={false}
-        walletUrl="https://zinc.test/wallet"
       />,
     );
   };
@@ -858,7 +857,6 @@ describe("a held gift", () => {
     ["change_address", "Needs an address", "Change address", address],
     ["fix_address", "Needs an address", "Fix the address", "/rounds/r1/address"],
     ["setup", "Waiting on payment setup", "Finish setup", "/settings/paying"],
-    ["funds", "Waiting on your Zinc balance", "Top up your Zinc balance", "https://zinc.test/wallet"],
   ])("%s", (kind, text, label, href) => {
     held(kind, text);
     const gifts = screen.getByRole("region", { name: "Your gifts" });
@@ -1057,7 +1055,7 @@ describe("RoundScreen: Buy on the list gifts under From their list (ALL-207)", (
     expect(screen.getByText("Buy it on their site, then claim it here so nobody else does.")).toBeVisible();
   });
 
-  it("no Buy when this buyer can't buy (a wallet buyer, or a switch off)", () => {
+  it("no Buy when this buyer can't buy (a switch off)", () => {
     setupBuy(listView([item()], { listBuy: { open: false } }));
     expect(screen.queryByRole("button", { name: /^Buy Pottery/ })).toBeNull();
     expect(within(row("Pottery class")).getByRole("link", { name: "Buy it yourself" })).toBeInTheDocument();

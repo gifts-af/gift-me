@@ -2,24 +2,20 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Settings for everyone (ALL-193 mock-ups 4a to 4c): the card screens show to an account that pays
-// by card (no account row counts) with access, whenever a card visit would be allowed (the
-// concierge is open, or the account already has paid features), the rule startCardSession uses.
+// Settings for everyone (ALL-193 mock-ups 4a to 4c): the card screens show to an account with
+// access (no account row counts), whenever a card visit would be allowed (the concierge is open,
+// or the account already has paid features), the rule startCardSession uses.
 // The concierge module is faked here; card-db.test.ts runs cardBuyer, cardVisitAllowed and
 // waitingCardGifts against the real database.
 const m = vi.hoisted(() => ({
   readAccess: vi.fn(),
   settings: vi.fn(),
-  payment: vi.fn(),
-  zincWiring: vi.fn(),
   stripeWiring: vi.fn(),
   paid: vi.fn(),
   buyer: vi.fn(),
   allowed: vi.fn(),
   waiting: vi.fn(),
   savedCard: vi.fn(),
-  zincConnection: vi.fn(),
-  paymentStatus: vi.fn(),
   rows: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -28,26 +24,15 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getClaims: async () => ({ data: { claims: { sub: "u1" } }, error: null }) } }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
-vi.mock("@/lib/wiring", () => ({ zincWiring: m.zincWiring, stripeWiring: m.stripeWiring }));
+vi.mock("@/lib/wiring", () => ({ stripeWiring: m.stripeWiring }));
 vi.mock("@/lib/site-url", () => ({ siteUrl: () => "https://giftsaf.test" }));
 vi.mock("@/app/rounds/actions", () => ({ startCardAction: vi.fn() }));
 // The Payments list under the card: payments-list.test.tsx and card-payments-history-db.test.ts.
 vi.mock("../payments-load", () => ({ paymentRows: m.rows }));
-vi.mock("../actions", () => ({
-  cancelZincConnect: vi.fn(),
-  disconnectZincAccount: vi.fn(),
-  pollZincConnect: vi.fn(),
-  removeCardAction: vi.fn(),
-  saveBuyerPhone: vi.fn(),
-  saveCardPhoneAction: vi.fn(),
-  startZincConnect: vi.fn(),
-}));
+vi.mock("../actions", () => ({ removeCardAction: vi.fn(), saveCardPhoneAction: vi.fn() }));
 vi.mock("@/modules/concierge", () => ({
   getConciergeSettings: m.settings,
-  getPaymentSummary: m.payment,
-  getPaymentStatus: m.paymentStatus,
   hasPaidFeatures: m.paid,
-  hasZincConnection: m.zincConnection,
   cardBuyer: m.buyer,
   cardVisitAllowed: m.allowed,
   waitingCardGifts: m.waiting,
@@ -64,15 +49,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.readAccess.mockResolvedValue({ access: true });
   m.settings.mockResolvedValue({ overBudgetPct: 20 });
-  m.payment.mockResolvedValue("not_allowed");
-  m.zincWiring.mockResolvedValue(null);
   m.stripeWiring.mockResolvedValue(null);
   m.paid.mockResolvedValue(false);
-  m.zincConnection.mockResolvedValue(false);
   m.waiting.mockResolvedValue(0);
   m.rows.mockResolvedValue([]);
   // A fresh account with no account row: cardBuyer reads it as a card buyer with no card.
-  m.buyer.mockResolvedValue({ mode: "connect", on: true, hasCard: false, phone: null });
+  m.buyer.mockResolvedValue({ on: true, hasCard: false, phone: null });
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
@@ -94,8 +76,7 @@ describe("Settings' concierge groups (AC-14)", () => {
     render(await ConciergeGroups());
     expect(screen.queryByText(/Add a card/)).toBeNull();
     expect(screen.queryByText(START_LINE)).toBeNull();
-    expect(screen.getByText("Zinc")).toBeInTheDocument();
-    expect(screen.getByText("Not available yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Card/ })).toHaveTextContent("Not available yet");
   });
 
   it("AC-10: an account with the admin flag and no card gets Add a card, but not the line: its ideas already run", async () => {
@@ -108,7 +89,7 @@ describe("Settings' concierge groups (AC-14)", () => {
 
   it("a saved card reads Saved, with no line", async () => {
     m.allowed.mockResolvedValue(true);
-    m.buyer.mockResolvedValue({ mode: "connect", on: true, hasCard: true, phone: "5555550100" });
+    m.buyer.mockResolvedValue({ on: true, hasCard: true, phone: "5555550100" });
     render(await ConciergeGroups());
     expect(screen.getByRole("link", { name: /^Card/ })).toHaveTextContent("Saved");
     expect(screen.queryByText(START_LINE)).toBeNull();
@@ -116,7 +97,7 @@ describe("Settings' concierge groups (AC-14)", () => {
 
   it("paying by card paused reads Paused, with no Add a card and no line", async () => {
     m.allowed.mockResolvedValue(true);
-    m.buyer.mockResolvedValue({ mode: "connect", on: false, hasCard: false, phone: null });
+    m.buyer.mockResolvedValue({ on: false, hasCard: false, phone: null });
     render(await ConciergeGroups());
     expect(screen.getByRole("link", { name: /^Card/ })).toHaveTextContent("Paused");
     expect(screen.queryByText(/Add a card/)).toBeNull();
@@ -130,12 +111,11 @@ describe("Settings > Paying for gifts (AC-14)", () => {
     render((await PayingForGiftsSection())!);
     expect(screen.getByRole("button", { name: "Add a card" })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/Zinc/);
-    expect(m.zincWiring).not.toHaveBeenCalled();
   });
 
   it("with card payments paused (connect_enabled 0) and the concierge open: the card screen, paused, with no Add a card", async () => {
     m.allowed.mockResolvedValue(true);
-    m.buyer.mockResolvedValue({ mode: "connect", on: false, hasCard: false, phone: null });
+    m.buyer.mockResolvedValue({ on: false, hasCard: false, phone: null });
     render((await PayingForGiftsSection())!);
     expect(screen.getByRole("status")).toHaveTextContent("No card saved. Buying is paused right now.");
     expect(screen.queryByRole("button", { name: "Add a card" })).toBeNull();
@@ -144,17 +124,18 @@ describe("Settings > Paying for gifts (AC-14)", () => {
 
   it("with card payments paused, a saved card still shows with Remove (and no Replace)", async () => {
     m.allowed.mockResolvedValue(true);
-    m.buyer.mockResolvedValue({ mode: "connect", on: false, hasCard: true, phone: "5555550100" });
+    m.buyer.mockResolvedValue({ on: false, hasCard: true, phone: "5555550100" });
     m.stripeWiring.mockResolvedValue(null);
     render((await PayingForGiftsSection())!);
     expect(screen.getByRole("button", { name: "Remove card" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Replace card" })).toBeNull();
   });
 
-  it("while a card visit isn't allowed, it's today's screen: no Add a card, and no empty Payments", async () => {
+  it("while a card visit isn't allowed, it says buying isn't open yet: no Add a card, and no empty Payments", async () => {
     m.allowed.mockResolvedValue(false);
     render((await PayingForGiftsSection())!);
     expect(screen.queryByRole("button", { name: "Add a card" })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Buying gifts isn't open on your account yet.");
     expect(screen.queryByText("Payments")).toBeNull();
   });
 

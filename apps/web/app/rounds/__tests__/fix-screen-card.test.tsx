@@ -88,7 +88,6 @@ function setup(card: Partial<FixCard> = {}, o: Partial<FixScreenProps> = {}, res
     budgetCents: 5000,
     overBudgetPct: 10,
     committedCents: 0,
-    feeCents: 100,
     priceCheckNotice: NOTICE,
     recipient: { kind: "own", city: "Austin", state: "TX" },
     buyerAddress: null,
