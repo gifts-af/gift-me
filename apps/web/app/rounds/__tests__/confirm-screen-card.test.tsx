@@ -291,7 +291,7 @@ async function shipToMe() {
   await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 }
 
-function priced(o: { prices?: Record<string, Quoted>; result?: BuyResult | BuyResult[]; budgetCents?: number | null } = {}) {
+function priced(o: { prices?: Record<string, Quoted>; result?: BuyResult | BuyResult[]; budgetCents?: number | null; quoteFailed?: boolean } = {}) {
   const prices = o.prices ?? PRICES;
   const results = Array.isArray(o.result) ? [...o.result] : [o.result ?? { ok: true, status: "ordered", reason: null }];
   const buyAction = vi.fn(async (...a: [string, FormData]): Promise<BuyResult> => (void a, results.length > 1 ? results.shift()! : results[0]));
@@ -316,6 +316,7 @@ function priced(o: { prices?: Record<string, Quoted>; result?: BuyResult | BuyRe
     buyAction,
     quoteAction,
     card: { on: true, hasCard: true, needsPhone: false, fee: FEE, capGoodsCents: 5400, cardReturn: null, goodsFor: { i1: 5400 }, startCard: vi.fn() },
+    ...(o.quoteFailed ? { quoteFailed: true } : {}),
   };
   render(<ConfirmScreen {...props} />);
   return { buyAction, quoteAction };
@@ -429,10 +430,42 @@ describe("ConfirmScreen re-prices a card buyer's figures for where it ships", ()
     expect(screen.getByRole("button", { name: "Buy now · $53.30" })).toBeInTheDocument();
   });
 
-  it("a refused quote says so in words and stays on the page", async () => {
+  it("a refused quote says so in words and stays on the page, with Buy off until a quote comes back", async () => {
     priced({ prices: { ...PRICES, NY: undefined as unknown as Quoted } });
     await shipToSam(NY);
     expect(await screen.findByRole("alert")).toHaveTextContent("We need an address");
+    expect(screen.getByRole("button", { name: /^Buy now/ })).toBeDisabled();
+    await shipToSam(OR);
+    expect(await screen.findByRole("button", { name: "Buy now · $53.30" })).toBeEnabled();
+  });
+
+  it("a quote that fails keeps Buy off, with a try-again note, until one succeeds: never the last place's figures", async () => {
+    const { quoteAction, buyAction } = priced();
+    await shipToSam(NY);
+    expect(await screen.findByRole("button", { name: "Buy now · $58.21" })).toBeEnabled();
+    quoteAction.mockImplementationOnce(async () => {
+      throw new Error("down");
+    });
+    await shipToSam(OR);
+    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't work out the price");
+    expect(screen.getByRole("button", { name: /^Buy now/ })).toBeDisabled();
+    // Try again asks for the same place once more.
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(quoteAction).toHaveBeenCalledTimes(3);
+    expect(quoteAction.mock.calls[2][1].get("state")).toBe("OR");
+    expect(await screen.findByRole("button", { name: "Buy now · $53.30" })).toBeEnabled();
+    expect(screen.queryByText(/We couldn't work out the price/)).toBeNull();
+    expect(buyAction).not.toHaveBeenCalled();
+  });
+
+  it("when the page couldn't price it on load, it shows the saved figures with Buy off and a try-again note", async () => {
+    const { quoteAction } = priced({ quoteFailed: true });
+    expect(shown("Total")).toHaveTextContent("$57.42");
+    expect(screen.getByRole("alert")).toHaveTextContent("We couldn't work out the price");
+    expect(screen.getByRole("button", { name: /^Buy now/ })).toBeDisabled();
+    expect(quoteAction).not.toHaveBeenCalled();
+    await shipToSam(NY);
+    expect(await screen.findByRole("button", { name: "Buy now · $58.21" })).toBeEnabled();
   });
 
   it("stale cap: a New York price_changed, then Oregon, shows and sends Oregon's cap, not New York's", async () => {

@@ -86,6 +86,8 @@ export type ConfirmScreenProps = {
   quoteAction: (roundId: string, form: FormData) => Promise<QuoteActionResult>;
   /** Set for a card buyer; a wallet buyer sees the page as it was before cards. */
   card?: ConfirmCard;
+  /** A card buyer's figures couldn't be worked out on load: the saved ones show, and Buy waits for a quote. */
+  quoteFailed?: boolean;
 };
 
 /** Errors that leave the page as it was, with the button, so the buyer can act and try again. */
@@ -109,6 +111,9 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
   // never holds a tax rate (T61, D38).
   const [quoted, setQuoted] = useState<Quoted | null>(null);
   const [quoting, setQuoting] = useState(false);
+  // The last ask for figures failed (or the page's own did): what's shown isn't for where it
+  // ships, so Buy waits until a quote comes back.
+  const [quoteFailed, setQuoteFailed] = useState(p.quoteFailed === true);
   // Only the latest ask's answer counts, so a slow one can't put back an earlier place's figures.
   const asked = useRef(0);
   const total = quoted ? quoted.totalCents : ideas.reduce((sum, i) => sum + i.totalCents, 0);
@@ -210,6 +215,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
       (r) => {
         if (n !== asked.current) return;
         setQuoting(false);
+        setQuoteFailed(!r.ok);
         if (r.ok) setQuoted(r);
         // A wallet buyer never sees this screen as a card buyer, so that one reads as "try again".
         else setError({ ok: false, error: r.error === "not_card" ? "try_again" : r.error });
@@ -217,8 +223,8 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
       () => {
         if (n !== asked.current) return;
         setQuoting(false);
-        // Only the figures failed to come back: nothing was bought.
-        setError({ ok: false, error: "try_again" });
+        // Only the figures failed to come back: nothing was bought. The note says so.
+        setQuoteFailed(true);
       },
     );
   }
@@ -396,9 +402,18 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
         </div>
       )}
 
+      {card && quoteFailed && !quoting && error === null && (
+        <div role="alert" className="flex flex-col gap-2 text-[13px] text-destructive">
+          <span>We couldn&apos;t work out the price for where it ships. Nothing was bought.</span>
+          <Button type="button" variant="outline" className="w-full" onClick={() => shipTo(choice)}>
+            Try again
+          </Button>
+        </div>
+      )}
+
       {buyable && (!card || (card.on && card.hasCard)) && (
         <>
-          <Button type="button" className="w-full" disabled={pending || quoting} aria-busy={pending || quoting} onClick={buy}>
+          <Button type="button" className="w-full" disabled={pending || quoting || quoteFailed} aria-busy={pending || quoting} onClick={buy}>
             {label}
           </Button>
           <LegalLine action="buying" />

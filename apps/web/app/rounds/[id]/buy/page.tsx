@@ -8,7 +8,7 @@ import { TopBar } from "@/components/app-shell/top-bar";
 import { APP_NAME } from "@/lib/brand";
 import { errorFields, logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { capsFor, capsForPayer, cardBuyer, cardGoods, getZincWallet, quoteRound, type RoundPageIdea, type RoundPageView, type RoundQuote } from "@/modules/concierge";
+import { capsFor, capsForPayer, cardBuyer, cardGoods, getZincWallet, quoteRound, type QuoteError, type RoundPageIdea, type RoundPageView, type RoundQuote } from "@/modules/concierge";
 import { settingInt, zincWiring } from "@/lib/wiring";
 import { buyAction, quoteAction, startCardAction } from "../../actions";
 import { OtherAccount } from "../../access";
@@ -71,11 +71,19 @@ function blockedText(view: RoundPageView, picks: RoundPageIdea[]): string | null
   return null;
 }
 
-/** A pick's whole charge and goods as the quote priced them. */
-function pricedAs(quote: RoundQuote, ideaId: string): { totalCents: number; goodsCents: number } {
-  const pick = quote.picks.find((p) => p.ideaId === ideaId);
-  if (!pick) throw new Error("The quote is missing a pick.");
-  return { totalCents: pick.chargeCents, goodsCents: pick.goodsCents };
+/**
+ * A card buyer's figures for the default ship-to, or "failed" when they couldn't be worked out:
+ * the page then shows the saved estimate with Buy off until the screen's own quote comes back.
+ */
+async function pageQuote(userId: string, roundId: string, ideaIds: string[]): Promise<RoundQuote | QuoteError | "failed"> {
+  try {
+    return await quoteRound({ db: createAdminClient(), now: new Date() }, { userId, roundId, ideaIds, shipTo: { kind: "recipient" } });
+  } catch (error) {
+    unstable_rethrow(error); // Next's end-of-prerender signal isn't a failure (ALL-87).
+    // Ids only (E6).
+    logEvent("order.quote_failed", { round_id: roundId, user_id: userId, ...errorFields(error) });
+    return "failed";
+  }
 }
 
 /** The Zinc balance for the money notice; null when Zinc is off here, not connected, or unreadable. */
@@ -115,10 +123,17 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
     // A card buyer's figures for the default ship-to, priced as approval will price them. With
     // no address for the person yet there's nowhere to price for (no_address), so the saved
     // estimate shows until the buyer picks or types one, and the screen asks again then.
-    reading.then((b) => (b.mode === "connect" ? quoteRound({ db, now: new Date() }, { userId, roundId: id, ideaIds: ids, shipTo: { kind: "recipient" } }) : null)),
+    reading.then((b) => (b.mode === "connect" ? pageQuote(userId, id, ids) : null)),
   ]);
   const quoted = quote !== null && typeof quote !== "string" ? quote : null;
-  const priced = quoted ? picks.map((i) => ({ ...i, ...pricedAs(quoted, i.id) })) : picks;
+  // Each pick's whole charge and goods as the quote priced them.
+  const priced = quoted
+    ? picks.map((i) => {
+        const pick = quoted.picks.find((p) => p.ideaId === i.id);
+        if (!pick) throw new Error("The quote is missing a pick.");
+        return { ...i, totalCents: pick.chargeCents, goodsCents: pick.goodsCents };
+      })
+    : picks;
   const pct = view.overBudgetPct ?? 0;
   const round = { budget_cents: view.round.budgetCents };
   const totals = priced.map((i) => i.totalCents);
@@ -166,6 +181,7 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
         buyAction={buyAction}
         quoteAction={quoteAction}
         card={card}
+        quoteFailed={quote === "failed"}
       />
     </>
   );

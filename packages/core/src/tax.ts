@@ -23,13 +23,17 @@ export function taxCentsAt(priceCents: number, rateBps: number): number {
   return mulDivHalfUp(priceCents, rateBps, BPS);
 }
 
-/** The idea at a new rate: tax on the price alone; goods = price + shipping + tax; total = goods + the fee already in it (totalCents − taxCents − priceCents − shippingCents). */
+/**
+ * The idea at a new rate: tax on the price alone; goods = price + shipping + tax; total = goods +
+ * the fee already in it, totalCents − goodsCents. That's the fee approve_round checks re-priced
+ * totals against, and the one reprice_person_ideas keeps.
+ */
 export function repricedAt(
-  i: { priceCents: number; shippingCents: number; taxCents: number; totalCents: number },
+  i: { priceCents: number; shippingCents: number; goodsCents: number; totalCents: number },
   rateBps: number,
 ): { taxCents: number; goodsCents: number; totalCents: number } {
   const taxCents = taxCentsAt(i.priceCents, rateBps);
   const goodsCents = i.priceCents + i.shippingCents + taxCents;
-  const feeCents = i.totalCents - i.taxCents - i.priceCents - i.shippingCents;
+  const feeCents = i.totalCents - i.goodsCents;
   return { taxCents, goodsCents, totalCents: goodsCents + feeCents };
 }

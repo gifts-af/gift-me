@@ -230,6 +230,10 @@ export type IdeaRow = {
   round_id: string | null;
   id: string;
   product_url: string | null;
+  /** The price, shipping and tax estimate it was saved with; a card buyer's quote re-prices from them. */
+  price_cents: number;
+  est_shipping_cents: number;
+  est_tax_cents: number;
   est_total_cents: number;
   /** Price, shipping and tax without any fee: what a card buyer's charge is worked out from. */
   goods_cents: number | null;
@@ -256,7 +260,7 @@ export async function readIdeas(deps: DbDeps, ids: string[]): Promise<Map<string
   if (ids.length === 0) return new Map();
   const { data, error } = await concierge(deps)
     .from("gift_ideas")
-    .select("id, round_id, product_url, est_total_cents, goods_cents, handling_days_max, delivery_days_max, over_budget, rank, status, source, retailer, retailer_product_id, offer_id")
+    .select("id, round_id, product_url, price_cents, est_shipping_cents, est_tax_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_max, over_budget, rank, status, source, retailer, retailer_product_id, offer_id")
     .in("id", ids);
   if (error) fail("Loading the ideas failed", error);
   return new Map((data ?? []).map((i) => [i.id, i as IdeaRow]));

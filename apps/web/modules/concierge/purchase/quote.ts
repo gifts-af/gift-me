@@ -8,7 +8,7 @@ import { logEvent } from "@/lib/log";
 import type { DbDeps } from "../zinc/types";
 import { destinationFor, type ShipTo } from "./approve";
 import { capsForPayer, pricePicksAt, readPayer, type PricedPick } from "./payer";
-import { concierge, fail, readAccount, readRound, setting, type PurchaseDeps } from "./store";
+import { readAccount, readIdeas, readRound, setting } from "./store";
 import { destinationPlace, taxRateFor } from "./tax-rate";
 
 /**
@@ -22,16 +22,6 @@ export type RoundQuote = { picks: PricedPick[]; totalCents: number; capGoodsCent
 /** The same answers approveAndBuy gives; `not_card` for a buyer whose screen keeps the saved estimate. */
 export type QuoteError = "not_found" | "bad_ideas" | "no_address" | "not_card";
 
-/** What a pick is priced from: its price, shipping and saved tax, and the fee already in its total. */
-export async function pricedIdeas(deps: DbDeps, ids: string[]) {
-  const { data, error } = await concierge(deps)
-    .from("gift_ideas")
-    .select("id, round_id, rank, price_cents, est_shipping_cents, est_tax_cents, est_total_cents")
-    .in("id", ids);
-  if (error) fail("Loading the ideas failed", error);
-  return new Map((data ?? []).map((i) => [i.id, i]));
-}
-
 /**
  * Takes plain database deps: it calls no vendor. (Any PurchaseDeps will do as well.)
  */
@@ -40,7 +30,7 @@ export async function quoteRound(deps: DbDeps, input: { userId: string; roundId:
   const round = await readRound(deps, roundId);
   if (!round || round.user_id !== userId) return "not_found";
   if (ideaIds.length === 0 || new Set(ideaIds).size !== ideaIds.length) return "bad_ideas";
-  const ideas = await pricedIdeas(deps, ideaIds);
+  const ideas = await readIdeas(deps, ideaIds);
   if (ideaIds.some((id) => ideas.get(id)?.round_id !== roundId)) return "bad_ideas";
 
   // A wallet buyer buys at the saved estimate, so there's nothing to re-price. An account with
@@ -52,8 +42,7 @@ export async function quoteRound(deps: DbDeps, input: { userId: string; roundId:
 
   // The same destination approval would ship to, refused the same way: a typed address that
   // fails checkAddress, or one typed for a person whose list owner shares theirs (T61, T88).
-  // destinationFor only reads the database from its deps.
-  const dest = await destinationFor(deps as PurchaseDeps, userId, round.person_id, input.shipTo);
+  const dest = await destinationFor(deps, userId, round.person_id, input.shipTo);
   if (!dest) return "no_address";
   const [rate, marginPct] = await Promise.all([taxRateFor(deps, userId, destinationPlace(dest)), setting(deps, "order_price_margin_pct")]);
 

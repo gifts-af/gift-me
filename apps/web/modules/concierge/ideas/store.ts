@@ -480,7 +480,9 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
       };
     },
 
-    reprice: (userId, personId) => repriceIdeas({ db, now: new Date() }, { userId, personId }),
+    reprice: async (userId, personId) => {
+      await repriceIdeas({ db, now: new Date() }, { userId, personId });
+    },
 
     async start({ userId, personId, roundId }, now) {
       const { data, error } = await concierge.rpc("start_idea_run", {

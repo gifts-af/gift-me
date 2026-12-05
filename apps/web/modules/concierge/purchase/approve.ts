@@ -11,7 +11,6 @@ import { hasPaidFeatures } from "../paid-features";
 import type { DbDeps } from "../zinc/types";
 import { capsForPayer, ideaTotalCents, pricePicksAt, readPayer, type Payer, type PricedPick } from "./payer";
 import { EMAILED_REASONS, FAILURE_REASONS, placeRound, sequentialCaps } from "./place";
-import { pricedIdeas } from "./quote";
 import {
   buyerAddress,
   claimRoundNow,
@@ -171,7 +170,7 @@ function typedSnapshot(a: Address): AddressSnapshot {
 }
 
 /** Where a ShipTo goes, read now; null when there's no usable address. */
-export async function destinationFor(deps: PurchaseDeps, userId: string, personId: string, shipTo: ShipTo): Promise<Destination | null> {
+export async function destinationFor(deps: DbDeps, userId: string, personId: string, shipTo: ShipTo): Promise<Destination | null> {
   if (shipTo.kind === "recipient" && shipTo.address) {
     const checked = checkAddress(shipTo.address);
     if (!checked.ok) return null;
@@ -358,10 +357,9 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
     let priced: PricedPick[] | null = null;
     let taxSource: TaxSource | null = null;
     if (payer.mode === "connect") {
-      const [rate, rows] = await Promise.all([taxRateFor(deps, userId, destinationPlace(dest)), pricedIdeas(deps, picks)]);
-      if (picks.some((id) => !rows.has(id))) return { ok: false, error: "bad_ideas" };
+      const rate = await taxRateFor(deps, userId, destinationPlace(dest));
       priced = pricePicksAt(
-        picks.map((id) => rows.get(id)!),
+        picks.map((id) => ideas.get(id)!),
         rate.bps,
         payer.fees,
       );
