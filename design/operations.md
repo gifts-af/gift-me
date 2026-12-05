@@ -89,6 +89,7 @@ pnpm live-check        # signed-in checks on giftsaf.com with the shared test ac
 pnpm home:shots        # recapture the home page's real app screens from the owner's account on giftsaf.com, read-only (needs `pnpm supabase login`; see Refreshing the home page screens)
 pnpm gallery          # screenshot the main screens (phone, phone dark, desktop) and every email into apps/web/gallery/index.html, for reviewing by eye. Needs `pnpm supabase start`; builds like the browser tests (E2E_PORT works too). One run at a time, after db:clean
 pnpm extension:package # build the prod extension and zip it for the Chrome Web Store (apps/extension/README.md > Release a new version)
+pnpm tax:reprice-open  # once, when tax by address ships: re-price every open idea at its person's address rate (--prod or --local; --dry-run first). See Tax estimate by address
 pnpm ai:eval           # check capture extraction against the fixtures with the real model (~10¢, needs AI_GATEWAY_API_KEY; not in CI). --only <id> runs one case, --facts prints what each kept
 pnpm ai:eval --ideas   # idea engine on the 5 fixture people, real AI and Zinc; checks AC-2/5/6, prints AI and Zinc cents per run; --ai-cents-max N (default 25). **SPENDS MONEY (about 20-25¢ AI per person plus Zinc lookups): run only with Jim's go-ahead, never in CI.** Needs AI_GATEWAY_BASE, AI_GATEWAY_API_KEY, ZINC_API_BASE, ZINC_API_KEY; refuses before any call without them
 ```
@@ -1145,7 +1146,7 @@ update concierge.gift_rounds r set next_action_at = now()
 
 Every gift's estimated tax uses the best rate we have for its address: the rate the store charged on our last order to that ZIP, else the state's rate from `concierge.sales_tax_rates` plus a 1-point buffer, else the flat `idea_tax_estimate_pct`. How it works: [technical-design.md §4.2](technical-design.md#42-budget) and T116. The settings are in the [idea engine's table](#gift-idea-engine-all-27) (`tax_by_address_enabled`, `tax_learned_tolerance_bps`, `tax_estimate_buffer_bps`).
 
-**How we see it working:** `ideas.run` and `order.approved` carry `tax_source` (`learned`, `state` or `flat`); `ideas.repriced` follows an address save, and `ideas.reprice_failed` means a re-price failed (the address was still saved). Events carry ids and the source only, never a state, ZIP or street.
+**How we see it working:** `ideas.run`, `order.quoted` (a card buyer's buy screen pricing a ship-to) and `order.approved` carry `tax_source` (`learned`, `state` or `flat`); `ideas.repriced` follows an address save, and `ideas.reprice_failed` means a re-price failed (the address was still saved). Events carry ids and the source only, never a state, ZIP or street.
 
 ### Turning it off
 
@@ -1155,7 +1156,18 @@ As the admin account, in the Supabase SQL editor, no deploy:
 update concierge.app_settings set value = '0' where key = 'tax_by_address_enabled';
 ```
 
-Every estimate, buy-screen quote, approval and fix-page re-quote then prices at the flat `idea_tax_estimate_pct`, and saving an address re-prices nothing. Ideas already re-priced keep their figures until their next re-price or run. Set it back to `1` to turn it on. Or use Vercel's instant rollback: the code before ALL-214 runs unchanged on the new tables.
+Every estimate, buy-screen quote, approval and fix-page re-quote then prices at the flat `idea_tax_estimate_pct`, and saving an address re-prices nothing. A card buyer's approval still re-prices each pick, at the flat rate, so the card hold matches the flat figure the buy screen shows. The switch works whatever the tolerance and buffer settings hold. Ideas already re-priced keep their figures until their next re-price or run. Set it back to `1` to turn it on. Or use Vercel's instant rollback: the code before ALL-214 runs unchanged on the new tables.
+
+### Re-pricing the open ideas once, when it ships
+
+Ideas saved before tax by address were all priced at the flat 8%. Once, right after the deploy that turns it on (PR 2), re-price every open (`proposed`) idea at its person's address rate, by the same rule as an address save, so emails, the round screen and the buy screen agree:
+
+```
+pnpm tax:reprice-open --prod --dry-run   # counts only: people, and ideas that would move
+pnpm tax:reprice-open --prod             # re-prices them
+```
+
+Run the dry run first. It needs the Supabase CLI login as the admin account, like `pnpm live-check`; the keys stay in the process. It prints ids and counts only. Running it again is safe and changes nothing (an idea already at its rate isn't touched); a run that stops partway can simply be run again. A person with no address stays at the flat rate. `--local` runs it against the local database.
 
 ### Refreshing the sales tax table
 
