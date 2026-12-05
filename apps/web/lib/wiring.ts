@@ -168,7 +168,7 @@ export async function onDemandIdeaDeps(today: CalendarDate, env: Env = process.e
  */
 function ideaWiring(db: SupabaseClient<Database>, env: Env, now: Date, zincShare = 1): GenerateIdeas {
   return async (round, signal) => {
-    // The engine's day: the tick's UTC day.
+    // The engine's day for both tracking steps: the tick's UTC day.
     const deps = await ideaDeps(db, env, now.toISOString().slice(0, 10), zincShare);
     if (!deps) {
       logEvent("ideas.not_configured", { round_id: round.id, user_id: round.userId, person_id: round.personId, alert: true });
@@ -222,7 +222,7 @@ export async function buyingWiring(
     clearUnfiledNotes: () => clearUnfiledNotes(db),
     pruneActionLinks: () => pruneExpiredActionLinks(db),
     pruneTrackingNumbers: () => pruneTrackingNumbers(db),
-    // The engine's day: the tick's UTC day.
+    // The engine's day for both tracking steps: the tick's UTC day.
     shippedEmails: () =>
       runShippedEmails({ store: engine.store, notify: engine.notify, today: now.toISOString().slice(0, 10), setting: (key) => settingInt(db, key) }),
     trackingNews: () =>
