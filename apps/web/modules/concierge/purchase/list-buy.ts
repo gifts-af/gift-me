@@ -29,6 +29,7 @@ import {
   chargeCents,
   isShippableAddress,
   committedSpendCents,
+  addDays,
   compareDates,
   listBuyOccasions,
   pickOffer,
@@ -843,13 +844,16 @@ async function readDirectGift(deps: ListBuyDeps, input: Input, source: Exclude<G
   if (source.kind === "idea") {
     const { data, error } = await c
       .from("gift_ideas")
-      .select("user_id, person_id, round_id, source, status, title, retailer, product_url, retailer_product_id, image_url")
+      .select("user_id, person_id, round_id, source, status, title, retailer, product_url, retailer_product_id, image_url, arrive_by")
       .eq("id", source.ideaId)
       .maybeSingle();
     if (error) fail("Loading the idea failed", error);
     if (data && (data.user_id !== input.userId || data.person_id !== input.personId)) return { ok: false, error: "not_yours" };
     // A round's ideas are bought through the round approval; an idea run replaces Gift ideas' (gone).
-    const onOffer = data !== null && data.round_id === null && data.source === "generated" && data.status === "proposed";
+    // One whose arrive-by passed has expired (T120). By the rule save_ideas deletes it with: passed
+    // in every time zone, so an idea the buyer's own day still shows is never refused here.
+    const expired = data?.arrive_by != null && compareDates(data.arrive_by, addDays(today(deps), -1)) < 0;
+    const onOffer = data !== null && data.round_id === null && data.source === "generated" && data.status === "proposed" && !expired;
     row = onOffer
       ? { user_id: data.user_id, person_id: data.person_id, name: data.title, url: data.product_url, store: data.retailer, productId: data.retailer_product_id, imageUrl: data.image_url }
       : null;

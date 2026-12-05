@@ -1,7 +1,7 @@
 -- App-wide settings (T23): seeded by migration, readable by the server only.
 begin;
 \ir _helpers.psql
-select plan(6);
+select plan(7);
 
 select tests.create_user('a@example.com') as a \gset
 
@@ -88,6 +88,7 @@ select set_eq(
 );
 
 select is(concierge.setting_int('install_tip_snooze_days'), 14, 'the install tip snoozes for 14 days by default');
+select is(concierge.setting_int('idea_run_estimate_cents'), 50, 'an idea run is estimated at 50 cents, a top-up included (T120)');
 
 select * from finish();
 rollback;

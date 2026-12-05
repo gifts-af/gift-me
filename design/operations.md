@@ -1100,7 +1100,7 @@ The engine finds gift ideas for a round and on demand (a person's Gift ideas scr
 | `tax_estimate_buffer_bps` | 100 | Added to the state's table rate only (never a learned or flat rate, nor a state whose rate is 0), so a ZIP above its state's average still fits the cap. 0 = the plain table rate. Missing or negative raises (T23) |
 | `amazon_free_shipping_from_cents` | 3500 | Below this price, an Amazon lookup's free shipping isn't believed (ALL-29). `0` switches the estimate off |
 | `amazon_shipping_estimate_cents` | 699 | What's counted instead; shows as `gift_ideas.est_shipping_cents` on new ideas |
-| `idea_run_estimate_cents` | 40 | The usual cost shown in the money notice |
+| `idea_run_estimate_cents` | 50 | The usual cost shown in the money notice, a short run's top-up included (T120) |
 | `idea_list_lookups_max` | 10 | The most Zinc lookups of a person's list gifts in one run (ALL-29, T82). The list pass also stops once `idea_list_keep_max` qualify |
 | `idea_list_keep_max` | 3 | The most list gifts one run keeps; AI ideas fill the rest of `idea_keep_max`, and no list lookup is made past it (ALL-194, T105). Set it to `idea_keep_max` (5) to turn the cap off, which brings back T82's rule (the brainstorm still asks only for the slots left open, T112). Below 1 keeps no list gifts |
 | `idea_list_min` | 3 | With the cap off only: with this many list gifts qualifying the AI brainstorm doesn't run; fewer and it adds ideas up to `idea_keep_max` (ALL-29, T82) |

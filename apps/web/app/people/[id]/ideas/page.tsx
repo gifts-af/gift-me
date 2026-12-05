@@ -50,12 +50,13 @@ async function Back({ params }: { params: Promise<{ id: string }> }) {
 
 async function Loaded({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const person = await getPerson(id, await todayForRequest());
+  const today = await todayForRequest();
+  const person = await getPerson(id, today);
   if (!person) notFound();
   const userDb = await createClient();
   const db = userDb as unknown as Db;
   const [ideas, offer, saved, run, pollMs] = await Promise.all([
-    onDemandIdeas(db, person.id),
+    onDemandIdeas(db, person.id, today),
     ideaRunOffer(db),
     savedProductIds(person.id),
     onDemandRun(db, person.id),

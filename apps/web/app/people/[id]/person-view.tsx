@@ -74,7 +74,8 @@ export async function PersonView({
   const supabase = await createClient();
   const userId = (await supabase.auth.getClaims()).data?.claims?.sub;
   if (!userId) redirect("/");
-  const person = await getPerson(id, await todayForRequest());
+  const today = await todayForRequest();
+  const person = await getPerson(id, today);
   if (!person) notFound();
   // With the card on, the top of the page has the link to their list, or asks for one, instead of
   // the Their list row. Read first, so off also stops the reads behind the link.
@@ -83,7 +84,7 @@ export async function PersonView({
   const [profile, savedGifts, ideas, ideaRun, pastGifts, listPhotos, listToken, access] = await Promise.all([
     getProfile(supabase as unknown as Db, person.id, person.keepsList),
     countSavedGifts(person.id),
-    onDemandIdeas(supabase as unknown as Db, person.id),
+    onDemandIdeas(supabase as unknown as Db, person.id, today),
     // Only a label: a failed read shows the count instead of taking the page down.
     onDemandRun(supabase as unknown as Db, person.id).catch((e: unknown) => {
       logEvent("ideas.run_state_failed", { user_id: userId, person_id: person.id, ...errorFields(e) });
