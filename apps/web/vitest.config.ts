@@ -7,7 +7,6 @@ import path from "node:path";
 // run one file at a time, after the rest, so one file's switch can't change
 // another's run (ALL-32).
 const LOCAL_DB_TESTS = [
-  "modules/concierge/__tests__/list-buy-check-price-db.test.ts",
   "modules/concierge/__tests__/code-columns-db.test.ts",
   "modules/concierge/__tests__/cost-record-db.test.ts",
   "modules/concierge/__tests__/idea-run-state-db.test.ts",
@@ -18,6 +17,7 @@ const LOCAL_DB_TESTS = [
   "modules/concierge/__tests__/add-from-link.test.ts",
   "modules/concierge/__tests__/approval-db.test.ts",
   "modules/concierge/__tests__/approve-round-totals-db.test.ts",
+  "modules/concierge/__tests__/approve-tax-db.test.ts",
   "modules/concierge/__tests__/card-db.test.ts",
   "modules/concierge/__tests__/card-placing-db.test.ts",
   "modules/concierge/__tests__/card-payments-history-db.test.ts",
@@ -38,6 +38,7 @@ const LOCAL_DB_TESTS = [
   "modules/concierge/__tests__/list-buy-shown-db.test.ts",
   "modules/concierge/__tests__/list-buy-address-db.test.ts",
   "modules/concierge/__tests__/list-buy-tax-db.test.ts",
+  "modules/concierge/__tests__/list-buy-check-price-db.test.ts",
   "modules/concierge/__tests__/gifts-on-order-db.test.ts",
   "modules/concierge/__tests__/mark-arrived.test.ts",
   "modules/concierge/__tests__/moved-dates-db.test.ts",

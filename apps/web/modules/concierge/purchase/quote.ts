@@ -23,7 +23,7 @@ export type RoundQuote = { picks: PricedPick[]; totalCents: number; capGoodsCent
 export type QuoteError = "not_found" | "bad_ideas" | "no_address" | "not_card";
 
 /** What a pick is priced from: its price, shipping and saved tax, and the fee already in its total. */
-async function pricedIdeas(deps: DbDeps, ids: string[]) {
+export async function pricedIdeas(deps: DbDeps, ids: string[]) {
   const { data, error } = await concierge(deps)
     .from("gift_ideas")
     .select("id, round_id, rank, price_cents, est_shipping_cents, est_tax_cents, est_total_cents")

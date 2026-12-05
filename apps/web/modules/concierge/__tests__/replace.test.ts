@@ -184,6 +184,33 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     expect(offerCalls()).toHaveLength(2);
   });
 
+  it("a re-buy to another address saved on the person re-prices only their other open ideas, never the re-bought one", async () => {
+    const userId = await newUser();
+    const r = await newRound(userId, { totals: [4200, 4200] });
+    const [failed] = await boughtAndFailed(userId, r, { 0: "max_price_exceeded" });
+    zinc.catalog.set(`amazon:${r.productIds[0]}`, { priceCents: 5000 });
+    zinc.products.set(urlOf(r.ideaIds[0]), { priceCents: 5000 });
+    // New York: 8.54% plus the 1-point buffer.
+    const nyBps = 954;
+    const shown = 5000 + taxCentsAt(5000, nyBps) + 100;
+    const address = { firstName: "Ann", lastName: "Lee", line1: "1 Main St", line2: "", city: "Albany", state: "NY", zip: "12207" };
+
+    const result = await replaceFailedOrder(
+      { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: shown, shipTo: { kind: "other", address, saveToPerson: true } },
+      deps(),
+    );
+    expect(result).toMatchObject({ ok: true });
+    const fresh = (await orders(r.roundId)).at(-1)!;
+    const ideas = async () =>
+      (await pg.query("select id, status, est_tax_cents, est_total_cents from concierge.gift_ideas where round_id = $1 order by rank", [r.roundId])).rows;
+    // The re-bought idea keeps the total the re-buy saved; the other, still on offer, moves to New York's rate.
+    expect(await ideas()).toEqual([
+      { id: r.ideaIds[0], status: "selected", est_tax_cents: 0, est_total_cents: shown },
+      { id: r.ideaIds[1], status: "proposed", est_tax_cents: taxCentsAt(4200, nyBps), est_total_cents: 4200 + taxCentsAt(4200, nyBps) },
+    ]);
+    expect(fresh).toMatchObject({ idea_id: r.ideaIds[0], status: "placing" });
+  });
+
   // Production order 4d03aee7 (2026-11-25): the lookup said free shipping, and the total was $23.49.
   it("a cheap Amazon re-buy counts shipping, so its cap covers it", async () => {
     const userId = await newUser();
@@ -821,9 +848,27 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
   const most = (goods: number, F: FeeInputs, marginPct = 10, budget = 10000) =>
     chargeCents(goodsCapCents(Math.min(budget, chargeCents(Math.floor((goods * (100 + marginPct)) / 100), F)), F), F);
 
+  /**
+   * The idea's saved goods set to `goods`, with a price, shipping and tax that add up to it at the
+   * person's Ohio rate, as a real idea's do. A card approval re-prices at that address, so it then
+   * arrives at the same figures. The fee already in the idea's total is left as it is.
+   */
+  async function goodsAddingUp(userId: string, ideaId: string, goods: number): Promise<void> {
+    const bps = (await pg.query("select rate_bps from concierge.tax_rate_bps($1, 'OH', '45402', null)", [userId])).rows[0].rate_bps as number;
+    const price = Math.floor((goods * 10000) / (10000 + bps));
+    const tax = Math.floor((price * bps + 5000) / 10000);
+    await pg.query("update concierge.gift_ideas set price_cents = $2, est_shipping_cents = $3, est_tax_cents = $4, goods_cents = $5 where id = $1", [
+      ideaId,
+      price,
+      goods - price - tax,
+      tax,
+      goods,
+    ]);
+  }
+
   /** Approved by card, then declined: card_needed, and the account's card cleared. A new card is then saved. */
   async function cardNeeded(userId: string, r: Round, goods: number): Promise<string> {
-    await pg.query("update concierge.gift_ideas set goods_cents = $2 where id = $1", [r.ideaIds[0], goods]);
+    await goodsAddingUp(userId, r.ideaIds[0], goods);
     const F = await todaysFees();
     expect(await approveAndBuy({ userId, roundId: r.roundId, ideaIds: [r.ideaIds[0]], shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
     return declineAndReplaceCard(userId, r);
@@ -895,7 +940,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
 
   /** Approved by card, then the store couldn't take it: failure_type 'failed'. */
   async function storeFailed(userId: string, r: Round, goods: number): Promise<string> {
-    await pg.query("update concierge.gift_ideas set goods_cents = $2 where id = $1", [r.ideaIds[0], goods]);
+    await goodsAddingUp(userId, r.ideaIds[0], goods);
     const F = await todaysFees();
     expect(await approveAndBuy({ userId, roundId: r.roundId, ideaIds: [r.ideaIds[0]], shownMaxCents: most(goods, F) }, deps())).toMatchObject({ ok: true });
     return failHeld(r);
@@ -1061,7 +1106,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
       const userId = await cardBuyer();
       const r = await newRound(userId, { totals: [2359] });
       const F = await todaysFees();
-      await pg.query("update concierge.gift_ideas set goods_cents = 2259 where id = $1", [r.ideaIds[0]]);
+      await goodsAddingUp(userId, r.ideaIds[0], 2259);
       expect(await approveAndBuy({ userId, roundId: r.roundId, ideaIds: [r.ideaIds[0]], shownMaxCents: most(2259, F) }, deps())).toMatchObject({ ok: true });
       const cancelled = (await pg.query("select id from concierge.orders where round_id = $1 and status = 'held'", [r.roundId])).rows[0].id as string;
       await pg.query("update concierge.orders set status = 'placing', hold_reason = null where id = $1", [cancelled]);
