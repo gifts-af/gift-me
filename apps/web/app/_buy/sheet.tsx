@@ -303,6 +303,11 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
   const neverMoreThan = live ? live.neverMoreThanCents : v.neverMoreThanCents;
   const [quoting, setQuoting] = useState(false);
   const [quoteAlert, setQuoteAlert] = useState<string | null>(null);
+  // The check whose quote for the chosen ship-to failed. Its figures are for the last place, so
+  // Buy now stays off until a quote for this one comes back, as on the round's buy screen; a fresh
+  // view after a refusal (a new check) is priced where it ships, so it clears this.
+  const [failedOn, setFailedOn] = useState<string | null>(null);
+  const quoteFailed = failedOn === v.checkId;
   // Only the latest ask's answer counts, so a slow one can't put back an earlier place's figures.
   const quoteAsk = useRef(0);
   const [occasionId, setOccasionId] = useState(v.occasionId);
@@ -333,6 +338,7 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
     if (needsAddress(c, recipient, buyerAddress)) {
       setQuoted(null);
       setQuoting(false);
+      setFailedOn(null);
       return;
     }
     setQuoting(true);
@@ -350,16 +356,19 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
         setQuoting(false);
         if (r.ok) {
           setQuoted({ ...r, checkId });
+          setFailedOn(null);
           onQuoted();
         } else {
-          // Nothing was saved for the new place: the last figures still stand, and Buy now says the rest.
+          // Nothing was saved for the new place: the figures shown are the last place's, so Buy now waits.
           setQuoteAlert(r.text);
+          setFailedOn(checkId);
         }
       },
       () => {
         if (n !== quoteAsk.current) return;
         setQuoting(false);
         setQuoteAlert(QUOTE_FAILED);
+        setFailedOn(checkId);
       },
     );
   }
@@ -436,9 +445,14 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
         price={money(quote.priceCents)}
       />
       {(quoteAlert ?? alert) && (
-        <p role="alert" className="rounded-xl border border-border p-3 text-[15px] font-semibold">
-          {quoteAlert ?? alert}
-        </p>
+        <div role="alert" className="flex flex-col gap-2 rounded-xl border border-border p-3 text-[15px] font-semibold">
+          <span>{quoteAlert ?? alert}</span>
+          {quoteFailed && !quoting && (
+            <Button type="button" variant="outline" className="w-full" onClick={() => chooseShipTo(choice)}>
+              Try again
+            </Button>
+          )}
+        </div>
       )}
 
       {askedFor && !v.occasions.some((o) => o.occasionId === askedFor.id) && (
@@ -555,7 +569,7 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
               {THROWN}
             </p>
           )}
-          <Button type="button" className="w-full" disabled={pending || quoting} aria-busy={pending || quoting} onClick={buy}>
+          <Button type="button" className="w-full" disabled={pending || quoting || quoteFailed} aria-busy={pending || quoting} onClick={buy}>
             {label}
           </Button>
           <LegalLine action="buying" />

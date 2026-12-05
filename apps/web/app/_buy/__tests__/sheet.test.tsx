@@ -818,9 +818,9 @@ describe("re-pricing at the ship-to", { timeout: 15_000 }, () => {
     expect(sent(buy, 1)).toMatchObject({ checkId: "check-2", shownMaxCents: "1530" });
   });
 
-  it("a refused quote shows its words and keeps the last figures", async () => {
+  it("a refused quote shows its words, and Buy now stays off: the figures shown are for the last place", async () => {
     quoteGiftAction.mockResolvedValueOnce(ME_QUOTE).mockResolvedValueOnce(refused({ error: "address_changed", text: "Something changed. Reload the page." }));
-    setup();
+    const { buy } = setup();
     await openBuy();
     await chooseMine();
     await screen.findByRole("button", { name: "Buy now · $14.12" });
@@ -829,16 +829,21 @@ describe("re-pricing at the ship-to", { timeout: 15_000 }, () => {
     await userEvent.click(within(dialog).getByRole("radio", { name: "Jennifer's address" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Something changed. Reload the page.");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Buy now · $14.12" })).toBeEnabled());
+    await waitFor(() => expect(quoteGiftAction).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: /^Buy now/ })).toBeDisabled();
+    expect(buy).not.toHaveBeenCalled();
   });
 
-  it("a quote that fails to come back says try again and keeps the last figures", async () => {
-    quoteGiftAction.mockRejectedValueOnce(new Error("network"));
+  it("a quote that fails to come back says try again, keeps Buy now off, and Try again re-prices and turns it back on", async () => {
+    quoteGiftAction.mockRejectedValueOnce(new Error("network")).mockResolvedValueOnce(ME_QUOTE);
     setup();
     await openBuy();
     await chooseMine();
     expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't price it for that address just now. Try again.");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Buy now · $15.14" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: /^Buy now/ })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(quoteSent(1)).toMatchObject({ shipTo: "buyer" });
+    expect(await screen.findByRole("button", { name: "Buy now · $14.12" })).toBeEnabled();
   });
 });
 
