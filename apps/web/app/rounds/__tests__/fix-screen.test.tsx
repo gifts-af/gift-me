@@ -246,11 +246,11 @@ describe("FixScreen: other failures", () => {
       recipient: { kind: "own", city: "Dayton", state: "OH" },
     });
     expect(screen.queryByRole("button", { name: "Buy this instead" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Ship to me · $54.20" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Buy, ship to me · $54.20" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Another address" })).toBeInTheDocument();
     // Which address sits above the button, so its label stays on one line.
     expect(screen.getByText("Mom's address is in Dayton, OH.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Ship to their address · $54.20" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy, ship to them · $54.20" }));
     const form = replaceAction.mock.calls[0][2];
     expect(form.get("ideaId")).toBe(failed.id);
     expect(form.get("shipTo")).toBe("recipient");
@@ -258,7 +258,7 @@ describe("FixScreen: other failures", () => {
 
   it("with a shared address, an address failure doesn't offer it again", () => {
     setup({ order: order({ failureType: "address_withdrawn" }), recipient: { kind: "shared", city: "Dayton", state: "OH" } });
-    expect(screen.getByRole("button", { name: "Ship to me · $54.20" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Buy, ship to me · $54.20" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Mom's address/ })).toBeNull();
     expect(screen.queryByRole("link", { name: "Add Mom's address" })).toBeNull();
   });
@@ -280,7 +280,7 @@ describe("FixScreen: other failures", () => {
     await userEvent.type(screen.getByLabelText("City"), "Tampa");
     await userEvent.selectOptions(screen.getByLabelText("State"), "FL");
     await userEvent.type(screen.getByLabelText("ZIP code"), "33602");
-    await userEvent.click(screen.getByRole("button", { name: "Ship it here · $54.20" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy, ship here · $54.20" }));
     expect(replaceAction).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Yes, pick it" })).toBeNull();
     await userEvent.click(await screen.findByRole("button", { name: "Buy anyway · $54.20" }));

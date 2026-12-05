@@ -130,7 +130,7 @@
     @apply flex items-center gap-2.5 text-[13px] text-muted-foreground before:h-px before:flex-1 before:bg-border before:content-[''] after:h-px after:flex-1 after:bg-border after:content-[''];
   }
   .chip {
-    @apply focus-ring inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full border border-border px-3.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45;
+    @apply focus-ring inline-flex min-h-11 max-w-full shrink-0 items-center whitespace-nowrap rounded-full border border-border px-3.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45;
   }
   .chip-more {
     @apply border-dashed text-primary;

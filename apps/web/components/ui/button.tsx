@@ -63,7 +63,8 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const submit = props.type !== "button" && props.type !== "reset";
     return (
       <button
-        data-slot="button" className={cn(buttonVariants({ variant, size, className }))}
+        data-slot="button"
+        className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
         {...props}
         disabled={props.disabled || (early && submit)}

@@ -291,7 +291,7 @@ describe("FixScreen: a card buyer always sees the cap a buy button agrees to", (
   it("an address failure: the cap line above the buy-for buttons, which send that cap", async () => {
     const { replaceAction } = setup({}, { order: order({ failureType: "address_rejected", fundingMode: "connect" }), buyerAddress: { city: "Dayton", state: "OH" } });
     expect(shows("we'll never charge more than $27.97.")).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "Ship to me · $25.64" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buy, ship to me · $25.64" }));
     expect(replaceAction.mock.calls[0][2].get("shownMaxCents")).toBe("2797");
   });
 

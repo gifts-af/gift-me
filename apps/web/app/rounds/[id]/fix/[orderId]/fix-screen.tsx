@@ -568,7 +568,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "buyer" },
               },
-              `Ship to me · ${money(idea.totalCents)}`,
+              `Buy, ship to me · ${money(idea.totalCents)}`,
             )
           ) : (
             <Link href={myAddressHref(p.returnPath)} className={linkCls}>
@@ -596,7 +596,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "recipient" },
               },
-              `Ship to their address · ${money(idea.totalCents)}`,
+              `Buy, ship to them · ${money(idea.totalCents)}`,
               "outline",
             )}
           {other ? (
@@ -606,7 +606,7 @@ export function FixScreen(p: FixScreenProps) {
               canSave={p.recipient.kind !== "shared"}
               saveToPerson={saveToPerson}
               onSaveToPerson={setSaveToPerson}
-              submitLabel={`Ship it here · ${money(idea.totalCents)}`}
+              submitLabel={`Buy, ship here · ${money(idea.totalCents)}`}
               onUse={(address) =>
                 attempt({
                   key: "other",
