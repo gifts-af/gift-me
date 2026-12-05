@@ -17,18 +17,26 @@ const stack = await localStack({ api: true });
 describe.skipIf(!stack)("held rounds: lists and addresses (real local database, fake Zinc)", () => {
   const held = heldRounds(stack?.supabase ?? null);
   const { mail, refuseTo, client, dayAt, engine, advance, approve, newUser, newRound, orderRows, sends, textFor } = held;
+  /** Today's card fee settings, which approve_round checks a card order against. */
+  const cardFees = async () =>
+    (
+      await held.pg.query(
+        `select concierge.card_margin_cents() as margin_cents, concierge.setting_int('zinc_fee_cents') as zinc_fee_cents,
+                concierge.setting_int('card_fee_bps') as card_fee_bps, concierge.setting_int('card_fee_fixed_cents') as card_fee_fixed_cents`,
+      )
+    ).rows[0];
 
   // ─── a round for a person with only a list (ALL-29 AC-28) ─────────────────
 
   describe("hasListGifts (ALL-29 AC-28)", () => {
     /** A generating round with no ideas, its person linked to a list owned by someone else. */
     async function listRound() {
-      const u = await newUser({ connected: false });
+      const u = await newUser();
       const r = await newRound(u);
       await held.pg.query("delete from concierge.gift_ideas where round_id = $1", [r.roundId]);
       await held.pg.query("update concierge.gift_rounds set status = 'generating' where id = $1", [r.roundId]);
       const personId = (await held.pg.query("select person_id from concierge.gift_rounds where id = $1", [r.roundId])).rows[0].person_id as string;
-      const owner = await newUser({ connected: false });
+      const owner = await newUser();
       const list = await held.pg.query("insert into lists.lists (owner_id, title) values ($1, 'Wishes') returning id, share_token", [owner.userId]);
       await held.pg.query("insert into lists.person_links (person_id, buyer_id, list_id, share_token) values ($1, $2, $3, $4)", [
         personId,
@@ -105,7 +113,7 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
     it("a failed read of the shared address can't hold up a round that doesn't need it", async () => {
       const u = await newUser();
       const r = await newRound(u);
-      await held.pg.query("update concierge.gift_rounds set status = 'needs_attention', attention_reason = 'funds' where id = $1", [r.roundId]);
+      await held.pg.query("update concierge.gift_rounds set status = 'needs_attention', attention_reason = 'setup' where id = $1", [r.roundId]);
       const real = client();
       const broken = new Proxy(real, {
         get(target, prop, receiver) {
@@ -242,7 +250,7 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
         {
           idea_id: r.ideaIds[0],
           max_price_cents: 4520,
-          fee_cents: 100,
+          ...(await cardFees()),
           ship_to: "recipient",
           address_source: "shared",
           address_owner_id: owner.userId,
@@ -375,6 +383,7 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
     const r = await newRound(u, { totals: [2000, 2000] });
     const owner = await shareWith(r, u);
     const lock = (await held.pg.query("select locked_until::text from concierge.claim_round_now($1, now())", [r.roundId])).rows[0].locked_until;
+    const fees = await cardFees();
     await held.pg.query("select concierge.approve_round($1, $2, $3, $4)", [
       r.roundId,
       u.userId,
@@ -383,7 +392,7 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
         r.ideaIds.map((id) => ({
           idea_id: id,
           max_price_cents: 2100,
-          fee_cents: 100,
+          ...fees,
           ship_to: "recipient",
           address_source: "shared",
           address_owner_id: owner.userId,
@@ -521,7 +530,7 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
         {
           idea_id: r.ideaIds[0],
           max_price_cents: 4520,
-          fee_cents: 100,
+          ...(await cardFees()),
           ship_to: "recipient",
           address_source: "shared",
           address_owner_id: owner.userId,

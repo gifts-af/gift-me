@@ -51,7 +51,7 @@ describe.skipIf(!stack)("the delivered email (real local database)", () => {
   const lastText = (u: User) => mail.filter((m) => m.to === u.email).at(-1)!.text;
 
   it("delivered email names every gift and is sent once", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placedRound(u, 2);
     await deliver(u, r.orderIds[0]);
     await deliver(u, r.orderIds[1]);
@@ -74,7 +74,7 @@ describe.skipIf(!stack)("the delivered email (real local database)", () => {
   });
 
   it("a delivered gift with no delivered date says Delivered, never today's date (E3)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placedRound(u, 2);
     await deliver(u, r.orderIds[0]);
     await deliver(u, r.orderIds[1]);
@@ -87,7 +87,7 @@ describe.skipIf(!stack)("the delivered email (real local database)", () => {
   });
 
   it("refused delivered email is retried by the next tick", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placedRound(u);
     await deliver(u, r.orderIds[0]);
     const before = inbox(u).length;
@@ -104,7 +104,7 @@ describe.skipIf(!stack)("the delivered email (real local database)", () => {
   });
 
   it("round with one gift still shipped gets no delivered email", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placedRound(u, 2);
     await held.pg.query("update concierge.orders set status = 'shipped' where id = $1", [r.orderIds[1]]);
     await deliver(u, r.orderIds[0]);
