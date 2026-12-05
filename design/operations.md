@@ -996,6 +996,7 @@ Since T76 a busy morning is handled by many function calls instead of one. With 
 | `list_buy_checks_per_day` | 20 | Price checks (Zinc lookups, 1¢ each) one buyer can make in 24 hours, Buy's and Buy now's together, list and direct buys together |
 | `list_buy_checks_per_day_total` | 200 | The same, for everyone together |
 | `list_buy_check_minutes` | 30 | How long a price check stays usable for Buy now |
+| `list_buy_reshow_max_increase_pct` | 15 | How far, in percent, a Buy sheet quote for another ship-to may raise a check's "never more than" above the first one shown (ALL-215). Higher means a pricier ship-to needs a fresh Buy (a counted lookup) less often |
 
 The buyer must also pass the paid-features gate: a saved card, `funding_mode` `connect`, `connect_enabled` and `zinc_ordering_enabled` both 1.
 
@@ -1087,7 +1088,7 @@ The engine finds gift ideas for a round and on demand (a person's Gift ideas scr
 | `idea_ai_timeout_ms` | 60000 | Per AI call |
 | `idea_zinc_timeout_ms` | 15000 | Per Zinc call |
 | `idea_ai_max_tokens` | 6000 | Output limit per AI call, which bounds the cost of the call in flight |
-| `idea_tax_estimate_pct` | 8 | Flat tax estimate: the fallback when there's no shippable address or the state isn't in the table, and the Buy sheet's rate until ALL-215 (T116) |
+| `idea_tax_estimate_pct` | 8 | Flat tax estimate: the fallback when there's no shippable address or the state isn't in the table (T116). The Buy sheet used it for everything until ALL-215; now it prices at the ship-to like the buy screen |
 | `tax_by_address_enabled` | 1 | 1 = estimate tax from the address (learned, then state, then flat; T116, ALL-214). 0 = the flat `idea_tax_estimate_pct` everywhere, and saving an address re-prices nothing. See [Tax estimate by address](#tax-estimate-by-address-all-214) |
 | `tax_learned_tolerance_bps` | 300 | A learned rate (from a past order to the same ZIP) is used only within this many basis points (3 points) of the state's table rate, measured before the buffer |
 | `tax_estimate_buffer_bps` | 100 | Added to the state's table rate only (never a learned or flat rate, nor a state whose rate is 0), so a ZIP above its state's average still fits the cap. 0 = the plain table rate. Missing or negative raises (T23) |
