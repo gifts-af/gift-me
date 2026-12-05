@@ -56,7 +56,7 @@ export async function runTrackingNews(deps: TrackingNewsDeps): Promise<{ sent: n
 const nthKey = (c: TrackingCandidate, kind: "late" | "ontime", n: number): StepKey => (n === 1 ? `${kind}:${c.orderId}` : `${kind}:${n}:${c.orderId}`);
 
 /** The newest number told of this kind; 0 when never. The newest, not a count, so a missing key can't mute the gift. */
-function newest(c: TrackingCandidate, kind: "late" | "ontime"): number {
+export function newest(c: TrackingCandidate, kind: "late" | "ontime"): number {
   let last = 0;
   for (const step of c.sentSteps) {
     const [k, ...rest] = step.split(":");

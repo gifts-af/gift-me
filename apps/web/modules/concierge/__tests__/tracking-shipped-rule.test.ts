@@ -4,7 +4,7 @@ import type { Channel } from "../notify/channels";
 import type { RoundStore, TrackingCandidate } from "../rounds/store";
 import { runShippedEmails } from "../tracking/shipped";
 import { FakeStore } from "./fake-store";
-import { captureLog } from "./round-engine-fakes";
+import { captureLog, named } from "./round-engine-fakes";
 
 // Who gets the shipped email and when (ALL-218): once per shipped order, never for a placed,
 // failed or already-told one, and given back when the email is refused. The real query, claims and
@@ -43,15 +43,23 @@ function gift(n: number, o: Partial<TrackingCandidate> = {}): TrackingCandidate 
 /** One run over `candidates`: the emails sent (text) and the keys left claimed. */
 async function run(
   candidates: TrackingCandidate[],
-  o: { told?: Set<string>; setting?: (key: string) => Promise<number>; refuse?: boolean } = {},
+  o: { told?: Set<string>; setting?: (key: string) => Promise<number>; refuse?: boolean; throws?: boolean; noEmail?: boolean } = {},
 ) {
   const notifyStore = new FakeStore();
-  notifyStore.recipients.set(USER, { email: "buyer@example.com", timezone: null });
+  notifyStore.recipients.set(USER, { email: o.noEmail ? null : "buyer@example.com", timezone: null });
   const texts: string[] = [];
   const channel: Channel = {
     name: "email",
-    send: async (e) => (o.refuse ? { ok: false as const, error: "refused" } : (texts.push(e.text), { ok: true as const, id: "m1" })),
+    send: async (e) => {
+      return o.refuse ? { ok: false as const, error: "refused" } : (texts.push(e.text), { ok: true as const, id: "m1" });
+    },
   };
+  // The email went, then recording it failed: notify throws after the send.
+  if (o.throws) {
+    notifyStore.finishNotification = async () => {
+      throw new Error("db down after the send");
+    };
+  }
   const told = o.told ?? new Set<string>();
   const store = {
     trackingCandidates: async () => candidates,
@@ -120,6 +128,52 @@ describe("the shipped email's send-once rule", () => {
     expect((await run([gift(1)], { told })).sent).toBe(1);
   });
 
+  it("a send that throws keeps its key (a lost email beats a duplicate) and alerts", async () => {
+    const told = new Set<string>();
+    expect((await run([gift(1)], { told, throws: true })).texts).toHaveLength(1);
+    expect([...told]).toEqual([`shipped:${gift(1).orderId}`]);
+    expect((await run([gift(1)], { told })).sent).toBe(0);
+    expect(named("tracking.shipped_failed").at(-1)).toMatchObject({ order_id: gift(1).orderId, alert: true });
+  });
+
+  it("a buyer with no email address: the key is claimed and nothing is sent, without an alert", async () => {
+    const r = await run([gift(1)], { noEmail: true });
+    expect(r.sent).toBe(0);
+    expect([...r.told]).toEqual([`shipped:${gift(1).orderId}`]);
+    expect(named("tracking.shipped_skipped").at(-1)).toMatchObject({ order_id: gift(1).orderId, reason: "no_email" });
+    expect(named("tracking.shipped_failed")).toEqual([]);
+  });
+
+  it("every package already delivered: the key is claimed and nothing is sent", async () => {
+    const delivered = { carrier: "ups", trackingNumber: "1Z1", status: "Delivered", estimatedDeliveryDate: null, trackingUrl: null };
+    const r = await run([gift(1, { packages: [delivered, { ...delivered, trackingNumber: "1Z2", status: "delivered" }] })]);
+    expect(r.sent).toBe(0);
+    expect([...r.told]).toEqual([`shipped:${gift(1).orderId}`]);
+    expect(named("tracking.shipped_skipped").at(-1)).toMatchObject({ reason: "delivered" });
+    // One still on its way: told.
+    expect((await run([gift(1, { packages: [delivered, { ...delivered, trackingNumber: "1Z2", status: "in_transit" }] })])).sent).toBe(1);
+  });
+
+  it("a gift expected after the occasion, or already told late, says so", async () => {
+    const late = await run([gift(1, { estDeliveryDate: "2030-12-28" })]);
+    expect(late.texts[0]).toContain(", after Mary's Christmas.");
+    expect(late.texts[0]).not.toContain("may be late");
+    const toldLate = await run([gift(1, { estDeliveryDate: null, sentSteps: new Set([`late:${gift(1).orderId}` as StepKey]) })]);
+    expect(toldLate.texts[0]).toContain("It's expected to arrive after Mary's Christmas.");
+    const backOnTime = await run([
+      gift(1, { sentSteps: new Set([`late:${gift(1).orderId}`, `ontime:${gift(1).orderId}`] as StepKey[]) }),
+    ]);
+    expect(backOnTime.texts[0]).toContain("we'll let you know if it may be late");
+  });
+
+  it("a split shipment names every package once", async () => {
+    const p = (n: string, carrier = "ups") => ({ carrier, trackingNumber: n, status: null, estimatedDeliveryDate: null, trackingUrl: null });
+    const r = await run([gift(1, { packages: [p("1Z1"), p("9400", "usps"), p("1Z1")] })]);
+    expect(r.texts[0]).toContain("has shipped in 2 packages.");
+    expect(r.texts[0]).toContain("Track package 1: https://www.ups.com/track?tracknum=1Z1");
+    expect(r.texts[0]).toContain("Track package 2: https://tools.usps.com/go/TrackConfirmAction?tLabels=9400");
+  });
+
   it("one email per gift, not a summary", async () => {
     const r = await run([gift(1, { title: "Blanket" }), gift(2, { title: "Lamp" })]);
     expect(r.sent).toBe(2);
@@ -148,6 +202,6 @@ describe("the shipped email's send-once rule", () => {
     const r = await run([gift(1, { packages: [] })]);
     expect(r.sent).toBe(1);
     expect(r.texts[0]).toContain("has shipped.");
-    expect(r.texts[0]).toContain("There's no tracking link for it yet.");
+    expect(r.texts[0]).toContain("There's no tracking link for it.");
   });
 });

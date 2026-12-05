@@ -1,7 +1,8 @@
 -- The shipped email (T121): when a bought gift is first seen shipped, the buyer is told once,
--- with the carrier, tracking link and expected day. Told from the daily run like the late and
--- back-on-time news, and claimed once per order as shipped:<order id>. Only the checks widen and
--- one setting is added; old code ignores the new key and kind.
+-- with each package's carrier and tracking link and the expected day. The webhook that moves the
+-- order to shipped tells it at once; the daily run tells any still untold. Either claims
+-- shipped:<order id> once. The checks widen, one setting is added, and shipped_order reads one
+-- order for the webhook; old code ignores all of them.
 
 -- ─── setting (T23, E7) ──────────────────────────────────────────────────────
 insert into concierge.app_settings (key, value, description) values
@@ -34,3 +35,30 @@ alter table concierge.round_sends
     or step ~ '^(late|ontime|cancel_late|shipped):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     or step ~ '^(late|ontime):([2-9]|[1-9][0-9]+):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   );
+
+-- ─── shipped_order ──────────────────────────────────────────────────────────
+-- One order still shipped, in tracking_candidates' shape, whatever its occasion date: the
+-- webhook tells a gift that ships after the day too. Nothing for any other status.
+create function concierge.shipped_order(p_order_id uuid)
+returns table (user_id uuid, round_id uuid, order_id uuid, person_name text, occasion_kind text, occasion_date date,
+               title text, status text, est_delivery_date date, placed_at timestamptz, handling_days_max integer,
+               delivery_days_max integer, refund_cents integer, failure_type text, resolved boolean, sent_steps text[])
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select o.user_id, o.round_id, o.id, p.name, oc.kind, g.occasion_date, i.title, o.status, o.est_delivery_date,
+         o.placed_at, i.handling_days_max, i.delivery_days_max, o.refund_cents, o.failure_type, o.resolved,
+         coalesce((select array_agg(s.step order by s.step) from concierge.round_sends s
+                    where s.round_id = o.round_id and s.step like '%:' || o.id), '{}')
+    from concierge.orders o
+    join concierge.gift_rounds g on g.id = o.round_id
+    join concierge.gift_ideas i on i.id = o.idea_id
+    join public.people p on p.id = g.person_id
+    join concierge.occasions oc on oc.id = g.occasion_id
+   where o.id = p_order_id and o.status = 'shipped';
+$$;
+
+revoke all on function concierge.shipped_order(uuid) from public, anon, authenticated;
+grant execute on function concierge.shipped_order(uuid) to service_role;

@@ -25,6 +25,7 @@ import {
   runIdeas,
   runReactions,
   runShippedEmails,
+  tellShippedOrder,
   runTrackingNews,
   tellDelivered,
   sweepStalePlacing,
@@ -214,6 +215,8 @@ export async function buyingWiring(
   opts: { sendJobs?: SendJobs; testClock?: boolean; zincShare?: number } = {},
 ): Promise<{ engine: EngineDeps; purchase: PurchaseDeps | null }> {
   const { db, base } = roundBase(now, env, opts.zincShare ?? 1);
+  // The tracking emails' day: the tick's UTC day.
+  const trackingDeps = () => ({ store: engine.store, notify: engine.notify, today: now.toISOString().slice(0, 10), setting: (key: string) => settingInt(db, key) });
   const engine: EngineDeps = {
     ...base,
     ...(opts.sendJobs ? { sendJobs: opts.sendJobs } : {}),
@@ -222,11 +225,8 @@ export async function buyingWiring(
     clearUnfiledNotes: () => clearUnfiledNotes(db),
     pruneActionLinks: () => pruneExpiredActionLinks(db),
     pruneTrackingNumbers: () => pruneTrackingNumbers(db),
-    // The engine's day for both tracking steps: the tick's UTC day.
-    shippedEmails: () =>
-      runShippedEmails({ store: engine.store, notify: engine.notify, today: now.toISOString().slice(0, 10), setting: (key) => settingInt(db, key) }),
-    trackingNews: () =>
-      runTrackingNews({ store: engine.store, notify: engine.notify, today: now.toISOString().slice(0, 10), setting: (key) => settingInt(db, key) }),
+    shippedEmails: () => runShippedEmails(trackingDeps()),
+    trackingNews: () => runTrackingNews(trackingDeps()),
     reactions: () => runReactions({ store: engine.store, notify: engine.notify, now }),
   };
   const wiring = await zincWiring(db, env);
@@ -261,8 +261,15 @@ export function webhookTellers(): {
   advanceRound: (roundId: string) => Promise<unknown>;
   orderPlaced: (roundId: string) => Promise<unknown>;
   tellDelivered: (roundId: string) => Promise<unknown>;
+  tellShipped: (orderId: string) => Promise<unknown>;
 } {
   return {
+    tellShipped: async (orderId) => {
+      const now = new Date();
+      const { engine } = await buyingWiring(now);
+      // The day it's told: today in UTC, as on the tick.
+      return tellShippedOrder(orderId, { store: engine.store, notify: engine.notify, today: now.toISOString().slice(0, 10), setting: (key) => engine.store.setting(key) });
+    },
     tellDelivered: async (roundId) => tellDelivered(roundId, (await buyingWiring(new Date())).engine),
     advanceRound: async (roundId) => advanceRound(roundId, (await buyingWiring(new Date())).engine, { justPlaced: true }),
     orderPlaced: async (roundId) => tellOrdered(roundId, (await buyingWiring(new Date())).engine),

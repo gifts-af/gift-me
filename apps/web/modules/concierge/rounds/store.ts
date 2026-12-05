@@ -326,6 +326,8 @@ export interface RoundStore {
   roundsMissingOrderedEmail(): Promise<string[]>;
   /** The gifts the daily tracking news looks at on `today` (ALL-33). */
   trackingCandidates(today: CalendarDate): Promise<TrackingCandidate[]>;
+  /** shipped_order: one order still shipped, whatever its occasion date, with its packages; null otherwise. */
+  shippedCandidate(orderId: string): Promise<TrackingCandidate | null>;
   /** Delivered rounds whose `delivered` email isn't recorded (ALL-33): the tick tells them again. */
   deliveredRoundsUntold(): Promise<{ roundId: string; userId: string }[]>;
 
@@ -423,6 +425,8 @@ export async function readRestored(db: SupabaseClient<Database>, roundId: string
 }
 
 /** The service-role client; tests pass one for the local database (E3). */
+type CandidateRow = Database["concierge"]["Functions"]["tracking_candidates"]["Returns"][number];
+
 export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAdminClient()): RoundStore {
   const concierge = db.schema("concierge");
 
@@ -923,53 +927,64 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
     async trackingCandidates(today) {
       const { data, error } = await concierge.rpc("tracking_candidates", { p_today: today });
       if (error) fail("Loading the tracking candidates failed", error);
-      // The store's name is said only in a store-cancelled email.
-      const cancelled = data.filter((r) => r.status === "failed").map((r) => r.order_id);
-      const stores = new Map<string, string | null>();
-      const cards = new Map<string, { chargeCents: number | null }>();
-      const moved = new Set<string>();
-      if (cancelled.length) {
-        const { data: rows, error: storeError } = await concierge
-          .from("orders")
-          .select("id, funding_mode, final_charge_cents, gift_ideas(retailer), gift_rounds(occasion_year)")
-          .in("id", cancelled);
-        if (storeError) fail("Loading the cancelled gifts' stores failed", storeError);
-        for (const o of rows) {
-          if (o.funding_mode === "connect") cards.set(o.id, { chargeCents: o.final_charge_cents });
-          stores.set(o.id, (o.gift_ideas as { retailer: string | null } | null)?.retailer ?? null);
-          if ((o.gift_rounds as { occasion_year: number | null } | null)?.occasion_year === null) moved.add(o.id);
-        }
-      }
-      // The packages are said only in the shipped email, so only those still to be told are read.
-      const shipped = data.filter((r) => r.status === "shipped" && !(r.sent_steps ?? []).includes(`shipped:${r.order_id}`)).map((r) => r.order_id);
-      const packages = new Map<string, TrackedPackage[]>();
-      if (shipped.length) {
-        const { data: rows, error: pkgError } = await concierge.from("orders").select("id, packages").in("id", shipped);
-        if (pkgError) fail("Loading the shipped gifts' packages failed", pkgError);
-        for (const o of rows) packages.set(o.id, packagesFromZinc(o.packages));
-      }
-      return data.map((r) => ({
-        userId: r.user_id,
-        roundId: r.round_id,
-        orderId: r.order_id,
-        personName: r.person_name,
-        occasionKind: r.occasion_kind as OccasionKind,
-        occasionDate: r.occasion_date,
-        title: r.title,
-        status: r.status,
-        estDeliveryDate: r.est_delivery_date ?? null,
-        placedAt: r.placed_at ?? null,
-        handlingDaysMax: r.handling_days_max ?? null,
-        deliveryDaysMax: r.delivery_days_max ?? null,
-        refundCents: r.refund_cents ?? null,
-        ...(cards.has(r.order_id) ? { card: cards.get(r.order_id) } : {}),
-        failureType: r.failure_type ?? null,
-        resolved: r.resolved,
-        store: stores.get(r.order_id) ?? null,
-        dateChanged: moved.has(r.order_id),
-        sentSteps: new Set((r.sent_steps ?? []) as StepKey[]),
-        ...(packages.has(r.order_id) ? { packages: packages.get(r.order_id) } : {}),
-      }));
+      return candidatesFrom(data);
+    },
+
+    async shippedCandidate(orderId) {
+      const { data, error } = await concierge.rpc("shipped_order", { p_order_id: orderId });
+      if (error) fail("Loading the shipped order failed", error);
+      return (await candidatesFrom(data))[0] ?? null;
     },
   };
+
+  /** tracking_candidates' rows (and shipped_order's, the same shape) with what only some emails say. */
+  async function candidatesFrom(data: CandidateRow[]): Promise<TrackingCandidate[]> {
+      // The store's name is said only in a store-cancelled email.
+    const cancelled = data.filter((r) => r.status === "failed").map((r) => r.order_id);
+    const stores = new Map<string, string | null>();
+    const cards = new Map<string, { chargeCents: number | null }>();
+    const moved = new Set<string>();
+    if (cancelled.length) {
+      const { data: rows, error: storeError } = await concierge
+        .from("orders")
+        .select("id, funding_mode, final_charge_cents, gift_ideas(retailer), gift_rounds(occasion_year)")
+        .in("id", cancelled);
+      if (storeError) fail("Loading the cancelled gifts' stores failed", storeError);
+      for (const o of rows) {
+        if (o.funding_mode === "connect") cards.set(o.id, { chargeCents: o.final_charge_cents });
+        stores.set(o.id, (o.gift_ideas as { retailer: string | null } | null)?.retailer ?? null);
+        if ((o.gift_rounds as { occasion_year: number | null } | null)?.occasion_year === null) moved.add(o.id);
+      }
+    }
+    // The packages are said only in the shipped email, so only those still to be told are read.
+    const shipped = data.filter((r) => r.status === "shipped" && !(r.sent_steps ?? []).includes(`shipped:${r.order_id}`)).map((r) => r.order_id);
+    const packages = new Map<string, TrackedPackage[]>();
+    if (shipped.length) {
+      const { data: rows, error: pkgError } = await concierge.from("orders").select("id, packages").in("id", shipped);
+      if (pkgError) fail("Loading the shipped gifts' packages failed", pkgError);
+      for (const o of rows) packages.set(o.id, packagesFromZinc(o.packages));
+    }
+    return data.map((r) => ({
+      userId: r.user_id,
+      roundId: r.round_id,
+      orderId: r.order_id,
+      personName: r.person_name,
+      occasionKind: r.occasion_kind as OccasionKind,
+      occasionDate: r.occasion_date,
+      title: r.title,
+      status: r.status,
+      estDeliveryDate: r.est_delivery_date ?? null,
+      placedAt: r.placed_at ?? null,
+      handlingDaysMax: r.handling_days_max ?? null,
+      deliveryDaysMax: r.delivery_days_max ?? null,
+      refundCents: r.refund_cents ?? null,
+      ...(cards.has(r.order_id) ? { card: cards.get(r.order_id) } : {}),
+      failureType: r.failure_type ?? null,
+      resolved: r.resolved,
+      store: stores.get(r.order_id) ?? null,
+      dateChanged: moved.has(r.order_id),
+      sentSteps: new Set((r.sent_steps ?? []) as StepKey[]),
+      ...(packages.has(r.order_id) ? { packages: packages.get(r.order_id) } : {}),
+    }));
+  }
 }

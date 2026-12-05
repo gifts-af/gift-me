@@ -89,6 +89,9 @@ export type FailedGift = { title: string; detail: string; action?: string; url: 
  * A gift the store cancelled after it was bought (ALL-33). `card`: paid by card, so the whole
  * charge comes back to the card, fee included; `totalText` is that charge, left out when unknown.
  */
+/** One package of a shipped gift (ALL-218), formatted; each part left out when unknown. */
+export type ShippedPackage = { carrierText?: string; trackUrl?: string };
+
 export type CancelledGift = { title: string; store?: string; card?: { totalText?: string } };
 
 /**
@@ -176,11 +179,12 @@ export type TemplateData = {
   /** ALL-33: a gift told late is expected on or before the occasion again. */
   gift_on_time: OneGift & { expectedText: string };
   /**
-   * ALL-218: one gift has shipped. `carrierText`: the carrier, formatted; `trackUrl`: the tracking
-   * page; `expectedText`: when it's expected, `usual` when that's the store's own range rather
-   * than the carrier's estimate. Each is left out when unknown, never guessed.
+   * ALL-218: one gift has shipped. `packages`: each package's carrier (formatted) and tracking page,
+   * either left out when unknown; `expectedText`: when it's expected, `usual` when that's the
+   * store's own range rather than the carrier's estimate; `late`: expected after the occasion (or
+   * already told so), so it says so instead of promising to warn.
    */
-  gift_shipped: OneGift & { carrierText?: string; trackUrl?: string; expectedText?: string; usual?: boolean };
+  gift_shipped: OneGift & { packages: ShippedPackage[]; expectedText?: string; usual?: boolean; late?: boolean };
   /** ALL-33: two or more gifts' news, across the buyer's people and occasions, in the order told. */
   tracking_news: { items: NewsItem[] };
   /** ALL-33: every gift of the round arrived; `deliveredText` is each gift's delivered date, formatted, left out when unknown. */
@@ -846,19 +850,33 @@ export const TEMPLATES: {
 
   gift_shipped: (d, links) => {
     const title = `${possessive(d.personName)} gift has shipped`;
-    const expected = d.expectedText ? [d.usual ? `It usually arrives by ${d.expectedText}.` : `It's expected ${d.expectedText}.`] : [];
+    const day = `${possessive(d.personName)} ${d.occasion}`;
+    const [one, ...more] = d.packages;
+    const split = more.length > 0;
+    const how = split ? ` in ${d.packages.length} packages` : one?.carrierText ? ` with ${one.carrierText}` : "";
+    const when = d.expectedText ? (d.usual ? `It usually arrives by ${d.expectedText}` : `It's expected ${d.expectedText}`) : null;
+    const expected = d.late ? [when ? `${when}, after ${day}.` : `It's expected to arrive after ${day}.`] : when ? [`${when}.`] : [];
+    const button = !split && one?.trackUrl ? { label: "Track the package", url: one.trackUrl } : null;
     return {
       subject: title,
       ...renderEmail({
         heading: title,
         paragraphs: [
-          `The ${d.giftTitle} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText} has shipped${d.carrierText ? ` with ${d.carrierText}` : ""}.`,
+          `The ${d.giftTitle} for ${day} on ${d.dateText} has shipped${how}.`,
           ...expected,
-          ...(d.trackUrl ? [] : [`There's no tracking link for it yet. You can see where it is on ${possessive(d.personName)} page.`]),
+          ...(split || button ? [] : [`There's no tracking link for it. You can see where it is on ${possessive(d.personName)} page.`]),
         ],
-        ...(d.trackUrl ? { button: { label: "Track the package", url: d.trackUrl } } : {}),
+        ...(split
+          ? {
+              rows: d.packages.map((p, i) => ({
+                title: `Package ${i + 1}${p.carrierText ? ` · ${p.carrierText}` : ""}`,
+                ...(p.trackUrl ? { link: { label: `Track package ${i + 1}`, url: p.trackUrl } } : { detail: "No tracking link" }),
+              })),
+            }
+          : {}),
+        ...(button ? { button } : {}),
         link: { label: `See ${possessive(d.personName)} gift`, url: links.open },
-        footer: "What happens next: we'll let you know if it may be late, and when it arrives.",
+        footer: d.late ? "What happens next: we'll let you know when it arrives." : "What happens next: we'll let you know if it may be late, and when it arrives.",
       }),
     };
   },
@@ -1147,7 +1165,12 @@ export const SAMPLE_DATA: {
     links: { open: "https://example.com/rounds/r1" },
   },
   gift_shipped: {
-    data: { ...OCC, giftTitle: "Cozy throw blanket", carrierText: "UPS", trackUrl: "https://www.ups.com/track?tracknum=1Z999AA10123456784", expectedText: "Thursday, March 12" },
+    data: {
+      ...OCC,
+      giftTitle: "Cozy throw blanket",
+      packages: [{ carrierText: "UPS", trackUrl: "https://www.ups.com/track?tracknum=1Z999AA10123456784" }],
+      expectedText: "Thursday, March 12",
+    },
     links: { open: "https://example.com/rounds/r1" },
   },
   check_your_address: { data: {}, links: { open: "https://example.com/a/open-token" } },

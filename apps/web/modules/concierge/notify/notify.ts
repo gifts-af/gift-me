@@ -24,6 +24,9 @@ export type NotifyDeps = {
 
 export type NotifyResult = { ok: true } | { ok: false; error: string };
 
+/** The error when the user has no email address: nothing to retry, so callers may treat it as done. */
+export const NO_EMAIL = "This user has no email address.";
+
 /**
  * A one-time action link, or (`path`) a plain link to a page of the app, with no token.
  * `personId` and `inboundMessageId` say which note a file_note link files, and to whom (ALL-31).
@@ -56,7 +59,7 @@ export async function notify<K extends NotificationKind>(
   const replyTo = repliesAreNotes(input.kind) ? (input.replyTo as string | undefined) : undefined;
 
   const { email } = await store.recipient(input.userId);
-  if (!email) return { ok: false, error: "This user has no email address." };
+  if (!email) return { ok: false, error: NO_EMAIL };
 
   // One token per link. Only hashes are stored; raw tokens live in the URLs.
   const urls: Record<string, string> = {};

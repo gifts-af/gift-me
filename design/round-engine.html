@@ -277,7 +277,7 @@ td:first-child { white-space: nowrap; }
         <div class="down"></div>
         <div class="box">
           <h3><span class="num">0</span>Housekeeping</h3>
-          <p>Order checks, retrying "ordered" and "delivered" emails, clearing old notes and tracking numbers, one "your gift shipped" email per newly shipped gift (T121), the daily tracking summary (one email per buyer with late, back-on-time and late store-cancel news, ALL-33), then reactions: rounds that are answered or out of time are closed, and each buyer gets one email asking how their delivered gifts went (ALL-34). Always runs, whatever the round switches say; tracking and reactions have their own switches.</p>
+          <p>Order checks, retrying "ordered" and "delivered" emails, clearing old notes and tracking numbers, the retry of "your gift shipped" emails the webhook didn't send (T121), the daily tracking summary (one email per buyer with late, back-on-time and late store-cancel news, ALL-33), then reactions: rounds that are answered or out of time are closed, and each buyer gets one email asking how their delivered gifts went (ALL-34). Always runs, whatever the round switches say; tracking and reactions have their own switches.</p>
         </div>
         <div class="down"></div>
         <div class="gate">
@@ -385,7 +385,7 @@ td:first-child { white-space: nowrap; }
       </div>
       <div class="box">
         <h3>Tracking news told once</h3>
-        <p>Each gift's shipped, late, back-on-time and late-cancel news has its own key (<code>shipped:</code>, <code>late:</code>, <code>ontime:</code>, <code>cancel_late:</code>), sent from the daily run only. A refused email gives its keys back (ALL-33, T121).</p>
+        <p>Each gift's shipped, late, back-on-time and late-cancel news has its own key (<code>shipped:</code>, <code>late:</code>, <code>ontime:</code>, <code>cancel_late:</code>). Late, back-on-time and late-cancel news is sent from the daily run only; the shipped email goes from the shipped webhook, with the daily run as its retry. A refused email gives its keys back (ALL-33, T121).</p>
       </div>
       <div class="box">
         <h3>Ideas never delay a purchase</h3>
