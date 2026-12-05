@@ -944,4 +944,13 @@ describe("after Buy now (AC-14a)", () => {
     expect(screen.getByText(/It's out of stock/)).toBeVisible();
     expect(screen.getByRole("link", { name: "See the gift" })).toHaveAttribute("href", "/rounds/round-xmas");
   });
+
+  it("ALL-177 AC-5: a phone the store refused says to check it, and links to Settings", async () => {
+    setup({ buy: { ok: true, roundId: "round-xmas", occasion: "christmas", outcome: { orderId: "o1", title: "Cookie butter", status: "failed", reason: "invalid_phone_number" } } });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(screen.getByText(/Check your phone number in Settings\. The store couldn't use your phone number, so nothing was bought\./)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Fix your phone in Settings" })).toHaveAttribute("href", "/settings/paying");
+    expect(screen.getByRole("link", { name: "See the gift" })).toHaveAttribute("href", "/rounds/round-xmas");
+  });
 });

@@ -85,6 +85,8 @@ export type RoundOrder = {
   sent: boolean;
   holdReason: string | null;
   failureType: string | null;
+  /** Why the store failed it, when we know (orders.failure_code), e.g. the phone it refused. */
+  failureCode?: string | null;
   resolved: boolean;
   /** When it failed, set once (ALL-116); null unless failed. */
   failedAt: string | null;
@@ -683,7 +685,7 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
           .order("rank"),
         concierge
           .from("orders")
-          .select("id, idea_id, status, provider_order_id, hold_reason, failure_type, resolved, failed_at, failed_after_close, max_price_cents, fee_cents, total_cents, refund_cents, ship_city, delivered_at, created_at, funding_mode, final_charge_cents, gift_ideas(title, retailer)")
+          .select("id, idea_id, status, provider_order_id, hold_reason, failure_type, failure_code, resolved, failed_at, failed_after_close, max_price_cents, fee_cents, total_cents, refund_cents, ship_city, delivered_at, created_at, funding_mode, final_charge_cents, gift_ideas(title, retailer)")
           .eq("round_id", roundId)
           .order("created_at")
           .order("id"),
@@ -776,6 +778,7 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
           sent: o.provider_order_id !== null,
           holdReason: o.hold_reason,
           failureType: o.failure_type,
+          failureCode: o.failure_code,
           resolved: o.resolved,
           failedAt: o.failed_at,
           failedAfterClose: o.failed_after_close,

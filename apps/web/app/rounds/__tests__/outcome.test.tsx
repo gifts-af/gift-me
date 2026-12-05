@@ -145,4 +145,18 @@ describe("Outcome for a card buyer", () => {
     expect(panel).toHaveTextContent(/^Your card changed or couldn't be chargedNothing was bought\. We've emailed you what you can do\.$/);
     expect(panel).not.toHaveTextContent(/Zinc|store couldn't/);
   });
+
+  it("ALL-177 AC-5: a phone the store refused says to check it in Settings, with a link there", () => {
+    const panel = show(undefined, "failed", "invalid_phone_number");
+    expect(panel).toHaveTextContent(
+      /^Check your phone number in SettingsThe store couldn't use your phone number, so nothing was bought\. Fix it, then buy it again\.$/,
+    );
+    expect(screen.getByRole("link", { name: "Fix your phone in Settings" })).toHaveAttribute("href", "/settings/paying");
+  });
+
+  it("ALL-177 AC-5: among several gifts, the phone one says so too", () => {
+    show([gift("Mug", "failed", "invalid_phone_number"), gift("Scarf", "failed", "invalid_phone_number")], "failed", "failed");
+    expect(row("Mug").getByText("Check your phone number in Settings")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Fix your phone in Settings" })).toHaveAttribute("href", "/settings/paying");
+  });
 });

@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { money } from "@/app/people/[id]/money";
 import { startCardAction } from "@/app/rounds/actions";
 import { AddCard, CapLine, CardMoneyNotice, CostLine, FeeInfo, PhoneField, SavedCard } from "@/app/rounds/card-ui";
+import { PHONE_SETTINGS } from "@/app/rounds/gift-status";
 import { outcomeWords } from "@/app/rounds/outcome";
 import { needsAddress, putShipTo, shipsToLabel, type RecipientAddress, type ShipChoice } from "@/app/rounds/ship-to";
 import { ShipToDialog } from "@/app/rounds/[id]/buy/confirm-screen";
@@ -146,9 +147,19 @@ export function BuySheet(p: BuySheetProps) {
       );
     } else {
       const w = outcomeWords({ ok: true, status: r.outcome.status, reason: r.outcome.reason });
+      // A phone the store refused is fixed in Settings first; buying again is on the gift's page.
+      const phone = r.outcome.reason === "invalid_phone_number";
       setNotice(
         <p role="status" className="rounded-xl border border-border p-3 text-[15px]">
           {`${w.title}. ${w.body ?? ""} `}
+          {phone && (
+            <>
+              <Link href={PHONE_SETTINGS} className="text-primary underline underline-offset-[3px]">
+                Fix your phone in Settings
+              </Link>
+              {" · "}
+            </>
+          )}
           <Link href={`/rounds/${r.roundId}`} className="text-primary underline underline-offset-[3px]">
             See the gift
           </Link>

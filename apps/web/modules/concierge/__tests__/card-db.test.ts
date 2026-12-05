@@ -597,20 +597,22 @@ describe.skipIf(!dbUp)("saving a card (real local database, fake Stripe)", () =>
       fee: { label: "GiftsAF fee", pricingNote: "At cost, shared by everyone", zincFeeCents: 100, aiCents: 25, runningCents: 20, cardFeeBps: 290, cardFeeFixedCents: 30 },
     });
     await pg.query("update concierge.accounts set stripe_customer_id = 'cus_x', stripe_payment_method_id = 'pm_x' where user_id = $1", [u]);
-    expect(await saveCardPhone(deps(), u, "(555) 555-0101")).toBe("ok");
+    expect(await saveCardPhone(deps(), u, "(212) 555-0200")).toBe("ok");
     await pg.query("update concierge.app_settings set value = '0' where key = 'connect_enabled'");
     try {
-      expect(await cardBuyer(deps(), u)).toMatchObject({ on: false, hasCard: true, phone: "5555550101" });
+      expect(await cardBuyer(deps(), u)).toMatchObject({ on: false, hasCard: true, phone: "2125550200" });
     } finally {
       await pg.query("update concierge.app_settings set value = '1' where key = 'connect_enabled'");
     }
     expect(stripe.requests).toEqual([]);
   });
 
-  it("AC-17: saves a card buyer's phone only when it's a 10-digit number, and never a wallet buyer's here", async () => {
+  it("AC-17: saves a card buyer's phone only when it's a valid US number, and never a wallet buyer's here", async () => {
     const card = await newUser({ phone: null });
     await pg.query("update concierge.accounts set funding_mode = 'connect' where user_id = $1", [card]);
     expect(await saveCardPhone(deps(), card, "123")).toBe("bad_phone");
+    // A fictional 555-01xx number, which Zinc refuses at order time.
+    expect(await saveCardPhone(deps(), card, "(555) 555-0100")).toBe("bad_phone");
     expect((await account(card)).buyer_phone).toBeNull();
     const wallet = await newUser({ phone: null });
     expect(await saveCardPhone(deps(), wallet, "5555550102")).toBe("not_card");

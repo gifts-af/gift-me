@@ -199,6 +199,7 @@ export type GiftRow = {
   status: string;
   hold_reason: string | null;
   failure_type: string | null;
+  failure_code: string | null;
   provider_order_id: string | null;
 };
 
@@ -206,7 +207,7 @@ export type GiftRow = {
 export async function roundGifts(deps: DbDeps, roundId: string): Promise<GiftRow[]> {
   const { data, error } = await concierge(deps)
     .from("orders")
-    .select("id, status, hold_reason, failure_type, provider_order_id, resolved, gift_ideas(title, rank)")
+    .select("id, status, hold_reason, failure_type, failure_code, provider_order_id, resolved, gift_ideas(title, rank)")
     .eq("round_id", roundId)
     .not("status", "in", "(cancelled,refunded)")
     .order("created_at")
@@ -216,12 +217,13 @@ export async function roundGifts(deps: DbDeps, roundId: string): Promise<GiftRow
     .filter((o) => !(o.status === "failed" && o.resolved))
     .map((o) => ({ ...o, idea: o.gift_ideas as { title: string; rank: number } | null }));
   rows.sort((a, b) => (a.idea?.rank ?? Number.MAX_SAFE_INTEGER) - (b.idea?.rank ?? Number.MAX_SAFE_INTEGER));
-  return rows.map(({ id, idea, status, hold_reason, failure_type, provider_order_id }) => ({
+  return rows.map(({ id, idea, status, hold_reason, failure_type, failure_code, provider_order_id }) => ({
     id,
     title: idea?.title ?? "gift",
     status,
     hold_reason,
     failure_type,
+    failure_code,
     provider_order_id,
   }));
 }

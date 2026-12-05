@@ -146,7 +146,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     (
       await pg.query(
         `select o.id, o.status, o.hold_reason, o.failure_type, o.provider_order_id, o.max_price_cents, o.max_charge_cents, o.margin_cents,
-                o.payment_method_id, o.total_cents, o.fee_cents, o.final_charge_cents, o.idempotency_key::text as idem
+                o.payment_method_id, o.total_cents, o.fee_cents, o.final_charge_cents, o.failure_code, o.idempotency_key::text as idem
            from concierge.orders o join concierge.gift_ideas i on i.id = o.idea_id
           where o.round_id = $1 order by i.rank, o.created_at, o.id`,
         [roundId],
@@ -419,6 +419,50 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     expect(events("order.swept")).toEqual([expect.objectContaining({ order_id: o.id, status: "failed", code: "retailer_unavailable" })]);
   });
 
+  // Zinc's sandbox answer to a phone it refuses (2026-12-05): the field is the whole address, the
+  // message names the phone.
+  const phone422 = {
+    status: 422,
+    code: "validation_error",
+    details: { errors: [{ field: "shipping_address", message: "Invalid phone number: '5555550100'. Provide a valid US or international phone number.", type: "value_error" }] },
+  };
+
+  it("ALL-177 AC-3/AC-5: Zinc refusing the phone fails every gift with nothing bought, saves invalid_phone_number, and says so", async () => {
+    const u = await newUser(true);
+    const r = await newRound(u, [2259, 1500]);
+    for (const id of r.ideaIds) zinc.plan.set(urlOf(id), [phone422]);
+    const result = await buy(u, r);
+    expect((await orders(r.roundId)).map((o) => [o.status, o.failure_type, o.failure_code])).toEqual([
+      ["failed", "failed", "invalid_phone_number"],
+      ["failed", "failed", "invalid_phone_number"],
+    ]);
+    expect(await card(u)).toBe(`pm_${u}`);
+    expect(result).toMatchObject({ ok: true, status: "failed", gifts: [{ reason: "invalid_phone_number" }, { reason: "invalid_phone_number" }] });
+    // What the failure email is built from, read by the real round store.
+    const ctx = await createSupabaseRoundStore(db()).roundContext(r.roundId);
+    expect(ctx.orders.map((o) => o.failureCode)).toEqual(["invalid_phone_number", "invalid_phone_number"]);
+    const told = events("order.phone_rejected");
+    // One alert for one cause, however many gifts it failed.
+    expect(told).toEqual([expect.objectContaining({ round_id: r.roundId, user_id: u, order_count: 2, alert: true })]);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/5555550100|Invalid phone/);
+  });
+
+  it("ALL-177 AC-3/AC-5: one gift refused for the phone reads as the phone on the result", async () => {
+    const u = await newUser(true);
+    const r = await newRound(u);
+    zinc.plan.set(urlOf(r.ideaIds[0]), [phone422]);
+    expect(await buy(u, r)).toMatchObject({ ok: true, status: "failed", reason: "invalid_phone_number" });
+  });
+
+  it("ALL-177 AC-4: a validation_error about something else stays a plain failure with no code", async () => {
+    const u = await newUser(true);
+    const r = await newRound(u);
+    zinc.plan.set(urlOf(r.ideaIds[0]), [{ status: 422, code: "validation_error", details: { errors: [{ field: "products", message: "At least one product is required" }] } }]);
+    expect(await buy(u, r)).toMatchObject({ ok: true, status: "failed", reason: "failed" });
+    expect((await orders(r.roundId))[0]).toMatchObject({ status: "failed", failure_type: "failed", failure_code: null });
+    expect(events("order.phone_rejected")).toEqual([]);
+  });
+
   it("Zinc charging more than the approved maximum alerts the owner (AC-4)", async () => {
     const u = await newUser(true);
     const r = await newRound(u);
@@ -514,7 +558,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     expect(zinc.posts).toHaveLength(0);
 
     // The Buy page's phone field, saved by the buy action before it buys.
-    expect(await saveCardPhone({ db: db(), now: new Date() }, u, "(555) 123-4567")).toBe("ok");
+    expect(await saveCardPhone({ db: db(), now: new Date() }, u, "(212) 555-1234")).toBe("ok");
     expect(await buy(u, r)).toMatchObject({ ok: true });
     const [o] = await orders(r.roundId);
     expect(o).toMatchObject({ status: "placing", payment_method_id: account.stripe_payment_method_id });

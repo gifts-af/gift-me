@@ -39,7 +39,7 @@ const REMOVE_WORDS: Record<Extract<RemoveCardResult, { ok: false }>["error"], st
   failed: "We couldn't remove your card. Try again in a minute.",
 };
 
-/** "(555) 123-4567" from the 10 digits we keep. */
+/** "(212) 555-1234" from the 10 digits we keep. */
 function phoneLabel(digits: string | null): string {
   return digits && digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : (digits ?? "");
 }

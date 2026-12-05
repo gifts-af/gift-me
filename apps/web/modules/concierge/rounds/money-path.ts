@@ -4,6 +4,7 @@ import { storeLabel } from "@/lib/store-label";
 import { errorFields, logEvent } from "@/lib/log";
 import { notify, type NotifyResult } from "../notify/notify";
 import { CARD_NEEDED, endedAddressReason, type CancelledGift, type FailedGift, type OtherGifts } from "../notify/templates";
+import { PHONE_REFUSED } from "../zinc/card-codes";
 import type { ClaimedRound, RoundContext, RoundOrder } from "./store";
 import { fixPath, money, occasionWord, roundPath, LIVE_HELD } from "./emails";
 import type { EngineDeps } from "./engine";
@@ -388,8 +389,13 @@ function isUntold(o: RoundOrder, sent: Set<StepKey>): boolean {
   );
 }
 
+/** A plain store failure whose code says the store refused the buyer's phone (place.ts markPhoneRefused). */
+const phoneRefused = (o: RoundOrder) => o.failureType === "failed" && o.failureCode === PHONE_REFUSED;
+const PHONE_FIX = "Check your phone number in Settings, then buy it again.";
+
 /** Why a gift failed, for a closed round: no choice left to offer. */
 function lateDetail(o: RoundOrder, personName: string): string {
+  if (phoneRefused(o)) return "The store couldn't use your phone number. Check it in Settings before your next gift.";
   switch (o.failureType) {
     case "price_up":
       return "The price went up more than you allowed for.";
@@ -512,6 +518,9 @@ async function tellStoreCancelled(
 /** Why a gift failed and what the buyer can do now, for a summary while the round is open. */
 function openRow(o: RoundOrder, personName: string, ownerAsked: boolean, url: string, hasCard: boolean): FailedGift {
   const choose = `Choose another gift instead of the ${o.title}`;
+  if (phoneRefused(o)) {
+    return { title: o.title, detail: `The store couldn't use your phone number. ${PHONE_FIX}`, action: `Buy the ${o.title} again`, url };
+  }
   switch (o.failureType) {
     case "price_up":
       return {
@@ -665,7 +674,9 @@ async function sendOpenFailures(
       return notify({ ...base, kind: "needs_attention", data: { ...occasion, ...also, reason, orderByText }, links: fix(o) }, deps.notify);
     }
     default: {
-      const reason = `the store couldn't place the order for the ${o.title}, and you haven't been charged for it.`;
+      const reason = phoneRefused(o)
+        ? `the store couldn't use your phone number for the ${o.title}, and you haven't been charged for it. ${PHONE_FIX}`
+        : `the store couldn't place the order for the ${o.title}, and you haven't been charged for it.`;
       return notify({ ...base, kind: "needs_attention", data: { ...occasion, ...also, reason, orderByText, ...holdOn([o]) }, links: fix(o) }, deps.notify);
     }
   }

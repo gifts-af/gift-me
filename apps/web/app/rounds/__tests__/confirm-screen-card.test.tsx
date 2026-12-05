@@ -144,7 +144,7 @@ describe("ConfirmScreen for a card buyer", () => {
     setup({ hasCard: true, needsPhone: true }, { ok: false, error: "bad_phone" });
     await userEvent.type(screen.getByLabelText("Your phone"), "555");
     await userEvent.click(screen.getByRole("button", { name: "Buy now · $25.64" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a 10-digit phone number.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a valid 10-digit US phone number.");
     expect(screen.getByRole("button", { name: "Buy now · $25.64" })).toBeInTheDocument();
   });
 

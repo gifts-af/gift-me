@@ -170,14 +170,14 @@ test("AC-1, AC-3, AC-4, AC-17: add a card, come back, nothing bought; the phone 
   expect(await savedCardOf(buyer.id)).toMatch(/^pm_/);
 
   // With a card and no phone, the phone is asked above Buy now, and Buy now saves it.
-  await page.getByLabel("Your phone").fill("(555) 123-4567");
+  await page.getByLabel("Your phone").fill("(212) 555-1234");
   await page.getByRole("button", { name: "Buy now · $27" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Ordered" })).toBeVisible();
   const orders = await ordersOf(r.roundId);
   expect(orders).toHaveLength(1);
   expect(orders[0].status).not.toBe("failed");
   expect(await cardOrdersAtZinc(r.roundId)).toBe(1);
-  expect((await rest<{ buyer_phone: string }[]>(`accounts?select=buyer_phone&user_id=eq.${buyer.id}`))[0].buyer_phone).toBe("5551234567");
+  expect((await rest<{ buyer_phone: string }[]>(`accounts?select=buyer_phone&user_id=eq.${buyer.id}`))[0].buyer_phone).toBe("2125551234");
 
   // Settings shows the card read from Stripe. While the order is still being bought (`placing`),
   // Remove is refused and the card stays (AC-13). Zinc's answer or the sweep can move the order on
@@ -427,6 +427,15 @@ test("the card screens fit and look right", { tag: "@layout" }, async ({ page })
   await expect(page.getByRole("heading", { name: "The store isn't taking orders through us right now" })).toBeVisible();
   await expect(page.getByText(/Zinc|retailer_unavailable/)).toHaveCount(0);
   await fitsAndShoot(page, "5e-fix-retailer-unavailable");
+
+  // A phone the store refused says to fix it in Settings (ALL-177 AC-6).
+  await rest(`orders?id=eq.${storeFailed}`, { method: "PATCH", body: { failure_code: "invalid_phone_number" } });
+  await page.goto(`/rounds/${plain.roundId}`);
+  await expect(page.getByText("Check your phone number in Settings · nothing was charged")).toBeVisible();
+  await page.goto(`/rounds/${plain.roundId}/fix/${storeFailed}`);
+  await expect(page.getByRole("heading", { name: "Check your phone number in Settings" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Fix your phone in Settings" })).toHaveAttribute("href", "/settings/paying");
+  await fitsAndShoot(page, "5f-fix-phone-refused");
 
   // A card buyer agrees to the cap a buy button sends, so every one shows it (ALL-202):
   // a price rise after the check, and an address the store wouldn't take.

@@ -251,6 +251,14 @@ describe("FixScreen for a card gift the store couldn't take", () => {
     expect(document.body).not.toHaveTextContent(/Zinc|retailer_unavailable/);
   });
 
+  it("ALL-177 AC-6: a phone the store refused says to check it in Settings, with a link there", () => {
+    setup({}, failed({ failureCode: "invalid_phone_number" }));
+    expect(screen.getByRole("heading", { name: "Check your phone number in Settings" })).toBeInTheDocument();
+    expect(screen.getByText(/The store couldn't use your phone number\. Fix it in Settings, then try again\. Nothing was charged\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Fix your phone in Settings" })).toHaveAttribute("href", "/settings/paying");
+    expect(document.body).not.toHaveTextContent(/Zinc|invalid_phone_number/);
+  });
+
   it("ALL-197 AC-7: an unknown code keeps the plain store-failure words", () => {
     setup({}, failed({ failureCode: "something_new" }));
     expect(screen.getByRole("heading", { name: "The store couldn't take the order" })).toBeInTheDocument();

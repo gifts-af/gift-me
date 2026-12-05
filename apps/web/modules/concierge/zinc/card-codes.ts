@@ -45,3 +45,9 @@ export function failureTypeFor(code: string | undefined, fundingMode: string): s
   if (code === "out_of_stock" || code === "invalid_shipping_address") return code;
   return "failed";
 }
+
+/**
+ * The failure code saved on an order Zinc refused for the buyer's phone (ZincError.phoneRefused).
+ * Ours, not Zinc's: Zinc says only `validation_error`, which alone could be anything.
+ */
+export const PHONE_REFUSED = "invalid_phone_number";

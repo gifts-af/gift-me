@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ApproveError, ApproveResult, GiftOutcome, ReplaceError } from "@/modules/concierge";
 import { money } from "@/app/people/[id]/money";
+import { CARD_CODE_TITLE, PHONE_SETTINGS } from "./gift-status";
 
 // What the confirm and fix pages say after Buy (ALL-29 AC-2, AC-18, AC-19): every result of
 // approveAndBuy and replaceFailedOrder, in plain words, with what happens next (customers are
@@ -51,6 +52,8 @@ const FAILED: Record<string, Words> = {
   address_rejected: { title: "The store couldn't ship to that address", body: "We didn't buy it. We've emailed you what you can do." },
   store_cancelled: { title: "The store cancelled it", body: "The money is back in your Zinc wallet. We've emailed you what you can do." },
   card_needed: { title: "Your card changed or couldn't be charged", body: "Nothing was bought. We've emailed you what you can do." },
+  // Not a failure type: a store failure whose code says it was the buyer's phone (approve.ts outcomeOfGift).
+  invalid_phone_number: { title: CARD_CODE_TITLE.invalid_phone_number, body: "The store couldn't use your phone number, so nothing was bought. Fix it, then buy it again." },
 };
 const FAILED_OTHER: Words = { title: "The store couldn't take the order", body: "We didn't buy it. We've emailed you what you can do." };
 
@@ -79,7 +82,7 @@ const ERRORS: Record<BuyError, Words> = {
   connect_off: { title: "Buying is paused", body: "We can't buy gifts right now. Nothing was bought. We'll email you when it's back on." },
   session: { title: "Your session ended", body: "Sign in again. Nothing was bought." },
   bad_form: { title: "That didn't go through", body: "Nothing was bought. Reload and try again." },
-  bad_phone: { title: "Check your phone number", body: "Enter a 10-digit phone number. Nothing was bought." },
+  bad_phone: { title: "Check your phone number", body: "Enter a valid 10-digit US phone number. Nothing was bought." },
   try_again: { title: "That didn't go through", body: "Nothing was bought. Try again in a minute." },
 };
 
@@ -144,6 +147,7 @@ export function Outcome({ result, roundId, children }: { result: BuyResult; roun
   // Something was ordered or is waiting (or may be), so the gift's own page comes next.
   const toGift =
     result.ok && (gifts === "unknown" || (gifts ? gifts.some((g) => g.status !== "failed") : result.status !== "failed"));
+  const phone = result.ok && (Array.isArray(gifts) ? gifts.some((g) => g.reason === "invalid_phone_number") : result.reason === "invalid_phone_number");
   return (
     <div className="flex flex-col gap-3">
       <div role="status" className={cn("flex flex-col gap-1 rounded-xl p-3", good ? "bg-success-soft" : "border border-border")}>
@@ -157,6 +161,11 @@ export function Outcome({ result, roundId, children }: { result: BuyResult; roun
         )}
       </div>
       {children}
+      {phone && (
+        <Button asChild>
+          <Link href={PHONE_SETTINGS}>Fix your phone in Settings</Link>
+        </Button>
+      )}
       <Button asChild variant="outline">
         <Link href={`/rounds/${roundId}`}>{toGift ? "Back to the gift" : "See all ideas"}</Link>
       </Button>

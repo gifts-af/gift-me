@@ -12,12 +12,15 @@ export class ZincError extends Error {
   kind: ZincErrorKind;
   status: number;
   code?: string;
-  constructor(kind: ZincErrorKind, status: number, message: string, code?: string) {
+  /** A 4xx that refused the shipping address's phone number (phoneRefused). */
+  phoneRefused: boolean;
+  constructor(kind: ZincErrorKind, status: number, message: string, code?: string, phoneRefused = false) {
     super(message);
     this.name = "ZincError";
     this.kind = kind;
     this.status = status;
     this.code = code;
+    this.phoneRefused = phoneRefused;
   }
 }
 
@@ -25,6 +28,25 @@ export class ZincError extends Error {
 const errorBody = z.object({
   error: z.object({ code: z.string().optional(), details: z.unknown().optional() }),
 });
+
+// Zinc's refusal of a bad phone (sandbox, 2026-12-05): a 422 `validation_error` whose field is the
+// whole `shipping_address`, so only the message says it was the phone ("Invalid phone number:
+// '…'. Provide a valid US or international phone number."). The message is read here to tell that
+// apart and then dropped: it echoes the number, so it's never kept or logged (E6).
+const validation = z.object({
+  error: z.object({ code: z.literal("validation_error"), message: z.unknown().optional(), details: z.unknown().optional() }),
+});
+const fieldErrors = z.object({ errors: z.array(z.object({ message: z.unknown() })) });
+// Anchored on Zinc's own format ("Invalid phone number: '…'", at the start or after the field).
+const PHONE = /(^|: )Invalid phone number: '/;
+
+function phoneRefused(json: unknown): boolean {
+  const v = validation.safeParse(json);
+  if (!v.success) return false;
+  const listed = fieldErrors.safeParse(v.data.error.details);
+  const messages = [v.data.error.message, ...(listed.success ? listed.data.errors.map((e) => e.message) : [])];
+  return messages.some((m) => typeof m === "string" && PHONE.test(m));
+}
 
 export type ZincReply = { status: number; json: unknown; code?: string; details?: unknown };
 
@@ -38,9 +60,9 @@ type SendOptions = {
   signal?: AbortSignal;
 };
 
-function fail(kind: ZincErrorKind, status: number, method: string, path: string, code?: string): ZincError {
+function fail(kind: ZincErrorKind, status: number, method: string, path: string, code?: string, phone?: boolean): ZincError {
   // Path only (no query, no body, no key): safe to log.
-  return new ZincError(kind, status, `Zinc ${method} ${path} failed (${status}${code ? ` ${code}` : ""})`, code);
+  return new ZincError(kind, status, `Zinc ${method} ${path} failed (${status}${code ? ` ${code}` : ""})`, code, phone);
 }
 
 /** One HTTP call. Throws ZincError unless the status is 2xx or tolerated. */
@@ -88,7 +110,7 @@ export async function send(h: ZincHttp, method: string, path: string, o: SendOpt
 
   if (res.status >= 500 || res.status === 429) throw fail("unavailable", res.status, method, path, code);
   if (res.status === 401 || res.status === 403) throw fail("unauthorized", res.status, method, path, code);
-  throw fail("rejected", res.status, method, path, code);
+  throw fail("rejected", res.status, method, path, code, phoneRefused(json));
 }
 
 /** Validates a body at the boundary. A mismatch is `rejected`, with no body text. */

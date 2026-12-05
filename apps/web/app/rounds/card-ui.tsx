@@ -86,7 +86,7 @@ export function PhoneField({ value, onChange, hint, id = "card-phone" }: { value
         type="tel"
         inputMode="tel"
         autoComplete="tel"
-        placeholder="(555) 123-4567"
+        placeholder="(212) 555-1234"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-describedby={`${id}-hint`}

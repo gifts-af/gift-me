@@ -25,6 +25,7 @@ const NOT_BOUGHT: Record<string, string> = {
 /** Zinc's failure codes we have short words for (as gift-status.ts's CARD_CODE_TITLE). */
 const NOT_BOUGHT_CODE: Record<string, string> = {
   retailer_unavailable: "Store not taking orders",
+  invalid_phone_number: "Phone number refused",
 };
 
 const CHARGED_STATUS: Record<string, string> = {
