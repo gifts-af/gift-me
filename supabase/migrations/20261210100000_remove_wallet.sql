@@ -12,7 +12,7 @@
 --   (switch_user_to_card, switch_account_to_card, switch_everyone_to_card), and
 --   reapprove_order, unused since replace_failed_order (T81).
 -- - The wallet's settings: funding_lookahead_days, funding_topup_suggest_cents,
---   zinc_topup_fee_bps, zinc_topup_fee_fixed_cents.
+--   zinc_topup_fee_bps, zinc_topup_fee_fixed_cents, and zinc_poll_claim_seconds (zinc_claim_poll's).
 -- - A new idea's total no longer carries Zinc's wallet order fee: est_total_cents is the
 --   goods (price, shipping and tax), and the card charge is worked out from those.
 --
@@ -51,7 +51,8 @@ drop function concierge.switch_everyone_to_card();
 drop function concierge.reapprove_order(uuid, uuid, timestamptz, uuid, integer);
 
 delete from concierge.app_settings
- where key in ('funding_lookahead_days', 'funding_topup_suggest_cents', 'zinc_topup_fee_bps', 'zinc_topup_fee_fixed_cents');
+ where key in ('funding_lookahead_days', 'funding_topup_suggest_cents', 'zinc_topup_fee_bps', 'zinc_topup_fee_fixed_cents',
+               'zinc_poll_claim_seconds');
 
 -- ─── The functions below are today's definitions with their wallet branches taken out ───
 

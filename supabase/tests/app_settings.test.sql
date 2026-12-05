@@ -40,7 +40,7 @@ select set_eq(
     'readiness_points_own_list', 'readiness_ready_pct', 'readiness_meter_enabled',
     'capture_read_estimate_cents', 'hold_reminder_days', 'hold_final_days',
     'order_price_margin_pct', 'zinc_ordering_enabled',
-    'zinc_timeout_ms', 'zinc_poll_claim_seconds', 'placing_stale_minutes', 'zinc_place_budget_ms',
+    'zinc_timeout_ms', 'placing_stale_minutes', 'zinc_place_budget_ms',
     'zinc_retry_attempts', 'zinc_retry_base_ms', 'zinc_webhook_max_bytes',
     'check_address_link_days', 'check_address_retry_days',
     'inbound_email_enabled', 'inbound_match_max_choices', 'inbound_max_per_user_per_day', 'inbound_link_hours',
