@@ -325,7 +325,7 @@ describe.skipIf(!stack)(
       advanceRound: async () => "advanced",
     });
 
-    it("today's approveAndBuy, card and wallet, still orders, and leaves the idea's totals as saved", async () => {
+    it("approveAndBuy orders by card and wallet; a card buyer's idea is saved at the destination's rate (AC-9h), a wallet buyer's as saved (AC-9w)", async () => {
       for (const card of [true, false]) {
         const u = await buyer({ card });
         const r = await round(u);
@@ -340,12 +340,13 @@ describe.skipIf(!stack)(
         );
         expect(result).toMatchObject({ ok: true });
         expect(await orderCount(r.roundId)).toBe(1);
-        expect(await idea(r.ideaId)).toMatchObject({
-          status: "selected",
-          est_tax_cents: 400,
-          goods_cents: 5400,
-          est_total_cents: 5500,
-        });
+        // Card: re-priced at the person's Ohio address (7.29% plus the 1-point buffer: $4.15 on $50.00).
+        // Wallet: bought at the saved flat 8%.
+        expect(await idea(r.ideaId)).toMatchObject(
+          card
+            ? { status: "selected", est_tax_cents: 415, goods_cents: 5415, est_total_cents: 5515 }
+            : { status: "selected", est_tax_cents: 400, goods_cents: 5400, est_total_cents: 5500 },
+        );
       }
     });
 

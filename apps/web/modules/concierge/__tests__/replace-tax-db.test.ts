@@ -97,7 +97,10 @@ describe.skipIf(!stack)("the fix page re-quotes at the re-buy's destination (rea
   }
 
   type Failed = { roundId: string; personId: string; ideaId: string; productId: string; failedId: string };
-  /** A $40.00 gift saved at the flat rate, bought by card to `shipTo`, then failed as a price rise. */
+  /**
+   * A $40.00 gift saved at the flat rate, bought by card to `shipTo` (which saves it at that
+   * destination's rate), then failed as a price rise.
+   */
   async function priceRose(userId: string, home: Place, shipTo: ShipTo = { kind: "recipient" }): Promise<Failed> {
     const person = await pg.query(
       `insert into public.people (user_id, name, relationship, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
@@ -145,7 +148,8 @@ describe.skipIf(!stack)("the fix page re-quotes at the re-buy's destination (rea
     await pg.query("update public.people set city = $2, state = $3, zip = $4 where id = $1", [f.personId, LOUISIANA.city, LOUISIANA.state, LOUISIANA.zip]);
 
     const goods = goodsAt(1113);
-    expect(await quote(userId, f)).toEqual({ oldCents: chargeCents(4000 + Math.floor((4000 * flatBps + 5000) / 10000), F), newCents: chargeCents(goods, F), byCard: true });
+    // The old figure is what the card approval saved: the gift priced at Oregon's 0% where it shipped.
+    expect(await quote(userId, f)).toEqual({ oldCents: chargeCents(4000, F), newCents: chargeCents(goods, F), byCard: true });
 
     // Buy checks at the same rate: a figure worked out at the flat rate is too low.
     expect(await buy(userId, f, goodsAt(flatBps))).toEqual({ ok: false, error: "price_changed" });
