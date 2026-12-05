@@ -73,7 +73,8 @@ describe("buildHealthEmail", () => {
     expect(e.text).toContain("Nothing needs you.");
     expect(e.text).not.toContain("All clear: nothing");
     expect(e.text).toContain("1 waiting on an address");
-    expect(e.text).toContain("1 waiting on funds");
+    // No funds line: the wallet that could run short is gone (planning 72).
+    expect(e.text).not.toContain("waiting on funds");
     expect(e.text).toContain("2 failed captures");
   });
 

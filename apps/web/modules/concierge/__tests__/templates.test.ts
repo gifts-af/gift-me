@@ -123,6 +123,7 @@ describe.each([
   "missed_on_us",
   "failed_late",
   "failed_several",
+  "hold_setup",
   "hold_address",
   "hold_trouble",
   "hold_unconfirmed",
@@ -346,7 +347,7 @@ describe("the other gift emails match the approved wording (ALL-116)", () => {
     expect(mail.subject).toBe("Add your phone number to buy Mom's gift");
     expect(mail.text).toMatch(/sorry/i);
     expect(mail.text).toContain("but we don't have your phone number, so we couldn't buy it. You haven't been charged.");
-    expect(mail.text).toContain("Stores need a phone number for delivery. Add yours and we'll buy it.");
+    expect(mail.text).toContain("What happens next: stores need a phone number for delivery. Add yours and we'll buy it on our next daily run.");
     expect(mail.text).toContain("Add your phone number:");
   });
 

@@ -600,7 +600,7 @@ export const TEMPLATES: {
         heading: `Sorry, we couldn't buy ${possessive(d.personName)} gift yet`,
         paragraphs: [
           `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, but we don't have your phone number, so we couldn't buy ${itOrThem(d.giftTitles)}. You haven't been charged.`,
-          "Stores need a phone number for delivery. Add yours and we'll buy it.",
+          "What happens next: stores need a phone number for delivery. Add yours and we'll buy it on our next daily run.",
         ],
         button: { label: "Add your phone number", url: links.setup },
         tip: end.tip,
