@@ -547,15 +547,17 @@ describe.skipIf(!stack)("buying an AI idea or a saved gift straight (real local 
   it("an AI idea whose arrive-by passed everywhere is gone at Buy; one due yesterday in UTC is still on offer (T120)", async () => {
     const buyer = await newUser();
     const k = await katie(buyer);
-    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    // One clock for the dates and the Buy, so the test can't straddle midnight UTC.
+    const now = new Date();
+    const day = (n: number) => new Date(now.getTime() + n * 86_400_000).toISOString().slice(0, 10);
     const old = await aiIdea(buyer, k);
     await pg.query("update concierge.gift_ideas set arrive_by = $2 where id = $1", [old, day(-2)]);
-    expect(await checkGift({ userId: buyer.id, personId: k.personId, source: idea(old) }, deps())).toEqual({ ok: false, error: "gone" });
+    expect(await checkGift({ userId: buyer.id, personId: k.personId, source: idea(old) }, deps({ now }))).toEqual({ ok: false, error: "gone" });
     expect(lookups()).toBe(0);
     await pg.query("delete from concierge.gift_ideas where id = $1", [old]);
     const recent = await aiIdea(buyer, k);
     await pg.query("update concierge.gift_ideas set arrive_by = $2 where id = $1", [recent, day(-1)]);
-    await viewFor(buyer, k, idea(recent));
+    await viewFor(buyer, k, idea(recent), { now });
   });
 
   it("a saved gift removed between Buy and Buy now: gone", async () => {
