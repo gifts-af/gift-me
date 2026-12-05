@@ -1,9 +1,7 @@
 import Link from "next/link";
-import { zincFeeNotice } from "@gifts-af/core";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ApproveError, ApproveResult, GiftOutcome, ReplaceError } from "@/modules/concierge";
-import { money } from "@/app/people/[id]/money";
 import { CARD_CODE_TITLE, PHONE_SETTINGS } from "./gift-status";
 
 // What the confirm and fix pages say after Buy (ALL-29 AC-2, AC-18, AC-19): every result of
@@ -13,30 +11,14 @@ import { CARD_CODE_TITLE, PHONE_SETTINGS } from "./gift-status";
 export type BuyError = ApproveError | ReplaceError | "zinc_off" | "session" | "bad_form" | "bad_phone" | "try_again";
 export type BuyResult = Extract<ApproveResult, { ok: true }> | { ok: false; error: BuyError; neverMoreThanCents?: number };
 
-/**
- * The money notice (decision 53), always shown next to anything that places an order: the
- * confirm page's Buy and every buy button on the fix page. The balance only where it was read.
- */
-export function MoneyNotice({ feeCents, balanceCents }: { feeCents: number; balanceCents?: number | null }) {
-  return (
-    <div role="note" className="flex flex-col gap-1 rounded-lg bg-warning-soft px-2.5 py-2 text-[13px] text-warning">
-      <span>{zincFeeNotice(feeCents)}</span>
-      {balanceCents !== undefined && (
-        <span>{balanceCents !== null ? `Your Zinc balance: ${money(balanceCents)}.` : "We couldn't read your Zinc balance just now."}</span>
-      )}
-      <span>This is a real purchase and can&apos;t be undone once placed.</span>
-    </div>
-  );
-}
-
 /** For a thrown action: a purchase may have gone through, so never just "try again". */
 export const UNKNOWN = "Something went wrong. Check the gift's page before trying again.";
 
 type Words = { title: string; body: string | null };
 
 const HELD: Record<string, Words> = {
-  funds: { title: "Waiting on your Zinc balance", body: "Add money to your Zinc balance and we'll order it. We've emailed you how." },
-  setup: { title: "Waiting on your Zinc setup", body: "Finish Paying for gifts in Settings and we'll order it." },
+  // A setup hold only ever means the phone is missing (begin_placing): the card is saved.
+  setup: { title: "Waiting on your phone number", body: "Add your phone number in Settings and we'll order it. We've emailed you how." },
   address: { title: "Waiting on an address", body: "Add the address and we'll order it. We've emailed you how." },
   unconfirmed: { title: "Waiting on Zinc", body: "Zinc hasn't confirmed the order yet. We'll email you either way." },
   paused: { title: "Not ordered yet", body: "Buying is paused right now. We'll order it when it's back on." },
@@ -50,7 +32,7 @@ const FAILED: Record<string, Words> = {
   too_late: { title: "It can't arrive in time", body: "We didn't buy it. We've emailed you what you can do." },
   address_withdrawn: { title: "The address isn't shared any more", body: "We didn't buy it. We've emailed you what you can do." },
   address_rejected: { title: "The store couldn't ship to that address", body: "We didn't buy it. We've emailed you what you can do." },
-  store_cancelled: { title: "The store cancelled it", body: "The money is back in your Zinc wallet. We've emailed you what you can do." },
+  store_cancelled: { title: "The store cancelled it", body: "The whole charge is refunded to your card, fee included. We've emailed you what you can do." },
   card_needed: { title: "Your card changed or couldn't be charged", body: "Nothing was bought. We've emailed you what you can do." },
   // Not a failure type: a store failure whose code says it was the buyer's phone (approve.ts outcomeOfGift).
   invalid_phone_number: { title: CARD_CODE_TITLE.invalid_phone_number, body: "The store couldn't use your phone number, so nothing was bought. Fix it, then buy it again." },

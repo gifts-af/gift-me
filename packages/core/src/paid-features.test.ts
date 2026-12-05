@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAPTURE_READ_OFF, captureReadNotice, centsLabel, dollarsLabel, priceCheckNotice, topUpFeeLabel, zincFeeNotice } from "./paid-features";
+import { CAPTURE_READ_OFF, captureReadNotice, centsLabel, dollarsLabel, priceCheckNotice, topUpFeeLabel } from "./paid-features";
 
 describe("centsLabel", () => {
   it("shows cents under a dollar and dollars from there", () => {
@@ -30,10 +30,6 @@ describe("the Zinc wallet wording (ALL-32)", () => {
     expect(dollarsLabel(10100)).toBe("$101");
     expect(dollarsLabel(4050)).toBe("$40.50");
     expect(dollarsLabel(0)).toBe("$0");
-  });
-
-  it("says each gift costs its price plus Zinc's fee", () => {
-    expect(zincFeeNotice(100)).toBe("Each gift costs its price plus Zinc's $1 order fee, taken from your Zinc balance.");
   });
 });
 

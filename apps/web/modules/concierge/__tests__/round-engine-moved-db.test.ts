@@ -130,7 +130,9 @@ describe.skipIf(!stack)("a moved date on the money path (real local database, fa
       setting: async () => 1,
     });
     const text = texts(u).at(-1)!;
-    expect(text).toContain("The $34.50 is back in your Zinc wallet.");
+    // Every gift is paid by card (planning 72): the whole charge goes back to the card.
+    expect(text).toContain("refunded to your card, fee included.");
+    expect(text).not.toMatch(/zinc|wallet|balance/i);
     expect(text).toContain("the date changed, so this round ended");
     expect(text).not.toContain("too late for us to ship");
   });
@@ -146,7 +148,7 @@ describe.skipIf(!stack)("a moved date on the money path (real local database, fa
       const made = await admin.auth.admin.createUser({ email, password, email_confirm: true });
       if (made.error) throw made.error;
       held.users.push(made.data.user.id);
-      await held.pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', $2)", [made.data.user.id, paid]);
+      await held.pg.query("insert into concierge.accounts (user_id, paid_features) values ($1, $2)", [made.data.user.id, paid]);
       const db = createClient<Database>(s.url, s.publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
       const signed = await db.auth.signInWithPassword({ email, password });
       if (signed.error) throw signed.error;
@@ -158,9 +160,9 @@ describe.skipIf(!stack)("a moved date on the money path (real local database, fa
       const occasion = await occasionOf(r.roundId);
       await held.pg.query("update concierge.gift_rounds set occasion_date = $2 where id = $1", [r.roundId, addDays(held.today, n)]);
       await held.pg.query(
-        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, failure_type, ship_to, ship_city, ship_state)
-         values ($1, $2, $3, 'zinc_wallet', 4500, 100, $4, $5, $6, 'recipient', 'Dayton', 'OH')`,
-        [u.userId, r.roundId, r.ideaIds[0], status, status === "held" ? "funds" : null, status === "failed" ? "price_up" : null],
+        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, status, hold_reason, failure_type, ship_to, ship_city, ship_state)
+         values ($1, $2, $3, 'connect', 4500, 372, 100, 100, 290, 30, 4872, 'pm_test', $4, $5, $6, 'recipient', 'Dayton', 'OH')`,
+        [u.userId, r.roundId, r.ideaIds[0], status, status === "held" ? "setup" : null, status === "failed" ? "price_up" : null],
       );
       return occasion;
     }

@@ -36,13 +36,13 @@ export default function ReceiptPage({ params }: { params: Params }) {
 }
 
 /**
- * Today's fee words and parts for the (i) breakdown; null for a buyer who no longer pays by card
- * or when they can't be read, so the receipt's own figures still show.
+ * Today's fee words and parts for the (i) breakdown; null when they can't be read, so the
+ * receipt's own figures still show.
  */
 async function feeWords(db: ReturnType<typeof createAdminClient>, now: Date, userId: string): Promise<FeeSheet | null> {
   try {
     const buyer = await cardBuyer({ db, now }, userId);
-    return buyer.mode === "connect" ? buyer.fee : null;
+    return buyer.fee;
   } catch (error) {
     unstable_rethrow(error);
     logEvent("card.receipt_fee_load_failed", { user_id: userId, ...errorFields(error) });

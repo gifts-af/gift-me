@@ -157,7 +157,7 @@ describe("notify for the notes emails (ALL-31)", () => {
   // Every kind but the tip, derived so a new kind is covered without editing this list.
   const notTheTip = (Object.keys(SAMPLE_DATA) as NotificationKind[]).filter((k) => k !== "notes_tip");
   it("covers every buying email (AC-13)", () => {
-    for (const k of ["heads_up", "hold_funds", "ordered", "failed_late", "price_up", "out_of_stock", "too_late", "missed_on_us"]) {
+    for (const k of ["heads_up", "hold_setup", "ordered", "failed_late", "price_up", "out_of_stock", "too_late", "missed_on_us"]) {
       expect(notTheTip).toContain(k);
     }
   });

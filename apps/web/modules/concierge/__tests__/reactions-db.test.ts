@@ -79,9 +79,9 @@ describe.skipIf(!stack)("reactions (real local database)", () => {
       );
       const status = g.status ?? "delivered";
       const order = await one(
-        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, delivered_at,
+        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, status, delivered_at,
                                        failure_type, resolved, total_cents, refund_cents, ship_to, ship_city, ship_state, created_at, hold_reason)
-         values ($1, $2, $3, 'zinc_wallet', 4500, 100, $4, $5, $6, $7, $8, $9, 'recipient', 'Dayton', 'OH', now() + $10 * interval '1 second', $11)
+         values ($1, $2, $3, 'connect', 4500, 372, 100, 100, 290, 30, 4872, 'pm_test', $4, $5, $6, $7, $8, $9, 'recipient', 'Dayton', 'OH', now() + $10 * interval '1 second', $11)
          returning id`,
         [
           u.id,
@@ -94,7 +94,7 @@ describe.skipIf(!stack)("reactions (real local database)", () => {
           g.total === undefined ? 4321 : g.total,
           g.refund ?? null,
           i,
-          status === "held" ? "funds" : null,
+          status === "held" ? "setup" : null,
         ],
       );
       orderIds.push(order.id);

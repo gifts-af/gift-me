@@ -4,7 +4,7 @@
 -- failed gift that has company.
 begin;
 \ir _helpers.psql
-select plan(126);
+select plan(124);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -23,9 +23,6 @@ update concierge.app_settings set value = '1' where key in ('zinc_ordering_enabl
 select tests.create_user('lb-buyer@example.com', 'Aaron') as u \gset
 insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, stripe_customer_id, stripe_payment_method_id)
 values (:'u', true, '5555550100', 'connect', 'cus_1', 'pm_1');
-select tests.create_user('lb-wallet@example.com', 'Wally') as w \gset
-insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, zinc_connected_at, zinc_api_key_secret_id, zinc_env)
-values (:'w', 'zinc_wallet', true, '5555550101', now(), gen_random_uuid(), 'test');
 select tests.create_user('lb-other@example.com', 'Olive') as other \gset
 select tests.create_user('lb-jen@example.com', 'Jennifer') as jen \gset
 insert into lists.lists (owner_id, title) values (:'jen', 'Jen''s list') returning id as list_id, share_token as token \gset
@@ -445,12 +442,6 @@ select throws_ok(tests.lb_refused(:'u', 'generating'), 'P0001', 'buy_list_gift: 
 select throws_ok(tests.lb_refused(:'u', 'delivered', 'delivered'), 'P0001', 'buy_list_gift: arrived', 'refused once the gift arrived');
 select throws_ok(tests.lb_refused(:'u', 'complete', 'delivered'), 'P0001', 'buy_list_gift: arrived', 'refused on a complete round');
 select throws_ok(tests.lb_refused(:'u', 'skipped'), 'P0001', 'buy_list_gift: closed', 'refused on a skipped round');
-select throws_ok(tests.lb_refused(:'u', 'ordered', 'placed', 'zinc_wallet'), 'P0001', 'buy_list_gift: wallet',
-  'refused next to a live wallet order: a round never mixes how it''s paid');
-select * from tests.lb_person(:'w') \gset w_
-select tests.lb_item('Wallet buyer gift') as i_w \gset
-select throws_ok(tests.lb_sql(:'w', :'w_person_id', :'w_occasion_id', :'i_w'), 'P0001', 'buy_list_gift: wallet',
-  'a wallet buyer can''t buy from a list');
 
 -- A closed round (the ship-by close already ran).
 select * from tests.lb_person(:'u') \gset cl_

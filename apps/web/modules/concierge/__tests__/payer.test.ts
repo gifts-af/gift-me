@@ -1,6 +1,6 @@
-// Who pays and with which fees: the whole charge a card buyer sees and is judged on, and the
-// caps that keep it there (AC-4, AC-5, AC-15). Pure math; the database side is in
-// approval-db.test.ts and replace.test.ts.
+// The fees every buyer pays with (all by card, planning 72): the whole charge they see and are
+// judged on, and the caps that keep it there (AC-4, AC-5, AC-15). Pure math; the database side is
+// in approval-db.test.ts and replace.test.ts.
 import { describe, expect, it } from "vitest";
 import { chargeCents, goodsCapCents, type FeeInputs } from "@gifts-af/core";
 import { capsForPayer, ideaTotalCents, listBuyCapsForPayer, pricePicksAt, type Payer } from "../purchase/payer";
@@ -8,18 +8,14 @@ import { recheckedCaps } from "../purchase/place";
 import type { OrderRow, RoundRow } from "../purchase/store";
 
 const F: FeeInputs = { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
-const card: Payer = { mode: "connect", fees: F };
-const wallet: Payer = { mode: "zinc_wallet", feeCents: 100 };
+const card: Payer = { fees: F };
 
 describe("ideaTotalCents", () => {
-  it("is the saved wallet total for a wallet buyer", () => {
-    expect(ideaTotalCents({ goods_cents: 2259, est_total_cents: 2359 }, wallet)).toBe(2359);
+  it("is the whole charge, fee included", () => {
+    expect(ideaTotalCents({ goods_cents: 2259 }, card)).toBe(2564);
   });
-  it("is the whole charge, fee included, for a card buyer", () => {
-    expect(ideaTotalCents({ goods_cents: 2259, est_total_cents: 2359 }, card)).toBe(2564);
-  });
-  it("refuses a card total for an idea with no goods saved", () => {
-    expect(() => ideaTotalCents({ goods_cents: null, est_total_cents: 2359 }, card)).toThrow();
+  it("refuses an idea with no goods saved", () => {
+    expect(() => ideaTotalCents({ goods_cents: null }, card)).toThrow();
   });
 });
 
@@ -35,9 +31,8 @@ describe("capsForPayer", () => {
     for (let g = 1; g <= fit.caps[0]; g++) expect(chargeCents(g, F)).toBeLessThanOrEqual(fit.neverMoreThanCents);
   });
 
-  it("counts the GiftsAF fee against the budget: $22.59 is over $25 by card, within it by wallet", () => {
+  it("counts the GiftsAF fee against the budget: $22.59 of goods is over $25", () => {
     expect(capsForPayer({ budget_cents: 2500 }, [2564], account, false, card, 10, 0)).toBe("needs_confirmation");
-    expect(capsForPayer({ budget_cents: 2500 }, [2359], account, false, wallet, 10, 0)).toMatchObject({ caps: [2400], maxCharges: null });
   });
 
   it("keeps two picks together within the ceiling", () => {
@@ -52,14 +47,6 @@ describe("capsForPayer", () => {
     expect(capsForPayer({ budget_cents: 3000 }, [2564], { over_budget_pct: 0 }, false, card, 10, 1000)).toBe("over_budget");
   });
 
-  it("is today's capsFor for a wallet buyer", () => {
-    expect(capsForPayer({ budget_cents: 10000 }, [4200], account, false, wallet, 10, 0)).toEqual({
-      caps: [Math.floor((4200 * 110) / 100) - 100],
-      maxCharges: null,
-      neverMoreThanCents: Math.floor((4200 * 110) / 100),
-    });
-  });
-
   it("is over budget when the ceiling can't even cover the fees", () => {
     expect(capsForPayer({ budget_cents: null }, [200], account, false, card, 0, 0)).toBe("over_budget");
   });
@@ -68,7 +55,7 @@ describe("capsForPayer", () => {
 describe("a card buyer's cap: today's price plus the margin, plus the fee at that price", () => {
   // Today's fee settings: 25 + 20 cents of GiftsAF's own, Zinc's $1, 2.9% + 30 cents for the card.
   const now: FeeInputs = { marginCents: 45, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
-  const byCard: Payer = { mode: "connect", fees: now };
+  const byCard: Payer = { fees: now };
   const account = { over_budget_pct: 20 };
 
   it("a $10.64 gift well within a $100 budget: never more than the fee on $11.70, not the budget", () => {
@@ -169,7 +156,7 @@ describe("recheckedCaps for a card order", () => {
     const now: FeeInputs = { marginCents: 45, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
     const tight = { ...round, budget_cents: 3200 };
     const totals = [chargeCents(1300, now), chargeCents(1300, now)];
-    const fit = capsForPayer(tight, totals, { over_budget_pct: 20 }, false, { mode: "connect", fees: now }, 10, 0);
+    const fit = capsForPayer(tight, totals, { over_budget_pct: 20 }, false, { fees: now }, 10, 0);
     if (typeof fit === "string") throw new Error(fit);
     const saved = (id: string, ideaId: string, cap: number) =>
       order({ id, idea_id: ideaId, max_price_cents: cap, fee_cents: chargeCents(cap, now) - cap, margin_cents: 45, max_charge_cents: chargeCents(cap, now) });
@@ -184,12 +171,6 @@ describe("recheckedCaps for a card order", () => {
   it("keeps the saved cap when the idea has no goods saved", () => {
     const held = order({ max_price_cents: 2000 });
     expect(recheckedCaps(round, [held], [held], new Map([["i1", { goods_cents: null, est_total_cents: 2359 }]]), 20, 10)).toEqual([2000]);
-  });
-
-  it("is unchanged for a wallet order", () => {
-    const held = order({ funding_mode: "zinc_wallet", fee_cents: 100, max_price_cents: 2900, margin_cents: null, zinc_fee_cents: null, card_fee_bps: null, card_fee_fixed_cents: null });
-    const ideas = new Map([["i1", { goods_cents: 2259, est_total_cents: 2359 }]]);
-    expect(recheckedCaps(round, [held], [held], ideas, 20, 10)).toEqual([Math.min(2900, Math.floor((2359 * 110) / 100) - 100)]);
   });
 
   // ─── list-bought orders (T104): their own cap, never the round's budget ───
@@ -255,42 +236,34 @@ describe("listBuyCapsForPayer: a list-bought gift's own cap (T104)", () => {
     expect(listBuyCapsForPayer(30000, card, 10, null)).toMatchObject({ caps: [Math.floor((goodsCapCents(30000, F) * 110) / 100)] });
   });
 
-  it("is the cap less the fee for a wallet buyer", () => {
-    expect(listBuyCapsForPayer(4200, wallet, 10, null)).toEqual({
-      caps: [Math.floor((4200 * 110) / 100) - 100],
-      maxCharges: null,
-      neverMoreThanCents: Math.floor((4200 * 110) / 100),
-    });
-  });
-
   it("is over_budget when the shown figure can't cover the fees", () => {
     expect(listBuyCapsForPayer(1000, card, 10, 200)).toBe("over_budget");
   });
 });
 
-describe("pricePicksAt: each pick at a rate, and what a card buyer is charged for it", () => {
+describe("pricePicksAt: each pick at a rate, and what the buyer is charged for it", () => {
   // The seeded fees: margin 45¢, Zinc 100¢, card 2.9% + 30¢.
   const fees: FeeInputs = { marginCents: 45, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
-  // $50.00, no shipping, saved at the flat 8% with Zinc's $1.00 fee in the total.
-  const idea = { id: "i1", price_cents: 5000, est_shipping_cents: 0, goods_cents: 5400, est_total_cents: 5500 };
+  // $50.00, no shipping, saved at the flat 8%; its total is the goods alone (planning 72).
+  const idea = { id: "i1", price_cents: 5000, est_shipping_cents: 0, goods_cents: 5400, est_total_cents: 5400 };
 
-  it("AC-9b: New York with the buffer (954) is tax 477, goods 5477, total 5577, charge 5821", () => {
-    expect(pricePicksAt([idea], 954, fees)).toEqual([{ ideaId: "i1", taxCents: 477, goodsCents: 5477, estTotalCents: 5577, chargeCents: 5821 }]);
+  it("AC-9b: New York with the buffer (954) is tax 477, goods 5477, total 5477, charge 5821", () => {
+    expect(pricePicksAt([idea], 954, fees)).toEqual([{ ideaId: "i1", taxCents: 477, goodsCents: 5477, estTotalCents: 5477, chargeCents: 5821 }]);
   });
 
   it("charges on the re-priced goods: at 100 bps the charge is 5382", () => {
     expect(pricePicksAt([idea], 100, fees)[0].chargeCents).toBe(5382);
   });
 
-  it("keeps shipping, the fee in the total, and each pick's order", () => {
-    const shipped = { id: "i2", price_cents: 9000, est_shipping_cents: 599, goods_cents: 10319, est_total_cents: 10419 };
+  it("keeps shipping and each pick's order", () => {
+    const shipped = { id: "i2", price_cents: 9000, est_shipping_cents: 599, goods_cents: 10319, est_total_cents: 10319 };
     expect(pricePicksAt([idea, shipped], 0, fees).map((p) => [p.ideaId, p.taxCents, p.goodsCents, p.estTotalCents])).toEqual([
-      ["i1", 0, 5000, 5100],
-      ["i2", 0, 9599, 9699],
+      ["i1", 0, 5000, 5000],
+      ["i2", 0, 9599, 9599],
     ]);
   });
 
-  it("keeps the fee as the total less the saved goods, as approve_round checks it", () => {
+  it("keeps whatever the total held beyond the goods (an idea saved with the old wallet fee), as approve_round checks it", () => {
     const odd = { id: "i3", price_cents: 5000, est_shipping_cents: 0, goods_cents: 5450, est_total_cents: 5600 };
     expect(pricePicksAt([odd], 1003, fees)[0]).toMatchObject({ taxCents: 502, goodsCents: 5502, estTotalCents: 5652 });
   });

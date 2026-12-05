@@ -102,7 +102,7 @@ test("saving a budget comes back to your place, showing the new budget (ALL-131)
 test("back from a Settings row keeps your place in Settings (ALL-131)", async ({ page }) => {
   await signIn(page, await createFreshUser());
   await page.goto("/settings");
-  await openAndComeBack(page, /^Zinc/, /\/settings\/paying$/, "Settings");
+  await openAndComeBack(page, /^Card/, /\/settings\/paying$/, "Settings");
 });
 
 test("opened straight from a link, back still opens the person's page (ALL-131)", async ({ page }) => {

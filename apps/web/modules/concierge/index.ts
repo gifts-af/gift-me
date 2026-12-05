@@ -106,31 +106,17 @@ export { tellDelivered } from "./tracking/delivered";
 export { markGiftArrived, type ArrivedDeps } from "./tracking/arrived";
 export type { InboundCleanup } from "./inbound/cleanup";
 
-// Paying for gifts from the user's own Zinc wallet (ALL-32): connect, phone, disconnect, Settings status.
-export {
-  cancelConnect,
-  disconnect as disconnectZinc,
-  fundingLookahead,
-  getPaymentStatus,
-  getPaymentSummary,
-  getZincWallet,
-  hasZincConnection,
-  pollConnect,
-  savePhone,
-  startConnect,
-} from "./zinc/connect";
-export type { DisconnectDeps, PaymentResult, PaymentStatus, PaymentSummary } from "./zinc/connect";
-export type { DbDeps, PlaceAddressHeld, PlaceHeld, ZincDeps } from "./zinc/types";
-export { handleAppZincWebhook, handleZincWebhook } from "./zinc/events";
+export type { DbDeps, PlaceAddressHeld, ZincDeps } from "./zinc/types";
+export { handleAppZincWebhook } from "./zinc/events";
 export { connectKey, type ConnectKey } from "./zinc/orders";
-export { readCappedBody, readWebhookBody } from "./zinc/guard";
+export { readCappedBody } from "./zinc/guard";
 export { hasPaidFeatures } from "./paid-features";
 // Who has been let into the concierge, by flag or card.
 export {
   getAccessState,
   hasConciergeAccess,
 } from "./access";
-// Approving and buying from the user's own Zinc wallet (ALL-30, ALL-32 Task 6). The tick, the
+// Approving and buying on the buyer's card (ALL-30, ALL-32 Task 6, ALL-98). The tick, the
 // webhook route, Settings and the people actions bind these in lib/wiring.ts.
 export { approveAndBuy } from "./purchase/approve";
 export type { ApproveError, ApproveInput, ApproveResult, GiftOutcome } from "./purchase/approve";
@@ -203,8 +189,8 @@ export { capsForPayer, readPayer, type Payer } from "./purchase/payer";
 // A card buyer's figures at a ship-to: the buy screen's quote.
 export { quoteRound, type QuoteError, type RoundQuote } from "./purchase/quote";
 export type { StripeHttp } from "./stripe/client";
-// A wallet's balance at Zinc; the health check reads the app's own (T17).
-export { getWallet } from "./zinc/account";
+// The app's own Zinc balance, for the health check (T17).
+export { getAccountBalance } from "./zinc/account";
 // The round screen (ALL-29): "None of these", a budget typed on an open round, and the page reads.
 export type { DropBranch } from "./rounds/approval";
 export { dropFailedOrder, rejectionOutlook, rejectRoundIdeas, roundAccess, roundView, setRoundBudget, skipRound } from "./rounds/approval";

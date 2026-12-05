@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import type { FeeSheet, RoundPageIdea } from "@/modules/concierge";
 import { money } from "@/app/people/[id]/money";
 import { listPriceNote } from "../round-screen";
-import { MoneyNotice, Outcome, UNKNOWN, outcomeWords, type BuyResult } from "../../outcome";
+import { Outcome, UNKNOWN, outcomeWords, type BuyResult } from "../../outcome";
 import { AddCard, BuyingPaused, CapLine, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, PhoneField, SavedCard, type StartCardResult } from "../../card-ui";
 import { LegalLine } from "@/components/legal-line";
 import type { QuoteActionResult } from "../../actions";
@@ -69,23 +69,18 @@ export type ConfirmScreenProps = {
   blocked: string | null;
   budgetCents: number | null;
   overBudgetPct: number;
-  /** zinc_order_fee_cents, included in each idea's total. */
-  feeCents: number;
   /** capsFor's "never more than"; null when the picks are past the allowance. */
   neverMoreThanCents: number | null;
   /** zinc_gift_message_max_chars */
   giftMessageMax: number;
-  /** The Zinc balance, or null when it couldn't be read. */
-  balanceCents: number | null;
   recipient: RecipientAddress;
   buyerAddress: Place | null;
   /** Settings couldn't be read: it may hold an address, so typing one here promises no save. */
   buyerAddressUnread: boolean;
   buyAction: (roundId: string, form: FormData) => Promise<BuyResult>;
-  /** A card buyer's figures for a ship-to; asked on every change of it, never for a wallet buyer. */
+  /** The figures for a ship-to; asked on every change of it. */
   quoteAction: (roundId: string, form: FormData) => Promise<QuoteActionResult>;
-  /** Set for a card buyer; a wallet buyer sees the page as it was before cards. */
-  card?: ConfirmCard;
+  card: ConfirmCard;
   /** A card buyer's figures couldn't be worked out on load: the saved ones show, and Buy waits for a quote. */
   quoteFailed?: boolean;
 };
@@ -93,19 +88,10 @@ export type ConfirmScreenProps = {
 /** Errors that leave the page as it was, with the button, so the buyer can act and try again. */
 const STAY = new Set(["busy", "needs_confirmation", "gift_message_too_long", "no_address", "session", "price_changed", "no_card", "bad_phone", "try_again"]);
 
-function Line({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <li className="flex justify-between gap-2">
-      <span className="text-muted-foreground">{label}</span>
-      <span className={cn("tabular-nums", strong && "font-semibold")}>{value}</span>
-    </li>
-  );
-}
-
 type Quoted = Extract<QuoteActionResult, { ok: true }>;
 
 export function ConfirmScreen(p: ConfirmScreenProps) {
-  const { roundId, ideas, budgetCents, feeCents, personName } = p;
+  const { roundId, ideas, budgetCents, personName } = p;
   // A card buyer's figures for the ship-to chosen on this page, once one is; till then the
   // page's own, which are for the default ship-to. Each change asks the server, so the page
   // never holds a tax rate (T61, D38).
@@ -140,10 +126,10 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
   const card = p.card;
   const quotedMax = quoted ? quoted.neverMoreThanCents : p.neverMoreThanCents;
   const neverMoreThan = maxNow ?? quotedMax;
-  const goodsFor = quoted ? quoted.goodsFor : card?.goodsFor;
-  const capGoodsCents = quoted ? quoted.capGoodsCents : (card?.capGoodsCents ?? null);
+  const goodsFor = quoted ? quoted.goodsFor : card.goodsFor;
+  const capGoodsCents = quoted ? quoted.capGoodsCents : card.capGoodsCents;
   const [phone, setPhone] = useState("");
-  const asksPhone = card !== undefined && card.on && card.hasCard && card.needsPhone;
+  const asksPhone = card.on && card.hasCard && card.needsPhone;
 
   if (result) {
     const gifts = ideas.length === 1 ? "gift" : "gifts";
@@ -196,13 +182,12 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
 
   const over = fit === "over" || overNow;
   const buyable = fit !== "dropped" && quotedMax !== null;
-  // A card buyer sees one Total, so the button says it plainly; a wallet total is still an estimate.
-  const label = over ? `Buy anyway · ${money(total)}` : card ? `Buy now · ${money(total)}` : `Buy now · about ${money(total)}`;
+  // One Total, so the button says it plainly.
+  const label = over ? `Buy anyway · ${money(total)}` : `Buy now · ${money(total)}`;
 
   /** Where it ships changed: a card buyer's figures are asked for again, for the new place. */
   function shipTo(c: ShipChoice) {
     setChoice(c);
-    if (!card) return;
     const n = ++asked.current;
     // A higher cap or an over-budget answer from Buy was about the last place, not this one.
     setMaxNow(null);
@@ -217,7 +202,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
         setQuoting(false);
         setQuoteFailed(!r.ok);
         if (r.ok) setQuoted(r);
-        // A wallet buyer never sees this screen as a card buyer, so that one reads as "try again".
+        // No account row to price for reads as "try again".
         else setError({ ok: false, error: r.error === "not_card" ? "try_again" : r.error });
       },
       () => {
@@ -241,7 +226,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
     // Only from this button, in its "Buy anyway" state.
     if (over) form.set("over", "1");
     // What the page showed, so the server buys only while that's still the most (AC-4).
-    if (card && neverMoreThan !== null) form.set("shownMaxCents", String(neverMoreThan));
+    if (neverMoreThan !== null) form.set("shownMaxCents", String(neverMoreThan));
     if (asksPhone) form.set("phone", phone);
     putShipTo(form, choice);
     setError(null);
@@ -272,15 +257,14 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
 
   const n = ideas.length;
   // A card buyer's goods alone.
-  const goods = goodsFor ? ideas.reduce((sum, i) => sum + goodsFor[i.id], 0) : 0;
-  const paused = card !== undefined && !card.on;
+  const goods = ideas.reduce((sum, i) => sum + goodsFor[i.id], 0);
+  const paused = !card.on;
   return (
     <>
       {title}
       {cards}
 
-      {card ? (
-        <ul aria-label="What it costs" className="flex flex-col gap-1.5 rounded-xl border border-border p-3 text-[15px]">
+      <ul aria-label="What it costs" className="flex flex-col gap-1.5 rounded-xl border border-border p-3 text-[15px]">
           <CostLine label="Price, shipping and tax" value={money(goods)} />
           <CostLine
             label={card.fee.label}
@@ -299,14 +283,6 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
           <CostLine label="Total" value={money(total)} strong />
           {neverMoreThan !== null && <CapLine store={oneStore(ideas)} maxCents={neverMoreThan} totalCents={total} />}
         </ul>
-      ) : (
-        <ul aria-label="What it costs" className="flex flex-col gap-1.5 rounded-xl border border-border p-3 text-[15px]">
-          <Line label="Price, shipping and tax" value={money(total - feeCents * n)} />
-          <Line label="Zinc's order fee" value={n === 1 ? money(feeCents) : `${n} × ${money(feeCents)}`} />
-          <Line label="Estimated total" value={`About ${money(total)}`} strong />
-          {p.neverMoreThanCents !== null && <Line label="Never more than" value={money(p.neverMoreThanCents)} />}
-        </ul>
-      )}
 
       {fit === "over" && budgetCents !== null && (
         <p className="rounded-xl bg-warning-soft p-3 text-[15px] font-semibold text-warning">
@@ -367,22 +343,18 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
       </div>
       )}
 
-      {card && <CardReturnNotice status={card.cardReturn} />}
+      <CardReturnNotice status={card.cardReturn} />
       {paused && <BuyingPaused />}
-      {card?.on && !card.hasCard && (
+      {card.on && !card.hasCard && (
         <AddCard start={card.startCard}>
           <p className="text-center text-[13px] text-muted-foreground">
             Opens Stripe&apos;s secure card page, then brings you back here. <b>Nothing is bought until you tap Buy now.</b>
           </p>
         </AddCard>
       )}
-      {card?.on && card.hasCard && <SavedCard start={() => card.startCard()} sub="Charged only when you tap Buy now." />}
+      {card.on && card.hasCard && <SavedCard start={() => card.startCard()} sub="Charged only when you tap Buy now." />}
       {asksPhone && <PhoneField value={phone} onChange={setPhone} hint="Stores need one for delivery. Asked once." />}
-      {card ? (
-        card.on && card.hasCard && <CardMoneyNotice feeLabel={card.fee.label} />
-      ) : (
-        <MoneyNotice feeCents={feeCents} balanceCents={p.balanceCents} />
-      )}
+      {card.on && card.hasCard && <CardMoneyNotice feeLabel={card.fee.label} />}
 
       {thrown && (
         <p role="alert" className="text-[13px] text-destructive">
@@ -402,7 +374,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
         </div>
       )}
 
-      {card && quoteFailed && !quoting && error === null && (
+      {quoteFailed && !quoting && error === null && (
         <div role="alert" className="flex flex-col gap-2 text-[13px] text-destructive">
           <span>We couldn&apos;t work out the price for where it ships. Nothing was bought.</span>
           <Button type="button" variant="outline" className="w-full" onClick={() => shipTo(choice)}>
@@ -411,7 +383,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
         </div>
       )}
 
-      {buyable && (!card || (card.on && card.hasCard)) && (
+      {buyable && card.on && card.hasCard && (
         <>
           <Button type="button" className="w-full" disabled={pending || quoting || quoteFailed} aria-busy={pending || quoting} onClick={buy}>
             {label}

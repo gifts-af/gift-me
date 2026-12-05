@@ -8,12 +8,6 @@ const kinds = Object.keys(SAMPLE_DATA) as NotificationKind[];
 // gift_on_time and tracking_news: plain links only; nothing needs one main action.
 const NO_BUTTON: NotificationKind[] = ["notes_tip", "who_is_this", "notes_not_read", "notes_cant_cancel", "store_cancelled_late", "gift_on_time", "tracking_news", "delivered", "reaction_prompt"];
 
-/** The Zinc wallet address some emails carry as data rather than a one-time link. */
-function walletUrl(kind: NotificationKind): string[] {
-  const data = SAMPLE_DATA[kind].data as { walletUrl?: string };
-  return data.walletUrl ? [data.walletUrl] : [];
-}
-
 // Typed loosely: the table is keyed per kind, the loop is generic.
 function render(kind: NotificationKind) {
   const s = SAMPLE_DATA[kind];
@@ -40,7 +34,7 @@ describe.each(kinds)("template %s", (kind) => {
     expect(mail.html).toContain('<meta charset="utf-8">');
   });
   it("contains every link in html and text", () => {
-    for (const u of [...urls, ...walletUrl(kind)]) {
+    for (const u of urls) {
       expect(mail.html).toContain(u);
       expect(mail.text).toContain(u);
     }
@@ -129,7 +123,6 @@ describe.each([
   "missed_on_us",
   "failed_late",
   "failed_several",
-  "hold_funds",
   "hold_setup",
   "hold_address",
   "hold_trouble",
@@ -206,13 +199,15 @@ describe("guided questions link (ALL-26 AC-10)", () => {
 
 // ─── ALL-32: holds and failures (approved mock-ups, design/mockups/ALL-32-emails*.html) ───
 
-const HOLDS = ["hold_funds", "hold_setup", "hold_address", "hold_trouble"] as const;
+const HOLDS = ["hold_setup", "hold_address", "hold_trouble"] as const;
 
 describe.each(HOLDS)("hold email %s", (kind) => {
   const mail = render(kind);
   it("says the cost plainly, with no Alpha label (ALL-114), and a plain cancel link under the button", () => {
     const cancel = (SAMPLE_DATA[kind].links as { cancel: string }).cancel;
-    expect(mail.text).toMatch(/we'll buy the gift: its price plus Zinc's \$1 fee\./);
+    // Every buyer pays by card (planning 72), so the fee is always the GiftsAF fee, never Zinc's.
+    expect(mail.text).toContain("Once it's sorted, we'll buy the gift: its price plus the GiftsAF fee.");
+    expect(mail.text).not.toMatch(/zinc|balance|wallet/i);
     expect(mail.text).toContain(`Changed your mind? Cancel this gift: ${cancel}`);
     expect(emailBody(mail.html).match(/<a[\s>]/g)).toHaveLength(2);
   });
@@ -345,46 +340,15 @@ describe.each(["hold_unconfirmed", "price_up", "out_of_stock", "too_late", "miss
   });
 });
 
-describe("hold_funds", () => {
-  const s = SAMPLE_DATA.hold_funds;
-  it("says what Zinc needs, what they have and the shortfall, and links the wallet", () => {
-    const mail = TEMPLATES.hold_funds(s.data, s.links);
-    expect(mail.subject).toBe("Sorry, Mom's gift is waiting on your Zinc balance");
-    expect(mail.text).toContain("Sorry, we couldn't buy Mom's gift yet");
-    expect(mail.text).toContain(
-      "Sorry for the hold-up. You chose the Le Creuset mug set for Mom's birthday on Saturday, March 14, and there isn't enough in your Zinc balance to buy it yet. You haven't been charged.",
-    );
-    expect(mail.text).toContain(
-      "Zinc needs $46.20 (the gift with room for a small price change, plus Zinc's $1 fee). You have $12, so you're $34.20 short.",
-    );
-    expect(mail.text).toContain("What happens next: add funds in Zinc and we'll buy it as soon as we see them, usually within a day.");
-    expect(mail.text).toContain(`Top up your Zinc balance: ${s.data.walletUrl}`);
-    expect(mail.text).toContain(
-      "Topping up means we'll buy the gift: its price plus Zinc's $1 fee. To avoid this next time, turn on auto top-up in Zinc.",
-    );
-  });
-
-  it("says still short after a partial top-up, and names a gift already on its way", () => {
-    const mail = TEMPLATES.hold_funds({ ...s.data, still: true, placedTitle: "Linen apron" }, s.links);
-    expect(mail.subject).toBe("You're still $34.20 short for Mom's gift");
-    expect(mail.text).toContain("so you're still $34.20 short.");
-    expect(mail.text).toContain("The Linen apron is on its way.");
-  });
-
-  it("says them for two gifts", () => {
-    const mail = TEMPLATES.hold_funds({ ...s.data, giftTitles: ["Mug", "Apron"] }, s.links);
-    expect(mail.text).toContain("You chose the Mug and the Apron for Mom's birthday");
-    expect(mail.text).toContain("to buy them yet");
-  });
-});
-
 describe("the other gift emails match the approved wording (ALL-116)", () => {
   it("hold_setup", () => {
+    // A setup hold only ever means the phone is missing: the card is saved.
     const mail = render("hold_setup");
-    expect(mail.subject).toBe("Finish setting up payment to send Mom's gift");
-    expect(mail.text).toContain("but payment isn't set up yet, so we couldn't buy it. You haven't been charged.");
-    expect(mail.text).toContain("Connect Zinc and add your phone in Settings.");
-    expect(mail.text).toContain("Finish setup:");
+    expect(mail.subject).toBe("Add your phone number to buy Mom's gift");
+    expect(mail.text).toMatch(/sorry/i);
+    expect(mail.text).toContain("but we don't have your phone number, so we couldn't buy it. You haven't been charged.");
+    expect(mail.text).toContain("What happens next: stores need a phone number for delivery. Add yours and we'll buy it on our next daily run.");
+    expect(mail.text).toContain("Add your phone number:");
   });
 
   it("hold_address", () => {
@@ -559,34 +523,6 @@ describe("skipped, partly (a held gift cancelled at the deadline next to one on 
     expect(mail.text).toContain("Sorry, we had to cancel one of Mom's gifts");
     expect(mail.text).toContain("so we cancelled it. You haven't been charged for it.");
     expect(mail.text).not.toContain("on its way");
-  });
-});
-
-describe("heads_up funding warning (AC-11)", () => {
-  const s = SAMPLE_DATA.heads_up;
-  const funding = {
-    dueText: "$160",
-    haveText: "$40",
-    atLeast: false,
-    windowText: "the next 3 weeks",
-    walletUrl: "https://zinc.test/wallet",
-  };
-
-  it("is there only with funding, with the top-up link under the button", () => {
-    const plain = TEMPLATES.heads_up(s.data, s.links);
-    expect(plain.text).not.toContain("Zinc");
-    const warned = TEMPLATES.heads_up({ ...s.data, funding }, s.links);
-    expect(warned.text).toContain(
-      "Your Zinc balance is low. $160 in gifts are due in the next 3 weeks, and you have $40. Add funds or turn on auto top-up in Zinc so nothing waits.",
-    );
-    expect(warned.text).toContain("Top up your Zinc balance: https://zinc.test/wallet");
-    expect(emailBody(warned.html).match(/background:#0f766e/g)).toHaveLength(1);
-    expect(warned.html.indexOf(s.links.choose)).toBeLessThan(warned.html.indexOf("https://zinc.test/wallet"));
-  });
-
-  it("says at least when some rounds have no budget", () => {
-    const warned = TEMPLATES.heads_up({ ...s.data, funding: { ...funding, atLeast: true } }, s.links);
-    expect(warned.text).toContain("At least $160 in gifts are due");
   });
 });
 
@@ -841,7 +777,8 @@ describe("store_cancelled_late (the store cancelled, too late to ship another)",
     const mail = TEMPLATES.store_cancelled_late(s().data, s().links);
     expect(mail.subject).toBe("Sorry, the store cancelled Mom's gift");
     expect(mail.text).toContain("We're sorry. Walmart cancelled the Le Creuset mug set for Mom's birthday on Saturday, March 14.");
-    expect(mail.text).toContain("The $42.18 is back in your Zinc wallet.");
+    // Paid by card (planning 72): the whole charge goes back to the card.
+    expect(mail.text).toContain("The whole charge, $42.18, is refunded to your card, fee included. It can take 5 to 10 days to show.");
     expect(mail.text).toContain("It's too late for us to ship another gift in time.");
     expect(mail.text).toContain("Get something locally for the day");
     expect(mail.text).toContain("Or send something a little late");
@@ -852,18 +789,19 @@ describe("store_cancelled_late (the store cancelled, too late to ship another)",
   it("drops the store or the amount when it isn't known, rather than inventing it", () => {
     const mail = TEMPLATES.store_cancelled_late({ ...s().data, gifts: [{ title: "Mug" }] }, s().links);
     expect(mail.text).toContain("We're sorry. The store cancelled the Mug for Mom's birthday");
-    expect(mail.text).toContain("The money is back in your Zinc wallet.");
+    expect(mail.text).toContain("The whole charge is refunded to your card, fee included. It can take 5 to 10 days to show.");
+    expect(mail.text).not.toMatch(/\$\d/);
   });
 
   it("several gifts: one email with a row each", () => {
     const gifts = [
-      { title: "Mug", store: "Walmart", amountText: "$42.18" },
+      { title: "Mug", store: "Walmart", card: { totalText: "$42.18" } },
       { title: "Apron" },
     ];
     const mail = TEMPLATES.store_cancelled_late({ ...s().data, gifts }, s().links);
     expect(mail.subject).toBe("Sorry, the store cancelled 2 of Mom's gifts");
-    expect(mail.text).toContain("- Mug (Walmart cancelled it. The $42.18 is back in your Zinc wallet.)");
-    expect(mail.text).toContain("- Apron (The store cancelled it. The money is back in your Zinc wallet.)");
+    expect(mail.text).toContain("- Mug (Walmart cancelled it. The whole charge, $42.18, is refunded to your card, fee included. It can take 5 to 10 days to show.)");
+    expect(mail.text).toContain("- Apron (The store cancelled it. The whole charge is refunded to your card, fee included. It can take 5 to 10 days to show.)");
     expect(mail.text).toContain("It's too late for us to ship other gifts in time.");
   });
 });
@@ -875,7 +813,7 @@ describe("failed_several with store-cancelled gifts (bought, then refunded)", ()
   it("all cancelled by the store: says so and the money is back, never 'not charged' or 'couldn't be bought'", () => {
     const mail = TEMPLATES.failed_several({ ...s().data, tried: 2, failed: [row("Mug", true), row("Apron", true)] }, s().links);
     expect(mail.subject).toBe("Sorry, the store cancelled 2 of Mom's birthday gifts");
-    expect(mail.text).toContain("We're sorry. The store cancelled 2 of the gifts we ordered for Mom's birthday on Saturday, March 14. The money for them is back in your Zinc wallet.");
+    expect(mail.text).toContain("We're sorry. The store cancelled 2 of the gifts we ordered for Mom's birthday on Saturday, March 14. The whole charge for them is refunded to your card, fee included.");
     expect(mail.text).not.toMatch(/haven't been charged|couldn't be bought/);
   });
 
@@ -883,7 +821,7 @@ describe("failed_several with store-cancelled gifts (bought, then refunded)", ()
     const mail = TEMPLATES.failed_several({ ...s().data, tried: 3, failed: [row("Mug", true), row("Apron")] }, s().links);
     expect(mail.subject).toBe("Sorry, 2 of Mom's birthday gifts need another choice");
     expect(mail.text).toContain(
-      "We're sorry. Of the gifts we tried for Mom's birthday on Saturday, March 14, the store cancelled 1 and 1 didn't go through. The money for the cancelled gift is back in your Zinc wallet, and you haven't been charged for the other.",
+      "We're sorry. Of the gifts we tried for Mom's birthday on Saturday, March 14, the store cancelled 1 and 1 didn't go through. The whole charge for the cancelled gift is refunded to your card, fee included, and you haven't been charged for the other.",
     );
     expect(mail.text).not.toMatch(/couldn't be bought/);
   });
@@ -1015,7 +953,7 @@ describe("tracking_news (one daily summary of a buyer's gift news)", () => {
       "(For Mom's birthday on Saturday, March 14. Now expected Monday, March 16, two days late. It's on its way and can't be cancelled.)",
     );
     expect(mail.text).toContain("It already arrived: https://example.com/rounds/r1");
-    expect(mail.text).toContain("(For Mom's birthday on Saturday, March 14. The $34.50 is back in your Zinc wallet. It's too late to ship another in time.)");
+    expect(mail.text).toContain("(For Mom's birthday on Saturday, March 14. The whole charge, $34.50, is refunded to your card, fee included. It can take 5 to 10 days to show. It's too late to ship another in time.)");
     expect(mail.text).toContain("(For Dad's birthday on Friday, March 20. Now expected Wednesday, March 18.)");
     expect(mail.text).toContain(
       "What you can do for a late or cancelled gift: keep a late one (nothing to do), or get something locally for the day and return the late one once it arrives. Nothing more is bought for these occasions.",
@@ -1032,9 +970,10 @@ describe("tracking_news (one daily summary of a buyer's gift news)", () => {
   });
 
   it("a placed late gift has no arrived link, and money not known is never guessed", () => {
-    const items = s().data.items.map((i) => (i.kind === "late" ? { ...i, url: undefined } : i.kind === "cancelled" ? { ...i, amountText: undefined } : i));
+    const items = s().data.items.map((i) => (i.kind === "late" ? { ...i, url: undefined } : i.kind === "cancelled" ? { ...i, card: {} } : i));
     const mail = TEMPLATES.tracking_news({ items }, {});
     expect(mail.text).not.toContain("It already arrived");
-    expect(mail.text).toContain("The money is back in your Zinc wallet.");
+    expect(mail.text).toContain("The whole charge is refunded to your card, fee included. It can take 5 to 10 days to show.");
+    expect(mail.text).not.toContain("$34.50");
   });
 });

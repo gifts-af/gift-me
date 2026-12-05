@@ -119,31 +119,27 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
       : null;
   const db = createAdminClient();
   const deps = { db, now: new Date() };
-  const [lookupCents, feeCents, choices, buyer] = await Promise.all([
+  const [lookupCents, choices, buyer] = await Promise.all([
     settingInt(db, "zinc_lookup_cents"),
-    settingInt(db, "zinc_order_fee_cents"),
     shipToChoices(view.round.personId, userId),
     cardBuyer(deps, userId),
   ]);
-  let card: FixCard | undefined;
-  if (buyer.mode === "connect") {
-    // The cap ("never charge more than") for each gift that can be bought here at its total on the page; Buy sends it back.
-    const targets = [idea, nextBest].filter((i) => i !== null);
-    const maxes = await Promise.all(
-      targets.map((i) => replacementMaxCents(deps, { userId, roundId: id, failedOrderId: order.id, totalCents: i.totalCents })),
-    );
-    card = {
-      on: buyer.on,
-      hasCard: buyer.hasCard,
-      fee: buyer.fee,
-      fees: buyer.payer.fees,
-      goodsFor: cardGoods(targets),
-      // Only "cancelled" comes back to the gift; the return route sends the rest to Settings.
-      cardReturn: cardBack === "cancelled" ? cardBack : null,
-      startCard: startCardAction.bind(null, { roundId: id, ideaIds: [], failedOrderId: order.id }),
-      maxFor: Object.fromEntries(targets.map((i, n) => [i.id, maxes[n]])),
-    };
-  }
+  // The cap ("never charge more than") for each gift that can be bought here at its total on the page; Buy sends it back.
+  const targets = [idea, nextBest].filter((i) => i !== null);
+  const maxes = await Promise.all(
+    targets.map((i) => replacementMaxCents(deps, { userId, roundId: id, failedOrderId: order.id, totalCents: i.totalCents })),
+  );
+  const card: FixCard = {
+    on: buyer.on,
+    hasCard: buyer.hasCard,
+    fee: buyer.fee,
+    fees: buyer.payer.fees,
+    goodsFor: cardGoods(targets),
+    // Only "cancelled" comes back to the gift; the return route sends the rest to Settings.
+    cardReturn: cardBack === "cancelled" ? cardBack : null,
+    startCard: startCardAction.bind(null, { roundId: id, ideaIds: [], failedOrderId: order.id }),
+    maxFor: Object.fromEntries(targets.map((i, n) => [i.id, maxes[n]])),
+  };
 
   return (
     <>
@@ -160,7 +156,6 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
         budgetCents={view.round.budgetCents}
         overBudgetPct={view.overBudgetPct ?? 0}
         committedCents={committed}
-        feeCents={feeCents}
         priceCheckNotice={priceCheckNotice(lookupCents)}
         recipient={choices.recipient}
         buyerAddress={choices.buyerAddress}

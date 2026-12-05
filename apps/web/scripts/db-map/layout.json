@@ -69,7 +69,7 @@
     "concierge.card_session_starts": "a card-page visit reserved, for the daily cap",
     "concierge.list_buy_checks": "a counted price check for buying from a list, used once",
     "concierge.monthly_bills": "running the service, by month",
-    "concierge.accounts": "wallet, phone, settings",
+    "concierge.accounts": "card, phone, settings",
     "concierge.zinc_connect_attempts": "Zinc sign-in steps",
     "concierge.app_settings": "switches and limits",
     "concierge.sales_tax_rates": "each state's average sales tax, for estimates",

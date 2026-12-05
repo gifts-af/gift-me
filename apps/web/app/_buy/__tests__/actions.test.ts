@@ -33,7 +33,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 const lookupWiring = vi.fn(async (): Promise<unknown> => ({ http: {}, key: "k" }));
 vi.mock("@/lib/wiring", () => ({
-  buyingWiring: async () => ({ purchase: { db: {}, settings: { feeCents: 100, marginPct: 10 } } }),
+  buyingWiring: async () => ({ purchase: { db: {}, settings: { marginPct: 10 } } }),
   lookupWiring: () => lookupWiring(),
   settingInt: async () => 200,
 }));

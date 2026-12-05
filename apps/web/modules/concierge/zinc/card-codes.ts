@@ -33,14 +33,13 @@ export function isAccountCode(code: string | undefined): code is string {
 }
 
 /**
- * Zinc's error type to the failure type our SQL takes. On a card order a card code is
- * `card_declined` (fail_order_row ends it as card_needed and clears the card if it's still the
- * saved one). On a wallet order there's no card of ours, so it's an ordinary failure. An account
- * code found on an order Zinc already ended is a plain failure too (the caller alerts the owner).
- * Anything unknown is a plain failure, never `funds`.
+ * Zinc's error type to the failure type our SQL takes. A card code is `card_declined`
+ * (fail_order_row ends it as card_needed and clears the card if it's still the saved one). An
+ * account code found on an order Zinc already ended is a plain failure (the caller alerts the
+ * owner). Anything unknown is a plain failure.
  */
-export function failureTypeFor(code: string | undefined, fundingMode: string): string {
-  if (fundingMode === "connect" && isCardCode(code)) return "card_declined";
+export function failureTypeFor(code: string | undefined): string {
+  if (isCardCode(code)) return "card_declined";
   if (code === "max_price_exceeded") return "price_up";
   if (code === "out_of_stock" || code === "invalid_shipping_address") return code;
   return "failed";

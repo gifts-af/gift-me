@@ -8,8 +8,8 @@ import type { ConnectKey } from "../zinc/orders";
 import type { DbDeps, ZincDeps } from "../zinc/types";
 
 export type PurchaseDeps = ZincDeps & {
-  /** zinc_order_fee_cents and order_price_margin_pct, read by the caller (T23). */
-  settings: { feeCents: number; marginPct: number };
+  /** order_price_margin_pct, read by the caller (T23). */
+  settings: { marginPct: number };
   /** The round engine's advanceRound, bound by the caller (justPlaced): sends a new hold's or failure's notice. */
   advanceRound: (roundId: string) => Promise<unknown>;
   /**
@@ -22,8 +22,8 @@ export type PurchaseDeps = ZincDeps & {
   /** Milliseconds, for the placing time budget; Date.now when left out. */
   clock?: () => number;
   /**
-   * The app's Zinc key for card orders (connectWiring); null or left out where card payments
-   * aren't wired here, which holds card orders as paused and alerts the owner.
+   * The app's Zinc key, which every order is placed with (connectWiring); null or left out where
+   * card payments aren't wired here, which holds orders as paused and alerts the owner.
    */
   connectKey?: ConnectKey | null;
 };
@@ -269,11 +269,9 @@ export async function readIdeas(deps: DbDeps, ids: string[]): Promise<Map<string
 }
 
 export type Account = {
-  zinc_connected_at: string | null;
   buyer_phone: string | null;
-  auto_topup_on: boolean | null;
   over_budget_pct: number;
-  /** Our Stripe customer for a card buyer; a card order is charged to it. */
+  /** Our Stripe customer for the buyer; every order is charged to it. */
   stripe_customer_id: string | null;
   /** The saved card, compared with the one each card order was approved with. */
   stripe_payment_method_id: string | null;
@@ -282,33 +280,11 @@ export type Account = {
 export async function readAccount(deps: DbDeps, userId: string): Promise<Account | null> {
   const { data, error } = await concierge(deps)
     .from("accounts")
-    .select("zinc_connected_at, buyer_phone, auto_topup_on, over_budget_pct, stripe_customer_id, stripe_payment_method_id")
+    .select("buyer_phone, over_budget_pct, stripe_customer_id, stripe_payment_method_id")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) fail("Reading the account failed", error);
   return data as Account | null;
-}
-
-/** The user's Zinc key and the environment it was saved for, or null when not connected. */
-export async function readKey(deps: DbDeps, userId: string): Promise<{ apiKey: string; env: string | null } | null> {
-  const { data, error } = await concierge(deps).rpc("zinc_secrets", { p_user_id: userId });
-  if (error) fail("Reading the Zinc key failed", error);
-  const row = data?.[0];
-  return row?.api_key ? { apiKey: row.api_key, env: row.zinc_env } : null;
-}
-
-/**
- * The Zinc key an order is placed and looked up with, by its own funding_mode: a card order uses
- * the app's key (the handle sendConnectOrder takes, for this app's ZINC_ENV), a wallet order its
- * buyer's own key and the environment that key was saved for. Null when there's none here.
- */
-export async function zincKeyFor(
-  d: PurchaseDeps,
-  o: { user_id: string; funding_mode: string },
-): Promise<{ key: string | ConnectKey; env: string | null } | null> {
-  if (o.funding_mode === "connect") return d.connectKey ? { key: d.connectKey, env: d.env } : null;
-  const k = await readKey(d, o.user_id);
-  return k ? { key: k.apiKey, env: k.env } : null;
 }
 
 /** The order_addresses columns, as approve_round and begin_placing take them. */

@@ -12,13 +12,15 @@ import { placeRound, sweepStalePlacing } from "../purchase/place";
 import type { PurchaseDeps } from "../purchase/store";
 import { advanceRound, type EngineDeps } from "../rounds/engine";
 import { createSupabaseRoundStore } from "../rounds/store";
+import { connectKey } from "../zinc/orders";
 import { FakeZinc } from "./fake-zinc";
 import { BASE } from "./round-engine-fakes";
 
 // Held rounds against the real local database (E5), with only Zinc faked: the shared setup for
 // the round-engine-held-*.test.ts files. Call heldRounds() inside a describe: it registers that
 // describe's hooks and returns the helpers. pg, zinc, today and refuse change between tests, so
-// read them from the returned object.
+// read them from the returned object. Every buyer pays by card through Zinc Connect (planning 72):
+// a saved card and a phone, and each order placed with the app's Zinc key.
 
 export type User = { userId: string; email: string };
 
@@ -26,6 +28,7 @@ export function heldRounds(local: LocalSupabase | null) {
   let pg: Client;
   const users: string[] = [];
   let zinc: FakeZinc;
+  const appKey = `zn_test_app_${randomUUID()}`;
   const before = new Map<string, string>();
   /** Every email sent, by recipient. */
   const mail: { to: string; subject: string; text: string; day: CalendarDate }[] = [];
@@ -33,7 +36,8 @@ export function heldRounds(local: LocalSupabase | null) {
   let clockDay: CalendarDate;
 
   // idea_engine_enabled ships 0; on here so a round's idea runs (a fake) are counted and told.
-  const SHARED = ["zinc_ordering_enabled", "round_engine_enabled", "idea_engine_enabled"];
+  // connect_enabled: card payments on, without which a card order is held as paused.
+  const SHARED = ["zinc_ordering_enabled", "connect_enabled", "round_engine_enabled", "idea_engine_enabled"];
   beforeAll(async () => {
     pg = new Client({ connectionString: LOCAL_DB });
     await pg.connect();
@@ -51,7 +55,7 @@ export function heldRounds(local: LocalSupabase | null) {
   beforeEach(async () => {
     // Other test files flip these shared switches too, and put them back.
     for (const key of SHARED) await pg.query("update concierge.app_settings set value = '1' where key = $1", [key]);
-    zinc = new FakeZinc((key) => users.some((u) => key === `zn_test_${u}`));
+    zinc = new FakeZinc((key) => key === appKey);
     refuse = false;
   });
 
@@ -80,12 +84,12 @@ export function heldRounds(local: LocalSupabase | null) {
       db,
       http: { base: "https://zinc.test", timeoutMs: 1000, fetch: zinc.fetch },
       env: "test",
-      webhookBaseUrl: BASE,
       now,
-      settings: { feeCents: 100, marginPct: 10 },
+      settings: { marginPct: 10 },
       advanceRound: (roundId) => advanceRound(roundId, engine, { justPlaced: true }),
       sleep: async () => {},
       clock,
+      connectKey: connectKey(appKey),
     };
     const engine: EngineDeps = {
       clock: o.engineClock ?? clock,
@@ -99,9 +103,6 @@ export function heldRounds(local: LocalSupabase | null) {
           : {
               placeRound: (id, lock, deadlineMs, opts) => placeRound(id, lock, purchase, { deadlineMs, ...opts }),
               sweep: () => sweepStalePlacing(purchase),
-              wallet: async () => ({ balanceCents: zinc.balance, autoTopUp: false }),
-              lookahead: async () => ({ cents: 0, atLeast: false }),
-              walletUrl: "https://zinc.test/wallet",
             },
     };
     return { engine, purchase };
@@ -110,10 +111,12 @@ export function heldRounds(local: LocalSupabase | null) {
   const advance = (roundId: string, n: number, o: { zinc?: boolean } = {}) => advanceRound(roundId, wiring(dayAt(n), o).engine);
   /** The buyer approves today: approveAndBuy places it and, on a hold or failure, the engine tells them at once. */
   async function approve(u: User, r: { roundId: string; ideaIds: string[] }) {
-    return approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds }, wiring(dayAt(0)).purchase);
+    // A card buy confirms the most the page showed; anything at or under it goes ahead.
+    return approveAndBuy({ userId: u.userId, roundId: r.roundId, ideaIds: r.ideaIds, shownMaxCents: 1_000_000 }, wiring(dayAt(0)).purchase);
   }
 
-  async function newUser(o: { connected?: boolean; autoTopUp?: boolean | null } = {}): Promise<User> {
+  /** A card buyer: paid features, a saved card (fake Stripe ids) and, unless `phone` is false, a phone. */
+  async function newUser(o: { phone?: boolean } = {}): Promise<User> {
     const userId = randomUUID();
     const email = `engine-${userId}@example.com`;
     users.push(userId);
@@ -122,15 +125,19 @@ export function heldRounds(local: LocalSupabase | null) {
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [userId, email],
     );
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, auto_topup_on) values ($1, 'zinc_wallet', true, '5555550100', $2)", [
-      userId,
-      o.autoTopUp === undefined ? false : o.autoTopUp,
-    ]);
-    if (o.connected ?? true) await connect(userId);
+    await pg.query(
+      `insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+       values ($1, 'connect', true, $2, $3, $4)`,
+      [userId, o.phone === false ? null : "5555550100", `cus_${userId}`, `pm_${userId}`],
+    );
     return { userId, email };
   }
-  const connect = (userId: string) =>
-    pg.query("select concierge.zinc_store_secrets($1, $2, $3, $4, 'test')", [userId, `zn_test_${userId}`, `zn_whsec_${randomUUID()}`, randomUUID()]);
+  /**
+   * Sets or clears the buyer's phone. Approval needs one, so a setup hold (the phone missing when
+   * the gift is placed) comes from clearing it after approving.
+   */
+  const setPhone = (userId: string, phone: string | null) =>
+    pg.query("update concierge.accounts set buyer_phone = $2 where user_id = $1", [userId, phone]);
 
   /** A round awaiting approval, deadline in 30 days; its gifts (7 days at worst) still arrive if bought on the last day. */
   async function newRound(u: User, o: { totals?: number[]; listItems?: (string | null)[]; deadlineIn?: number } = {}) {
@@ -161,8 +168,8 @@ export function heldRounds(local: LocalSupabase | null) {
           [person.rows[0].id, u.userId, item],
         );
       const idea = await pg.query(
-        `insert into concierge.gift_ideas (user_id, round_id, title, product_url, price_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, list_item_id)
-         values ($1, $2, $3, 'https://shop.test/pending', $4, $4, 2, 3, 5, $5, $6, $7) returning id`,
+        `insert into concierge.gift_ideas (user_id, round_id, title, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, list_item_id)
+         values ($1, $2, $3, 'https://shop.test/pending', $4, $4, $4, 2, 3, 5, $5, $6, $7) returning id`,
         [u.userId, roundId, i === 0 ? "Stoneware mug set" : "Linen apron", total, i + 1, item ? "list" : "generated", item],
       );
       await pg.query("update concierge.gift_ideas set product_url = 'https://shop.test/p/' || id where id = $1", [idea.rows[0].id]);
@@ -172,13 +179,20 @@ export function heldRounds(local: LocalSupabase | null) {
   }
 
   /** Approved the way approveAndBuy does it (held/retry), then "crashed" before placing. */
-  async function approvedRound(u: User) {
-    const { roundId, ideaIds } = await newRound(u);
+  async function approvedRound(u: User, o: Parameters<typeof newRound>[1] = {}) {
+    const { roundId, ideaIds } = await newRound(u, o);
     const lock = (await pg.query("select locked_until::text from concierge.claim_round_now($1, now())", [roundId])).rows[0].locked_until;
+    // A card order carries today's fee settings, which approve_round checks against its own.
+    const fees = (
+      await pg.query(
+        `select concierge.card_margin_cents() as margin_cents, concierge.setting_int('zinc_fee_cents') as zinc_fee_cents,
+                concierge.setting_int('card_fee_bps') as card_fee_bps, concierge.setting_int('card_fee_fixed_cents') as card_fee_fixed_cents`,
+      )
+    ).rows[0];
     const orders = ideaIds.map((id) => ({
       idea_id: id,
       max_price_cents: 4520,
-      fee_cents: 100,
+      ...fees,
       ship_to: "recipient",
       address: { recipient_first_name: "Mary", recipient_last_name: "Allen", address_line1: "12 Oak St", city: "Dayton", state: "OH", zip: "45402", country: "US" },
     }));
@@ -207,7 +221,6 @@ export function heldRounds(local: LocalSupabase | null) {
   /** Subjects this user got, as "subject@day-number". */
   const inbox = (u: User) => mail.filter((m) => m.to === u.email).map((m) => `${m.subject}@${dayNumber(m.day)}`);
   const dayNumber = (d: CalendarDate) => Math.round((Date.parse(d) - Date.parse(today)) / 86_400_000);
-  const walletReads = () => zinc.calls.filter((c) => c === "GET /wallet/me").length;
   /** The text of every email this user got. */
   const textFor = (u: User) => mail.filter((m) => m.to === u.email).map((m) => m.text);
   return {
@@ -227,6 +240,6 @@ export function heldRounds(local: LocalSupabase | null) {
       refuse = value;
     },
     users, before, mail, refuseTo, client, channel, dayAt, wiring, engine, advance, approve,
-    newUser, connect, newRound, approvedRound, roundRow, orderRows, sends, inbox, dayNumber, walletReads, textFor,
+    newUser, setPhone, newRound, approvedRound, roundRow, orderRows, sends, inbox, dayNumber, textFor,
   };
 }

@@ -19,7 +19,7 @@ const REJECTED = {
   phone: null,
 };
 
-function shown(o: { shipTo?: "buyer" | "other"; settingsSame?: boolean; byCard?: boolean; result?: FixAddressResult } = {}) {
+function shown(o: { shipTo?: "buyer" | "other"; settingsSame?: boolean; result?: FixAddressResult } = {}) {
   const fixAction = vi.fn(async () => o.result ?? ({ ok: true, status: "placing" } as FixAddressResult));
   render(
     <AddressFixScreen
@@ -28,7 +28,6 @@ function shown(o: { shipTo?: "buyer" | "other"; settingsSame?: boolean; byCard?:
       shipTo={o.shipTo ?? "buyer"}
       rejected={REJECTED}
       capCents={4340}
-      byCard={o.byCard ?? false}
       settingsSame={o.settingsSame ?? false}
       fixAction={fixAction}
     />,
@@ -44,12 +43,12 @@ describe("fixing an address the store rejected", () => {
     expect(screen.getByLabelText("Apt, suite (optional)")).toHaveValue("Apt 3B");
     expect(screen.getByLabelText("ZIP code")).toHaveValue("80230");
     expect(screen.getByText(/Ships to/).closest("p")).toHaveTextContent("Ships to You");
-    expect(screen.getByText(/Still never more than/)).toHaveTextContent("Still never more than $43.40. You haven't been charged.");
+    expect(screen.getByText(/Still never more than/)).toHaveTextContent("Still never more than $43.40 on your card. You haven't been charged.");
     expect(screen.queryByRole("link", { name: "Update it in Settings" })).toBeNull();
   });
 
-  it("another address never shows the person's name as where it ships, and a card cap says so", () => {
-    shown({ shipTo: "other", byCard: true });
+  it("another address never shows the person's name as where it ships", () => {
+    shown({ shipTo: "other" });
     expect(screen.getByText(/Ships to/).closest("p")).toHaveTextContent("Ships to Another address");
     expect(screen.getByText(/Still never more than/)).toHaveTextContent("$43.40 on your card");
   });

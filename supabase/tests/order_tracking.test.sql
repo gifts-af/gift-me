@@ -2,6 +2,12 @@
 -- round, the news candidates and the tracking-number prune (ALL-33).
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(41);
 
 select tests.create_user('tracking@example.com') as u \gset
@@ -26,8 +32,8 @@ begin
   for i in 1..array_length(p_statuses, 1) loop
     insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank, handling_days_max, delivery_days_max)
     values (p_user, v_round, 'Gift ' || i, 4000, 4500, i, 2, 5) returning id into v_idea;
-    insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-    values (p_user, v_round, v_idea, 'zinc_wallet', 4500, 100, p_statuses[i], 'recipient', 'Dayton', 'OH');
+    insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
+    values (p_user, v_round, v_idea, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, p_statuses[i], 'recipient', 'Dayton', 'OH');
   end loop;
   return v_round;
 end;

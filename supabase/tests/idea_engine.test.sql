@@ -2,6 +2,12 @@
 -- saving ideas, exclusions, the fact trigger and paid-only rounds.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(31);
 
 -- This file starts many round runs on one day; the daily limit has its own test (round_fanout).
@@ -173,16 +179,16 @@ insert into concierge.gift_ideas (user_id, round_id, title, retailer_product_id,
   (:'a', :'r_excl', 'plain', 'B0PLAIN', 1, 1, 5, 'proposed');
 insert into concierge.gift_ideas (user_id, person_id, title, retailer_product_id, price_cents, est_total_cents, rank, status)
 values (:'a', :'p_excl', 'on demand rejected', 'B0OD', 1, 1, 1, 'rejected');
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status)
-select :'a', :'r_excl', id, 'zinc_wallet', 100, 0, 'recipient', 'Town', 'CA', case title when 'ordered' then 'placed' else 'failed' end
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status)
+select :'a', :'r_excl', id, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 100, 0, 'recipient', 'Town', 'CA', case title when 'ordered' then 'placed' else 'failed' end
   from concierge.gift_ideas where round_id = :'r_excl' and title in ('ordered', 'failed order');
 insert into concierge.rejections (user_id, round_id, idea_id, reason_code)
 select :'a', :'r_excl', id, 'not_style' from concierge.gift_ideas where title = 'rejected by row';
 -- Another person's ordered product never shows up here.
 insert into concierge.gift_ideas (user_id, round_id, title, retailer_product_id, price_cents, est_total_cents, rank)
 values (:'a', :'r_save', 'someone else', 'B0ELSE', 1, 1, 9) returning id as other_idea \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status)
-values (:'a', :'r_save', :'other_idea', 'zinc_wallet', 100, 0, 'recipient', 'Town', 'CA', 'placed');
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status)
+values (:'a', :'r_save', :'other_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 100, 0, 'recipient', 'Town', 'CA', 'placed');
 select is(
   (select array_agg(x order by x) from concierge.excluded_products(:'p_excl') x),
   array['B0OD', 'B0ORD', 'B0REJ', 'B0ROW'],

@@ -2,18 +2,18 @@
 -- may ask about whom, turning access off, and the storage caps by card.
 begin;
 \ir _helpers.psql
-select plan(45);
+select plan(42);
 
 select tests.create_user('a@example.com') as a \gset
 select tests.create_user('b@example.com') as b \gset
 select tests.create_user('c@example.com') as c \gset
 
 -- A saved card, the way save_card leaves it.
-create function tests.oc_card(p_user uuid, p_mode text default 'connect')
+create function tests.oc_card(p_user uuid)
 returns void language sql as $$
-  insert into concierge.accounts (user_id, funding_mode, stripe_customer_id, stripe_payment_method_id)
-  values (p_user, p_mode, 'cus_' || p_user, 'pm_' || p_user)
-  on conflict (user_id) do update set funding_mode = p_mode, stripe_customer_id = 'cus_' || p_user,
+  insert into concierge.accounts (user_id, stripe_customer_id, stripe_payment_method_id)
+  values (p_user, 'cus_' || p_user, 'pm_' || p_user)
+  on conflict (user_id) do update set stripe_customer_id = 'cus_' || p_user,
                                       stripe_payment_method_id = 'pm_' || p_user;
 $$;
 create function tests.oc_no_card(p_user uuid)
@@ -81,12 +81,8 @@ select lives_ok(format('select concierge.has_paid_features(%L)', :'b'), 'AC-11: 
 select is(concierge.has_paid_features(:'b'), true, 'a saved card on connect is paid features');
 select is(concierge.has_concierge_access(:'b'), true, 'and access');
 select tests.reset_role();
-select tests.oc_card(:'b', 'zinc_wallet');
-select tests.act_as(:'b');
-select is(concierge.has_paid_features(:'b'), false, 'a card on the wallet path is not');
-select tests.reset_role();
 select tests.oc_no_card(:'b');
-update concierge.accounts set funding_mode = 'connect', paid_features = true where user_id = :'b';
+update concierge.accounts set paid_features = true where user_id = :'b';
 select tests.act_as(:'b');
 select is(concierge.has_paid_features(:'b'), true, 'AC-10: the admin flag, with no card, still is');
 select tests.reset_role();
@@ -133,11 +129,6 @@ select tests.act_as_server();
 select throws_ok(format('select concierge.turn_off_concierge_access(%L)', :'b'), 'P0001', null,
   'access stays on while the account has a saved card');
 select tests.reset_role();
-select tests.oc_card(:'b', 'zinc_wallet');
-select tests.act_as_server();
-select throws_ok(format('select concierge.turn_off_concierge_access(%L)', :'b'), 'P0001', null,
-  'and while the card is on the wallet path, as for access');
-select tests.reset_role();
 select tests.oc_no_card(:'b');
 select tests.act_as_server();
 select lives_ok(format('select concierge.turn_off_concierge_access(%L)', :'b'), 'with no card it can go');
@@ -172,13 +163,6 @@ select lives_ok(format($q$select tests.oc_add('person-photos', %L, '101.jpg')$q$
 select lives_ok(format($q$select tests.oc_add('captures', %L, '500.jpg')$q$, :'a'), 'a card: the 500th capture');
 select throws_ok(format($q$select tests.oc_add('captures', %L, '501.jpg')$q$, :'a'), '42501', null,
   'AC-18: a card, the 501st is refused');
-
--- A card on the wallet path has no paid features, so 100.
-select tests.reset_role();
-select tests.oc_card(:'a', 'zinc_wallet');
-select tests.act_as(:'a');
-select throws_ok(format($q$select tests.oc_add('person-photos', %L, '102.jpg')$q$, :'a'), '42501', null,
-  'a card on the wallet path keeps the 100 cap');
 
 -- The admin flag: no cap.
 select tests.reset_role();

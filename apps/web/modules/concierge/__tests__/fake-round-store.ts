@@ -120,8 +120,6 @@ export class FakeRoundStore implements RoundStore {
       lockedUntil: new Date(r.lockedUntil.getTime()),
       attentionReason: r.attentionReason ?? null,
       holdCount: 0,
-      seenBalanceCents: null,
-      emailedBalanceCents: null,
     };
   }
 
@@ -324,11 +322,6 @@ export class FakeRoundStore implements RoundStore {
   }
   async releaseFailureNotices(): Promise<void> {
     throw new Error("The money path isn't in the fake store");
-  }
-  /** Paid features on and Zinc connected; off unless a test says so. */
-  canBuyResult = false;
-  async canBuy() {
-    return this.canBuyResult;
   }
   async roundsMissingOrderedEmail() {
     return [];

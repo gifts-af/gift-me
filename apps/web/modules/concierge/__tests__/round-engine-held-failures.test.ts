@@ -16,7 +16,7 @@ const stack = await localStack({ api: true });
 
 describe.skipIf(!stack)("held rounds: failures and due rounds (real local database, fake Zinc)", () => {
   const held = heldRounds(stack?.supabase ?? null);
-  const { mail, dayAt, wiring, engine, advance, approve, newUser, newRound, roundRow, sends, inbox, textFor } = held;
+  const { mail, dayAt, wiring, engine, advance, approve, newUser, newRound, approvedRound, roundRow, sends, inbox, textFor } = held;
 
   // ─── ALL-116: every failure is told, once, with the right gift and reason ───
 
@@ -41,7 +41,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   const lastText = (u: User) => mail.filter((m) => m.to === u.email).at(-1)!.text;
 
   it("two failures before one email: one summary names both, each with its reason (AC-1)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u);
     await settleFailed(u, r.orderIds[0], "price_up");
     await settleFailed(u, r.orderIds[1], "out_of_stock");
@@ -69,7 +69,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("a single failure's button opens that order's fix page (ALL-29 AC-16)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u, [4200]);
     await settleFailed(u, r.orderIds[0], "price_up");
     await advance(r.roundId, 1);
@@ -80,7 +80,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   it.each(["address_withdrawn", "address_rejected", "failed"])(
     "a single %s failure's button opens that order's fix page (ALL-29 AC-16)",
     async (type) => {
-      const u = await newUser({ autoTopUp: null });
+      const u = await newUser();
       const r = await placingRound(u, [4200]);
       await settleFailed(u, r.orderIds[0], type);
       await advance(r.roundId, 1);
@@ -90,7 +90,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   );
 
   it.each(["out_of_stock", "price_up", "too_late", "failed"])("a %s failure's email names the gift of the same round that was ordered", async (type) => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u);
     await settleFailed(u, r.orderIds[0], type);
     await advance(r.roundId, 1);
@@ -115,7 +115,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("the summary of two failures names a third gift still being ordered", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u, [4200, 3000, 2500]);
     await settleFailed(u, r.orderIds[0], "price_up");
     await settleFailed(u, r.orderIds[1], "out_of_stock");
@@ -125,10 +125,11 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("a failure next to a held gift doesn't call the held one ordered", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await newRound(u, { totals: [4200, 3000] });
     held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[0]}`, [{ status: 400, code: "out_of_stock" }]);
-    held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[1]}`, ["402"]);
+    // The store refuses the address, so the second gift is held for a new one.
+    held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[1]}`, [{ status: 400, code: "invalid_shipping_address" }]);
     await approve(u, r);
     const text = mail.filter((m) => m.to === u.email).find((m) => m.subject.includes("out of stock"))!.text;
     expect(text).not.toContain("good news");
@@ -137,7 +138,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("a failure next to a send that timed out: not called ordered, only still being worked on", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await newRound(u, { totals: [4200, 3000] });
     held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[0]}`, [{ status: 400, code: "out_of_stock" }]);
     held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[1]}`, ["timeout"]);
@@ -149,7 +150,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("too late beside a gift that's fine: the email claims nothing about the one bought next", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await newRound(u, { totals: [4200, 3000] });
     await held.pg.query("update concierge.gift_ideas set delivery_days_max = 60 where id = $1", [r.ideaIds[0]]);
     const result = await approve(u, r);
@@ -166,7 +167,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("a later failure is told on its own, and the gift named is the one that failed (AC-2, AC-3)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u);
     // The one created second fails first...
     await settleFailed(u, r.orderIds[1], "out_of_stock");
@@ -181,7 +182,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("a failure next to an unconfirmed order is told, not hidden behind 'still confirming' (AC-4)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u);
     await held.pg.query("select concierge.mark_unconfirmed($1)", [r.orderIds[0]]);
     await advance(r.roundId, 1);
@@ -192,7 +193,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("a failure on the ship-by day with nothing else: 'We couldn't buy it' with the reason, not 'No gift' (AC-7)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u, [4200]);
     await settleFailed(u, r.orderIds[0], "out_of_stock");
     const before = inbox(u).length;
@@ -204,10 +205,10 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("on the ship-by day, an untold failure and a held gift: one email names both (owner, AC-5)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await newRound(u, { totals: [4200, 3000] });
+    // Zinc doesn't answer for the first, which stops the run: the second is left held.
     held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[0]}`, ["timeout"]);
-    held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[1]}`, ["402"]);
     await approve(u, r);
     const [first] = (
       await held.pg.query("select o.id from concierge.orders o join concierge.gift_ideas i on i.id = o.idea_id where o.round_id = $1 order by i.rank", [r.roundId])
@@ -223,7 +224,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("a refused failure email is logged for the owner, still lets the run go on, and goes on the next look (AC-11)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u, [4200]);
     await settleFailed(u, r.orderIds[0], "out_of_stock");
     const log = vi.spyOn(console, "log");
@@ -238,7 +239,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("closed early with a failure untold (the cancel link): the late email tells it and says it stopped early (AC-5, AC-13)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u, [4200]);
     await settleFailed(u, r.orderIds[0], "price_up");
     await held.pg.query("select concierge.cancel_held($1, 'cancel')", [r.roundId]);
@@ -250,7 +251,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   });
 
   it("a removed person with a failure untold: still told, and the button doesn't open their page (owner)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u, [4200]);
     await settleFailed(u, r.orderIds[0], "out_of_stock");
     const person = (await held.pg.query("select person_id from concierge.gift_rounds where id = $1", [r.roundId])).rows[0].person_id;
@@ -262,21 +263,22 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
     expect(lastText(u)).not.toContain("Open Mary's page");
   });
 
-  it("approving into one failure and one funds hold: both told at once, and the result says failed (AC-14, review S1)", async () => {
-    const u = await newUser({ autoTopUp: null });
+  it("approving into one failure and one address hold: both told at once, and the result says failed (AC-14, review S1)", async () => {
+    const u = await newUser();
     const r = await newRound(u, { totals: [4200, 3000] });
     held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[0]}`, [{ status: 400, code: "out_of_stock" }]);
-    held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[1]}`, ["402"]);
+    // The store refuses the address, so the second gift is held for a new one.
+    held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[1]}`, [{ status: 400, code: "invalid_shipping_address" }]);
     const result = await approve(u, r);
     expect(result).toMatchObject({ ok: true, status: "failed" });
-    // The held gift decides the reason, so it's still emailed and placed when funds arrive.
-    expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "funds" });
-    expect(inbox(u).sort()).toEqual(["Sorry, Mary's gift is out of stock@0", "Sorry, Mary's gift is waiting on your Zinc balance@0"].sort());
+    // The held gift decides the reason, so it's still emailed and placed once the address is fixed.
+    expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "address" });
+    expect(inbox(u).sort()).toEqual(["Sorry, Mary's gift is out of stock@0", "Sorry, Mary's gift needs an address@0"].sort());
     expect(await held.pg.query("select 1 from concierge.held_rounds_for_user($1) where id = $2", [u.userId, r.roundId])).toMatchObject({ rowCount: 1 });
   });
 
   it("an error after claiming gives the failures back, so the next look still tells them (review B2)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placingRound(u, [4200]);
     await settleFailed(u, r.orderIds[0], "out_of_stock");
     const deps = engine(dayAt(1));
@@ -407,10 +409,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
 
   it("held gifts are still placed when tick_deadline_ms can't be read, and no idea run starts", async () => {
     const u = await newUser();
-    const r = await newRound(u);
-    held.zinc.balance = 1000;
-    await approve(u, r); // held for funds
-    held.zinc.balance = 100_000;
+    const r = await approvedRound(u); // approved and held, not yet placed
     const waiting = (
       await held.pg.query(
         `insert into concierge.gift_rounds (user_id, person_id, occasion_id, occasion_year, occasion_date, ship_by_deadline, budget_cents, status, next_action_at)
@@ -447,10 +446,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
   // Controller ruling: the tick's deadline never releases a held round; it only bounds the idea pass.
   it("held gifts are still placed when the tick's deadline has already passed, and no idea run starts", async () => {
     const u = await newUser();
-    const r = await newRound(u);
-    held.zinc.balance = 1000;
-    await approve(u, r); // held for funds
-    held.zinc.balance = 100_000;
+    const r = await approvedRound(u); // approved and held, not yet placed
     const waiting = (
       await held.pg.query(
         `insert into concierge.gift_rounds (user_id, person_id, occasion_id, occasion_year, occasion_date, ship_by_deadline, budget_cents, status, next_action_at)

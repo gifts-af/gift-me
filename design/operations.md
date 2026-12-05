@@ -629,17 +629,16 @@ It can't look inside pictures (photos, screenshots), and doesn't look at product
 
 Checked against `apps/web/app/people/import/google-contacts.ts` on 2026-11-25: it asks for `names,nicknames,birthdays,addresses,photos`, and revokes the token in a `finally`. Google's [People API reference](https://developers.google.com/people/api/rest/v1/people.connections/list) lists the two scopes. The Limited Use sentence on the privacy page is the example in Google's [verification FAQ](https://support.google.com/cloud/answer/13463817), with our name in it.
 
-## Zinc wallet ordering (ALL-32, ALL-30)
+## Zinc ordering (ALL-32, ALL-30)
 
-Users connect their own Zinc account in Settings, and approved gifts are bought from their Zinc wallet. Spec and plan: [design/plans/ALL-32-zinc-connection.md](plans/ALL-32-zinc-connection.md). **Production ships with ordering off** (`zinc_ordering_enabled` = 0) until the owner's live test.
+Approved gifts are bought through Zinc, and every buyer pays by card (**Card payments** below). Until 2026-12-05 a buyer could instead connect their own Zinc account and pay from its wallet; that path was removed (planning 72), and old wallet orders are kept only as history. The original spec: [design/plans/ALL-32-zinc-connection.md](plans/ALL-32-zinc-connection.md).
 
 **Environment variables** (listed in `apps/web/.env.example`; set per environment in Vercel):
 
 | Variable | What it does |
 |---|---|
-| `ZINC_ENV` | `test` (Zinc's sandbox: the key is issued without the Allow step) or `live` (the real sign-in and Allow). Anything else, or unset, turns connecting and buying off in that environment. |
+| `ZINC_ENV` | `test` (Zinc's sandbox: the key is issued without the Allow step) or `live` (the real sign-in and Allow). Anything else, or unset, turns buying off in that environment. |
 | `ZINC_API_BASE` | Zinc's API address. No fallback. |
-| `ZINC_WALLET_URL` | Where the Settings guide sends a user to add a card and turn on auto top-up. **[Verify]** the address with a real Zinc login. |
 
 **Settings** (rows in `concierge.app_settings`; change them in the Supabase SQL editor as the admin account, no deploy needed):
 
@@ -647,24 +646,19 @@ Users connect their own Zinc account in Settings, and approved gifts are bought 
 |---|---|---|
 | `zinc_ordering_enabled` | 0 | Kill switch for buying. 1 lets orders go to Zinc, 0 holds them as paused. See "Stop all ordering". |
 | `order_price_margin_pct` | 10 | Percent above an idea's estimated total that an order's max price may reach. |
-| `funding_lookahead_days` | 21 | Days ahead that the Settings look-ahead and the heads-up warning count upcoming gifts. |
-| `funding_topup_suggest_cents` | 10000 | Auto top-up amount the Settings guide suggests, in cents. |
-| `zinc_topup_fee_bps` | 290 | Zinc's card top-up fee, in basis points (290 = 2.9%), shown in the guide. |
-| `zinc_topup_fee_fixed_cents` | 30 | Fixed part of Zinc's top-up fee, in cents, shown in the guide. |
 | `hold_reminder_days` | 7 | Days before the ship-by deadline that a held gift gets its reminder email. |
 | `hold_final_days` | 2 | Days before the deadline that a held gift gets its final email. |
 | `zinc_timeout_ms` | 15000 | How long one Zinc call may take before it counts as timed out. |
 | `zinc_retry_attempts` | 3 | Quick retries of a Zinc call that failed with a network error or 5xx. |
 | `zinc_retry_base_ms` | 1000 | First retry delay; it doubles each time, with jitter. |
-| `zinc_place_budget_ms` | 45000 | Time one run (a daily tick, a webhook, a settings or address save) may spend starting Zinc orders, shared by every round it places; later ones wait for the next run. Keep it well under the 300 s `maxDuration` of the routes and pages that place (a request in flight can add `zinc_timeout_ms` × `zinc_retry_attempts`). |
-| `zinc_poll_claim_seconds` | 30 | How long one browser tab holds the connect poll before another may poll. |
+| `zinc_place_budget_ms` | 45000 | Time one run (a daily tick, a webhook or an address save) may spend starting Zinc orders, shared by every round it places; later ones wait for the next run. Keep it well under the 300 s `maxDuration` of the routes and pages that place (a request in flight can add `zinc_timeout_ms` × `zinc_retry_attempts`). |
 | `placing_stale_minutes` | 30 | Minutes an order may stay "placing" before the sweep looks it up at Zinc. |
 
-### Connecting Zinc on each environment
+### Zinc on each environment
 
-- **Local, `dev` and previews:** set `ZINC_ENV=test` with a Zinc sandbox key. Connecting skips the Allow step, and sandbox orders cost nothing. Local `supabase/seed.sql` turns ordering on; on `dev` switch it on by hand.
-- **Production:** set `ZINC_ENV=live`. Connecting sends the user to Zinc to sign in and click Allow; their key and webhook secret go to Vault, never to the browser. Leave `zinc_ordering_enabled` at 0 until the owner's live order has worked.
-- **How we see it working:** the events `zinc.connected`, `order.place_result` and `zinc.order_settled` in the Vercel logs, and the order in the user's Zinc dashboard.
+- **Local, `dev` and previews:** set `ZINC_ENV=test` with Zinc sandbox keys (`zn_test_`); sandbox orders cost nothing. Local `supabase/seed.sql` turns ordering on; on `dev` switch it on by hand.
+- **Production:** set `ZINC_ENV=live`, with the live keys under **Card payments**.
+- **How we see it working:** the events `order.place_result` and `zinc.order_settled` in the Vercel logs, and the order in the owner's Zinc dashboard.
 
 ### Stop all ordering
 
@@ -674,7 +668,7 @@ Users connect their own Zinc account in Settings, and approved gifts are bought 
 update concierge.app_settings set value = '0' where key = 'zinc_ordering_enabled';
 ```
 
-- Approved gifts are held as `paused`, and nobody is emailed. A gift already waiting on the buyer's Zinc balance stops getting "top up" reminders (topping up wouldn't buy it while ordering is off).
+- Approved gifts are held as `paused`, and nobody is emailed.
 - A held gift that reaches its deadline while ordering is off gets the "that's on us" email (`missed_on_us`), never "skipped".
 - A run already in progress finishes the orders it has started; the switch is checked at the next order it begins.
 - Set the value back to `'1'` and the held gifts are placed on the next daily tick, with no user step.
@@ -683,7 +677,7 @@ update concierge.app_settings set value = '0' where key = 'zinc_ordering_enabled
 
 **You see:** the event `order.unconfirmed`. We sent an order to Zinc and Zinc has no record of it, so we don't know if it was bought. The gift stays live (it can't be bought twice).
 
-1. Open Zinc's dashboard for the buyer's account and find the order by our `order_id` in its metadata (the id in the event).
+1. Open Zinc's dashboard for the owner's Zinc account (the one `ZINC_CONNECT_API_KEY` belongs to) and find the order by our `order_id` in its metadata (the id in the event).
 2. If it exists, settle it as placed. If it doesn't, settle it as failed:
 
    ```sql
@@ -701,14 +695,13 @@ A card order settled as `failed` gets **Try this gift again** on its fix page (b
 |---|---|---|
 | `order.shared_address_notice_failed` | The email asking a list owner to check their saved address, after a store couldn't use it, was refused, or finding the owner failed. The buyer has already been told. | Nothing, if it clears: the daily tick tries again. If it repeats, check Resend (status, key, a bounced address). |
 | `order.shared_address_notice_abandoned` | That email kept being refused for `check_address_retry_days`, so we stopped and deleted the rejected address. The owner was never told. | Tell the owner yourself if you can. Check Resend for why their address is refused. |
-| `order.sweep_skipped` | The sweep that looks up stuck "placing" orders couldn't run: `no_key` (the key is missing) or `env_mismatch` (`ZINC_ENV` differs from the environment the key was made in). | Fix `ZINC_ENV` for the environment. For a wallet order, ask the user to reconnect Zinc in Settings; for a card order (`funding_mode` `connect`), set `ZINC_CONNECT_API_KEY` on the environment (**Card payments**). The orders stay "placing" until then. |
+| `order.sweep_skipped` | The sweep that looks up stuck "placing" orders couldn't run: `no_key` (the key is missing) or `env_mismatch` (`ZINC_ENV` differs from the environment the key was made in). | Fix `ZINC_ENV` for the environment, and set `ZINC_CONNECT_API_KEY` on it (**Card payments**). The orders stay "placing" until then. |
 | `zinc.connect_unauthorized` | A card order couldn't be sent because of our side, not the buyer's card: the app Zinc key is missing or refused, or Zinc reports an account problem (`card_verification_required` on a new Zinc account, `stripe_error`). The round is held as paused; the buyer isn't asked to do anything. `reason` or `code` says which. | Check `ZINC_CONNECT_API_KEY` on that environment and the Zinc account's Connect page (Stripe still connected, account age). The held gifts place on a later tick once it's fixed. If it can't be fixed soon, follow **Stop card payments**. |
 | `zinc.unknown_order` | Zinc sent an event to the app webhook for an order we don't have. Often a test-key order posting to production's webhook (assumption A6). | If `provider_order_id` is a test order, nothing; move dev to its own Zinc account if it repeats. Otherwise treat it like `zinc.webhook_unmatched` above, using the owner's Zinc dashboard. |
-| `zinc.card_event_on_buyer_webhook` | A card order's event reached a buyer's own webhook: the app webhook on the owner's Zinc account was replaced, so card orders now rely on the sweep only. | Set the app webhook again (**Card payments** > Before the first real card order, step 2), and disconnect the wallet connection that replaced it. |
 | `order.over_max_charge` | Zinc charged a card more than the "Most you'll pay" shown at approval (`final_charge_cents` above `max_charge_cents`). Likely an Amex or non-US card fee above `card_fee_bps`, or assumption A2 being wrong. | Refund the difference from the Stripe dashboard and tell the buyer. Then fix the fee settings or `chargeCents` before more card orders. The health email lists these orders every day for `over_max_charge_days` (7) after they're placed, so a missed email doesn't lose one. |
-| `order.sweep_failed` | Looking up a stuck "placing" order at Zinc failed (Zinc down, an answer we couldn't read, or our database). `kind` and `code` say which. | Nothing if it clears on the next tick (the sweep runs every tick and never resends). If it repeats for the same `order_id`, check Zinc's status and the buyer's key; if Zinc can't find the order, follow **Unconfirmed orders**. |
-| `order.unconfirmed` | The sweep looked up an order stuck "placing" and Zinc has no record of it, so we don't know if it was bought. The buyer has been told "we're confirming your gift". | Open the buyer's Zinc dashboard, find the order by our `order_id` in its metadata (the `order_id` in the event), and settle it with `concierge.settle_order` as placed or failed (**Unconfirmed orders** above). The buyer is emailed on the next tick. |
-| `zinc.webhook_unmatched` | Zinc sent an order event we can't tie to any order of ours, and Zinc says it has no such order for that buyer's key (or the order carries no reference). `zinc_event` isn't logged, so find the event in the buyer's Zinc dashboard by `provider_order_id`. What it means depends on the event: **placed or failed**, the buyer's order may be stuck "placing" or "unconfirmed"; **cancelled**, the store cancelled a gift and Zinc refunded the buyer, who hasn't been told; **a tracking event** (tracking, shipped, estimate, delivered), only where a gift is was missed. | **Placed or failed:** settle ours with `concierge.settle_order` as placed or failed (**Unconfirmed orders** above). **Cancelled:** find our order (the buyer's rounds, by gift and date), then run `select * from concierge.store_cancel_order('<user_id>', '<order_id>', current_date, <refund in cents, or null>);`. Before the ship-by date the next look emails the buyer with the fix link; on or after it the next daily news run tells them. **A tracking event:** usually nothing. If it was a delivered event and the round's other gifts have arrived, run `select * from concierge.mark_delivered('<user_id>', '<order_id>', 'zinc');` and the tick sends the delivered email. |
+| `order.sweep_failed` | Looking up a stuck "placing" order at Zinc failed (Zinc down, an answer we couldn't read, or our database). `kind` and `code` say which. | Nothing if it clears on the next tick (the sweep runs every tick and never resends). If it repeats for the same `order_id`, check Zinc's status and the app key; if Zinc can't find the order, follow **Unconfirmed orders**. |
+| `order.unconfirmed` | The sweep looked up an order stuck "placing" and Zinc has no record of it, so we don't know if it was bought. The buyer has been told "we're confirming your gift". | Open the owner's Zinc dashboard, find the order by our `order_id` in its metadata (the `order_id` in the event), and settle it with `concierge.settle_order` as placed or failed (**Unconfirmed orders** above). The buyer is emailed on the next tick. |
+| `zinc.webhook_unmatched` | Zinc sent an order event we can't tie to any order of ours, and Zinc says it has no such order for the app key (or the order carries no reference). `zinc_event` isn't logged, so find the event in the owner's Zinc dashboard by `provider_order_id`. What it means depends on the event: **placed or failed**, the buyer's order may be stuck "placing" or "unconfirmed"; **cancelled**, the store cancelled a gift and Zinc refunded the buyer, who hasn't been told; **a tracking event** (tracking, shipped, estimate, delivered), only where a gift is was missed. | **Placed or failed:** settle ours with `concierge.settle_order` as placed or failed (**Unconfirmed orders** above). **Cancelled:** find our order (the buyer's rounds, by gift and date), then run `select * from concierge.store_cancel_order('<user_id>', '<order_id>', current_date, <refund in cents, or null>);`. Before the ship-by date the next look emails the buyer with the fix link; on or after it the next daily news run tells them. **A tracking event:** usually nothing. If it was a delivered event and the round's other gifts have arrived, run `select * from concierge.mark_delivered('<user_id>', '<order_id>', 'zinc');` and the tick sends the delivered email. |
 | `tracking.news_failed` | The daily tracking summary (late, back-on-time or store-cancelled news) for one buyer couldn't be sent: the email was refused, or claiming or sending it threw. The keys are given back, so nothing is lost. (A failed gift lookup is `tracking.news_run_failed` instead.) | **Order tracking** below, "News isn't going out". |
 | `tracking.news_release_failed` | The summary failed and then giving the claimed keys back failed too, so those gifts won't be told on the next run. | **Order tracking** below, "News isn't going out", step 4. |
 | `tracking.news_run_failed` | The whole daily news step threw before it could look at buyers (a setting or the database). No news went out that day. | **Order tracking** below, "News isn't going out". |
@@ -795,6 +788,8 @@ update concierge.app_settings set value = '0' where key = 'idea_engine_enabled';
 
 ### Launch day: the first real card order
 
+**Done (2026-12-03); kept as a record.** The wallet steps and functions it names (`switch_account_to_card`, disconnecting Zinc in Settings) were removed with the wallet path on 2026-12-05 (planning 72).
+
 Step 1 of the launch (planning 66): the owner's account alone moves to card, the owner buys one real gift under $25, and nobody else changes until it passes. Do these in order; stop at the first one that fails. Times are whatever suits the owner: there's no tick window to avoid before real users.
 
 **What gates it (and what doesn't).** Taking money needs us off **Vercel Hobby**, which is for non-commercial use only. **Done 2026-11-28:** the GiftsAF team is on Vercel Pro. **Making the repo private (ALL-75) does not gate it.** Nothing secret is in the repo; ALL-75 ties the two together only because a private org repo can't deploy on Hobby. The repo stays public as a showcase until the public launch (owner). Also needed first: the owner's live Stripe account (done, sole proprietorship in the owner's name) and a support inbox that receives mail (Public details, step 4).
@@ -839,6 +834,8 @@ Step 1 of the launch (planning 66): the owner's account alone moves to card, the
 10. **If anything is wrong, turn it off** (**Stop card payments** above): `connect_enabled` 0. Orders already sent settle as usual; nobody else is on card yet. To put the owner back on the wallet once no card order is open: `update concierge.accounts set funding_mode = 'zinc_wallet' where user_id = …`, then reconnect Zinc in Settings, which replaces the app webhook (card orders then rely on the sweep until it's set again). Step 2, everyone else, waits for the owner's go-ahead (given 2026-11-29 before this passed, planning 66).
 
 ### Launch day, step 2: everyone else
+
+**Done (2026-11-29); kept as a record.** `switch_everyone_to_card` and putting an account back on the wallet no longer exist (planning 72): the database now refuses any account or new order that isn't on card.
 
 Step 2 of the launch (planning 66): every other account, Jim's included, moves to card, and new accounts start on card. **Owner, 2026-11-29 (planning 66, amended):** it may merge before the owner's first card order has finished. It's the `20261201120001_card_launch_everyone.sql` migration, which runs `concierge.switch_everyone_to_card()` once. That applies step 1's rule to each wallet account, so an account still on the wallet path keeps the wallet: connected to Zinc, or with a wallet order held, placing, unconfirmed, placed or shipped (a gift on its way still reports to its own webhook), or a wallet failure not yet dealt with.
 
@@ -1075,7 +1072,7 @@ The engine finds gift ideas for a round and on demand (a person's Gift ideas scr
 | Variable | What it does |
 |---|---|
 | `AI_GATEWAY_BASE`, `AI_GATEWAY_API_KEY` | The AI Gateway address and key for the brainstorm and ranking. **Still open:** not yet set on Vercel preview or production, so set them (and turn the engine on) only with Jim's go-ahead **[Verify]** |
-| `ZINC_API_BASE`, `ZINC_API_KEY` | Product lookups use the **app-owned Zinc key** (T17), never a user's wallet. `ZINC_API_KEY` is the app's key on each environment; a user's own key (Settings) is only for buying |
+| `ZINC_API_BASE`, `ZINC_API_KEY` | Product lookups use the **app-owned Zinc key** (T17), never a buyer's account. `ZINC_API_KEY` is the app's key on each environment; buying uses `ZINC_CONNECT_API_KEY` (**Card payments**) |
 
 **Settings** (rows in `concierge.app_settings`; change them in the SQL editor, no deploy):
 
@@ -1250,7 +1247,7 @@ An open round has used `round_max_attempts` claims without finishing a step. The
 
 ### Order unconfirmed
 
-We sent an order to Zinc and Zinc has no record of it. Follow **Unconfirmed orders** under **Zinc wallet ordering**, with the `order_id` and `user_id` in the line.
+We sent an order to Zinc and Zinc has no record of it. Follow **Unconfirmed orders** under **Zinc ordering**, with the `order_id` and `user_id` in the line.
 
 ### Order stuck placing
 

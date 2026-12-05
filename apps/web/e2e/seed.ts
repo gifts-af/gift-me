@@ -136,14 +136,14 @@ export async function saveMyAddress(userId: string, a: { first: string; last: st
 }
 
 /**
- * An idea's figures as an idea run saves them: price, no shipping, tax at `taxCents`, and Zinc's
- * order fee (`zincFeeCents`) in its total.
+ * An idea's figures as an idea run saves them: price, no shipping, tax at `taxCents`, and a total
+ * of the goods alone (no fee in it; the card charge is worked out from it).
  */
-export async function priceIdea(ideaId: string, o: { priceCents: number; taxCents: number; zincFeeCents: number }): Promise<void> {
+export async function priceIdea(ideaId: string, o: { priceCents: number; taxCents: number }): Promise<void> {
   const goods = o.priceCents + o.taxCents;
   await rest(`gift_ideas?id=eq.${ideaId}`, {
     method: "PATCH",
-    body: { price_cents: o.priceCents, est_shipping_cents: 0, est_tax_cents: o.taxCents, goods_cents: goods, est_total_cents: goods + o.zincFeeCents },
+    body: { price_cents: o.priceCents, est_shipping_cents: 0, est_tax_cents: o.taxCents, goods_cents: goods, est_total_cents: goods },
   });
 }
 
@@ -151,7 +151,7 @@ export async function priceIdea(ideaId: string, o: { priceCents: number; taxCent
 export async function addGiftIdea(
   buyerId: string,
   personId: string,
-  o: { title: string; priceCents: number; taxCents: number; zincFeeCents: number },
+  o: { title: string; priceCents: number; taxCents: number },
 ): Promise<string> {
   const goods = o.priceCents + o.taxCents;
   const [idea] = await rest<{ id: string }[]>("gift_ideas", {
@@ -167,7 +167,7 @@ export async function addGiftIdea(
       est_shipping_cents: 0,
       est_tax_cents: o.taxCents,
       goods_cents: goods,
-      est_total_cents: goods + o.zincFeeCents,
+      est_total_cents: goods,
       arrive_by: null,
       reason: "She's been asking for one.",
       over_budget: false,

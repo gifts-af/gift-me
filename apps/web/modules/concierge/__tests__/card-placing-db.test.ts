@@ -46,7 +46,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   beforeEach(async () => {
     await setSwitch("zinc_ordering_enabled", true);
     await setSwitch("connect_enabled", true);
-    zinc = new FakeZinc((key) => key === APP_KEY || users.some((u) => key === `zn_test_${u}`));
+    zinc = new FakeZinc((key) => key === APP_KEY);
     advanceRound.mockClear();
     log = vi.spyOn(console, "log").mockImplementation(() => {});
   });
@@ -69,9 +69,8 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     db: db(),
     http: { base: "https://zinc.test", timeoutMs: 1000, fetch: zinc.fetch },
     env: "test",
-    webhookBaseUrl: "https://giftsaf.test",
     now: new Date(),
-    settings: { feeCents: 100, marginPct: 10 },
+    settings: { marginPct: 10 },
     advanceRound,
     sleep: async () => {},
     clock: () => 0,
@@ -81,7 +80,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
 
   // ─── fixtures ─────────────────────────────────────────────────────────────
 
-  async function newUser(card: boolean): Promise<string> {
+  async function newUser(): Promise<string> {
     const id = randomUUID();
     users.push(id);
     await pg.query(
@@ -89,20 +88,15 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [id, `card-placing-${id}@example.com`],
     );
-    if (card) {
-      await pg.query(
-        `insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, stripe_customer_id, stripe_payment_method_id)
-         values ($1, true, '5555550100', 'connect', $2, $3)`,
-        [id, `cus_${id}`, `pm_${id}`],
-      );
-    } else {
-      await pg.query("insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode) values ($1, true, '5555550100', 'zinc_wallet')", [id]);
-      await pg.query("select concierge.zinc_store_secrets($1, $2, $3, $4, 'test')", [id, `zn_test_${id}`, `zn_whsec_${randomUUID()}`, randomUUID()]);
-    }
+    await pg.query(
+      `insert into concierge.accounts (user_id, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+       values ($1, true, '5555550100', $2, $3)`,
+      [id, `cus_${id}`, `pm_${id}`],
+    );
     return id;
   }
 
-  /** A round with one idea per goods total (a wallet total is goods plus the $1 fee). */
+  /** A round with one idea per goods total (an idea's total is its goods since planning 72). */
   async function newRound(userId: string, goods: number[] = [2259]): Promise<{ roundId: string; ideaIds: string[] }> {
     const person = await pg.query(
       `insert into public.people (user_id, name, relationship, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
@@ -121,7 +115,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
       const idea = await pg.query(
         `insert into concierge.gift_ideas (user_id, round_id, title, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source)
          values ($1, $2, 'Gift', 'https://shop.test/pending', $3, $4, $3, 2, 3, 5, $5, 'generated') returning id`,
-        [userId, roundId, g, g + 100, i + 1],
+        [userId, roundId, g, g, i + 1],
       );
       const id = idea.rows[0].id as string;
       await pg.query("update concierge.gift_ideas set product_url = $2 where id = $1", [id, urlOf(id)]);
@@ -161,7 +155,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   // ─── placing ──────────────────────────────────────────────────────────────
 
   it("a card order goes held → placing → placed through the real SQL, with the exact payment, its card and saved margin (AC-3)", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     expect(await buy(u, r)).toMatchObject({ ok: true });
     const [o] = await orders(r.roundId);
@@ -193,24 +187,12 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     expect(ctx.orders[0]).toMatchObject({ fundingMode: "connect", totalCents: 2259, feeCents: 305, finalChargeCents: 2564 });
   });
 
-  it("a wallet order's request body is unchanged: no payment, the buyer's own key (AC-16)", async () => {
-    const u = await newUser(false);
-    const r = await newRound(u);
-    expect(await approveAndBuy({ userId: u, roundId: r.roundId, ideaIds: r.ideaIds }, deps())).toMatchObject({ ok: true });
-    expect(zinc.posts).toHaveLength(1);
-    expect(zinc.posts[0].key).toBe(`zn_test_${u}`);
-    expect(Object.keys(zinc.posts[0].body).sort()).toEqual(
-      ["fulfillment", "idempotency_key", "is_gift", "max_price", "metadata", "products", "shipping_address"].sort(),
-    );
-    expect(zinc.requests.some((x) => x.key === APP_KEY)).toBe(false);
-  });
-
   it.each([
     ["a listed card code", "payment_failed", "card_needed", true],
     ["an unlisted 402", "something_new", "failed", false],
     ["the store refusing payment", "payment_declined", "failed", false],
   ])("a 402 with %s never becomes funds (AC-6)", async (_label, code, failure, cleared) => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), [{ status: 402, code }]);
     await buy(u, r);
@@ -221,7 +203,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("two gifts, the first declined: exactly one POST, and the second ends card_needed too (AC-6)", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u, [2259, 1500]);
     zinc.plan.set(urlOf(r.ideaIds[0]), [{ status: 402, code: "payment_failed" }]);
     await buy(u, r);
@@ -241,7 +223,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("an order Zinc already has as declined (found after a 409) ends card_needed and clears the card", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     await approvedOnly(u, r);
     const [o] = await orders(r.roundId);
@@ -253,7 +235,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("a decline after a timeout stays placing for the sweep (T56); the sweep then finds it declined and clears the card", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u, [2259, 1500]);
     zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout", { status: 402, code: "payment_failed" }]);
     await buy(u, r);
@@ -269,7 +251,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("a resend sends the order's recorded card even after the buyer replaced theirs (AC-13)", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout", "ok"]);
     const sleep = async () => {
@@ -281,7 +263,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("the app key refused (401) holds the round paused, alerts the owner, and asks the buyer nothing (AC-19)", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     await buy(u, r, { connectKey: connectKey("zn_test_revoked") });
     expect((await orders(r.roundId))[0]).toMatchObject({ status: "held", hold_reason: "paused" });
@@ -293,7 +275,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   it.each(["card_verification_required", "stripe_error", "payment_method_required", "payment_missing", "app_key_missing"])(
     "Zinc's %s is about our account, not the buyer's card: the round is held paused, the card kept, the owner alerted (AC-19)",
     async (code) => {
-      const u = await newUser(true);
+      const u = await newUser();
       const r = await newRound(u, [2259, 1500]);
       zinc.plan.set(urlOf(r.ideaIds[0]), [{ status: 402, code }]);
       await buy(u, r);
@@ -313,7 +295,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   );
 
   it("a key handle we didn't make is refused before any request (app_key_missing) and held paused", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     await buy(u, r, { connectKey: Object.freeze({ kind: "zinc_connect_key" as const }) });
     expect(zinc.requests).toEqual([]);
@@ -323,7 +305,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("an order Zinc already has failed for our account (found after a 409) ends failed, keeps the card and pauses the rest", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u, [2259, 1500]);
     await approvedOnly(u, r);
     const [o] = await orders(r.roundId);
@@ -339,7 +321,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("no app key here holds the round paused with the same alert, and calls Zinc not at all (AC-19)", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     await buy(u, r, { connectKey: null });
     expect((await orders(r.roundId))[0]).toMatchObject({ status: "held", hold_reason: "paused" });
@@ -348,7 +330,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("card payments switched off: nothing is placed, and the hold reads paused (AC-12)", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     await approvedOnly(u, r);
     await setSwitch("connect_enabled", false);
@@ -357,37 +339,25 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     expect((await orders(r.roundId))[0]).toMatchObject({ status: "held", hold_reason: "paused" });
   });
 
-  it("never reads a card buyer's Zinc wallet before placing", async () => {
-    const u = await newUser(true);
-    await pg.query("update concierge.accounts set auto_topup_on = false where user_id = $1", [u]);
-    const r = await newRound(u);
-    await buy(u, r);
-    expect(zinc.calls).not.toContain("GET /wallet/me");
-    expect(zinc.posts).toHaveLength(1);
-  });
-
   // ─── the sweep ────────────────────────────────────────────────────────────
 
-  it("the sweep looks a card order up with the app key and a wallet order with the buyer's (AC-7)", async () => {
-    const [cu, wu] = [await newUser(true), await newUser(false)];
-    const [cr, wr] = [await newRound(cu), await newRound(wu)];
-    zinc.plan.set(urlOf(cr.ideaIds[0]), ["timeout"]);
-    zinc.plan.set(urlOf(wr.ideaIds[0]), ["timeout"]);
-    await buy(cu, cr);
-    await approveAndBuy({ userId: wu, roundId: wr.roundId, ideaIds: wr.ideaIds }, deps());
-    const [co, wo] = [(await orders(cr.roundId))[0], (await orders(wr.roundId))[0]];
-    expect([co.status, wo.status]).toEqual(["placing", "placing"]);
+  it("the sweep looks a card order up with the app key (AC-7)", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout"]);
+    await buy(u, r);
+    const [o] = await orders(r.roundId);
+    expect(o.status).toBe("placing");
     zinc.requests = [];
     await sweepStalePlacing(deps({ now: later() }));
     const lookups = zinc.requests.filter((x) => x.method === "GET" && x.path === "/orders");
-    expect(lookups.filter((x) => x.ref === co.id).map((x) => x.key)).toEqual([APP_KEY]);
-    expect(lookups.filter((x) => x.ref === wo.id).map((x) => x.key)).toEqual([`zn_test_${wu}`]);
-    // Neither was found: both are unconfirmed for the owner, and nothing was resent.
+    expect(lookups.filter((x) => x.ref === o.id).map((x) => x.key)).toEqual([APP_KEY]);
+    // Not found: unconfirmed for the owner, and nothing was resent.
     expect(zinc.requests.filter((x) => x.method === "POST")).toEqual([]);
   });
 
   it("the sweep finding a card order failed for our own Zinc account ends it failed, keeps the card and alerts the owner", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout"]);
     await buy(u, r);
@@ -402,7 +372,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("ALL-197 AC-6: the sweep finding a card order failed saves Zinc's error_details.code on it", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout"]);
     await buy(u, r);
@@ -428,7 +398,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   };
 
   it("ALL-177 AC-3/AC-5: Zinc refusing the phone fails every gift with nothing bought, saves invalid_phone_number, and says so", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u, [2259, 1500]);
     for (const id of r.ideaIds) zinc.plan.set(urlOf(id), [phone422]);
     const result = await buy(u, r);
@@ -448,14 +418,14 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("ALL-177 AC-3/AC-5: one gift refused for the phone reads as the phone on the result", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), [phone422]);
     expect(await buy(u, r)).toMatchObject({ ok: true, status: "failed", reason: "invalid_phone_number" });
   });
 
   it("ALL-177 AC-4: a validation_error about something else stays a plain failure with no code", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), [{ status: 422, code: "validation_error", details: { errors: [{ field: "products", message: "At least one product is required" }] } }]);
     expect(await buy(u, r)).toMatchObject({ ok: true, status: "failed", reason: "failed" });
@@ -464,7 +434,7 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
   });
 
   it("Zinc charging more than the approved maximum alerts the owner (AC-4)", async () => {
-    const u = await newUser(true);
+    const u = await newUser();
     const r = await newRound(u);
     zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout"]);
     await buy(u, r);
@@ -482,21 +452,16 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     ]);
   });
 
-  // ─── wallet-only steps skip card buyers ───────────────────────────────────
+  // ─── the hold's gate ──────────────────────────────────────────────────────
 
-  it("the low-balance warning and the hold's setup check go by a saved card, not a Zinc wallet", async () => {
-    const u = await newUser(true);
+  it("the hold's setup check goes by a saved card", async () => {
+    const u = await newUser();
     const admin = createClient<Database>(supabase!.url, supabase!.serviceRoleKey, { auth: { persistSession: false } });
-    expect(await createSupabaseRoundStore(admin).canBuy(u)).toBe(false);
     expect(await readHoldGate(admin, u, { adminDb: admin, zincEnv: "test" })).toEqual({ orderingOn: true, paid: true, setUp: true });
     await pg.query("update concierge.accounts set stripe_payment_method_id = null where user_id = $1", [u]);
     expect((await readHoldGate(admin, u, { adminDb: admin, zincEnv: "test" })).setUp).toBe(false);
     await setSwitch("connect_enabled", false);
     expect((await readHoldGate(admin, u, { adminDb: admin, zincEnv: "test" })).orderingOn).toBe(false);
-    // A wallet buyer is judged as before.
-    const w = await newUser(false);
-    expect(await createSupabaseRoundStore(admin).canBuy(w)).toBe(true);
-    expect(await readHoldGate(admin, w, { adminDb: admin, zincEnv: "test" })).toEqual({ orderingOn: true, paid: true, setUp: true });
   });
 
   // ─── open to everyone: a card saved from Give, and no phone ───────────────

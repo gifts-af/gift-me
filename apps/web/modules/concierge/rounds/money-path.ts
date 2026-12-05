@@ -38,7 +38,7 @@ export async function runHeld(
   // the deadline gets its notice today and the reminder tomorrow, not both at once).
   let emailed = false;
   const steps: string[] = [];
-  // Ordering switched off outranks a funds hold for emailing (round-plan, orderingPaused).
+  // Ordering switched off: the closing summary says the hold was on us.
   const orderingPaused = (await store.setting("zinc_ordering_enabled")) !== 1;
   // Failures the buyer hasn't heard about go first, in one email, whatever the round's reason
   // (ALL-116). Not part of "one email per run": each is news about a different gift. On the
@@ -57,7 +57,7 @@ export async function runHeld(
   for (let pass = 0; pass < 5 && round.status === "needs_attention"; pass++) {
     const ctx = await store.roundContext(round.id);
     const sent = await store.sentSteps(round.id);
-    const action = nextAction(view(round, ctx, sent, placeTried, orderingPaused), today, s);
+    const action = nextAction(view(round, ctx, sent, placeTried), today, s);
     if (emailed && action.do !== "place") break;
     if (action.do === "skip") {
       steps.push(await closeAtDeadline(round, ctx, sent, deps, orderingPaused));
@@ -76,8 +76,8 @@ export async function runHeld(
       steps.push(action.send);
       const reason = round.attentionReason;
       if (action.send.startsWith("hold:") && reason && EMAILED_HOLDS.includes(reason)) {
-        // What the buyer was told (reconcile rule 4), and the balance named in a funds email (AC-22).
-        await store.markHoldEmailed(round.id, reason, reason === "funds" ? round.seenBalanceCents : null);
+        // What the buyer was told (reconcile rule 4).
+        await store.markHoldEmailed(round.id, reason);
       }
       await store.reconcile(round.id);
     } else {
@@ -408,9 +408,7 @@ function lateDetail(o: RoundOrder, personName: string): string {
     case "address_rejected":
       return `The store couldn't use the address ${personName} saved.`;
     case "store_cancelled":
-      return isCard(o)
-        ? `The store cancelled it, and the whole charge${o.finalChargeCents !== null ? `, ${money(o.finalChargeCents)},` : ""} is refunded to your card, fee included.`
-        : "The store cancelled it, and the money is back in your Zinc wallet.";
+      return `The store cancelled it, and the whole charge${o.finalChargeCents !== null ? `, ${money(o.finalChargeCents)},` : ""} is refunded to your card, fee included.`;
     case "card_needed":
       return CARD_NEEDED;
     default:
@@ -426,7 +424,6 @@ function cancelledGift(o: RoundOrder): CancelledGift {
   return {
     title: o.title,
     ...(o.store ? { store: storeLabel(o.store)! } : {}),
-    ...(o.refundCents !== null && o.refundCents > 0 ? { amountText: money(o.refundCents) } : {}),
     // By card the whole charge comes back, fee included: what the card was charged, when known.
     ...(isCard(o) ? { card: o.finalChargeCents !== null ? { totalText: money(o.finalChargeCents) } : {} } : {}),
   };
@@ -668,9 +665,8 @@ async function sendOpenFailures(
       );
     case "store_cancelled": {
       const g = cancelledGift(o);
-      const reason = g.card
-        ? `${g.store ?? "the store"} cancelled the ${o.title}, and the whole charge${g.card.totalText ? `, ${g.card.totalText},` : ""} is refunded to your card, fee included.`
-        : `${g.store ?? "the store"} cancelled the ${o.title}, and the ${g.amountText ?? "money"} is back in your Zinc wallet.`;
+      const total = g.card?.totalText;
+      const reason = `${g.store ?? "the store"} cancelled the ${o.title}, and the whole charge${total ? `, ${total},` : ""} is refunded to your card, fee included.`;
       return notify({ ...base, kind: "needs_attention", data: { ...occasion, ...also, reason, orderByText }, links: fix(o) }, deps.notify);
     }
     default: {
@@ -758,13 +754,9 @@ export function heldDetail(o: RoundOrder, orderingPaused: boolean): string {
     return "A problem on our side stopped us ordering it in time. That's on us, and we're sorry.";
   }
   switch (o.holdReason) {
-    case "funds":
-      return "There wasn't enough in your Zinc balance in time, so we cancelled it.";
     case "setup":
-      // A card buyer's setup hold only ever means the phone is missing (begin_placing).
-      return o.fundingMode === "connect"
-        ? "Stores need a phone number for delivery, and we didn't have yours in time, so we cancelled it."
-        : "Payment wasn't set up in time, so we cancelled it.";
+      // A setup hold only ever means the phone is missing (begin_placing).
+      return "Stores need a phone number for delivery, and we didn't have yours in time, so we cancelled it.";
     case "address":
       return "We didn't have an address we could ship to in time, so we cancelled it.";
     default:

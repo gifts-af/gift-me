@@ -4,6 +4,12 @@
 -- needs the owner by id only.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(49);
 
 -- Rounds here need new ideas to be possible (runs_after_rejection); both engines ship off.
@@ -248,9 +254,9 @@ create function tests.hs_order(p_round_id uuid, p_status text, p_hold_reason tex
 returns uuid
 language sql
 as $$
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status,
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status,
                                 hold_reason, ship_to, ship_city, ship_state, created_at, updated_at)
-  select r.user_id, r.id, tests.hs_idea(r.id), 'zinc_wallet', 4500, 100, p_status, p_hold_reason,
+  select r.user_id, r.id, tests.hs_idea(r.id), 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, p_status, p_hold_reason,
          'recipient', 'Dayton', 'OH', p_created_at, coalesce(p_updated_at, p_created_at)
     from concierge.gift_rounds r where r.id = p_round_id
   returning id;

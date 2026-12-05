@@ -728,7 +728,7 @@ export async function roundView(
     db.from("occasions").select("kind").eq("id", r.occasion_id).maybeSingle(),
     personList(userDb, r.person_id),
     createSupabaseRoundStore(userDb).scheduleSettings(),
-    readPayer({ db: userDb, now }, r.user_id),
+    readPayer({ db: userDb, now }),
   ]);
   if (ideasRes.error) fail("Loading the round's ideas failed", ideasRes.error);
   if (ordersRes.error) fail("Loading the round's orders failed", ordersRes.error);
@@ -739,9 +739,9 @@ export async function roundView(
   const items = new Map((list ?? []).map((i) => [i.id, i]));
   const ideas: RoundPageIdea[] = ideasRes.data.map((i) => {
     const item = i.list_item_id ? items.get(i.list_item_id) : undefined;
-    // What it costs this buyer: a card buyer's whole charge, fee included, judged on the budget (AC-5).
+    // What it costs this buyer: the whole charge, fee included, judged on the budget (AC-5).
     const totalCents = ideaTotalCents(i, payer);
-    const overBudget = payer.mode === "connect" ? r.budget_cents !== null && totalCents > r.budget_cents : i.over_budget;
+    const overBudget = r.budget_cents !== null && totalCents > r.budget_cents;
     return {
       id: i.id,
       title: i.title,
@@ -798,7 +798,7 @@ export async function roundView(
   const { live: liveOrders, failed: failedOrders, storeCancelled, closed } = outcome;
   // A card gift the store couldn't take may be tried again, as often as store_failure_retries_per_gift
   // allows: its failures before this one count. replace_failed_order checks the same under the lock.
-  const retryable = failedOrders.filter((o) => o.failureType === "failed" && o.fundingMode === "connect" && payer.mode === "connect");
+  const retryable = failedOrders.filter((o) => o.failureType === "failed" && o.fundingMode === "connect");
   if (retryable.length > 0) {
     const limit = await retryLimit(userDb, now, r);
     for (const o of retryable) {

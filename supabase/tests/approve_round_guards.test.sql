@@ -4,10 +4,18 @@
 -- second copy; and a round on or after its ship-by deadline can't be approved.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(6);
 
 select tests.create_user('buyer@example.com') as a \gset
 select tests.create_user('friend@example.com') as b \gset
+insert into concierge.accounts (user_id, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+values (:'a', '5555550100', 'cus_test', 'pm_test');
 
 insert into lists.lists (owner_id, title) values (:'b', 'Wish list') returning id as list_id \gset
 insert into lists.list_items (list_id, position, name, price_cents) values (:'list_id', 0, 'Vase', 4000) returning id as item \gset
@@ -45,7 +53,7 @@ $$;
 
 create function tests.ag_orders(p_idea uuid)
 returns jsonb language sql as $$
-  select format('[{"idea_id": "%s", "max_price_cents": 4500, "fee_cents": 100, "ship_to": "recipient",
+  select format('[{"idea_id": "%s", "max_price_cents": 4500, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "recipient",
                    "address": {"recipient_first_name": "Mary", "recipient_last_name": "Allen", "address_line1": "12 Oak St",
                                "city": "Dayton", "state": "OH", "zip": "45402", "country": "US"}}]', p_idea)::jsonb;
 $$;

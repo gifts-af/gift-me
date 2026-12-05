@@ -3,7 +3,7 @@
 -- does, the switch, settling, saving and removing a card, and who can read any of it.
 begin;
 \ir _helpers.psql
-select plan(125);
+select plan(127);
 
 -- The figures below were written for fee parts of 65 + 35 cents (margin_cents 100); pinned so
 -- a later change to the settings doesn't move them.
@@ -99,9 +99,6 @@ grant execute on all functions in schema tests to anon, authenticated, service_r
 select tests.create_user('card-buyer@example.com') as u \gset
 insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, stripe_customer_id, stripe_payment_method_id)
 values (:'u', true, '5555550100', 'connect', 'cus_1', 'pm_1');
-select tests.create_user('wallet-buyer@example.com') as w \gset
-insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, zinc_connected_at, zinc_api_key_secret_id, zinc_env)
-values (:'w', 'zinc_wallet', true, '5555550101', now(), gen_random_uuid(), 'test');
 select tests.create_user('other@example.com') as other \gset
 
 -- ─── columns, settings and privacy ──────────────────────────────
@@ -150,9 +147,27 @@ select is((select max_charge_cents from tests.cp_order(:'r1')), concierge.card_c
 select is((select fee_cents from tests.cp_order(:'r1')), concierge.card_charge_cents(2485, 100, 100, 290, 30) - 2485,
           'fee_cents is the whole fee at the cap, so committed spend is the most charged');
 select is((select payment_method_id from tests.cp_order(:'r1')), 'pm_1', 'and the card it was approved with');
-update concierge.accounts set funding_mode = 'zinc_wallet' where user_id = :'u';
-select is((select funding_mode from tests.cp_order(:'r1')), 'connect', 'a held order keeps its mode when the account''s changes (case 1)');
-update concierge.accounts set funding_mode = 'connect' where user_id = :'u';
+-- The wallet is gone: no account or new order can pay by it, and an old wallet order stays.
+select throws_ok(format($$update concierge.accounts set funding_mode = 'zinc_wallet' where user_id = %L$$, :'u'),
+  '23514', null, 'an account can''t go back to the wallet');
+select is((select convalidated from pg_constraint where conname = 'accounts_card_only'), true, 'every account pays by card');
+select throws_ok(format($$insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
+                          values (%L, %L, %L, 'zinc_wallet', 1, 1, 'cancelled', 'recipient', 'X', 'Y')$$, :'u', :'r1', tests.cp_idea(:'r1')),
+  '23514', null, 'a new wallet order is refused');
+select throws_ok(format($$update concierge.orders set funding_mode = 'zinc_wallet' where round_id = %L$$, :'r1'),
+  '23514', null, 'a card order can''t be turned into a wallet one');
+-- An old wallet order, written before the trigger existed (it's switched off just for this
+-- insert), delivered long enough ago that its tracking numbers are due to be pruned.
+select tests.cp_round(:'u') as r_old \gset
+alter table concierge.orders disable trigger orders_card_only;
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state,
+                              delivered_at, delivered_by, packages)
+values (:'u', :'r_old', tests.cp_idea(:'r_old'), 'zinc_wallet', 1, 1, 'delivered', 'recipient', 'X', 'Y',
+        now() - interval '400 days', 'zinc', '[{"tracking_number": "1Z999"}]');
+alter table concierge.orders enable trigger orders_card_only;
+select lives_ok('select concierge.prune_tracking_numbers()', 'the daily prune still updates an old wallet order');
+select is((select packages from concierge.orders where round_id = :'r_old'), '[]'::jsonb, 'and clears its tracking numbers');
+select is((select funding_mode from concierge.orders where round_id = :'r_old'), 'zinc_wallet', 'the old wallet order stays as it was');
 
 -- The fees changed after the page loaded.
 select tests.cp_round(:'u') as r2 \gset
@@ -173,14 +188,10 @@ select throws_ok(format('select tests.cp_approve(%L, jsonb_build_array(tests.cp_
 select is((select count(*)::int from concierge.orders where round_id = :'r2'), 0, 'and nothing is written');
 update concierge.accounts set stripe_payment_method_id = 'pm_1' where user_id = :'u';
 
--- A wallet buyer, and a buyer with no account row, approve as before (case 11, 13).
-select tests.cp_round(:'w') as rw \gset
-select is(tests.cp_approve_all(:'rw'), 1, 'a wallet buyer approves');
-select is((select funding_mode || '/' || fee_cents || '/' || coalesce(max_charge_cents::text, '-') from tests.cp_order(:'rw')),
-          'zinc_wallet/100/-', 'a wallet order is as before: the sent fee, no card columns');
+-- A buyer with no account row has no card.
 select tests.cp_round(:'other') as ro \gset
-select is(tests.cp_approve_all(:'ro'), 1, 'a buyer with no account row approves');
-select is((select funding_mode from tests.cp_order(:'ro')), 'zinc_wallet', 'and pays by wallet, as before');
+select throws_ok(format('select tests.cp_approve(%L, jsonb_build_array(tests.cp_el(tests.cp_idea(%L))))', :'ro', :'ro'),
+  'P0001', 'approve_round: no_card', 'a buyer with no account row can''t approve');
 
 -- A card order can't be written without its fees.
 select throws_ok(format($$insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
@@ -284,11 +295,6 @@ select tests.cp_round(:'u') as r6 \gset
 select tests.cp_approve_all(:'r6');
 select tests.cp_place(:'r6');
 
--- A wallet order "declined" is a plain failure.
-select tests.cp_place(:'rw');
-select concierge.settle_order(:'w', (select id from tests.cp_order(:'rw')), 'failed', 'card_declined', null);
-select is(tests.cp_state(:'rw'), 'failed/failed', 'a wallet order is never card_needed');
-
 -- settle_order with a decline (the sweep and the event).
 select concierge.settle_order(:'u', (select id from tests.cp_order(:'r6')), 'failed', 'card_declined', null);
 select is(tests.cp_state(:'r6'), 'failed/card_needed', 'settle_order fails a declined card order as card_needed');
@@ -389,8 +395,8 @@ select (select id from tests.cp_order(:'r10')) as f2 \gset
 update concierge.accounts set stripe_payment_method_id = 'pm_7' where user_id = :'u';
 select is((select count(*)::int from concierge.replace_failed_order(:'r10', :'u', tests.cp_lock(:'r10'), :'f2',
              tests.cp_el(tests.cp_idea(:'r10'), '{"margin_cents": 120, "new_total_cents": 2559}'))), 1, 'a second decline can be bought again too');
-select is((select goods_cents from concierge.gift_ideas where id = tests.cp_idea(:'r10')), 2459,
-          'a re-quote sent as a wallet total moves the goods too (case 13)');
+select is((select goods_cents from concierge.gift_ideas where id = tests.cp_idea(:'r10')), 2559,
+          'a re-quote sent as a total alone moves the goods to it: a total carries no fee now');
 update concierge.app_settings set value = '35' where key = 'fee_part_running_cents';
 
 -- Past ship-by, never.
@@ -410,8 +416,8 @@ insert into concierge.idea_runs (user_id, person_id, round_id)
 select user_id, person_id, id from concierge.gift_rounds where id = :'r12' returning id as run \gset
 select concierge.save_ideas(:'run', '[{"title": "Old", "price_cents": 2000, "est_total_cents": 2459, "rank": 1},
                                       {"title": "New", "price_cents": 2000, "est_total_cents": 2459, "goods_cents": 2300, "rank": 2}]');
-select is((select goods_cents from concierge.gift_ideas where round_id = :'r12' and title = 'Old'), 2359,
-          'an old-shape idea gets its goods: the total less Zinc''s wallet fee');
+select is((select goods_cents from concierge.gift_ideas where round_id = :'r12' and title = 'Old'), 2459,
+          'an idea sent without goods takes its total as the goods: a total carries no fee now');
 select is((select goods_cents from concierge.gift_ideas where round_id = :'r12' and title = 'New'), 2300, 'a new one keeps what it sent');
 
 -- ─── code columns ────────────────────────────────────────────────

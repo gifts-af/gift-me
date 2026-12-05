@@ -331,7 +331,6 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
     overBudgetPct: inputs.overBudgetPct,
     // Read once, when the run starts; an address saved meanwhile is caught by the re-price after saving.
     taxRateBps: inputs.taxRate.bps,
-    feeCents: s.orderFeeCents,
     occasionDate: plan.occasionDate,
     orderDate: plan.orderDate,
     excluded: new Set(inputs.excluded),

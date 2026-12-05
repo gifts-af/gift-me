@@ -13,7 +13,7 @@ const stack = await localStack({ api: true });
 const supabase = stack?.supabase ?? null;
 
 // Nothing listens on port 9 (discard), so a Zinc call would fail fast instead of reaching anyone.
-const base = { ZINC_ENV: "live", ZINC_API_BASE: "http://127.0.0.1:9", ZINC_WALLET_URL: "https://app.zinc.test/wallet" };
+const base = { ZINC_ENV: "live", ZINC_API_BASE: "http://127.0.0.1:9" };
 
 describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engine)", () => {
   let pg: Client;
@@ -21,8 +21,8 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
   const users: string[] = [];
   const envBefore = { ...process.env };
   // The switches these tests read, set here rather than trusted from the shared database, and put
-  // back after. Buying on: with it off, a funds hold is silenced and its notice never goes.
-  const SHARED: Record<string, string> = { zinc_ordering_enabled: "1", round_engine_enabled: "0", idea_engine_enabled: "0" };
+  // back after. Buying on: with it off, a held gift is held as paused, which is ours to tell.
+  const SHARED: Record<string, string> = { zinc_ordering_enabled: "1", connect_enabled: "1", round_engine_enabled: "0", idea_engine_enabled: "0" };
   const settingsBefore = new Map<string, string>();
 
   beforeAll(async () => {
@@ -52,28 +52,17 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
   const setting = async (key: string) => Number((await pg.query("select value from concierge.app_settings where key = $1", [key])).rows[0].value);
   const events = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((c) => JSON.parse(String(c[0])) as Record<string, unknown>);
 
-  it("registers webhooks on the site's own address, not on whatever host the request used", async () => {
+  it("calls Zinc at the API address, timed by zinc_timeout_ms", async () => {
     const { createAdminClient } = await import("@/lib/supabase/admin");
-    const db = createAdminClient();
-    const preview = await wiring.zincWiring(db, { ...base, VERCEL_ENV: "preview", VERCEL_URL: "gift-abc.vercel.app" });
-    expect(preview?.deps.webhookBaseUrl).toBe("https://gift-abc.vercel.app");
-    const prod = await wiring.zincWiring(db, {
-      ...base,
-      VERCEL_ENV: "production",
-      VERCEL_URL: "gift-abc.vercel.app",
-      VERCEL_PROJECT_PRODUCTION_URL: "giftsaf.com",
-    });
-    expect(prod?.deps.webhookBaseUrl).toBe("https://giftsaf.com");
-    expect(prod?.walletUrl).toBe("https://app.zinc.test/wallet");
-    expect(prod?.deps.http).toMatchObject({ base: "http://127.0.0.1:9", timeoutMs: await setting("zinc_timeout_ms") });
+    const prod = await wiring.zincWiring(createAdminClient(), base);
+    expect(prod?.deps).toMatchObject({ env: "live", http: { base: "http://127.0.0.1:9", timeoutMs: await setting("zinc_timeout_ms") } });
   });
 
-  it("is off unless the environment, API address and wallet address are all set", async () => {
+  it("is off unless the environment and API address are both set", async () => {
     const { createAdminClient } = await import("@/lib/supabase/admin");
     const db = createAdminClient();
     expect(await wiring.zincWiring(db, { ...base, ZINC_ENV: "staging" })).toBeNull();
     expect(await wiring.zincWiring(db, { ...base, ZINC_API_BASE: undefined })).toBeNull();
-    expect(await wiring.zincWiring(db, { ...base, ZINC_WALLET_URL: undefined })).toBeNull();
     expect(await wiring.zincWiring(db, {})).toBeNull();
   });
 
@@ -142,14 +131,11 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
     expect((await wiring.buyingWiring(new Date("2030-01-01T00:00:00Z"), { ...base, EMAIL_OUTBOX: "log" })).purchase?.connectKey).toBeNull();
   });
 
-  it("gives the engine the real buying side, with the fee and margin from app_settings", async () => {
+  it("gives the engine the real buying side, with the margin from app_settings", async () => {
     const { engine, purchase } = await wiring.buyingWiring(new Date("2030-01-01T00:00:00Z"), { ...base, EMAIL_OUTBOX: "log" });
-    expect(engine.zinc?.walletUrl).toBe("https://app.zinc.test/wallet");
+    expect(Object.keys(engine.zinc!).sort()).toEqual(["placeRound", "sweep"]);
     expect(engine.reactions).toBeTypeOf("function");
-    expect(purchase).toMatchObject({
-      env: "live",
-      settings: { feeCents: await setting("zinc_order_fee_cents"), marginPct: await setting("order_price_margin_pct") },
-    });
+    expect(purchase).toMatchObject({ env: "live", settings: { marginPct: await setting("order_price_margin_pct") } });
     expect(purchase?.now).toEqual(new Date("2030-01-01T00:00:00Z"));
   });
 
@@ -165,11 +151,10 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
     log.mockRestore();
   });
 
-  // What a round message's job gets: the wallet side for the heads-up, and nothing that places.
-  it("AC-12: gives a round message the wallet side only", async () => {
+  // What a round message's job gets: nothing of Zinc's, so nothing that places.
+  it("AC-12: gives a round message nothing of Zinc's", async () => {
     const deps = await wiring.roundWiring(new Date("2030-01-01T00:00:00Z"), { ...base, EMAIL_OUTBOX: "log" }, 2);
-    expect(Object.keys(deps.zinc!).sort()).toEqual(["lookahead", "wallet", "walletUrl"]);
-    expect(deps.zinc!.walletUrl).toBe("https://app.zinc.test/wallet");
+    expect(deps).not.toHaveProperty("zinc");
     expect(deps.now).toEqual(new Date("2030-01-01T00:00:00Z"));
   });
 
@@ -184,22 +169,20 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
     }) satisfies typeof fetch);
   }
 
-  it.each(["order_price_margin_pct", "zinc_order_fee_cents"])("AC-12: a round message's wiring doesn't read %s, which the buying side needs", async (key) => {
-    unreadable(key);
+  it("AC-12: a round message's wiring doesn't read order_price_margin_pct, which the buying side needs", async () => {
+    unreadable("order_price_margin_pct");
     try {
-      await expect(wiring.roundWiring(new Date(), { ...base, EMAIL_OUTBOX: "log" }, 1)).resolves.toMatchObject({
-        zinc: { walletUrl: "https://app.zinc.test/wallet" },
-      });
-      await expect(wiring.buyingWiring(new Date(), { ...base, EMAIL_OUTBOX: "log" })).rejects.toThrow(key);
+      await expect(wiring.roundWiring(new Date(), { ...base, EMAIL_OUTBOX: "log" }, 1)).resolves.toBeDefined();
+      await expect(wiring.buyingWiring(new Date(), { ...base, EMAIL_OUTBOX: "log" })).rejects.toThrow("order_price_margin_pct");
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("a round message's wiring throws when zinc_timeout_ms can't be read, so nothing is claimed", async () => {
+  it("a round message's wiring doesn't need Zinc: it doesn't read zinc_timeout_ms", async () => {
     unreadable("zinc_timeout_ms");
     try {
-      await expect(wiring.roundWiring(new Date(), { ...base, EMAIL_OUTBOX: "log" }, 1)).rejects.toThrow("zinc_timeout_ms");
+      await expect(wiring.roundWiring(new Date(), { ...base, EMAIL_OUTBOX: "log" }, 1)).resolves.toBeDefined();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -208,7 +191,7 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
   it("AC-12, AC-14: with Zinc off a round message has none and logs nothing; a buyer message says so", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      expect((await wiring.roundWiring(new Date(), { EMAIL_OUTBOX: "log" }, 1)).zinc).toBeNull();
+      expect(await wiring.roundWiring(new Date(), { EMAIL_OUTBOX: "log" }, 1)).not.toHaveProperty("zinc");
       expect(events(log).filter((e) => e.event === "zinc.wiring_missing")).toEqual([]);
       await wiring.buyingWiring(new Date(), { EMAIL_OUTBOX: "log" }, {}, { zincShare: 1 });
       expect(events(log).filter((e) => e.event === "zinc.wiring_missing")).toHaveLength(1);
@@ -222,7 +205,7 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
     await expect(wiring.buyingWiring(new Date(), { EMAIL_OUTBOX: "log" }, {}, { zincShare })).rejects.toThrow("zincShare must be at least 1.");
   });
 
-  /** A needs_attention/funds round whose notice hasn't gone, as approval leaves it. */
+  /** A needs_attention/setup round whose notice hasn't gone, as approval leaves it. */
   async function heldRound(): Promise<string> {
     const userId = randomUUID();
     users.push(userId);
@@ -231,7 +214,10 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [userId, `wiring-${userId}@example.com`],
     );
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', true)", [userId]);
+    await pg.query(
+      "insert into concierge.accounts (user_id, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id) values ($1, true, '5555550100', 'cus_wiring', 'pm_wiring')",
+      [userId],
+    );
     const person = await pg.query("insert into public.people (user_id, name, relationship) values ($1, 'Mary', 'friend') returning id", [userId]);
     const occasion = await pg.query("insert into concierge.occasions (user_id, person_id, kind) values ($1, $2, 'christmas') returning id", [
       userId,
@@ -252,14 +238,17 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
       {
         idea_id: idea.rows[0].id,
         max_price_cents: 4520,
-        fee_cents: 100,
+        margin_cents: 45,
+        zinc_fee_cents: 100,
+        card_fee_bps: 290,
+        card_fee_fixed_cents: 30,
         ship_to: "recipient",
         address: { recipient_first_name: "Mary", recipient_last_name: "Allen", address_line1: "12 Oak St", city: "Dayton", state: "OH", zip: "45402", country: "US" },
       },
     ];
     await pg.query("select concierge.approve_round($1, $2, $3, $4)", [roundId, userId, lock, JSON.stringify(orders)]);
     await pg.query("select concierge.release_round($1, $2)", [roundId, lock]);
-    await pg.query("select concierge.hold_orders($1, 'funds')", [roundId]);
+    await pg.query("select concierge.hold_orders($1, 'setup')", [roundId]);
     return roundId;
   }
   const sends = async (roundId: string) => (await pg.query("select step from concierge.round_sends where round_id = $1", [roundId])).rows.map((r) => r.step);
@@ -316,20 +305,6 @@ describe.skipIf(!supabase)("Zinc and engine wiring (real local database and engi
       expect(events(log).filter((e) => e.event === "ideas.not_configured")).toEqual([]);
     } finally {
       log.mockRestore();
-    }
-  });
-
-  it("placeHeld places nothing and says so once, with the user id, when Zinc is off here", async () => {
-    const zincEnv = process.env.ZINC_ENV;
-    delete process.env.ZINC_ENV;
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    try {
-      await wiring.placeHeld("user-1");
-      const missing = events(log).filter((e) => e.event === "zinc.wiring_missing");
-      expect(missing).toEqual([expect.objectContaining({ user_id: "user-1" })]);
-    } finally {
-      log.mockRestore();
-      process.env.ZINC_ENV = zincEnv;
     }
   });
 });

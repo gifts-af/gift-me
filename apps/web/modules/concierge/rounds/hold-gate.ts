@@ -9,10 +9,10 @@ type Db = SupabaseClient<Database>;
 export type HoldGate = { orderingOn: boolean; paid: boolean; setUp: boolean };
 
 /**
- * Read as the user, except whether they're set up: the phone, the key's environment and the card
- * aren't theirs to read, so `adminDb` answers that and only yes or no leaves here. `zincEnv` is this
- * app's, null where Zinc is off. A card buyer is set up with a phone and a saved card, and ordering
- * is on for them only while card payments are too; a wallet buyer needs their own Zinc key.
+ * Read as the user, except whether they're set up: the phone and the card aren't theirs to read,
+ * so `adminDb` answers that and only yes or no leaves here. `zincEnv` is this app's, null where
+ * Zinc is off. A buyer is set up with a phone and a saved card, and ordering is on only while card
+ * payments are too.
  */
 export async function readHoldGate(userDb: Db, userId: string, o: { adminDb: Db; zincEnv: string | null }): Promise<HoldGate> {
   const [ordering, connect, open, paid, account] = await Promise.all([
@@ -23,7 +23,7 @@ export async function readHoldGate(userDb: Db, userId: string, o: { adminDb: Db;
     o.adminDb
       .schema("concierge")
       .from("accounts")
-      .select("zinc_connected_at, zinc_api_key_secret_id, buyer_phone, zinc_env, funding_mode, stripe_payment_method_id")
+      .select("buyer_phone, stripe_payment_method_id")
       .eq("user_id", userId)
       .maybeSingle(),
   ]);
@@ -35,21 +35,13 @@ export async function readHoldGate(userDb: Db, userId: string, o: { adminDb: Db;
   if (typeof open.data !== "number") throw new Error("Setting concierge_open is missing.");
   if (account.error) fail("Reading whether payment is set up failed", account.error);
   const a = account.data;
-  // No account row pays by card, the column's default.
-  if ((a?.funding_mode ?? "connect") === "connect") {
-    const hasCard = !!a?.stripe_payment_method_id;
-    return {
-      orderingOn: ordering.data === 1 && connect.data === 1 && o.zincEnv !== null,
-      // A saved card is what turns paid features on for a card buyer, so one without a card who
-      // may add one (the concierge open to them: cardVisitAllowed without paid features) is
-      // waiting on setup (Add a card), not "not allowed". Closed, it reads as before.
-      paid: paid || (!hasCard && open.data === 1),
-      setUp: !!a?.buyer_phone && hasCard,
-    };
-  }
+  const hasCard = !!a?.stripe_payment_method_id;
   return {
-    orderingOn: ordering.data === 1 && o.zincEnv !== null,
-    paid,
-    setUp: !!a && !!a.zinc_connected_at && !!a.zinc_api_key_secret_id && !!a.buyer_phone && a.zinc_env === o.zincEnv,
+    orderingOn: ordering.data === 1 && connect.data === 1 && o.zincEnv !== null,
+    // A saved card is what turns paid features on, so a buyer without a card who may add one (the
+    // concierge open to them: cardVisitAllowed without paid features) is waiting on setup (Add a
+    // card), not "not allowed". Closed, it reads as before.
+    paid: paid || (!hasCard && open.data === 1),
+    setUp: !!a?.buyer_phone && hasCard,
   };
 }

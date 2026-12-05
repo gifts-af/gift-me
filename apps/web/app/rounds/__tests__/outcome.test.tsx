@@ -26,9 +26,9 @@ describe("Outcome with several gifts", () => {
   });
 
   it("ordered + held: the held one says what it waits on", () => {
-    show([gift("Tote", "ordered"), gift("Fly reel", "held", "funds")], "held", "funds");
+    show([gift("Tote", "ordered"), gift("Fly reel", "held", "setup")], "held", "setup");
     expect(screen.getByText("1 of 2 gifts ordered")).toBeInTheDocument();
-    expect(row("Fly reel").getByText("Waiting on your Zinc balance")).toBeInTheDocument();
+    expect(row("Fly reel").getByText("Waiting on your phone number")).toBeInTheDocument();
     expect(row("Tote").getByText("Ordered")).toBeInTheDocument();
   });
 
@@ -78,15 +78,15 @@ describe("Outcome with several gifts", () => {
   });
 
   it("only the gift the round's reason is about says we've emailed; the others point to the gift's page", () => {
-    show([gift("Fly reel", "held", "funds"), gift("Tote", "failed", "out_of_stock")], "failed", "unconfirmed");
+    show([gift("Fly reel", "held", "setup"), gift("Tote", "failed", "out_of_stock")], "failed", "unconfirmed");
     expect(screen.queryByText(/We've emailed/)).toBeNull();
-    expect(row("Fly reel").getByText("Add money to your Zinc balance and we'll order it.")).toBeInTheDocument();
+    expect(row("Fly reel").getByText("Add your phone number in Settings and we'll order it.")).toBeInTheDocument();
     expect(row("Tote").getByText("We didn't buy it. See what you can do on the gift's page.")).toBeInTheDocument();
   });
 
   it("a hold that is the round's reason says we've emailed how", () => {
-    show([gift("Fly reel", "held", "funds"), gift("Tote", "ordered")], "held", "funds");
-    expect(row("Fly reel").getByText("Add money to your Zinc balance and we'll order it. We've emailed you how.")).toBeInTheDocument();
+    show([gift("Fly reel", "held", "setup"), gift("Tote", "ordered")], "held", "setup");
+    expect(row("Fly reel").getByText("Add your phone number in Settings and we'll order it. We've emailed you how.")).toBeInTheDocument();
   });
 
   it.each(["unconfirmed", "retry"])("a gift to try again beside an unconfirmed one isn't promised shortly (round reason %s)", (reason) => {
@@ -112,7 +112,7 @@ describe("Outcome with several gifts", () => {
     expect(screen.getByRole("link")).toHaveTextContent("See all ideas");
   });
   it("one held: Back to the gift", () => {
-    show(undefined, "held", "funds");
+    show(undefined, "held", "setup");
     expect(screen.getByRole("link")).toHaveTextContent("Back to the gift");
   });
 

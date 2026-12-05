@@ -37,7 +37,6 @@ const settings = (o: Partial<IdeaSettings> = {}): IdeaSettings => ({
   runMaxCents: 100,
   zincLookupCents: 1,
   zincRequestsPerSecond: 10,
-  orderFeeCents: 100,
   amazonFreeShippingFromCents: 0,
   amazonShippingCents: 699,
   listLookupsMax: 10,
@@ -67,7 +66,8 @@ const inputs = (o: Partial<IdeaInputs> = {}): IdeaInputs => ({
   baseBudgetCents: null,
   defaultBudgetCents: null,
   listGifts: [],
-  cardFees: null,
+  // No fees, so a budget judges the goods alone and the math reads in round numbers; the fee's own test sets real ones.
+  cardFees: { marginCents: 0, zincFeeCents: 0, cardFeeBps: 0, cardFeeFixedCents: 0 },
   taxRate: { bps: 800, source: "flat" },
   ...o,
 });
@@ -385,7 +385,7 @@ describe("ideaRefusal", () => {
 
 describe("runIdeas: results", () => {
   it("saves up to keepMax within plus one over, from live offers only", async () => {
-    // c1–c6 within $30 (2760 delivered), c7 and c8 over (3300, 3408), c9 only used.
+    // c1–c6 within $30 (2660 delivered), c7 and c8 over (3200, 3308), c9 only used.
     world([2000, 2000, 2000, 2000, 2000, 2000, 2500, 2600, 1000], { zinc, gateway });
     zinc.offers.set("P9", [rawOffer({ price: 1000, condition: "Used - Good" })]);
     // Nine asked for, so c9 is looked up too.
@@ -407,7 +407,7 @@ describe("runIdeas: results", () => {
       priceCents: 2000,
       estShippingCents: 500,
       estTaxCents: 160,
-      estTotalCents: 2760,
+      estTotalCents: 2660,
       handlingDaysMax: 1,
       deliveryDaysMin: 2,
       deliveryDaysMax: 4,
@@ -419,7 +419,7 @@ describe("runIdeas: results", () => {
       source: "generated",
       listItemId: null,
     });
-    expect(store.saved[5]).toMatchObject({ overBudget: true, estTotalCents: 3300 });
+    expect(store.saved[5]).toMatchObject({ overBudget: true, estTotalCents: 3200 });
     expect(store.progressed.map((p) => p.stage)).toEqual(["brainstormed", "resolved", "ranked"]);
     expect(store.finished).toEqual([{ outcome: "saved", cost: expect.any(Number) }]);
     expect(event("ideas.run")).toMatchObject({
@@ -450,28 +450,28 @@ describe("runIdeas: results", () => {
     store.in = inputs({ occasions: [], baseBudgetCents: null, defaultBudgetCents: 2500 });
     await runIdeas(req(), deps());
     expect(gateway.bodies[0].content).toContain("Budget: $25.00");
-    // 2760 delivered is over a $25 budget.
+    // 2660 delivered is over a $25 budget.
     expect(store.saved[0]).toMatchObject({ overBudget: true, arriveBy: null });
   });
 
-  it("a card buyer's budget counts the GiftsAF fee: within by wallet, over or dropped by card", async () => {
+  it("the budget counts the GiftsAF fee: judged on the whole charge, the total kept is the goods", async () => {
     const cardFees = { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
-    const budget = (cents: number, fees: IdeaInputs["cardFees"]) =>
-      inputs({ occasions: [{ rule: { kind: "birthday", month: 12, day: 20 }, ownBudgetCents: cents }], cardFees: fees });
-    // 2760 by wallet, 2977 charged by card (goods 2660).
+    const budget = (cents: number) => inputs({ occasions: [{ rule: { kind: "birthday", month: 12, day: 20 }, ownBudgetCents: cents }], cardFees });
+    // Goods 2660 (no Zinc order fee in the total, planning 72), charged 2977 with the fee.
     world([2000], { zinc, gateway });
-    store.in = budget(2800, null);
+    store.in = budget(3000);
     await runIdeas(req(), deps());
-    expect(store.saved[0]).toMatchObject({ overBudget: false, estTotalCents: 2760 });
+    expect(store.saved[0]).toMatchObject({ overBudget: false, estTotalCents: 2660 });
 
+    // The goods fit $28.00; the charge doesn't.
     store.saved = [];
-    store.in = budget(2800, cardFees);
+    store.in = budget(2800);
     await runIdeas(req(), deps());
-    expect(store.saved[0]).toMatchObject({ overBudget: true, estTotalCents: 2760 });
+    expect(store.saved[0]).toMatchObject({ overBudget: true, estTotalCents: 2660 });
 
-    // 15% over $24.00 allows 2760: kept over budget by wallet, dropped by card.
+    // 15% over $24.00 allows 2760: the goods would fit it, the charge is dropped.
     store.saved = [];
-    store.in = budget(2400, cardFees);
+    store.in = budget(2400);
     expect(await runIdeas(req(), deps())).toMatchObject({ status: "none" });
     expect(store.saved).toEqual([]);
   });
@@ -958,7 +958,7 @@ describe("runIdeas: list gifts first", () => {
       priceCents: 2000,
       estShippingCents: 500,
       estTaxCents: 160,
-      estTotalCents: 2760,
+      estTotalCents: 2660,
       handlingDaysMax: 1,
       deliveryDaysMin: 2,
       deliveryDaysMax: 4,
@@ -1123,7 +1123,7 @@ describe("runIdeas: list gifts first", () => {
       offerId: null,
       priceCents: 1500,
       estShippingCents: 0,
-      estTotalCents: 1500 + 120 + 100,
+      estTotalCents: 1500 + 120,
       handlingDaysMax: 0,
       deliveryDaysMax: 7,
       arriveBy: "2026-12-17",
@@ -1536,10 +1536,10 @@ describe("runIdeas: photos and the price ceiling", () => {
 
   it("after Too pricey, the brainstorm searches under the ceiling and a total at or above it drops", async () => {
     world([2000, 1000], { zinc, gateway });
-    // P1 totals 2760, P2 1680. The ceiling is 2760: P1 drops.
-    store.in = inputs({ round: { ...ROUND, maxTotalCents: 2760 } });
+    // P1 totals 2660, P2 1580. The ceiling is 2660: P1 drops.
+    store.in = inputs({ round: { ...ROUND, maxTotalCents: 2660 } });
     expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 1 });
-    expect(gateway.bodies[0].content).toContain("Budget: $27.60");
+    expect(gateway.bodies[0].content).toContain("Budget: $26.60");
     expect(store.saved.map((i) => i.retailerProductId)).toEqual(["P2"]);
     expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "over_limit" });
   });
@@ -1795,26 +1795,26 @@ describe("runIdeas: tax at the person's rate", () => {
     world([5000], { zinc, gateway });
     store.in = inputs({ ...noBudget, taxRate });
     await runIdeas(req(), deps());
-    // $50.00 + $5.00 shipping + tax + the $1.00 order fee.
-    expect(store.saved[0]).toMatchObject({ priceCents: 5000, estTaxCents: tax, estTotalCents: 5000 + 500 + tax + 100 });
+    // $50.00 + $5.00 shipping + tax; no order fee since every buyer pays by card (planning 72).
+    expect(store.saved[0]).toMatchObject({ priceCents: 5000, estTaxCents: tax, estTotalCents: 5000 + 500 + tax });
   });
 
   it("prices a list gift at the same rate", async () => {
     store.in = inputs({ facts: [], round: { ...ROUND, budgetCents: null }, listGifts: listWorld(1, zinc, 5000), taxRate: { bps: 1057, source: "state" } });
     await runIdeas(roundReq(), deps());
-    expect(store.saved[0]).toMatchObject({ source: "list", estTaxCents: 529, estTotalCents: 5000 + 500 + 529 + 100 });
+    expect(store.saved[0]).toMatchObject({ source: "list", estTaxCents: 529, estTotalCents: 5000 + 500 + 529 });
   });
 
   it("judges the budget at the rate: within at 8%, over at 10.57%", async () => {
-    // 2000 + 500 shipping + 100 fee = 2600 before tax; a 2780 budget fits 160 of tax, not 211.
+    // 2000 + 500 shipping = 2500 before tax; a 2680 budget fits 160 of tax, not 211.
     world([2000], { zinc, gateway });
-    const budget = { occasions: [{ rule: { kind: "birthday" as const, month: 12, day: 20 }, ownBudgetCents: 2780 }] };
+    const budget = { occasions: [{ rule: { kind: "birthday" as const, month: 12, day: 20 }, ownBudgetCents: 2680 }] };
     store.in = inputs({ ...budget, taxRate: { bps: 800, source: "flat" } });
     await runIdeas(req(), deps());
-    expect(store.saved[0]).toMatchObject({ overBudget: false, estTotalCents: 2760 });
+    expect(store.saved[0]).toMatchObject({ overBudget: false, estTotalCents: 2660 });
     store.in = inputs({ ...budget, taxRate: { bps: 1057, source: "state" } });
     await runIdeas(req(), deps());
-    expect(store.saved[0]).toMatchObject({ overBudget: true, estTotalCents: 2811 });
+    expect(store.saved[0]).toMatchObject({ overBudget: true, estTotalCents: 2711 });
   });
 
   it("AC-16: ideas.run says where the rate came from and nothing about the address", async () => {

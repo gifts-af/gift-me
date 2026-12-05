@@ -30,7 +30,6 @@ export function AddressFixScreen({
   shipTo,
   rejected,
   capCents,
-  byCard,
   settingsSame,
   fixAction,
 }: {
@@ -39,7 +38,6 @@ export function AddressFixScreen({
   shipTo: "buyer" | "other";
   rejected: AddressSnapshot;
   capCents: number;
-  byCard: boolean;
   settingsSame: boolean;
   fixAction: (form: FormData) => Promise<FixAddressResult>;
 }) {
@@ -92,8 +90,7 @@ export function AddressFixScreen({
         onCancel={() => router.push(`/rounds/${roundId}`)}
       />
       <p className="text-[13px] text-muted-foreground">
-        Still never more than {money(capCents)}
-        {byCard ? " on your card" : ""}. You haven&apos;t been charged.
+        Still never more than {money(capCents)} on your card. You haven&apos;t been charged.
       </p>
       {settingsSame && (
         <p className="text-[13px] text-muted-foreground">

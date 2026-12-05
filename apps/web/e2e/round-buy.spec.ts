@@ -35,9 +35,7 @@ const buyButton = (page: Page) => page.getByRole("button", { name: `Buy ${COOKIE
 /** Jennifer's birthday round (50 days out, as listBuyer's occasion), offering one AI idea. */
 async function birthdayRound(b: ListBuyer): Promise<string> {
   const [occasion] = await rest<{ id: string }[]>(`occasions?select=id&person_id=eq.${b.personId}`);
-  const { roundId, ideaIds } = await seedRound(b.id, { personId: b.personId, occasionId: occasion.id }, { ideas: [{ title: "Fly rod", totalCents: 4000 }] });
-  // A card buyer's round shows each idea's whole charge, from the goods total the idea run saves.
-  await rest(`gift_ideas?id=eq.${ideaIds[0]}`, { method: "PATCH", body: { goods_cents: 4000 } });
+  const { roundId } = await seedRound(b.id, { personId: b.personId, occasionId: occasion.id }, { ideas: [{ title: "Fly rod", totalCents: 4000 }] });
   return roundId;
 }
 

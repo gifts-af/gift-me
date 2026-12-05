@@ -1,11 +1,11 @@
 import { addDays } from "@gifts-af/core";
 import { describe, expect, it, vi } from "vitest";
-import { runTick, type EngineZinc } from "../rounds/engine";
+import { runTick } from "../rounds/engine";
 import { USER, PERSON, OCCASION, NAME, EMAIL, at, harness, events, named, captureLog } from "./round-engine-fakes";
 
 vi.mock("server-only", () => ({}));
 
-// When a step fails, the events it logs, the heads-up funding warning and the notes clear-out,
+// When a step fails, the events it logs and the notes clear-out,
 // against fake stores.
 
 captureLog();
@@ -209,59 +209,6 @@ describe("events (AC-14)", () => {
       expect(text).not.toContain(NAME);
       expect(text).not.toContain(EMAIL);
       expect(text).not.toContain("Stoneware");
-    }
-  });
-});
-
-// ─── ALL-32: the heads-up's funding warning (AC-11) ─────────────────────────
-
-describe("heads-up funding warning (AC-11)", () => {
-  function zincFake(over: Partial<EngineZinc> = {}) {
-    return {
-      placeRound: vi.fn(async () => {}),
-      sweep: vi.fn(async () => 0),
-      wallet: vi.fn(async () => ({ balanceCents: 4000, autoTopUp: false as boolean | null })),
-      lookahead: vi.fn(async () => ({ cents: 16000, atLeast: false })),
-      walletUrl: "https://zinc.test/wallet",
-      ...over,
-    };
-  }
-  function funded(zinc: ReturnType<typeof zincFake>, canBuy: boolean) {
-    const h = harness({ zinc });
-    h.store.canBuyResult = canBuy;
-    h.store.settings.set("funding_lookahead_days", 21);
-    h.store.settings.set("zinc_order_fee_cents", 100);
-    return h;
-  }
-
-  it("never reads the wallet without paid features and Zinc connected", async () => {
-    const zinc = zincFake();
-    const h = funded(zinc, false);
-    await h.tick("2027-02-11");
-    expect(zinc.wallet).not.toHaveBeenCalled();
-    expect(h.emails[0].text).not.toContain("Zinc");
-  });
-
-  it("warns when the next weeks' gifts are more than the balance, with the top-up link", async () => {
-    const zinc = zincFake();
-    const h = funded(zinc, true);
-    await h.tick("2027-02-11");
-    expect(zinc.lookahead).toHaveBeenCalledWith(USER, 21, 100);
-    expect(h.emails[0].text).toContain("Your Zinc balance is low. $160 in gifts are due in the next 3 weeks, and you have $40.");
-    expect(h.emails[0].text).toContain("Top up your Zinc balance: https://zinc.test/wallet");
-  });
-
-  it("says nothing when auto top-up is on, the balance covers it, or Zinc fails", async () => {
-    for (const zinc of [
-      zincFake({ wallet: vi.fn(async () => ({ balanceCents: 4000, autoTopUp: true })) }),
-      zincFake({ wallet: vi.fn(async () => ({ balanceCents: 20000, autoTopUp: false })) }),
-      zincFake({ wallet: vi.fn(async () => ({ balanceCents: null, autoTopUp: false })) }),
-      zincFake({ lookahead: vi.fn(async () => Promise.reject(new Error("down"))) }),
-    ]) {
-      const h = funded(zinc, true);
-      await h.tick("2027-02-11");
-      expect(h.sent()).toEqual(["heads_up@2027-02-11"]);
-      expect(h.emails[0].text).not.toContain("Zinc balance is low");
     }
   });
 });

@@ -78,7 +78,7 @@ describe("costLines", () => {
     expect(rows[4][0]).toBe("Fixed part of the fee: $1.52");
   });
 
-  it("AC-14: card orders' own Zinc and card fees show once each, and the wallet fee setting isn't added for them", () => {
+  it("AC-14: card orders' own Zinc and card fees show once each, never added to the fixed part", () => {
     const rows = said({ cardGifts: 2, zincFeeCents: 200, cardFeeOrders: 2, cardFeeCents: 150 });
     expect(rows[5]).toEqual([
       "Card orders settled: 2",
@@ -105,7 +105,7 @@ describe("costLines", () => {
     expect(rows[5][1]).toBe("Zinc's fees $1.00 in total, $1.00 an order. Card fees $0.00 in total, none known yet. As recorded per order, not in the fixed part above.");
   });
 
-  it("no card orders: no card row, so a wallet-only report is unchanged", () => {
+  it("no card orders settled: no card row", () => {
     expect(said().map((r) => r[0])).not.toContain(expect.stringContaining("Card orders"));
     expect(said()).toHaveLength(7);
   });

@@ -268,7 +268,6 @@ function fix(o: { order?: Partial<RoundPageOrder>; idea?: Partial<RoundPageIdea>
     budgetCents: 3000,
     overBudgetPct: 10,
     committedCents: 0,
-    feeCents: 100,
     priceCheckNotice: NOTICE,
     recipient: { kind: "own", city: "Dayton", state: "OH" },
     buyerAddress: { city: "Columbus", state: "OH" },
@@ -278,6 +277,7 @@ function fix(o: { order?: Partial<RoundPageOrder>; idea?: Partial<RoundPageIdea>
     occasionKind: "birthday",
     pickAgainAction: vi.fn(async (): Promise<PickAgainResult> => ({ ok: true, branch: "company" })),
     skipRoundAction: vi.fn(async (): Promise<SkipResult> => ({ ok: true })),
+    card: CARD,
     ...choices,
     onItsWay: liveOrders.length === 1 && ["placed", "shipped"].includes(liveOrders[0].status) ? liveOrders[0].title : null,
     ...o.props,
@@ -298,11 +298,11 @@ describe("FixScreen: a failed list gift (AC-22, AC-23)", () => {
     expect(screen.queryByRole("button", { name: /Pick a different gift|^Skip/ })).toBeNull();
   });
 
-  it("a price rise: Check today's price, then Buy at about the new price, beside Remove", async () => {
+  it("a price rise: Check today's price, then Buy at the new price, beside Remove", async () => {
     fix({ order: { failureType: "price_up" } });
     expect(screen.getByText(/Choose by/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
-    expect(await screen.findByRole("button", { name: "Buy at about $13" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Buy at $13" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove this gift" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "See Jennifer's list" })).toBeInTheDocument();
   });
@@ -325,7 +325,7 @@ describe("FixScreen: a failed list gift (AC-22, AC-23)", () => {
   it("priced from the list, an address failure still offers the address fix at the saved estimate", () => {
     fix({ order: { failureType: "address_withdrawn" }, idea: { livePrice: false } });
     expect(screen.getByRole("heading", { name: "Send it somewhere else" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Ship it to me · buy for about/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ship it to me · buy for / })).toBeInTheDocument();
   });
 
   it("priced from the list, a card that couldn't be charged still offers Buy again at the saved estimate", () => {

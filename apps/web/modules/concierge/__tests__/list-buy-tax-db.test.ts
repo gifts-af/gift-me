@@ -73,9 +73,8 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
       db: db(),
       http,
       env: "test",
-      webhookBaseUrl: "https://giftsaf.test",
       now: new Date(),
-      settings: { feeCents: 100, marginPct: 10 },
+      settings: { marginPct: 10 },
       advanceRound: async () => "advanced",
       sleep: async () => {},
       clock: () => 0,
@@ -548,13 +547,14 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
     );
     const idea = await pg.query(
       `insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank, source, status)
-       values ($1, $2, 'Mug', 4000, 4500, 1, 'generated', 'selected') returning id`,
+       values ($1, $2, 'Mug', 4000, 4310, 1, 'generated', 'selected') returning id`,
       [buyer.id, round.rows[0].id],
     );
     const order = await pg.query(
       `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, subtotal_cents, tax_cents,
-                                     ship_to, ship_city, ship_state, address_source, address_owner_id)
-       values ($1, $2, $3, 'zinc_wallet', 4500, 100, 'delivered', 4000, 310, 'recipient', 'Austin', 'TX', 'shared', $4) returning id`,
+                                     ship_to, ship_city, ship_state, address_source, address_owner_id,
+                                     margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+       values ($1, $2, $3, 'connect', 4500, 300, 'delivered', 4000, 310, 'recipient', 'Austin', 'TX', 'shared', $4, 100, 100, 290, 30, 4900, 'pm_unused') returning id`,
       [buyer.id, round.rows[0].id, idea.rows[0].id, ownerId],
     );
     await pg.query(

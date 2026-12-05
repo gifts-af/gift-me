@@ -6,14 +6,11 @@ export type ZincDeps = {
   db: SupabaseClient<Database>;
   http: ZincHttp;
   env: "test" | "live";
-  webhookBaseUrl: string;
   now: Date;
 };
 
 /** What reads and writes on our own database need: the service-role client and the clock. */
 export type DbDeps = Pick<ZincDeps, "db" | "now">;
-
-export type PlaceHeld = (userId: string) => Promise<void>;
 
 /** After a person's address is saved: places that person's rounds held for an address. */
 export type PlaceAddressHeld = (userId: string, personId: string) => Promise<void>;
@@ -40,10 +37,10 @@ export type ZincOrderInput = {
   phone: string;
   giftMessage: string | null;
   /**
-   * A card order's payment (Zinc Connect): null on a wallet order. Without it Zinc pays from the
-   * account's wallet, so sendConnectOrder refuses a card order that lacks it.
+   * The order's payment (Zinc Connect). Without it Zinc pays from the account's own balance, so
+   * sendConnectOrder refuses an order that lacks a valid one.
    */
-  payment: ZincPayment | null;
+  payment: ZincPayment;
 };
 
 /** What Zinc charges a card order to: the card the order was approved with, our Stripe customer, and its saved margin. */

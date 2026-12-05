@@ -1,12 +1,25 @@
 import { expect, test, type Page } from "@playwright/test";
+import { holdConnectOn } from "./connect-switch";
 import { createFreshUser } from "./fresh-user";
 import { phoneLayoutProblems } from "./phone-layout";
-import { dayFromNow, personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedRound, type Buyer } from "./rounds";
+import { cardBuyer, dayFromNow, personFor, rest, seedFailedOrder, seedOrder, seedRound, type Buyer } from "./rounds";
 import { signIn } from "./sign-in";
 
 // ALL-167: the gifts in progress on Home and a person's page, against the local Supabase. Rounds are
 // written as the engine and Zinc would leave them (rounds.ts). Every status line, and who can see
 // what, is covered lower down; this is the one journey, plus the layout check (T62).
+
+// A held gift's row says what the buyer can do only while ordering could go ahead, which needs
+// paying by card on; card-payments.spec.ts turns it off for one test.
+let release: (() => void) | null = null;
+test.beforeEach(async ({}, info) => {
+  info.setTimeout(120_000);
+  release = await holdConnectOn();
+});
+test.afterEach(() => {
+  release?.();
+  release = null;
+});
 
 const IDEAS = ["Cozy throw blanket", "Lavender candle set", "Reading lamp"].map((title) => ({ title, totalCents: 4218 }));
 
@@ -30,7 +43,7 @@ const summaryRow = (page: Page) => page.getByRole("link", { name: /^Gifts in pro
 const giftRows = (page: Page) => page.getByRole("main").getByRole("listitem").getByRole("link");
 
 test("Give sums up the gifts in progress, the gifts page lists them and each opens its round; the person's page has theirs", async ({ page }) => {
-  const b = await readyBuyer(await createFreshUser());
+  const b = await cardBuyer(await createFreshUser());
   await signIn(page, b.creds);
   await page.goto("/give");
   await expect(page.getByRole("link", { name: "Add someone you buy for" })).toBeVisible();
@@ -70,7 +83,7 @@ test("Give sums up the gifts in progress, the gifts page lists them and each ope
 });
 
 test("a gift's plain link, signed out, signs in and comes back to it", async ({ page }) => {
-  const b = await readyBuyer(await createFreshUser());
+  const b = await cardBuyer(await createFreshUser());
   const { roundId } = await seedRound(b.id, await personFor(b.id, "Jenn"), { ideas: IDEAS });
   const link = `/rounds/${roundId}`;
   await page.goto(link);
@@ -82,7 +95,7 @@ test("a gift's plain link, signed out, signs in and comes back to it", async ({ 
 });
 
 test("the gifts in progress fit Give, the gifts page and the person's page in light and dark", { tag: "@layout" }, async ({ page }) => {
-  const b = await readyBuyer(await createFreshUser());
+  const b = await cardBuyer(await createFreshUser());
   const { jenn } = await seedAll(b);
   await signIn(page, b.creds);
   const problems: string[] = [];
@@ -104,7 +117,6 @@ test("the gifts in progress fit Give, the gifts page and the person's page in li
 });
 
 const HELD: [name: string, o: { reason: string; noAddress?: boolean; refused?: "recipient" | "buyer" }, says: string, act: string | null][] = [
-  ["Nora", { reason: "funds" }, "Waiting on your Zinc balance", "Top up your Zinc balance"],
   ["Bob", { reason: "address", noAddress: true }, "Needs an address", "Add address"],
   ["Cy", { reason: "address" }, "Check the address", "Open the address"],
   ["Di", { reason: "address", refused: "recipient" }, "Needs an address", "Change address"],
@@ -113,7 +125,7 @@ const HELD: [name: string, o: { reason: string; noAddress?: boolean; refused?: "
 
 test("a held gift's reason and its action fit the round page in light and dark", { tag: "@layout" }, async ({ page }) => {
   test.slow();
-  const b = await readyBuyer(await createFreshUser());
+  const b = await cardBuyer(await createFreshUser());
   const rounds: string[] = [];
   for (const [name, o] of HELD) {
     const p = await personFor(b.id, name);
@@ -141,7 +153,7 @@ test("a held gift's reason and its action fit the round page in light and dark",
 });
 
 test("a gift going to the buyer whose address the store rejected is fixed on its own page, which fits in light and dark", { tag: "@layout" }, async ({ page }, info) => {
-  const b = await readyBuyer(await createFreshUser());
+  const b = await cardBuyer(await createFreshUser());
   const p = await personFor(b.id, "Flo");
   const { roundId, ideaIds } = await seedRound(b.id, p, { ideas: IDEAS });
   const order = { provider_order_id: null, total_cents: null, ship_to: "buyer" };

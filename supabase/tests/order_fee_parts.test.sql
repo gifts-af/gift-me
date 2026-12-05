@@ -2,7 +2,7 @@
 -- the settings doesn't change what its receipt says. Unknown parts stay null, never guessed.
 begin;
 \ir _helpers.psql
-select plan(10);
+select plan(9);
 
 update concierge.app_settings set value = '65' where key = 'fee_part_ai_cents';
 update concierge.app_settings set value = '35' where key = 'fee_part_running_cents';
@@ -64,13 +64,6 @@ select :'u', :'r2', id, 'connect', 2485, 100, 'cancelled', 'recipient', 'Dayton'
 returning id as o2 \gset
 select ok((select fee_part_ai_cents is null and fee_part_running_cents is null from concierge.orders where id = :'o2'),
   'a margin that isn''t today''s parts leaves the parts unknown');
-
--- A wallet order has no margin, so no parts.
-select tests.fp_round(:'u') as r3 \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-select :'u', :'r3', id, 'zinc_wallet', 2485, 100, 'cancelled', 'recipient', 'Dayton', 'OH' from concierge.gift_ideas where round_id = :'r3'
-returning id as o3 \gset
-select ok((select fee_part_ai_cents is null from concierge.orders where id = :'o3'), 'a wallet order has no fee parts');
 
 select throws_ok(format('update concierge.orders set fee_part_ai_cents = 70 where id = %L', :'o'), '23514', null,
   'the parts must add up to the margin');

@@ -60,9 +60,8 @@ describe.skipIf(!stack)("the fix page re-quotes at the re-buy's destination (rea
       db: createClient<Database>(supabase!.url, supabase!.serviceRoleKey, { auth: { persistSession: false } }),
       http,
       env: "test",
-      webhookBaseUrl: "https://giftsaf.test",
       now: new Date(),
-      settings: { feeCents: 100, marginPct: 10 },
+      settings: { marginPct: 10 },
       advanceRound,
       sleep: async () => {},
       clock: () => 0,
@@ -79,7 +78,7 @@ describe.skipIf(!stack)("the fix page re-quotes at the re-buy's destination (rea
   const TEXAS: Place = { city: "Austin", state: "TX", zip: "73301" };
   const OHIO: Place = { city: "Dayton", state: "OH", zip: "45402" };
 
-  /** A card buyer with a saved card and no Zinc wallet, so a bought gift is held, not placed. */
+  /** A buyer with a saved card. With no app key in deps(), a bought gift is held, not placed. */
   async function cardBuyer(): Promise<string> {
     const userId = randomUUID();
     users.push(userId);
@@ -121,7 +120,7 @@ describe.skipIf(!stack)("the fix page re-quotes at the re-buy's destination (rea
       `insert into concierge.gift_ideas (user_id, round_id, title, product_url, retailer, retailer_product_id, offer_id, price_cents,
                                          est_shipping_cents, est_tax_cents, goods_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank)
        values ($1, $2, 'Gift', 'https://shop.test/p/gift', 'amazon', $3, $4, 4000, 0, $5, $6, $7, 2, 3, 5, 1) returning id`,
-      [userId, roundId, productId, `off_${productId}`, tax, 4000 + tax, 4000 + tax + 100],
+      [userId, roundId, productId, `off_${productId}`, tax, 4000 + tax, 4000 + tax],
     );
     const ideaId = idea.rows[0].id as string;
     expect(await approveAndBuy({ userId, roundId, ideaIds: [ideaId], shownMaxCents: 1_000_000, shipTo }, deps())).toMatchObject({ ok: true });
@@ -149,12 +148,12 @@ describe.skipIf(!stack)("the fix page re-quotes at the re-buy's destination (rea
 
     const goods = goodsAt(1113);
     // The old figure is what the card approval saved: the gift priced at Oregon's 0% where it shipped.
-    expect(await quote(userId, f)).toEqual({ oldCents: chargeCents(4000, F), newCents: chargeCents(goods, F), byCard: true });
+    expect(await quote(userId, f)).toEqual({ oldCents: chargeCents(4000, F), newCents: chargeCents(goods, F) });
 
     // Buy checks at the same rate: a figure worked out at the flat rate is too low.
     expect(await buy(userId, f, goodsAt(flatBps))).toEqual({ ok: false, error: "price_changed" });
     expect(await buy(userId, f, goods)).toMatchObject({ ok: true });
-    expect(await idea(f.ideaId)).toEqual({ est_total_cents: goods + 100, goods_cents: goods });
+    expect(await idea(f.ideaId)).toEqual({ est_total_cents: goods, goods_cents: goods });
     const fresh = (await pg.query("select max_charge_cents from concierge.orders where round_id = $1 and status = 'held'", [f.roundId])).rows[0];
     expect(fresh.max_charge_cents).toBe(most(goods));
   });
@@ -174,7 +173,7 @@ describe.skipIf(!stack)("the fix page re-quotes at the re-buy's destination (rea
     expect(await quote(userId, f)).toMatchObject({ newCents: chargeCents(goods, F) });
     expect(await buy(userId, f, goodsAt(flatBps))).toEqual({ ok: false, error: "price_changed" });
     expect(await buy(userId, f, goods)).toMatchObject({ ok: true });
-    expect(await idea(f.ideaId)).toEqual({ est_total_cents: goods + 100, goods_cents: goods });
+    expect(await idea(f.ideaId)).toEqual({ est_total_cents: goods, goods_cents: goods });
     const fresh = (await pg.query("select ship_to from concierge.orders where round_id = $1 and status = 'held'", [f.roundId])).rows[0];
     expect(fresh.ship_to).toBe("buyer");
   });

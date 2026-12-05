@@ -3,6 +3,12 @@
 -- one order in an account, which the Zinc webhook relies on to find the right row.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(7);
 
 -- ─── indexes behind foreign keys ─────────────────────────────────────────────
@@ -80,9 +86,9 @@ begin
   return v_idea;
 end $$;
 create function tests.si_order(p_user uuid, p_idea uuid, p_provider_order_id text) returns void language sql as $$
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status,
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status,
                                 provider_order_id, ship_to, ship_city, ship_state)
-  select p_user, round_id, id, 'zinc_wallet', 4500, 100, 'failed', p_provider_order_id, 'recipient', 'Dayton', 'OH'
+  select p_user, round_id, id, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, 'failed', p_provider_order_id, 'recipient', 'Dayton', 'OH'
     from concierge.gift_ideas where id = p_idea;
 $$;
 select tests.si_idea(:'buyer') as idea \gset

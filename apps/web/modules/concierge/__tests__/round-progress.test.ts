@@ -109,7 +109,6 @@ describe("a round waiting for a choice", () => {
 
 describe("a held gift", () => {
   it.each([
-    ["funds", "Waiting on your Zinc balance"],
     ["setup", "Waiting on payment setup"],
     ["address", "Needs an address"],
   ])("%s", (reason, says) => {
@@ -128,7 +127,6 @@ describe("a held gift", () => {
 describe("what a hold waits on", () => {
   const none = NO_ADDRESS;
   it.each([
-    ["funds", none, {}, "funds", "Waiting on your Zinc balance", true],
     ["setup", none, { setUp: false }, "setup", "Waiting on payment setup", true],
     ["address", none, {}, "address", "Needs an address", true],
     // The daily look places a hold for an address someone now shares.
@@ -279,7 +277,7 @@ describe("a gift on its way", () => {
 describe("several gifts", () => {
   const shipped = order("shipped", { estDeliveryDate: "2026-12-14" });
   it.each([
-    ["a hold beats a failure", HELD("funds"), [order("held"), order("failed")], "Waiting on your Zinc balance"],
+    ["a hold beats a failure", HELD("address"), [order("held"), order("failed")], "Needs an address"],
     ["a failure beats one on its way", HELD("failed"), [order("failed"), shipped], "Needs a fix · Choose by Tue, Dec 15"],
     ["a failure beats one being confirmed", HELD("unconfirmed"), [order("unconfirmed"), order("failed")], "Needs a fix · Choose by Tue, Dec 15"],
     ["late beats ordered", ORDERED, [order("placed"), order("shipped", { estDeliveryDate: "2026-12-27" })], "May arrive late · due Sun, Dec 27"],

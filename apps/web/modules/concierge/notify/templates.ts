@@ -13,7 +13,6 @@ export type NotificationKind =
   | "reaction_prompt"
   | "skipped"
   // ALL-32: a gift held before buying, a failed order, and the deadline on our side.
-  | "hold_funds"
   | "hold_setup"
   | "hold_address"
   | "hold_trouble"
@@ -63,9 +62,6 @@ type Occasion = { personName: string; occasion: string; dateText: string };
 /** How many guided questions are open for the person (ALL-26), when any are. */
 type Asks = { questions?: number };
 
-/** The heads-up's low-balance warning (AC-11): money already formatted, plus the Zinc wallet page. */
-export type Funding = { dueText: string; haveText: string; atLeast: boolean; windowText: string; walletUrl: string };
-
 /** The gifts the buyer chose, by title. */
 type Gifts = Occasion & { giftTitles: string[] };
 /** One gift, by title. */
@@ -85,13 +81,13 @@ type ByCard = { card?: boolean };
 type Failure = OneGift & OtherGifts & ByCard & { orderByText: string };
 /** A failed gift in a summary (ALL-116): what happened, and the link text for what to do now. */
 // `url` is that gift's own fix page (ALL-29).
-/** `refunded`: the store cancelled it after it was bought, and the money is back in the Zinc wallet (ALL-33). */
+/** `refunded`: the store cancelled it after it was bought, and the whole charge is refunded to the card (ALL-33). */
 export type FailedGift = { title: string; detail: string; action?: string; url: string; refunded?: boolean };
 /**
  * A gift the store cancelled after it was bought (ALL-33). `card`: paid by card, so the whole
  * charge comes back to the card, fee included; `totalText` is that charge, left out when unknown.
  */
-export type CancelledGift = { title: string; store?: string; amountText?: string; card?: { totalText?: string } };
+export type CancelledGift = { title: string; store?: string; card?: { totalText?: string } };
 
 /**
  * One gift's news in the daily summary (ALL-33). `expectedText`: when it's now expected;
@@ -100,7 +96,7 @@ export type CancelledGift = { title: string; store?: string; amountText?: string
  */
 export type NewsItem = Occasion & { title: string } & (
     | { kind: "late"; expectedText: string; daysLate: number; again?: boolean; url?: string }
-    | { kind: "cancelled"; amountText?: string; dateChanged?: boolean; card?: { totalText?: string } }
+    | { kind: "cancelled"; dateChanged?: boolean; card?: { totalText?: string } }
     | { kind: "on_time"; expectedText: string }
   );
 
@@ -112,14 +108,13 @@ export type TemplateData = {
      * `restored`: the ideas they said no to, back because a new search brought nothing.
      * `askAddress`: the person has no address yet, so it says we'll ask for one at the pick (T115).
      */
-    | (Occasion & Asks & { mode: "reminder"; ideas: IdeaRow[]; allFromList?: boolean; late?: boolean; restored?: Restored; funding?: Funding; askAddress?: boolean })
+    | (Occasion & Asks & { mode: "reminder"; ideas: IdeaRow[]; allFromList?: boolean; late?: boolean; restored?: Restored; askAddress?: boolean })
     | (Occasion & Asks & {
         mode: "auto_buy";
         ideas: IdeaRow[];
         autoBuyIdea: string;
         autoBuyDate: string;
         late?: boolean;
-        funding?: Funding;
       });
   reminder: Occasion & Asks & { ideas: IdeaRow[] };
   final_notice: Occasion & { ideas: IdeaRow[]; orderByText: string };
@@ -138,22 +133,9 @@ export type TemplateData = {
    * some of the chosen gifts were cancelled at the deadline while others are on their way.
    */
   skipped: Occasion & { held?: boolean; partial?: { cancelled: string[]; onItsWay: string[]; coming: boolean } };
-  hold_funds: Gifts & {
-    neededText: string;
-    /** The balance and shortfall, when the balance is known. */
-    haveText?: string;
-    shortText?: string;
-    feeText: string;
-    walletUrl: string;
-    /** A gift of the same round already on its way. */
-    placedTitle?: string;
-    /** After a partial top-up (AC-22). */
-    still?: boolean;
-  };
-  // `card`: paid by card, so the fee is the GiftsAF fee, never Zinc's.
-  hold_setup: Gifts & ByCard & { feeText: string };
-  hold_address: Gifts & ByCard & { feeText: string };
-  hold_trouble: Gifts & ByCard & { feeText: string };
+  hold_setup: Gifts;
+  hold_address: Gifts;
+  hold_trouble: Gifts;
   hold_unconfirmed: Gifts;
   price_up: Failure;
   out_of_stock: Failure;
@@ -184,7 +166,7 @@ export type TemplateData = {
   failed_several: Occasion & OtherGifts & ByCard & { tried: number; failed: FailedGift[]; orderByText: string; pendingHold?: boolean; ideasPaused?: boolean };
   /**
    * ALL-33: gifts the store cancelled after they were bought, too late to ship another. `store`
-   * and `amountText` (the refund) are left out when unknown, never guessed.
+   * and the card's total are left out when unknown, never guessed.
    */
   store_cancelled_late: Occasion & { gifts: CancelledGift[]; dateChanged?: boolean };
   /** ALL-33: one gift now expected after the occasion; `daysLate`, how many days after. */
@@ -216,7 +198,6 @@ export type TemplateLinks = {
   // `{rating}{i}` opens the answer page with that answer chosen for the i-th gift across the rounds.
   reaction_prompt: { [answer: `${Rating}${number}`]: string };
   skipped: { open: string };
-  hold_funds: { cancel: string };
   hold_setup: { setup: string; cancel: string };
   hold_address: { addAddress: string; cancel: string };
   hold_trouble: { open: string; cancel: string };
@@ -317,9 +298,8 @@ const holdDrops = (d: ByCard) => (d.card ? [HOLD_DROPS] : []);
 const cardRefund = (totalText: string | undefined) =>
   `The whole charge${totalText ? `, ${totalText},` : ""} is refunded to your card, fee included. It can take 5 to 10 days to show.`;
 
-/** A cancelled gift's refund, by card or to the Zinc wallet. */
-const refundOf = (g: { amountText?: string; card?: { totalText?: string } }) =>
-  g.card ? cardRefund(g.card.totalText) : `The ${g.amountText ?? "money"} is back in your Zinc wallet.`;
+/** A cancelled gift's refund: every order is paid by card (planning 72). */
+const refundOf = (g: { card?: { totalText?: string } }) => cardRefund(g.card?.totalText);
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -427,8 +407,7 @@ function holdEnd(cancel: string, cost: string) {
   return { tip: cost, cancel: { before: "Changed your mind?", label: "Cancel this gift", url: cancel } };
 }
 
-const costOnceSorted = (feeText: string, card?: boolean) =>
-  card ? `Once it's sorted, we'll buy the gift: its price plus the ${APP_NAME} fee.` : `Once it's sorted, we'll buy the gift: its price plus Zinc's ${feeText} fee.`;
+const COST_ONCE_SORTED = `Once it's sorted, we'll buy the gift: its price plus the ${APP_NAME} fee.`;
 
 /** Why a card order ended card_needed, in every email that tells it. */
 export const CARD_NEEDED = "Your card changed or couldn't be charged. Nothing was bought.";
@@ -453,18 +432,6 @@ function cardNeededEmail(d: TemplateData["needs_attention"], c: { saved: boolean
       button: { label: saved ? "Review and buy again" : "Add a card", url: links.open },
       footer: "What happens next: we won't try again on our own. Nothing is bought until you tap Buy again.",
     }),
-  };
-}
-
-/** The low-balance box and top-up link of the heads-up (AC-11). */
-function fundingParts(f: Funding | undefined) {
-  if (!f) return {};
-  return {
-    warning: {
-      lead: "Your Zinc balance is low.",
-      text: `${f.atLeast ? "At least " : ""}${f.dueText} in gifts are due in ${f.windowText}, and you have ${f.haveText}. Add funds or turn on auto top-up in Zinc so nothing waits.`,
-    },
-    topUp: { label: "Top up your Zinc balance", url: f.walletUrl },
   };
 }
 
@@ -494,9 +461,8 @@ export const TEMPLATES: {
   }),
 
   heads_up: (d, links) => {
-    const funding = fundingParts(d.funding);
     const plainLinks = (questions: ReturnType<typeof questionsLink>) =>
-      [funding.topUp, questions].filter((l): l is { label: string; url: string } => l !== undefined);
+      [questions].filter((l): l is { label: string; url: string } => l !== undefined);
     const late = d.late
       ? [`${possessive(d.personName)} ${d.occasion} is close, so we've kept only gifts that can still arrive in time.`]
       : [];
@@ -510,7 +476,6 @@ export const TEMPLATES: {
             ...late,
           ],
           rows: rowsOf(d.ideas),
-          warning: funding.warning,
           button: { label: "Review or change", url: links.choose },
           link: plainLinks(questionsLink(d, links.questions)),
           footer:
@@ -534,7 +499,6 @@ export const TEMPLATES: {
           ...late,
         ],
         rows: rowsOf(d.ideas, links),
-        warning: funding.warning,
         button: { label: PICK_BUTTON, url: links.choose },
         link: plainLinks(questionsLink(d, links.questions)),
         footer: `Nothing is bought until you choose. ${PRICES_NOTE}`,
@@ -627,56 +591,18 @@ export const TEMPLATES: {
 
   // ─── ALL-32: approved mock-ups, design/mockups/ALL-32-emails.html and ALL-32-emails-2.html ───
 
-  hold_funds: (d, links) => {
-    const end = holdEnd(links.cancel, `Topping up means we'll buy the gift: its price plus Zinc's ${d.feeText} fee.`);
-    return {
-      subject: d.still && d.shortText
-        ? `You're still ${d.shortText} short for ${possessive(d.personName)} gift`
-        : `Sorry, ${possessive(d.personName)} gift is waiting on your Zinc balance`,
-      ...renderEmail({
-        heading: `Sorry, we couldn't buy ${possessive(d.personName)} gift yet`,
-        paragraphs: [
-          `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, and there isn't enough in your Zinc balance to buy ${itOrThem(d.giftTitles)} yet. You haven't been charged.` +
-            (d.placedTitle ? ` The ${d.placedTitle} is on its way.` : ""),
-          `Zinc needs ${d.neededText} (the gift with room for a small price change, plus Zinc's ${d.feeText} fee).` +
-            (d.haveText && d.shortText ? ` You have ${d.haveText}, so you're ${d.still ? "still " : ""}${d.shortText} short.` : ""),
-          "What happens next: add funds in Zinc and we'll buy it as soon as we see them, usually within a day. There's no need to come back.",
-        ],
-        button: { label: "Top up your Zinc balance", url: d.walletUrl },
-        // Its own line: a long sentence in front of the link would wrap around the tall tap target.
-        tip: `${end.tip} To avoid this next time, turn on auto top-up in Zinc.`,
-        link: end.cancel,
-      }),
-    };
-  },
-
   hold_setup: (d, links) => {
-    const end = holdEnd(links.cancel, costOnceSorted(d.feeText, d.card));
-    // A card buyer's setup hold only ever means the phone is missing (begin_placing): the card is saved.
-    if (d.card) {
-      return {
-        subject: `Add your phone number to buy ${possessive(d.personName)} gift`,
-        ...renderEmail({
-          heading: `Sorry, we couldn't buy ${possessive(d.personName)} gift yet`,
-          paragraphs: [
-            `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, but we don't have your phone number, so we couldn't buy ${itOrThem(d.giftTitles)}. You haven't been charged.`,
-            "Stores need a phone number for delivery. Add yours and we'll buy it.",
-          ],
-          button: { label: "Add your phone number", url: links.setup },
-          tip: end.tip,
-          link: end.cancel,
-        }),
-      };
-    }
+    const end = holdEnd(links.cancel, COST_ONCE_SORTED);
+    // A setup hold only ever means the phone is missing (begin_placing): the card is saved.
     return {
-      subject: `Finish setting up payment to send ${possessive(d.personName)} gift`,
+      subject: `Add your phone number to buy ${possessive(d.personName)} gift`,
       ...renderEmail({
         heading: `Sorry, we couldn't buy ${possessive(d.personName)} gift yet`,
         paragraphs: [
-          `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, but payment isn't set up yet, so we couldn't buy ${itOrThem(d.giftTitles)}. You haven't been charged.`,
-          `What happens next: gifts are paid from your own Zinc balance. Connect Zinc and add your phone in Settings. It takes about a minute, and once it's connected and funded, we'll buy ${itOrThem(d.giftTitles)}.`,
+          `Sorry for the hold-up. You chose ${giftList(d.giftTitles)} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, but we don't have your phone number, so we couldn't buy ${itOrThem(d.giftTitles)}. You haven't been charged.`,
+          "What happens next: stores need a phone number for delivery. Add yours and we'll buy it on our next daily run.",
         ],
-        button: { label: "Finish setup", url: links.setup },
+        button: { label: "Add your phone number", url: links.setup },
         tip: end.tip,
         link: end.cancel,
       }),
@@ -684,7 +610,7 @@ export const TEMPLATES: {
   },
 
   hold_address: (d, links) => {
-    const end = holdEnd(links.cancel, costOnceSorted(d.feeText, d.card));
+    const end = holdEnd(links.cancel, COST_ONCE_SORTED);
     return {
       subject: `Sorry, ${possessive(d.personName)} gift needs an address`,
       ...renderEmail({
@@ -701,7 +627,7 @@ export const TEMPLATES: {
   },
 
   hold_trouble: (d, links) => {
-    const end = holdEnd(links.cancel, costOnceSorted(d.feeText, d.card));
+    const end = holdEnd(links.cancel, COST_ONCE_SORTED);
     return {
       subject: `Sorry, we're having trouble ordering ${possessive(d.personName)} gift`,
       ...renderEmail({
@@ -962,11 +888,9 @@ export const TEMPLATES: {
           ` You haven't been charged for ${n === 2 ? "either" : "them"}.`
         : refunded === n
           ? `We're sorry. The store cancelled ${n} of the gifts we ordered for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}. ` +
-            (d.card ? "The whole charge for them is refunded to your card, fee included." : "The money for them is back in your Zinc wallet.")
+            "The whole charge for them is refunded to your card, fee included."
           : `We're sorry. Of the gifts we tried for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, the store cancelled ${refunded} and ${others} didn't go through. ` +
-            (d.card
-              ? `The whole charge for the cancelled ${refunded === 1 ? "gift" : "gifts"} is refunded to your card, fee included, and you haven't been charged for the ${others === 1 ? "other" : "others"}.`
-              : `The money for the cancelled ${refunded === 1 ? "gift" : "gifts"} is back in your Zinc wallet, and you haven't been charged for the ${others === 1 ? "other" : "others"}.`);
+            `The whole charge for the cancelled ${refunded === 1 ? "gift" : "gifts"} is refunded to your card, fee included, and you haven't been charged for the ${others === 1 ? "other" : "others"}.`;
     return {
       subject: title,
       ...renderEmail({
@@ -1123,27 +1047,16 @@ export const SAMPLE_DATA: {
     links: Object.fromEntries([0, 1].flatMap((i) => RATINGS.map((r) => [`${r}${i}`, `https://example.com/rounds/r1/reaction/${r}${i}`]))),
   },
   skipped: { data: OCC, links: { open: "https://example.com/a/skipped-token" } },
-  hold_funds: {
-    data: {
-      ...GIFT,
-      neededText: "$46.20",
-      haveText: "$12",
-      shortText: "$34.20",
-      feeText: "$1",
-      walletUrl: "https://example.com/zinc-wallet",
-    },
-    links: { cancel: "https://example.com/a/cancel-token" },
-  },
   hold_setup: {
-    data: { ...GIFT, feeText: "$1" },
+    data: GIFT,
     links: { setup: "https://example.com/a/setup-token", cancel: "https://example.com/a/cancel-token" },
   },
   hold_address: {
-    data: { ...GIFT, feeText: "$1" },
+    data: GIFT,
     links: { addAddress: "https://example.com/a/address-token", cancel: "https://example.com/a/cancel-token" },
   },
   hold_trouble: {
-    data: { ...GIFT, feeText: "$1" },
+    data: GIFT,
     links: { open: "https://example.com/a/open-token", cancel: "https://example.com/a/cancel-token" },
   },
   hold_unconfirmed: { data: GIFT, links: { open: "https://example.com/a/open-token" } },
@@ -1180,14 +1093,14 @@ export const SAMPLE_DATA: {
     links: { open: "https://example.com/rounds/r1" },
   },
   store_cancelled_late: {
-    data: { ...OCC, gifts: [{ title: "Le Creuset mug set", store: "Walmart", amountText: "$42.18" }] },
+    data: { ...OCC, gifts: [{ title: "Le Creuset mug set", store: "Walmart", card: { totalText: "$42.18" } }] },
     links: {},
   },
   tracking_news: {
     data: {
       items: [
         { kind: "late", ...OCC, title: "Cozy throw blanket", expectedText: "Monday, March 16", daysLate: 2, url: "https://example.com/rounds/r1" },
-        { kind: "cancelled", ...OCC, title: "Reading lamp", amountText: "$34.50" },
+        { kind: "cancelled", ...OCC, title: "Reading lamp", card: { totalText: "$34.50" } },
         { kind: "on_time", personName: "Dad", occasion: "birthday", dateText: "Friday, March 20", title: "Tea sampler", expectedText: "Wednesday, March 18" },
       ],
     },

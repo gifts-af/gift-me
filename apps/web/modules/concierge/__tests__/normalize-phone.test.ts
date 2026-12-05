@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePhone } from "../zinc/connect";
+import { normalizePhone } from "../zinc/phone";
 
 // Zinc's sandbox (2026-12-05) took 2125551234, 2129111234 and 8005551234, and refused 5555550100,
 // 5555551234, 2115551234, 9115551234, 2121234567 and 0125551234. It also took the fictional

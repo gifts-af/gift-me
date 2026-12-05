@@ -35,7 +35,7 @@ describe("PayingForGiftsSection", () => {
     expect(renderToStaticMarkup((await PayingForGiftsSection())!)).toContain("We couldn&#x27;t load your payment settings.");
     expect(console.log).toHaveBeenCalledOnce();
     const logged = String(vi.mocked(console.log).mock.calls[0][0]);
-    expect(JSON.parse(logged)).toMatchObject({ event: "zinc.settings_load_failed", name: "Error" });
+    expect(JSON.parse(logged)).toMatchObject({ event: "card.settings_load_failed", name: "Error" });
     expect(logged).not.toContain("secret detail");
   });
 });

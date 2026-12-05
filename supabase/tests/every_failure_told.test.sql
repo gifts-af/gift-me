@@ -1,6 +1,12 @@
 -- Every failed gift is told, once, and closing never hides one (ALL-116).
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(29);
 
 select tests.create_user('everyfail@example.com') as u \gset
@@ -20,8 +26,8 @@ begin
   for i in 1..p_n loop
     insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank)
     values (p_user, v_round, 'Gift ' || i, 4000, 4500, i) returning id into v_idea;
-    insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
-    values (p_user, v_round, v_idea, 'zinc_wallet', 4500, 100, 'held', 'retry', 'recipient', 'Dayton', 'OH');
+    insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
+    values (p_user, v_round, v_idea, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, 'held', 'retry', 'recipient', 'Dayton', 'OH');
   end loop;
   return v_round;
 end;
@@ -117,9 +123,9 @@ select is(tests.ef_untold(:'r5'), array[:'k']::uuid[], 'a failure after that ema
 -- ─── a hold next to a failure is still a new hold to tell (plan review B1) ───
 select tests.ef_round(:'u', :'p', :'o', 2036, 2) as r8 \gset
 select concierge.fail_order(tests.ef_order(:'r8', 1), 'price_up');
-select concierge.hold_orders(:'r8', 'funds');
-select is((select attention_reason || '/' || hold_count from concierge.gift_rounds where id = :'r8'), 'funds/1',
-          'a funds hold next to a told-or-not failure becomes the reason, a new hold (hold_count 1)');
+select concierge.hold_orders(:'r8', 'setup');
+select is((select attention_reason || '/' || hold_count from concierge.gift_rounds where id = :'r8'), 'setup/1',
+          'a setup hold next to a told-or-not failure becomes the reason, a new hold (hold_count 1)');
 select ok((select next_action_at <= now() from concierge.gift_rounds where id = :'r8'), 'and its notice is due now');
 
 -- ─── a failure written directly gets failed_at too (the trigger) ───

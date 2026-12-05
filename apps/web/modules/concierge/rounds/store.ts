@@ -59,8 +59,6 @@ export type ClaimedRound = {
   /** The money-path fields reconcile_round keeps (ALL-32); null and 0 off the money path. */
   attentionReason: AttentionReason | null;
   holdCount: number;
-  seenBalanceCents: number | null;
-  emailedBalanceCents: number | null;
 };
 
 /** A round that's due now, read without claiming it (ALL-125): what the tick hands out. */
@@ -315,10 +313,8 @@ export interface RoundStore {
   release(roundId: string, lock: Date): Promise<boolean>;
   /** The deadline: held orders cancelled, failures resolved; returns the status it settles on. */
   cancelHeld(roundId: string): Promise<RoundStatus | null>;
-  /** After a hold email: the reason it told (reconcile rule 4) and the balance it named (AC-22). */
-  markHoldEmailed(roundId: string, reason: AttentionReason, balanceCents: number | null): Promise<void>;
-  /** Paid features on, Zinc connected and paying by wallet (not card): only then is the wallet read (AC-11). */
-  canBuy(userId: string): Promise<boolean>;
+  /** After a hold email: the reason it told (reconcile rule 4). */
+  markHoldEmailed(roundId: string, reason: AttentionReason): Promise<void>;
   /**
    * Rounds still open or ordered with a placed order whose `ordered:<id>` email isn't recorded,
    * and rounds (any status) with an order that failed after the round closed whose
@@ -363,8 +359,6 @@ type RoundDbRow = {
   locked_until: string | null;
   attention_reason?: string | null;
   hold_count?: number | null;
-  seen_balance_cents?: number | null;
-  emailed_balance_cents?: number | null;
 };
 
 // claim_round returns NULL as a row of nulls through PostgREST: no id means not claimed.
@@ -384,8 +378,6 @@ function toClaimed(r: RoundDbRow | null): ClaimedRound | null {
     lockedUntil: new Date(r.locked_until),
     attentionReason: (r.attention_reason ?? null) as AttentionReason | null,
     holdCount: r.hold_count ?? 0,
-    seenBalanceCents: r.seen_balance_cents ?? null,
-    emailedBalanceCents: r.emailed_balance_cents ?? null,
   };
 }
 
@@ -819,7 +811,7 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
     async refresh(round) {
       const { data, error } = await concierge
         .from("gift_rounds")
-        .select("status, ship_by_deadline, heads_up_on, attention_reason, hold_count, seen_balance_cents, emailed_balance_cents")
+        .select("status, ship_by_deadline, heads_up_on, attention_reason, hold_count")
         .eq("id", round.id)
         .single();
       if (error) fail("Reloading the round failed", error);
@@ -830,8 +822,6 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
         headsUpOn: data.heads_up_on,
         attentionReason: (data.attention_reason ?? null) as AttentionReason | null,
         holdCount: data.hold_count,
-        seenBalanceCents: data.seen_balance_cents,
-        emailedBalanceCents: data.emailed_balance_cents,
       };
     },
 
@@ -853,12 +843,9 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
       return (data as RoundStatus | null) ?? null;
     },
 
-    async markHoldEmailed(roundId, reason, balanceCents) {
+    async markHoldEmailed(roundId, reason) {
       const told = await concierge.rpc("set_last_emailed_reason", { p_round_id: roundId, p_reason: reason });
       if (told.error) fail("Saving the emailed reason failed", told.error);
-      if (balanceCents === null) return;
-      const balance = await concierge.rpc("set_emailed_balance", { p_round_id: roundId, p_cents: balanceCents });
-      if (balance.error) fail("Saving the emailed balance failed", balance.error);
     },
 
     async roundsMissingOrderedEmail() {
@@ -971,14 +958,6 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
         dateChanged: moved.has(r.order_id),
         sentSteps: new Set((r.sent_steps ?? []) as StepKey[]),
       }));
-    },
-
-    async canBuy(userId) {
-      if (!(await hasPaidFeatures(db, userId))) return false;
-      const { data, error } = await concierge.from("accounts").select("zinc_connected_at, funding_mode").eq("user_id", userId).maybeSingle();
-      if (error) fail("Reading the account failed", error);
-      // A card buyer has no Zinc wallet to warn about; no account row is a card buyer.
-      return data !== null && data.funding_mode !== "connect" && Boolean(data.zinc_connected_at);
     },
   };
 }

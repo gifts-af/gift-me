@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createFreshUser } from "./fresh-user";
 import { MIN_TAP_PX, phoneLayoutProblems } from "./phone-layout";
-import { rest, readyBuyer, seedPastGifts } from "./rounds";
+import { cardBuyer, rest, seedPastGifts } from "./rounds";
 import { signIn } from "./sign-in";
 
 // How a gift went over: the page an email's answer opens, and the person's past gifts, against the
@@ -11,7 +11,7 @@ import { signIn } from "./sign-in";
 const reactionsOf = (orderId: string) => rest<{ rating: string; note: string | null }[]>(`reactions?select=rating,note&order_id=eq.${orderId}`);
 
 test("an email's answer opens chosen, saves only on Save, and shows in past gifts", async ({ page }) => {
-  const b = await readyBuyer(await createFreshUser());
+  const b = await cardBuyer(await createFreshUser());
   const { personId, roundId, unanswered } = await seedPastGifts(b.id, "Nora");
   await signIn(page, b.creds);
   await page.goto(`/rounds/${roundId}/reaction?gift=${unanswered.orderId}&r=loved`);
@@ -53,7 +53,7 @@ async function problemsInBothSchemes(page: Page, open: () => Promise<void>): Pro
 }
 
 test("the reaction page fits the screen, with answers two to a row on a phone", { tag: "@layout" }, async ({ page }, info) => {
-  const b = await readyBuyer(await createFreshUser());
+  const b = await cardBuyer(await createFreshUser());
   const { roundId, unanswered } = await seedPastGifts(b.id, "Nora");
   await signIn(page, b.creds);
   const card = page.getByRole("listitem", { name: unanswered.title });
@@ -73,7 +73,7 @@ test("the reaction page fits the screen, with answers two to a row on a phone", 
 });
 
 test("past gifts fit the screen", { tag: "@layout" }, async ({ page }) => {
-  const b = await readyBuyer(await createFreshUser());
+  const b = await cardBuyer(await createFreshUser());
   const { personId, unanswered } = await seedPastGifts(b.id, "Nora");
   await signIn(page, b.creds);
   const problems = await problemsInBothSchemes(page, async () => {

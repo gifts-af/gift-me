@@ -17,7 +17,7 @@ export type ShownIdea = {
   sellerName: string | null;
   /** The item alone. */
   priceCents: number;
-  /** What it costs this buyer: the item, shipping and estimated tax, plus the wallet's order fee or, by card, the GiftsAF fee. */
+  /** What it costs this buyer: the item, shipping and estimated tax, plus the GiftsAF fee. */
   totalCents: number;
   arriveBy: CalendarDate | null;
   /** The run's day, which arriveBy assumes the order is placed on (T120); null without arriveBy. */
@@ -45,7 +45,7 @@ export async function onDemandIdeas(db: Db, personId: string, today: CalendarDat
   // RLS showed only the signed-in user's ideas, so the payer is theirs.
   const userId = (await db.auth.getClaims()).data?.claims?.sub;
   if (!userId) throw new Error("Gift ideas were read without a signed-in user.");
-  const payer = await readPayer({ db, now: new Date() }, userId);
+  const payer = await readPayer({ db, now: new Date() });
   return data.map((i) => ({
     id: i.id,
     title: i.title,

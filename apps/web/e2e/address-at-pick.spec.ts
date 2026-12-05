@@ -4,16 +4,15 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { holdConnectOn } from "./connect-switch";
 import { createFreshUser } from "./fresh-user";
 import { phoneLayoutProblems } from "./phone-layout";
-import { cardBuyer, personFor, readyBuyer, rest, seedRound } from "./rounds";
-import type { Credentials } from "./sign-in";
+import { cardBuyer, personFor, rest, seedRound, type Buyer } from "./rounds";
 import { signIn } from "./sign-in";
 
 // The address asked for at the pick, against the local Supabase and the fake Zinc
 // (playwright.config.ts; global-setup.ts turns buying on). Ideas no longer wait for an address,
 // so a buyer can reach the buy screen for someone with none: the Ships to row asks for it, and
 // the "Where should it go?" dialog takes it without leaving the page. One journey for the
-// person's address, as a card buyer (how every production account pays), and one for the buyer's
-// own, as a wallet buyer, so both ways of paying go through the dialog (T67). What the screen
+// person's address and one for the buyer's own (T67), each as a card buyer, as every buyer pays
+// (planning 72). What the screen
 // shows in every state is in confirm-screen.test.tsx and confirm-screen-card.test.tsx, and what's
 // saved and refused in purchase.test.ts. The pictures are tagged @layout (T62).
 test.skip(!!process.env.E2E_BASE_URL, "needs the fake Zinc and local Supabase");
@@ -31,24 +30,20 @@ test.afterEach(() => {
   release = null;
 });
 
-/**
- * A buyer (a card buyer with a saved card unless `wallet`), and Sam with no address and a round
- * awaiting approval with one $30 idea.
- */
-async function samWithNoAddress(o: { wallet?: true } = {}): Promise<{ b: { creds: Credentials; id: string }; personId: string; roundId: string; ideaId: string }> {
-  const creds = await createFreshUser();
-  const b = o.wallet ? await readyBuyer(creds) : await cardBuyer(creds);
+/** A card buyer with a saved card, and Sam with no address and a round awaiting approval with one $30 idea. */
+async function samWithNoAddress(): Promise<{ b: Buyer; personId: string; roundId: string; ideaId: string }> {
+  const b = await cardBuyer(await createFreshUser());
   const sam = await personFor(b.id, "Sam", { noAddress: true });
   const { roundId, ideaIds } = await seedRound(b.id, sam, {
     budgetCents: 5000,
-    ideas: [{ title: "Fly-tying kit", totalCents: 3000, goodsCents: 3000 }],
+    ideas: [{ title: "Fly-tying kit", totalCents: 3000 }],
   });
   return { b, personId: sam.personId, roundId, ideaId: ideaIds[0] };
 }
 
 const shipsTo = (page: Page) => page.getByRole("button", { name: /^Ships to/ });
-// "Buy now · $…" for a card buyer (the whole charge), "Buy now · about $30" for a wallet buyer.
-const buyNow = (page: Page) => page.getByRole("button", { name: /^Buy now · / });
+// The whole card charge.
+const buyNow = (page: Page) => page.getByRole("button", { name: /^Buy now · \$/ });
 
 async function fillAddress(dialog: Locator, a: { first: string; last: string; street: string; city: string; state: string; zip: string }) {
   await dialog.getByLabel("First name").fill(a.first);
@@ -106,8 +101,8 @@ test("a card buyer types Sam's address on the buy screen, keeps the note, and th
   expect(person).toEqual({ address_line1: "500 Congress Ave", city: "Austin", state: "TX", recipient_first_name: "Sam" });
 });
 
-test("a wallet buyer with no address in Settings sends it to themselves, and it's saved to Settings (AC-6d)", async ({ page }) => {
-  const { b, personId, roundId, ideaId } = await samWithNoAddress({ wallet: true });
+test("a buyer with no address in Settings sends it to themselves, and it's saved to Settings (AC-6d)", async ({ page }) => {
+  const { b, personId, roundId, ideaId } = await samWithNoAddress();
   await signIn(page, b.creds);
   await page.goto(`/rounds/${roundId}/buy?ideas=${ideaId}`);
 
@@ -119,11 +114,10 @@ test("a wallet buyer with no address in Settings sends it to themselves, and it'
   await dialog.getByRole("button", { name: "Ship here" }).click();
   await expect(shipsTo(page)).toHaveAccessibleName(/You · Denver, CO/);
 
-  await expect(buyNow(page)).toHaveAccessibleName("Buy now · about $30");
   await buyNow(page).click();
   await expect(page.getByRole("status").filter({ hasText: "Ordered" })).toBeVisible();
 
-  expect(await ordersOf(roundId)).toEqual([expect.objectContaining({ funding_mode: "zinc_wallet", ship_to: "buyer", ship_city: "Denver", ship_state: "CO" })]);
+  expect(await ordersOf(roundId)).toEqual([expect.objectContaining({ funding_mode: "connect", ship_to: "buyer", ship_city: "Denver", ship_state: "CO" })]);
   expect(await rest(`account_addresses?select=address_line1,city,state,share_for_gifts&user_id=eq.${b.id}`, { profile: "public" })).toEqual([
     { address_line1: "1600 Champa St", city: "Denver", state: "CO", share_for_gifts: false },
   ]);

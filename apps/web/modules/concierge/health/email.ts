@@ -98,7 +98,6 @@ function describe(p: Problem): string {
 function weeklyLine(w: NonNullable<HealthReport["weekly"]>): string {
   return [
     `${w.waitingAddress} waiting on an address`,
-    `${w.waitingFunds} waiting on funds`,
     `${w.waitingSetup} waiting on setup`,
     `${w.waitingApproval} waiting on approval`,
     `${w.noIdeas} ended with no ideas`,

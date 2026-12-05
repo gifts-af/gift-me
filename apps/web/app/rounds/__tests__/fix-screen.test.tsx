@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { zincFeeNotice } from "@gifts-af/core";
-import type { RoundPageIdea, RoundPageOrder } from "@/modules/concierge";
+import type { FeeSheet, RoundPageIdea, RoundPageOrder } from "@/modules/concierge";
 import { outcomeWords } from "../outcome";
 import { FixScreen, type CheckResult, type FixResult, type FixScreenProps } from "../[id]/fix/[orderId]/fix-screen";
 import type { PickAgainResult, SkipResult } from "../ways-out";
@@ -11,7 +10,10 @@ const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 // The fix page (ALL-29 Task 12). The server actions are faked here; the real ones run in the
-// round journeys (Task 13) against local Supabase, and the module logic in replace.test.ts.
+// round journeys (Task 13) against local Supabase, and the module logic in replace.test.ts. The
+// card's own parts (Add a card, the cap line, the fee breakdown) are in fix-screen-card.test.tsx.
+
+const FEE: FeeSheet = { label: "GiftsAF fee", pricingNote: "Launch pricing: at cost", zincFeeCents: 100, aiCents: 65, runningCents: 35, cardFeeBps: 290, cardFeeFixedCents: 30 };
 
 let n = 0;
 function idea(o: Partial<RoundPageIdea> = {}): RoundPageIdea {
@@ -51,6 +53,7 @@ function order(o: Partial<RoundPageOrder> = {}): RoundPageOrder {
     refundCents: null,
     maxPriceCents: 5300,
     listBuy: false,
+    fundingMode: "connect",
     feeCents: 100,
     estDeliveryDate: null,
     placedAt: null,
@@ -86,7 +89,6 @@ function setup(
     budgetCents: 10000,
     overBudgetPct: 10,
     committedCents: 0,
-    feeCents: 100,
     priceCheckNotice: NOTICE,
     recipient: { kind: "none" },
     buyerAddress: { city: "Columbus", state: "OH" },
@@ -98,6 +100,16 @@ function setup(
     canSkip: false,
     pickAgainAction,
     skipRoundAction,
+    card: {
+      on: true,
+      hasCard: true,
+      fee: FEE,
+      fees: { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 },
+      goodsFor: {},
+      cardReturn: null,
+      startCard: async () => ({ ok: true, url: "https://checkout.stripe.test/c/cs_1" }),
+      maxFor: {},
+    },
     ...o,
   };
   render(<FixScreen {...props} />);
@@ -123,8 +135,8 @@ describe("FixScreen: a price rise", () => {
     const { replaceAction, failed } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
     expect(await screen.findByText("$54.20")).toHaveClass("line-through");
-    expect(screen.getByText("Now $58.40")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Buy at about $58.40" }));
+    expect(screen.getByText("Total $58.40")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Buy at $58.40" }));
     const form = replaceAction.mock.calls[0][2];
     expect(replaceAction.mock.calls[0][1]).toBe("o1");
     expect(form.get("ideaId")).toBe(failed.id);
@@ -136,7 +148,7 @@ describe("FixScreen: a price rise", () => {
   it("a fix that goes over the budget asks first and then reads Buy anyway", async () => {
     const { replaceAction } = setup({ budgetCents: 5000, overBudgetPct: 20, committedCents: 0 });
     await userEvent.click(screen.getByRole("button", { name: "Check today's price" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Buy at about $58.40" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Buy at $58.40" }));
     expect(replaceAction).not.toHaveBeenCalled();
     expect(await screen.findByText("$58.40 is $8.40 over the $50 budget.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Yes, pick it" }));
@@ -191,7 +203,7 @@ describe("FixScreen: a price rise", () => {
 describe("FixScreen: the money notice", () => {
   it.each(["price_up", "out_of_stock", "address_rejected"])("is always shown by the buy buttons (%s)", (failureType) => {
     setup({ order: order({ failureType }), recipient: { kind: "own", city: "Dayton", state: "OH" } });
-    expect(screen.getByText(zincFeeNotice(100))).toBeInTheDocument();
+    expect(screen.getByText("Each gift costs its price plus the GiftsAF fee, charged to your card.")).toBeInTheDocument();
     expect(screen.getByText("This is a real purchase and can't be undone once placed.")).toBeInTheDocument();
   });
 });
@@ -209,7 +221,7 @@ describe("FixScreen: other failures", () => {
   it("fix screen shows the store-cancelled message", async () => {
     const { replaceAction } = setup({ order: order({ failureType: "store_cancelled" }) });
     expect(screen.getByRole("heading", { name: "The store cancelled it" })).toBeInTheDocument();
-    expect(screen.getByText(/^The money is back in your Zinc wallet\. Choose another gift\./)).toBeInTheDocument();
+    expect(screen.getByText(/^The whole charge is refunded to your card, fee included\. Choose another gift\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check today's price" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Buy this instead" }));
     expect(replaceAction.mock.calls[0][2].get("ideaId")).not.toBeNull();
@@ -218,7 +230,7 @@ describe("FixScreen: other failures", () => {
   it("a replacement that fails as store_cancelled says so after Buy", () => {
     expect(outcomeWords({ ok: true, status: "failed", reason: "store_cancelled" })).toEqual({
       title: "The store cancelled it",
-      body: "The money is back in your Zinc wallet. We've emailed you what you can do.",
+      body: "The whole charge is refunded to your card, fee included. We've emailed you what you can do.",
     });
   });
 
@@ -234,9 +246,9 @@ describe("FixScreen: other failures", () => {
       recipient: { kind: "own", city: "Dayton", state: "OH" },
     });
     expect(screen.queryByRole("button", { name: "Buy this instead" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Ship it to me · buy for about $54.20" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ship it to me · buy for $54.20" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Another address" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Ship to Mom's address in Dayton, OH · buy for about $54.20" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ship to Mom's address in Dayton, OH · buy for $54.20" }));
     const form = replaceAction.mock.calls[0][2];
     expect(form.get("ideaId")).toBe(failed.id);
     expect(form.get("shipTo")).toBe("recipient");
@@ -244,7 +256,7 @@ describe("FixScreen: other failures", () => {
 
   it("with a shared address, an address failure doesn't offer it again", () => {
     setup({ order: order({ failureType: "address_withdrawn" }), recipient: { kind: "shared", city: "Dayton", state: "OH" } });
-    expect(screen.getByRole("button", { name: "Ship it to me · buy for about $54.20" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ship it to me · buy for $54.20" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Mom's address/ })).toBeNull();
     expect(screen.queryByRole("link", { name: "Add Mom's address" })).toBeNull();
   });
@@ -266,7 +278,7 @@ describe("FixScreen: other failures", () => {
     await userEvent.type(screen.getByLabelText("City"), "Tampa");
     await userEvent.selectOptions(screen.getByLabelText("State"), "FL");
     await userEvent.type(screen.getByLabelText("ZIP code"), "33602");
-    await userEvent.click(screen.getByRole("button", { name: "Ship it here · buy for about $54.20" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ship it here · buy for $54.20" }));
     expect(replaceAction).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Yes, pick it" })).toBeNull();
     await userEvent.click(await screen.findByRole("button", { name: "Buy anyway · $54.20" }));

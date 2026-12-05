@@ -52,7 +52,7 @@ describe.skipIf(!stack)("an idea run's tax at the person's rate (real local data
 
   // ─── fixtures ─────────────────────────────────────────────────────────────
 
-  /** A wallet buyer with paid features, so the run judges on the wallet total. */
+  /** A buyer with paid features (every buyer pays by card, planning 72). */
   async function newBuyer(): Promise<string> {
     const id = randomUUID();
     users.push(id);
@@ -62,8 +62,8 @@ describe.skipIf(!stack)("an idea run's tax at the person's rate (real local data
       [id, `idea-tax-${id}@example.com`],
     );
     await pg.query(
-      `insert into concierge.accounts (user_id, funding_mode, paid_features, over_budget_pct) values ($1, 'zinc_wallet', true, 20)
-       on conflict (user_id) do update set funding_mode = 'zinc_wallet', paid_features = true`,
+      `insert into concierge.accounts (user_id, paid_features, over_budget_pct) values ($1, true, 20)
+       on conflict (user_id) do update set paid_features = true`,
       [id],
     );
     // No budget anywhere, so every idea is kept whatever its tax.
@@ -111,8 +111,9 @@ describe.skipIf(!stack)("an idea run's tax at the person's rate (real local data
     );
     const order = await pg.query(
       `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, subtotal_cents, tax_cents,
-                                     ship_to, ship_city, ship_state, address_source)
-       values ($1, $2, $3, 'zinc_wallet', $4, 100, 'delivered', $4, $5, 'recipient', $6, 'TX', 'own') returning id`,
+                                     ship_to, ship_city, ship_state, address_source,
+                                     margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+       values ($1, $2, $3, 'connect', $4, 300, 'delivered', $4, $5, 'recipient', $6, 'TX', 'own', 100, 100, 290, 30, $4 + 300, 'pm_unused') returning id`,
       [userId, round.rows[0].id, idea.rows[0].id, subtotal, tax, CITY],
     );
     await pg.query(
@@ -197,8 +198,6 @@ describe.skipIf(!stack)("an idea run's tax at the person's rate (real local data
     return rows[0] as { price_cents: number; est_shipping_cents: number; est_tax_cents: number; goods_cents: number; est_total_cents: number };
   }
 
-  const fee = async () => Number((await pg.query("select value from concierge.app_settings where key = 'zinc_order_fee_cents'")).rows[0].value);
-
   // ─── the rate ─────────────────────────────────────────────────────────────
 
   it("AC-1: a person with a Texas address and no orders: $50.00 at Texas plus the buffer, 460", async () => {
@@ -206,7 +205,7 @@ describe.skipIf(!stack)("an idea run's tax at the person's rate (real local data
     const person = await newPerson(buyer, true);
     expect(await run(buyer, person, 5000)).toEqual({ status: "saved", count: 1 });
     const i = await savedIdea(person);
-    expect(i).toEqual({ price_cents: 5000, est_shipping_cents: 0, est_tax_cents: 460, goods_cents: 5460, est_total_cents: 5460 + (await fee()) });
+    expect(i).toEqual({ price_cents: 5000, est_shipping_cents: 0, est_tax_cents: 460, goods_cents: 5460, est_total_cents: 5460 });
     const runEvent = log.mock.calls.map((c) => String(c[0])).find((l) => l.includes('"ideas.run"'));
     expect(JSON.parse(runEvent!)).toMatchObject({ tax_source: "state" });
   });
@@ -254,6 +253,6 @@ describe.skipIf(!stack)("an idea run's tax at the person's rate (real local data
       },
     };
     expect(await run(buyer, person, 5000, store)).toEqual({ status: "saved", count: 1 });
-    expect(await savedIdea(person)).toMatchObject({ est_tax_cents: 460, goods_cents: 5460, est_total_cents: 5460 + (await fee()) });
+    expect(await savedIdea(person)).toMatchObject({ est_tax_cents: 460, goods_cents: 5460, est_total_cents: 5460 });
   });
 });

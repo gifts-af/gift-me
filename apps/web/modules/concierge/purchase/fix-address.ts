@@ -85,9 +85,8 @@ export type AddressFix = {
   shipTo: "buyer" | "other";
   /** The address the store rejected most recently, to start the form from. Shown only to its buyer. */
   rejected: AddressSnapshot;
-  /** The most the held gifts can cost: their card charge caps, or wallet caps plus fees. */
+  /** The most the held gifts can cost: their card charge caps. */
   capCents: number;
-  byCard: boolean;
   /** It ships to the buyer, and Settings holds the address the store rejected. */
   settingsSame: boolean;
 };
@@ -103,14 +102,14 @@ export async function readAddressFix(deps: DbDeps, input: { userId: string; roun
   if (fix.kind === "none") return null;
   if (fix.kind === "mixed") return "mixed";
   const { held, shipTo, rejected } = fix;
-  const byCard = held.every((o) => o.funding_mode === "connect" && o.max_charge_cents !== null);
-  const capCents = held.reduce((sum, o) => sum + (byCard ? o.max_charge_cents! : o.max_price_cents + o.fee_cents), 0);
+  // Every held order is a card order, which always has a charge cap (orders_connect_has_fees).
+  const capCents = held.reduce((sum, o) => sum + (o.max_charge_cents ?? 0), 0);
   let settingsSame = false;
   if (shipTo === "buyer") {
     const mine = await buyerAddress(deps, input.userId);
     settingsSame = mine !== null && sameAddress(mine.snapshot, rejected);
   }
-  return { orderIds: held.map((o) => o.id), shipTo, rejected, capCents, byCard, settingsSame };
+  return { orderIds: held.map((o) => o.id), shipTo, rejected, capCents, settingsSame };
 }
 
 export type FixAddressError =
@@ -172,7 +171,7 @@ export async function fixHeldAddress(input: { userId: string; roundId: string; a
     // Placing's own gates, as the round page reads them: anything that would stop it before it
     // sends would drop the typed address, so it's refused here and the page says what it waits on.
     const gate = await readHoldGate(deps.db, userId, { adminDb: deps.db, zincEnv: deps.env });
-    if (!gate.paid) return refuse(await notPaidError(deps, userId));
+    if (!gate.paid) return refuse(await notPaidError(deps));
     if (!gate.orderingOn || !gate.setUp) return refuse("on_hold");
     several = (await liveOrders(deps, roundId)).length > 1;
     const outcome = await placeRound(roundId, lock, deps, { address: true, fixedAddress: { orderIds: fix.held.map((o) => o.id), address } });

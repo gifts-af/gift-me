@@ -30,7 +30,6 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     db: admin!,
     http: { base: "https://zinc.test", timeoutMs: 1000, fetch: async () => new Response("{}", { status: 500 }) },
     env: "test",
-    webhookBaseUrl: "https://giftsaf.test",
     now: new Date(),
   });
 
@@ -57,9 +56,14 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     const { data, error } = await admin!.auth.admin.createUser({ email, password, email_confirm: true });
     if (error) throw error;
     users.push(data.user.id);
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, over_budget_pct) values ($1, 'zinc_wallet', true, 20)", [data.user.id]);
+    // Paid features by flag; buyer() below adds a phone and a card.
+    await pg.query("insert into concierge.accounts (user_id, paid_features, over_budget_pct) values ($1, true, 20)", [data.user.id]);
     return { id: data.user.id, email };
   }
+
+  /** What a card order inserted by hand carries (orders_connect_has_fees), with made-up fees and card. */
+  const CARD_COLUMNS = "funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id";
+  const CARD_VALUES = "'connect', 100, 100, 290, 30, 4900, 'pm_unused'";
 
   async function signedIn(u: User) {
     const db = createClient<Database>(s!.url, s!.publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -96,8 +100,9 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     const specs = o.ideas ?? [{ title: "Fly rod" }, { title: "Reel" }];
     for (const [i, spec] of specs.entries()) {
       const idea = await pg.query(
-        `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, list_item_id, image_url)
-         values ($1, $2, $3, $4, 'https://shop.test/p', $5, $5, 2, 3, 5, $6, $7, $8, 'https://images.test/p.jpg') returning id`,
+        // The total is the goods alone (planning 72); the round screen shows the card charge on them.
+        `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, list_item_id, image_url)
+         values ($1, $2, $3, $4, 'https://shop.test/p', $5, $5, $5, 2, 3, 5, $6, $7, $8, 'https://images.test/p.jpg') returning id`,
         [u.id, roundId, personId, spec.title, spec.total ?? 4000, i + 1, spec.listItem ? "list" : "generated", spec.listItem ?? null],
       );
       ideaIds.push(idea.rows[0].id as string);
@@ -561,8 +566,9 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     const u = await newUser();
     const r = await newRound(u);
     await pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, failure_type, resolved, refund_cents, ship_to, ship_city, ship_state)
-       values ($1, $2, $3, 'zinc_wallet', 4500, 100, 'failed', 'store_cancelled', true, 4500, 'recipient', 'Dayton', 'OH')`,
+      `insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, status, failure_type, resolved, refund_cents, ship_to, ship_city, ship_state,
+                                     ${CARD_COLUMNS})
+       values ($1, $2, $3, 4500, 300, 'failed', 'store_cancelled', true, 4500, 'recipient', 'Dayton', 'OH', ${CARD_VALUES})`,
       [u.id, r.roundId, r.ideaIds[0]],
     );
     await endByMove(r.roundId);
@@ -607,8 +613,8 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     expect(await waiting(u, r.roundId)).toBe("told");
     // Found, then "None of these": the round is looking again.
     await pg.query(
-      `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, status)
-       values ($1, $2, $3, 'Net', 'https://shop.test/p', 4000, 4000, 2, 3, 5, 1, 'generated', 'rejected')`,
+      `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, status)
+       values ($1, $2, $3, 'Net', 'https://shop.test/p', 4000, 4000, 4000, 2, 3, 5, 1, 'generated', 'rejected')`,
       [u.id, r.roundId, r.personId],
     );
     expect(await waiting(u, r.roundId)).toBe("looking");
@@ -736,33 +742,40 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
   });
 
   it("a failure resolved by replace_failed_order is no longer in failedOrders", async () => {
-    const u = await newUser();
-    const r = await newRound(u, { ideas: [{ title: "Fly rod" }, { title: "Reel" }] });
-    await pg.query("update concierge.gift_ideas set status = 'selected' where id = $1", [r.ideaIds[0]]);
-    const failed = await pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status, failure_type)
-       values ($1, $2, $3, 'zinc_wallet', 4520, 100, 'recipient', 'Dayton', 'OH', 'failed', 'out_of_stock') returning id`,
-      [u.id, r.roundId, r.ideaIds[0]],
-    );
-    await pg.query("update concierge.gift_rounds set status = 'needs_attention', attention_reason = 'out_of_stock' where id = $1", [r.roundId]);
-    const before = await roundView(r.roundId, await signedIn(u), new Date());
-    expect(before?.failedOrders.map((o) => o.id)).toEqual([failed.rows[0].id]);
+    await withCardSettings(async () => {
+      const u = await buyer();
+      const r = await newRound(u, { ideas: [{ title: "Fly rod" }, { title: "Reel" }] });
+      await pg.query("update concierge.gift_ideas set status = 'selected' where id = $1", [r.ideaIds[0]]);
+      const failed = await pg.query(
+        `insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status, failure_type, ${CARD_COLUMNS})
+         values ($1, $2, $3, 4500, 300, 'recipient', 'Dayton', 'OH', 'failed', 'out_of_stock', ${CARD_VALUES}) returning id`,
+        [u.id, r.roundId, r.ideaIds[0]],
+      );
+      await pg.query("update concierge.gift_rounds set status = 'needs_attention', attention_reason = 'out_of_stock' where id = $1", [r.roundId]);
+      const before = await roundView(r.roundId, await signedIn(u), new Date());
+      expect(before?.failedOrders.map((o) => o.id)).toEqual([failed.rows[0].id]);
 
-    const lock = (await pg.query("select locked_until::text from concierge.claim_round_now($1, now())", [r.roundId])).rows[0].locked_until;
-    const order = {
-      idea_id: r.ideaIds[1],
-      max_price_cents: 4520,
-      fee_cents: 100,
-      ship_to: "recipient",
-      address_source: "own",
-      address: { recipient_first_name: "Mary", recipient_last_name: "Allen", address_line1: "12 Oak St", city: "Dayton", state: "OH", zip: "45402", country: "US" },
-    };
-    await pg.query("select concierge.replace_failed_order($1, $2, $3, $4, $5)", [r.roundId, u.id, lock, failed.rows[0].id, JSON.stringify(order)]);
-    await pg.query("select concierge.release_round($1, $2)", [r.roundId, lock]);
+      const lock = (await pg.query("select locked_until::text from concierge.claim_round_now($1, now())", [r.roundId])).rows[0].locked_until;
+      // A card order at today's fees, as replaceFailedOrder sends it (moneyFields).
+      const F = await todaysFees();
+      const order = {
+        idea_id: r.ideaIds[1],
+        max_price_cents: 4400,
+        margin_cents: F.marginCents,
+        zinc_fee_cents: F.zincFeeCents,
+        card_fee_bps: F.cardFeeBps,
+        card_fee_fixed_cents: F.cardFeeFixedCents,
+        ship_to: "recipient",
+        address_source: "own",
+        address: { recipient_first_name: "Mary", recipient_last_name: "Allen", address_line1: "12 Oak St", city: "Dayton", state: "OH", zip: "45402", country: "US" },
+      };
+      await pg.query("select concierge.replace_failed_order($1, $2, $3, $4, $5)", [r.roundId, u.id, lock, failed.rows[0].id, JSON.stringify(order)]);
+      await pg.query("select concierge.release_round($1, $2)", [r.roundId, lock]);
 
-    const after = await roundView(r.roundId, await signedIn(u), new Date());
-    expect(after?.failedOrders).toEqual([]);
-    expect(after?.liveOrders.map((o) => o.ideaId)).toEqual([r.ideaIds[1]]);
+      const after = await roundView(r.roundId, await signedIn(u), new Date());
+      expect(after?.failedOrders).toEqual([]);
+      expect(after?.liveOrders.map((o) => o.ideaId)).toEqual([r.ideaIds[1]]);
+    });
   });
 
   it("a refunded order isn't live, and a closed round says no gift is on its way", async () => {
@@ -833,8 +846,8 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
   async function placedOrder(u: User, r: Round, index: number) {
     await pg.query("update concierge.gift_ideas set status = 'selected' where id = $1", [r.ideaIds[index]]);
     await pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status, total_cents)
-       values ($1, $2, $3, 'zinc_wallet', 4520, 100, 'recipient', 'Dayton', 'OH', 'placed', 4000)`,
+      `insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, ship_to, ship_city, ship_state, status, total_cents, ${CARD_COLUMNS})
+       values ($1, $2, $3, 4500, 300, 'recipient', 'Dayton', 'OH', 'placed', 4000, ${CARD_VALUES})`,
       [u.id, r.roundId, r.ideaIds[index]],
     );
     await pg.query("update concierge.gift_rounds set status = 'ordered' where id = $1", [r.roundId]);
@@ -869,19 +882,16 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     };
   }
 
-  /** A buyer who pays by card, with fake Stripe ids and a phone, or a wallet buyer. */
-  async function buyer(o: { card?: boolean; saved?: boolean } = {}): Promise<User> {
+  /** A buyer with fake Stripe ids and a phone; with `saved` false, no card saved. */
+  async function buyer(o: { saved?: boolean } = {}): Promise<User> {
     const u = await newUser();
-    await pg.query("update concierge.accounts set buyer_phone = '5555550100' where user_id = $1", [u.id]);
-    if (o.card) {
-      await pg.query("update concierge.accounts set funding_mode = 'connect', stripe_customer_id = $2 where user_id = $1", [u.id, `cus_test_${u.id}`]);
-      if (o.saved !== false) await pg.query("update concierge.accounts set stripe_payment_method_id = $2 where user_id = $1", [u.id, `pm_test_${u.id}`]);
-    }
+    await pg.query("update concierge.accounts set buyer_phone = '5555550100', stripe_customer_id = $2 where user_id = $1", [u.id, `cus_test_${u.id}`]);
+    if (o.saved !== false) await pg.query("update concierge.accounts set stripe_payment_method_id = $2 where user_id = $1", [u.id, `pm_test_${u.id}`]);
     return u;
   }
 
   /**
-   * A round whose person has an address, with one idea of goods $22.59 (wallet total $23.59): a
+   * A round whose person has an address, with one idea of goods $22.59 (its total too, planning 72): a
    * $20.86 price and $1.73 tax, saved at the person's Ohio rate (7.29% plus the 1-point buffer), so
    * a card approval re-pricing at that address arrives at the same figures, as a real idea's would.
    */
@@ -900,13 +910,13 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     );
     const idea = await pg.query(
       `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_tax_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source)
-       values ($1, $2, $3, 'Mouse pad', 'https://shop.test/p', 2086, 173, 2359, 2259, 2, 3, 5, 1, 'generated') returning id`,
+       values ($1, $2, $3, 'Mouse pad', 'https://shop.test/p', 2086, 173, 2259, 2259, 2, 3, 5, 1, 'generated') returning id`,
       [u.id, round.rows[0].id, personId],
     );
     return { roundId: round.rows[0].id as string, ideaId: idea.rows[0].id as string };
   }
 
-  const purchaseDeps = (db = admin!): PurchaseDeps => ({ ...deps(), db, settings: { feeCents: 100, marginPct: 10 }, advanceRound: async () => "advanced" });
+  const purchaseDeps = (db = admin!): PurchaseDeps => ({ ...deps(), db, settings: { marginPct: 10 }, advanceRound: async () => "advanced" });
 
   /** The real database, recording every approve_round payload and running `before` ahead of it. */
   function watchedApprove(seen: unknown[], before: () => Promise<void> = async () => {}) {
@@ -944,7 +954,7 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
 
   it("a card buyer approves at the most shown: the order saves its fee inputs, card and maximum (AC-3, AC-4, AC-18)", async () => {
     await withCardSettings(async () => {
-      const u = await buyer({ card: true });
+      const u = await buyer();
       const r = await buyableRound(u);
       const F = await todaysFees();
       // $22.59 of goods: the price plus the 10% margin, plus the fee at that price; the $100 budget is only room.
@@ -972,7 +982,7 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
 
   it("a card buyer shown less than today's most, or nothing, gets price_changed with the new figure and nothing is written", async () => {
     await withCardSettings(async () => {
-      const u = await buyer({ card: true });
+      const u = await buyer();
       const r = await buyableRound(u);
       const F = await todaysFees();
       const most = chargeCents(Math.floor((2259 * 110) / 100), F);
@@ -985,7 +995,7 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
 
   it("a fee raised after the page loaded asks again, and nothing is written (AC-4, AC-15)", async () => {
     await withCardSettings(async () => {
-      const u = await buyer({ card: true });
+      const u = await buyer();
       const r = await buyableRound(u);
       const F = await todaysFees();
       const shown = chargeCents(Math.floor((2259 * 110) / 100), F);
@@ -999,7 +1009,7 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
 
   it("a fee raised between our read and approve_round is refused by the SQL and reads as price_changed", async () => {
     await withCardSettings(async () => {
-      const u = await buyer({ card: true });
+      const u = await buyer();
       const r = await buyableRound(u);
       const F = await todaysFees();
       const shown = chargeCents(Math.floor((2259 * 110) / 100), F);
@@ -1014,7 +1024,7 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
 
   it("a card buyer with no card is refused no_card, and with card payments off connect_off", async () => {
     await withCardSettings(async () => {
-      const u = await buyer({ card: true, saved: false });
+      const u = await buyer({ saved: false });
       const r = await buyableRound(u);
       const input = { userId: u.id, roundId: r.roundId, ideaIds: [r.ideaId], shownMaxCents: 100000 };
       expect(await approveAndBuy(input, purchaseDeps())).toEqual({ ok: false, error: "no_card" });
@@ -1024,59 +1034,23 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     });
   });
 
-  it("a card buyer's budget counts the GiftsAF fee: $22.59 is over a $25 budget by card, within it by wallet (AC-5)", async () => {
+  it("the budget counts the GiftsAF fee: $22.59 of goods is over a $25 budget (AC-5)", async () => {
     await withCardSettings(async () => {
-      const card = await buyer({ card: true });
-      const rc = await buyableRound(card, 2500);
-      expect(await approveAndBuy({ userId: card.id, roundId: rc.roundId, ideaIds: [rc.ideaId], shownMaxCents: 100000 }, purchaseDeps())).toEqual({
+      const u = await buyer();
+      const r = await buyableRound(u, 2500);
+      expect(await approveAndBuy({ userId: u.id, roundId: r.roundId, ideaIds: [r.ideaId], shownMaxCents: 100000 }, purchaseDeps())).toEqual({
         ok: false,
         error: "needs_confirmation",
       });
-      const wallet = await buyer();
-      const rw = await buyableRound(wallet, 2500);
-      expect(await approveAndBuy({ userId: wallet.id, roundId: rw.roundId, ideaIds: [rw.ideaId] }, purchaseDeps())).toMatchObject({ ok: true });
+      expect(await orderRows(r.roundId)).toEqual([]);
     });
   });
 
-  it("a wallet approval sends approve_round exactly what it did before card payments (AC-16)", async () => {
+  it("the round screen shows each idea's whole charge, and judges the budget on it (AC-5)", async () => {
     const u = await buyer();
-    const r = await buyableRound(u);
-    const seen: unknown[] = [];
-    expect(await approveAndBuy({ userId: u.id, roundId: r.roundId, ideaIds: [r.ideaId], giftMessage: "Love you" }, purchaseDeps(watchedApprove(seen)))).toMatchObject({ ok: true });
-    const before = [
-      {
-        idea_id: r.ideaId,
-        max_price_cents: Math.floor((2359 * 110) / 100) - 100,
-        fee_cents: 100,
-        gift_message: "Love you",
-        ship_to: "recipient",
-        address_source: "own",
-        address_owner_id: null,
-        address: {
-          recipient_first_name: "Mary",
-          recipient_last_name: "Allen",
-          address_line1: "12 Oak St",
-          address_line2: null,
-          city: "Dayton",
-          state: "OH",
-          zip: "45402",
-          country: "US",
-          phone: null,
-        },
-      },
-    ];
-    expect(JSON.stringify(seen)).toBe(JSON.stringify([before]));
-    expect(await orderRows(r.roundId)).toEqual([expect.objectContaining({ funding_mode: "zinc_wallet", fee_cents: 100, max_charge_cents: null, payment_method_id: null })]);
-  });
-
-  it("the round screen shows a card buyer each idea's whole charge, and judges the budget on it (AC-5)", async () => {
-    const card = await buyer({ card: true });
-    const r = await buyableRound(card, 2500);
+    const r = await buyableRound(u, 2500);
     const F = await todaysFees();
-    const view = await roundView(r.roundId, await signedIn(card), new Date());
+    const view = await roundView(r.roundId, await signedIn(u), new Date());
     expect(view?.ideas[0]).toMatchObject({ totalCents: chargeCents(2259, F), overBudget: true });
-    const wallet = await buyer();
-    const rw = await buyableRound(wallet, 2500);
-    expect((await roundView(rw.roundId, await signedIn(wallet), new Date()))?.ideas[0]).toMatchObject({ totalCents: 2359, overBudget: false });
   });
 });

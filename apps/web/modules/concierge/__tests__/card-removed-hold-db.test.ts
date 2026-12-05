@@ -54,9 +54,8 @@ describe.skipIf(!stack)("removing the card while a card gift is held (real local
     db: ownStaleOrders(admin(), users),
     http: { base: "https://zinc.test", timeoutMs: 1000, fetch: zinc.fetch },
     env: "test",
-    webhookBaseUrl: "https://giftsaf.test",
     now: new Date(),
-    settings: { feeCents: 100, marginPct: 10 },
+    settings: { marginPct: 10 },
     advanceRound: async () => "advanced",
     sleep: async () => {},
     clock: () => 0,
@@ -64,7 +63,7 @@ describe.skipIf(!stack)("removing the card while a card gift is held (real local
   });
 
   /**
-   * A card buyer: funding_mode connect and a saved card. The admin flag is set too, so the account
+   * A card buyer with a saved card. The admin flag is set too, so the account
    * is paid both before and after paid features are worked out from the card; Remove then clears it
    * (below), which is what the card's going does once paid features follow the card.
    */
@@ -77,8 +76,8 @@ describe.skipIf(!stack)("removing the card while a card gift is held (real local
       [id, `card-removed-${id}@example.com`],
     );
     await pg.query(
-      `insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, stripe_customer_id, stripe_payment_method_id)
-       values ($1, true, '5555550100', 'connect', $2, $3)`,
+      `insert into concierge.accounts (user_id, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+       values ($1, true, '5555550100', $2, $3)`,
       [id, `cus_${id}`, `pm_${id}`],
     );
     stripe.customers.set(`cus_${id}`, { metadata: {} });
@@ -101,7 +100,7 @@ describe.skipIf(!stack)("removing the card while a card gift is held (real local
     const roundId = round.rows[0].id as string;
     const idea = await pg.query(
       `insert into concierge.gift_ideas (user_id, round_id, title, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source)
-       values ($1, $2, 'Gift', 'https://shop.test/p', 2259, 2359, 2259, 2, 3, 5, 1, 'generated') returning id`,
+       values ($1, $2, 'Gift', 'https://shop.test/p', 2259, 2259, 2259, 2, 3, 5, 1, 'generated') returning id`,
       [userId, roundId],
     );
     return { roundId, ideaIds: [idea.rows[0].id as string] };

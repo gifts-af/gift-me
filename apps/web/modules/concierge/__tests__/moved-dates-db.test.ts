@@ -29,8 +29,13 @@ describe.skipIf(!dbUp)("a date moved at the same moment (real local database)", 
       }),
     );
     await watch.query("insert into concierge.app_settings (key, value) values ('moved_dates_close_rounds', '1') on conflict (key) do update set value = '1'");
+    // Card payments on, so approve_round takes a card order; put back after.
+    connectWas = (await watch.query("select value from concierge.app_settings where key = 'connect_enabled'")).rows[0].value;
+    await watch.query("update concierge.app_settings set value = '1' where key = 'connect_enabled'");
   });
+  let connectWas: string;
   afterAll(async () => {
+    await watch.query("update concierge.app_settings set value = $1 where key = 'connect_enabled'", [connectWas]);
     if (users.length) await watch.query("delete from auth.users where id = any($1::uuid[])", [users]);
     await Promise.all([a, b, watch].map((c) => c.end()));
   });
@@ -50,7 +55,11 @@ describe.skipIf(!dbUp)("a date moved at the same moment (real local database)", 
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [user, `moved-${user}@example.com`],
     );
-    await watch.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', true)", [user]);
+    // A card buyer (planning 72): approve_round needs a saved card and a phone.
+    await watch.query(
+      "insert into concierge.accounts (user_id, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id) values ($1, true, '5555550100', $2, $3)",
+      [user, `cus_${user}`, `pm_${user}`],
+    );
     person = await one("insert into public.people (user_id, name, relationship) values ($1, 'P', 'friend') returning id", [user]);
     occasion = await one("insert into concierge.occasions (user_id, person_id, kind, month, day) values ($1, $2, 'birthday', 12, 28) returning id", [user, person]);
     round = await one(
@@ -65,7 +74,15 @@ describe.skipIf(!dbUp)("a date moved at the same moment (real local database)", 
     );
   });
 
-  const approve = (c: Client) =>
+  /** Today's card fee settings, which approve_round checks a card order against. */
+  const cardFees = async () =>
+    (
+      await watch.query(
+        `select concierge.card_margin_cents() as margin_cents, concierge.setting_int('zinc_fee_cents') as zinc_fee_cents,
+                concierge.setting_int('card_fee_bps') as card_fee_bps, concierge.setting_int('card_fee_fixed_cents') as card_fee_fixed_cents`,
+      )
+    ).rows[0];
+  const approve = async (c: Client) =>
     c.query("select * from concierge.approve_round($1, $2, $3::timestamptz, $4::jsonb)", [
       round,
       user,
@@ -74,7 +91,7 @@ describe.skipIf(!dbUp)("a date moved at the same moment (real local database)", 
         {
           idea_id: idea,
           max_price_cents: 4500,
-          fee_cents: 100,
+          ...(await cardFees()),
           ship_to: "recipient",
           address: { recipient_first_name: "Mary", recipient_last_name: "Allen", address_line1: "12 Oak St", city: "Dayton", state: "OH", zip: "45402", country: "US" },
         },

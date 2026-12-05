@@ -2,26 +2,14 @@ import type { MyAddress } from "@/lib/account-address";
 import type { MyBirthday } from "@/lib/account-birthday";
 import type { MySizes } from "@/lib/account-sizes";
 import { monthDay } from "@/lib/occasion-format";
-import type { PaymentSummary } from "@/modules/concierge";
 import type { MyList } from "@/modules/lists";
 
-/** The right-hand text of Settings' "Paying for gifts" row (ALL-115 AC-9). */
-const PAYMENT_TEXT: Record<PaymentSummary | "error", string> = {
-  not_allowed: "Not available yet",
-  off: "Not available yet",
-  paused: "Paused",
-  not_connected: "Not set up",
-  waiting: "Connecting",
-  needs_phone: "Add your phone",
-  connected: "Connected",
-  error: "Couldn't load",
-};
-
-export function paymentRowText(s: PaymentSummary | "error"): string {
-  return PAYMENT_TEXT[s];
+/** The right-hand text of Settings' "Paying for gifts" row (ALL-115 AC-9) when there's no card summary. */
+export function paymentRowText(s: "not_allowed" | "error"): string {
+  return s === "error" ? "Couldn't load" : "Not available yet";
 }
 
-/** A card buyer's "Paying for gifts" row: a card saved, none, or paying by card switched off. */
+/** The "Paying for gifts" row: a card saved, none, or paying by card switched off. */
 export type CardSummary = { card: "saved" | "paused" } | { card: "none"; /** No paid features: ideas and reminders start with a card. */ ideasWaiting: boolean };
 
 export function cardRowText(s: CardSummary): string {

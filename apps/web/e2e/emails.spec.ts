@@ -20,7 +20,7 @@ function renderSamples(): { name: string; html: string }[] {
 
 const samples = renderSamples();
 
-test("every email sample was rendered: 56 concierge, five forms and requests", () => {
+test("every email sample was rendered: the concierge's, the health emails, forms and requests", () => {
   expect(samples.map((s) => s.name).sort()).toEqual(
     [
       "final_notice",
@@ -55,9 +55,6 @@ test("every email sample was rendered: 56 concierge, five forms and requests", (
       "store_cancelled_late",
       "store_cancelled_late-card",
       "delivered",
-      "heads_up-funding",
-      "hold_funds",
-      "hold_funds-still",
       "hold_setup",
       "hold_setup-card",
       "hold_address",

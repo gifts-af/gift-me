@@ -42,12 +42,12 @@ function hasBadEstimate(raw: unknown): boolean {
 /** Applies one tracking event to an order within the webhook's scope. Throws only where a Zinc retry could help. */
 export async function handleTrackingEvent(scope: WebhookScope, event: ZincEvent, deps: TrackingDeps): Promise<void> {
   if ((await deps.setting("order_tracking_enabled")) !== 1) {
-    logEvent("tracking.event_ignored", { user_id: scope.userId, zinc_event: event.event, reason: "off" });
+    logEvent("tracking.event_ignored", { zinc_event: event.event, reason: "off" });
     return;
   }
   // Gifts ship to a home address; pickup isn't handled in the MVP.
   if (event.event === "order.available_for_pickup") {
-    logEvent("tracking.event_ignored", { user_id: scope.userId, zinc_event: event.event, reason: "pickup" });
+    logEvent("tracking.event_ignored", { zinc_event: event.event, reason: "pickup" });
     return;
   }
   const loaded = await loadOrder(scope, event, deps);
@@ -72,7 +72,7 @@ export async function handleTrackingEvent(scope: WebhookScope, event: ZincEvent,
       p_price: price,
     });
     if (settled.error) throw new Error(`Settling the order failed (${settled.error.code}).`);
-    checkCharge(scope, order, price);
+    checkCharge(order, price);
     logEvent("zinc.order_settled", { user_id: userId, order_id: order.id, status: "placed" });
     await tell(deps.orderPlaced, order.round_id, userId);
   }
@@ -149,7 +149,7 @@ export async function handleTrackingEvent(scope: WebhookScope, event: ZincEvent,
  */
 async function fetchTracking(scope: WebhookScope, userId: string, zincOrderId: string, deps: TrackingDeps): Promise<unknown> {
   try {
-    // The webhook's own key: the app's for a card order, the buyer's for a wallet one.
+    // The app's key.
     const key = await scope.key();
     if (!key) return null;
     const order = await getOrder(deps.http, key, zincOrderId, zincTracking);

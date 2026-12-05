@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACCOUNT_CODES, CARD_CODES, failureTypeFor, isAccountCode, isCardCode } from "../zinc/card-codes";
 import type { ZincHttp } from "../zinc/client";
-import { alertIfOver, connectKey, createOrder, findOrderByReference, placedPrice, sendConnectOrder } from "../zinc/orders";
+import { alertIfOver, connectKey, findOrderByReference, placedPrice, sendConnectOrder } from "../zinc/orders";
 import { placeWithRetry } from "../zinc/retry";
 import type { ZincOrderInput, ZincPayment } from "../zinc/types";
 
@@ -62,26 +62,23 @@ describe("card codes", () => {
     for (const code of ACCOUNT_CODES) {
       expect(isAccountCode(code)).toBe(true);
       expect(isCardCode(code)).toBe(false);
-      expect(failureTypeFor(code, "connect")).toBe("failed");
+      expect(failureTypeFor(code)).toBe("failed");
     }
     expect(isAccountCode("payment_failed")).toBe(false);
     expect(isAccountCode(undefined)).toBe(false);
   });
 
-  it("a card code on a card order is card_declined; the store refusing payment stays failed; never funds (AC-6)", () => {
-    for (const code of CARD_CODES) expect(failureTypeFor(code, "connect")).toBe("card_declined");
-    expect(failureTypeFor("payment_declined", "connect")).toBe("failed");
-    expect(failureTypeFor("something_new", "connect")).toBe("failed");
-    expect(failureTypeFor(undefined, "connect")).toBe("failed");
-    for (const code of [...CARD_CODES, "payment_declined", undefined]) expect(failureTypeFor(code, "zinc_wallet")).toBe("failed");
+  it("a card code is card_declined; the store refusing payment stays failed; never funds (AC-6)", () => {
+    for (const code of CARD_CODES) expect(failureTypeFor(code)).toBe("card_declined");
+    expect(failureTypeFor("payment_declined")).toBe("failed");
+    expect(failureTypeFor("something_new")).toBe("failed");
+    expect(failureTypeFor(undefined)).toBe("failed");
   });
 
-  it("maps Zinc's other error types the same for both ways of paying", () => {
-    for (const mode of ["connect", "zinc_wallet"]) {
-      expect(failureTypeFor("max_price_exceeded", mode)).toBe("price_up");
-      expect(failureTypeFor("out_of_stock", mode)).toBe("out_of_stock");
-      expect(failureTypeFor("invalid_shipping_address", mode)).toBe("invalid_shipping_address");
-    }
+  it("maps Zinc's other error types", () => {
+    expect(failureTypeFor("max_price_exceeded")).toBe("price_up");
+    expect(failureTypeFor("out_of_stock")).toBe("out_of_stock");
+    expect(failureTypeFor("invalid_shipping_address")).toBe("invalid_shipping_address");
   });
 });
 
@@ -98,7 +95,8 @@ describe("sendConnectOrder (the only way to create an order with the app key)", 
   });
 
   it.each([
-    ["no payment", { ...order, payment: null }],
+    // The type requires a payment, but a body built from bad data could still lack one.
+    ["no payment", { ...order, payment: null as unknown as ZincPayment }],
     ["no card", { ...order, payment: { ...payment, paymentMethod: "" } }],
     ["no customer", { ...order, payment: { ...payment, customer: "" } }],
     ["a negative margin", { ...order, payment: { ...payment, marginCents: -1 } }],
@@ -122,7 +120,7 @@ describe("sendConnectOrder (the only way to create an order with the app key)", 
     expect(String(connectKey(APP_KEY))).not.toContain(APP_KEY);
   });
 
-  it("a 402 is a rejection carrying its code, never a wallet shortfall", async () => {
+  it("a 402 is a rejection carrying its code, never a balance shortfall", async () => {
     const { h } = fake([err(402, "payment_failed"), { status: 402, body: {} }]);
     await expect(sendConnectOrder(h, connectKey(APP_KEY), order)).rejects.toMatchObject({ kind: "rejected", status: 402, code: "payment_failed" });
     await expect(sendConnectOrder(h, connectKey(APP_KEY), order)).rejects.toMatchObject({ kind: "rejected", status: 402, code: undefined });
@@ -131,14 +129,6 @@ describe("sendConnectOrder (the only way to create an order with the app key)", 
   it("a 401 is unauthorized", async () => {
     const { h } = fake([err(401, "invalid_api_key")]);
     await expect(sendConnectOrder(h, connectKey(APP_KEY), order)).rejects.toMatchObject({ kind: "unauthorized" });
-  });
-
-  it("a wallet order never carries a payment, and its body has no payment key", async () => {
-    const { h, calls } = fake([{ status: 201, body: { id: "zo_1" } }]);
-    await expect(createOrder(h, "zn_test_buyer", order)).rejects.toMatchObject({ kind: "rejected" });
-    expect(calls).toEqual([]);
-    await createOrder(h, "zn_test_buyer", { ...order, payment: null });
-    expect(calls[0].body).not.toHaveProperty("payment");
   });
 });
 
@@ -160,7 +150,7 @@ describe("placeWithRetry with the app key", () => {
 
   it("a card order without its payment is refused before any request, even through the retry", async () => {
     const { h, calls } = fake([]);
-    await expect(placeWithRetry(h, connectKey(APP_KEY), { ...order, payment: null }, retry)).rejects.toMatchObject({ kind: "rejected" });
+    await expect(placeWithRetry(h, connectKey(APP_KEY), { ...order, payment: null as unknown as ZincPayment }, retry)).rejects.toMatchObject({ kind: "rejected" });
     expect(calls).toEqual([]);
   });
 });

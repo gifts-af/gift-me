@@ -4,8 +4,8 @@ import { parseBody, send, ZincError, type ZincHttp } from "./client";
 import type { FoundOrder, PlacedPrice, ZincOrderInput } from "./types";
 
 /**
- * The app's own Zinc key, the one card orders are placed with. It's on the same Zinc account as
- * the owner's wallet, and an order sent without `payment` is paid from that wallet. So the key's
+ * The app's own Zinc key, the one orders are placed with. An order sent without `payment` would be
+ * paid from the Zinc account's own balance (which funds product lookups). So the key's
  * value is readable only in this file: it can create an order only through sendConnectOrder,
  * which refuses a body without the payment, and look one up through findOrderByReference.
  * Serialized or logged, the handle shows no key.
@@ -21,18 +21,12 @@ export function connectKey(value: string): ConnectKey {
 }
 
 /** The key's value for a request, or null for a handle connectKey didn't make. */
-function keyValue(key: string | ConnectKey): string | null {
-  return typeof key === "string" ? key : (appKeys.get(key) ?? null);
+function keyValue(key: ConnectKey): string | null {
+  return appKeys.get(key) ?? null;
 }
-
-export type CreateOrderResult =
-  | { providerOrderId: string }
-  | { insufficient: { requiredCents: number; availableCents: number } }
-  | { exists: true };
 
 const idempotencyKey = z.string().min(1).max(36);
 const created = z.object({ id: z.string() });
-const shortfall = z.object({ required: z.number(), available: z.number() });
 
 function notSent(code: string): ZincError {
   return new ZincError("rejected", 0, `Zinc POST /orders not sent (${code})`, code);
@@ -72,8 +66,8 @@ const payment = z.object({
 /**
  * Creates a card order on the app's key: the only way that key creates anything. Throws before
  * any request unless the body has `payment.mode` connect with a customer, a card and the margin.
- * A 402 is a rejection carrying Zinc's code (a declined card, failureTypeFor), never a wallet
- * shortfall: this account's wallet must never pay for a card order.
+ * A 402 is a rejection carrying Zinc's code (a declined card, failureTypeFor), never a balance
+ * shortfall: the account's own balance must never pay for a gift.
  */
 export async function sendConnectOrder(h: ZincHttp, key: ConnectKey, o: ZincOrderInput): Promise<{ providerOrderId: string } | { exists: true }> {
   const value = keyValue(key);
@@ -99,21 +93,6 @@ function createdId(r: { status: number; json: unknown }): { providerOrderId: str
     throw new ZincError("unavailable", r.status, `Zinc POST /orders failed (${r.status} malformed_response)`, "malformed_response");
   }
   return { providerOrderId: c.data.id };
-}
-
-/** A wallet order, on the buyer's own key. It never carries a payment. */
-export async function createOrder(h: ZincHttp, key: string, o: ZincOrderInput): Promise<CreateOrderResult> {
-  const path = "/orders";
-  if (o.payment != null) throw notSent("payment_on_wallet_order");
-  const body = orderBody(o);
-  const r = await send(h, "POST", path, { key, body, tolerate: [402, 409] });
-  if (r.status === 409 && r.code === "already_exists") return { exists: true };
-  if (r.status === 402) {
-    const d = parseBody(shortfall, r.details, "POST", path, r.status);
-    return { insufficient: { requiredCents: d.required, availableCents: d.available } };
-  }
-  if (r.status === 409) parseBody(z.never(), undefined, "POST", path, r.status);
-  return createdId(r);
 }
 
 // Whole cents that fit the database's integer columns; a bad price block is left out, the status still counts.
@@ -159,7 +138,7 @@ const list = z.object({
 });
 
 /** Looks the order up by our reference (metadata.order_id). Null if Zinc has none. */
-export async function findOrderByReference(h: ZincHttp, key: string | ConnectKey, reference: string): Promise<FoundOrder | null> {
+export async function findOrderByReference(h: ZincHttp, key: ConnectKey, reference: string): Promise<FoundOrder | null> {
   const value = keyValue(key);
   if (!value) throw new ZincError("rejected", 0, "Zinc GET /orders not sent (app_key_missing)", "app_key_missing");
   const reply = await send(h, "GET", "/orders", {
@@ -196,10 +175,10 @@ export async function findOrderByReference(h: ZincHttp, key: string | ConnectKey
 }
 
 /**
- * Zinc's Get Order by Zinc's own id, read through `schema`: a wallet order with its buyer's key,
- * a card order with the app's. Read-only, so the app key may use it. Throws ZincError.
+ * Zinc's Get Order by Zinc's own id, read through `schema`, with the app's key. Read-only, so the
+ * app key may use it. Throws ZincError.
  */
-export async function getOrder<T>(h: ZincHttp, key: string | ConnectKey, zincOrderId: string, schema: z.ZodType<T>): Promise<T> {
+export async function getOrder<T>(h: ZincHttp, key: ConnectKey, zincOrderId: string, schema: z.ZodType<T>): Promise<T> {
   const value = keyValue(key);
   const path = `/orders/${encodeURIComponent(zincOrderId)}`;
   if (!value) throw new ZincError("rejected", 0, "Zinc GET /orders not sent (app_key_missing)", "app_key_missing");

@@ -332,7 +332,6 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
       tapped("bad_phone");
       return words({ ok: false, error: "bad_phone" }, name, occasion);
     }
-    // "not_card" (not a card buyer any more) falls through: buyFromList's gate refuses it in its own words.
   }
   const r = await buyGift(
     {

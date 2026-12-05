@@ -82,9 +82,8 @@ function checkCents(value: number, what: string): void {
  * Units as capsForPayer, and `shownCapCents` is in the same units as `totalCents`. A card order
  * passes its whole charge as `totalCents`, fee 0, and the cap M ("never charge more than") as `shownCapCents`;
  * the result is a cap on the whole charge, which the caller turns into the goods cap with
- * goodsCapCents, so the charge stays within M. A wallet order would pass its estimate, Zinc's fee
- * and M less that fee; that branch exists only to match capsForPayer, since list buying is
- * card-only.
+ * goodsCapCents, so the charge stays within M. `feeCents` is always 0 now that every order is
+ * paid by card (planning 72).
  */
 export function listBuyCapCents(p: { totalCents: number; feeCents: number; marginPct: number; shownCapCents: number }): number {
   checkCents(p.totalCents, "Total");

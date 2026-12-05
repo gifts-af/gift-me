@@ -61,9 +61,8 @@ describe.skipIf(!stack)("re-pricing a person's open ideas (real local database)"
     db: db(),
     http: { base: "https://zinc.test", timeoutMs: 1000, fetch: zinc.fetch },
     env: "test",
-    webhookBaseUrl: "https://giftsaf.test",
     now: new Date(),
-    settings: { feeCents: 100, marginPct: MARGIN_PCT },
+    settings: { marginPct: MARGIN_PCT },
     advanceRound: async () => "advanced",
     sleep: async () => {},
     clock: () => 0,
@@ -88,7 +87,7 @@ describe.skipIf(!stack)("re-pricing a person's open ideas (real local database)"
     return id;
   }
 
-  /** A round for a person with an Ohio address, its ideas saved at the flat 8% with Zinc's $1.00 fee in the total. */
+  /** A round for a person with an Ohio address, its ideas saved at the flat 8%; each total is the goods alone (planning 72). */
   async function round(userId: string, budgetCents: number, prices: number[]) {
     const person = await pg.query(
       `insert into public.people (user_id, name, relationship, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
@@ -110,7 +109,7 @@ describe.skipIf(!stack)("re-pricing a person's open ideas (real local database)"
         `insert into concierge.gift_ideas (user_id, round_id, title, product_url, price_cents, est_shipping_cents, est_tax_cents, goods_cents, est_total_cents,
                                            handling_days_max, delivery_days_min, delivery_days_max, rank, source)
          values ($1, $2, 'Gift', 'https://shop.test/pending', $3, 0, $4, $5, $6, 2, 3, 5, $7, 'generated') returning id`,
-        [userId, roundId, price, tax, price + tax, price + tax + 100, i + 1],
+        [userId, roundId, price, tax, price + tax, price + tax, i + 1],
       );
       const id = idea.rows[0].id as string;
       await pg.query("update concierge.gift_ideas set product_url = $2 where id = $1", [id, `https://shop.test/p/${id}`]);
@@ -126,18 +125,19 @@ describe.skipIf(!stack)("re-pricing a person's open ideas (real local database)"
 
   // ─── AC-10: the next reminder reads the re-priced figures ────────────────────
 
-  it("AC-10: a card buyer's $90.00 idea re-priced at 10.03% is over a $102.00 budget, and the next reminder shows $100.03", async () => {
+  it("AC-10: a card buyer's $90.00 idea re-priced at 10.03% is over a $102.00 budget, and the next reminder shows $99.03", async () => {
     const u = await cardBuyer();
     const r = await round(u, 10200, [9000]);
     const since = (await pg.query("select now() as t")).rows[0].t as Date;
     const before = await createSupabaseRoundStore(db()).roundContext(r.roundId);
-    expect(before.ideas).toEqual([expect.objectContaining({ id: r.ideaIds[0], totalCents: 9820, overBudget: false })]);
+    expect(before.ideas).toEqual([expect.objectContaining({ id: r.ideaIds[0], totalCents: 9720, overBudget: false })]);
 
     expect(await reprice(pg, u, r.personId, 1003)).toBe(1);
 
-    expect(await totals(r.ideaIds[0])).toEqual({ status: "proposed", est_tax_cents: 903, goods_cents: 9903, est_total_cents: 10003 });
+    // Judged on the whole charge: $99.03 of goods plus the GiftsAF fee is over $102.00.
+    expect(await totals(r.ideaIds[0])).toEqual({ status: "proposed", est_tax_cents: 903, goods_cents: 9903, est_total_cents: 9903 });
     const after = await createSupabaseRoundStore(db()).roundContext(r.roundId);
-    expect(after.ideas).toEqual([expect.objectContaining({ id: r.ideaIds[0], totalCents: 10003, overBudget: true })]);
+    expect(after.ideas).toEqual([expect.objectContaining({ id: r.ideaIds[0], totalCents: 9903, overBudget: true })]);
     // Nothing was looked up or charged for it.
     expect(zinc.requests).toEqual([]);
     expect(Number((await pg.query("select count(*) as n from concierge.cost_events where created_at >= $1", [since])).rows[0].n)).toBe(0);
@@ -150,9 +150,9 @@ describe.skipIf(!stack)("re-pricing a person's open ideas (real local database)"
     const r = await round(u, 10000, [5000, 5000]);
     const [picked, other] = r.ideaIds;
 
-    // The pick re-priced at New York with the buffer (9.54%): tax 477, goods 5477, total 5577.
-    const pick = { est_tax_cents: 477, goods_cents: 5477, est_total_cents: 5577 };
-    const caps = capsForPayer({ budget_cents: 10000 }, [chargeCents(pick.goods_cents, fees)], { over_budget_pct: 20 }, false, { mode: "connect", fees }, MARGIN_PCT, 0);
+    // The pick re-priced at New York with the buffer (9.54%): tax 477, goods and total 5477.
+    const pick = { est_tax_cents: 477, goods_cents: 5477, est_total_cents: 5477 };
+    const caps = capsForPayer({ budget_cents: 10000 }, [chargeCents(pick.goods_cents, fees)], { over_budget_pct: 20 }, false, { fees }, MARGIN_PCT, 0);
     if (typeof caps === "string") throw new Error(`caps refused: ${caps}`);
     const lock = (await pg.query("update concierge.gift_rounds set locked_until = now() + interval '5 minutes' where id = $1 returning locked_until::text as l", [r.roundId])).rows[0]
       .l as string;
@@ -199,7 +199,7 @@ describe.skipIf(!stack)("re-pricing a person's open ideas (real local database)"
     }
 
     expect(await totals(picked)).toEqual({ status: "selected", ...pick });
-    expect(await totals(other)).toEqual({ status: "proposed", est_tax_cents: 50, goods_cents: 5050, est_total_cents: 5150 });
+    expect(await totals(other)).toEqual({ status: "proposed", est_tax_cents: 50, goods_cents: 5050, est_total_cents: 5050 });
 
     const saved = (await pg.query("select max_price_cents, max_charge_cents from concierge.orders where idea_id = $1", [picked])).rows[0];
     expect(saved).toEqual({ max_price_cents: caps.caps[0], max_charge_cents: caps.maxCharges![0] });

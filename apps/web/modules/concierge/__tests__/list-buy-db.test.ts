@@ -95,9 +95,8 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
       db: db(),
       http,
       env: "test",
-      webhookBaseUrl: BASE,
       now: new Date(),
-      settings: { feeCents: 100, marginPct: 10 },
+      settings: { marginPct: 10 },
       advanceRound,
       sleep: async () => {},
       clock: () => 0,
@@ -191,7 +190,7 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     for (const [i, title] of (o.spare ? ["Cake tester", "Whisk"] : ["Cake tester"]).entries()) {
       const idea = await pg.query(
         `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source)
-         values ($1, $2, $3, $4, 'https://shop.test/pending', 1800, 1900, 1800, 1, 2, 4, $5, 'generated') returning id`,
+         values ($1, $2, $3, $4, 'https://shop.test/pending', 1800, 1800, 1800, 1, 2, 4, $5, 'generated') returning id`,
         [buyer.id, roundId, j.personId, title, i + 1],
       );
       await pg.query("update concierge.gift_ideas set product_url = 'https://shop.test/p/' || id where id = $1", [idea.rows[0].id]);

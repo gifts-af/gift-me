@@ -93,9 +93,8 @@ describe.skipIf(!stack)("buying an AI idea or a saved gift straight (real local 
       db: db(),
       http,
       env: "test",
-      webhookBaseUrl: BASE,
       now: new Date(),
-      settings: { feeCents: 100, marginPct: 10 },
+      settings: { marginPct: 10 },
       advanceRound,
       sleep: async () => {},
       clock: () => 0,
@@ -164,12 +163,12 @@ describe.skipIf(!stack)("buying an AI idea or a saved gift straight (real local 
     return itemIds;
   }
 
-  /** An AI idea on Gift ideas (no round), as an idea run saves one. */
+  /** An AI idea on Gift ideas (no round), as an idea run saves one: its total is the goods (planning 72). */
   async function aiIdea(buyer: User, k: Person, asin = ASIN, title = "Cast iron skillet") {
     const r = await pg.query(
       `insert into concierge.gift_ideas (user_id, person_id, round_id, title, retailer, product_url, retailer_product_id, offer_id, price_cents,
                                          est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, reason)
-       values ($1, $2, null, $3, 'amazon', $4, $5, $6, 2400, 2600, 2500, 1, 2, 4, 1, 'generated', 'She cooks') returning id`,
+       values ($1, $2, null, $3, 'amazon', $4, $5, $6, 2400, 2500, 2500, 1, 2, 4, 1, 'generated', 'She cooks') returning id`,
       [buyer.id, k.personId, title, `https://www.amazon.com/dp/${asin}`, asin, `off_${asin}`],
     );
     return r.rows[0].id as string;
@@ -313,9 +312,9 @@ describe.skipIf(!stack)("buying an AI idea or a saved gift straight (real local 
 
   it("directBuyOpen: a card buyer with both switches on; never with direct_buy_enabled 0 or without a card", async () => {
     const buyer = await newUser();
-    const walletUser = await newUser({ card: false });
+    const noCard = await newUser({ card: false });
     expect(await directBuyOpen(deps(), buyer.id)).toBe(true);
-    expect(await directBuyOpen(deps(), walletUser.id)).toBe(false);
+    expect(await directBuyOpen(deps(), noCard.id)).toBe(false);
     await setSwitch("direct_buy_enabled", false);
     expect(await directBuyOpen(deps(), buyer.id)).toBe(false);
     // The list buy stays open.
@@ -479,7 +478,7 @@ describe.skipIf(!stack)("buying an AI idea or a saved gift straight (real local 
     const r = await pg.query(
       `insert into concierge.gift_ideas (user_id, person_id, round_id, title, retailer, product_url, retailer_product_id, offer_id, price_cents,
                                          est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, reason)
-       values ($1, $2, null, 'Blue mug', 'walmart', $3, $4, null, 1200, 1400, 1300, 1, 2, 4, 1, 'generated', 'She likes blue') returning id`,
+       values ($1, $2, null, 'Blue mug', 'walmart', $3, $4, null, 1200, 1300, 1300, 1, 2, 4, 1, 'generated', 'She likes blue') returning id`,
       [buyer.id, k.personId, `https://www.walmart.com/ip/Blue-Mug/${o.linkId}`, o.storedId],
     );
     return r.rows[0].id as string;
@@ -636,7 +635,6 @@ describe.skipIf(!stack)("buying an AI idea or a saved gift straight (real local 
     zinc.catalog.set(`amazon:${ASIN}`, { priceCents: 2600 });
     const quote = await quoteFailedOrder({ userId: buyer.id, roundId: result.roundId, orderId: failed.id }, deps());
     if (typeof quote === "string") throw new Error(`quote refused: ${quote}`);
-    expect(quote.byCard).toBe(true);
     const max = await replacementMaxCents(deps(), { userId: buyer.id, roundId: result.roundId, failedOrderId: failed.id, totalCents: quote.newCents });
     if (max === null) throw new Error("no cap");
     const replaced = await replaceFailedOrder(

@@ -93,12 +93,6 @@ describe("ordered by card", () => {
     expect(t.said()).not.toMatch(ZINC);
   });
 
-  it("a wallet order's ordered email has no charge rows", async () => {
-    const t = setup([order({ fundingMode: "zinc_wallet", finalChargeCents: null, feeCents: 100 })]);
-    await tellOrdered("r1", t.deps);
-    expect(t.said()).not.toContain("Charged to your card");
-  });
-
   it("AC-11: a shared address shows the city only, never the street", async () => {
     const t = setup([order()]);
     await tellOrdered("r1", t.deps);
@@ -244,13 +238,6 @@ describe("failed while the round is open", () => {
     expect(t.said()).toContain(`The store couldn't use your phone number. ${PHONE}`);
     expect(t.said()).not.toMatch(/couldn't place the order/);
   });
-
-  it("a wallet failure is told as before", async () => {
-    const t = setup([order({ status: "failed", failureType: "failed", fundingMode: "zinc_wallet", finalChargeCents: null })]);
-    await tellFailures(t.round, t.deps);
-    expect(t.said()).toContain("the store couldn't place the order for the Mouse pad, and you haven't been charged for it.");
-    expect(t.said()).not.toContain(HOLD);
-  });
 });
 
 describe("held card orders", () => {
@@ -266,25 +253,12 @@ describe("held card orders", () => {
     expect(t.said()).toContain("its price plus the GiftsAF fee");
     expect(t.said()).not.toMatch(ZINC);
   });
-
-  it("a wallet hold still names Zinc's fee", async () => {
-    const t = setup([order({ status: "held", holdReason: "address", fundingMode: "zinc_wallet", finalChargeCents: null })]);
-    const round = { ...t.round, attentionReason: "address", shipByDeadline: "2030-03-03" } as ClaimedRound;
-    await sendEmail("hold:1:notice", round, await t.deps.store.roundContext("r1"), t.deps, {});
-    expect(t.said()).toContain("its price plus Zinc's $1 fee");
-  });
 });
 
 describe("a held gift cancelled at the deadline (closing summary)", () => {
-  it("setup on a card order means only the phone was missing, never payment", () => {
+  it("setup means only the phone was missing, never payment", () => {
     const d = heldDetail(order({ status: "held", holdReason: "setup" }), false);
     expect(d).toBe("Stores need a phone number for delivery, and we didn't have yours in time, so we cancelled it.");
     expect(d).not.toMatch(/payment|set up/i);
-  });
-
-  it("a wallet order's setup line is unchanged", () => {
-    expect(heldDetail(order({ status: "held", holdReason: "setup", fundingMode: "zinc_wallet" }), false)).toBe(
-      "Payment wasn't set up in time, so we cancelled it.",
-    );
   });
 });

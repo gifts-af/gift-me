@@ -36,9 +36,6 @@ describe("the idea pass (ALL-27)", () => {
     const zinc: EngineZinc = {
       placeRound: vi.fn(async () => {}),
       sweep: async () => order.push("sweep"),
-      wallet: async () => ({ balanceCents: null, autoTopUp: null }),
-      lookahead: async () => ({ cents: 0, atLeast: false }),
-      walletUrl: "https://zinc.test/wallet",
     };
     const h = harness({ zinc });
     vi.spyOn(h.store, "roundsWithRejectedAddresses").mockImplementation(async () => {

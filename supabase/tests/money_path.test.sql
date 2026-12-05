@@ -1,25 +1,30 @@
--- Zinc wallet (ALL-32, ALL-30): the money-path database layer. Every
+-- The money-path database layer (ALL-32, ALL-30), for card orders. Every
 -- function records what happened to an order, then reconcile_round works
 -- out the round's status from its orders under the round row lock.
 -- The two-connection races are in apps/web/modules/concierge/__tests__/placing-race.test.ts.
 begin;
 \ir _helpers.psql
-select plan(131);
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
+select plan(116);
 
 -- ─── fixtures ───────────────────────────────────────────────────────────────
 
--- A user with a concierge account: paid features on, connected and with a
--- phone unless told otherwise.
+-- A user with a concierge account: a saved card (so paid features) unless told otherwise,
+-- and a phone unless told otherwise (without one, a gift is held for setup).
 create function tests.zw_user(p_email text, p_paid boolean default true, p_connected boolean default true)
 returns uuid language plpgsql as $$
 declare v_user uuid := tests.create_user(p_email);
 begin
-  insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, zinc_connected_at, zinc_api_key_secret_id, zinc_env)
-  values (v_user, 'zinc_wallet', p_paid,
+  insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+  values (v_user, 'connect', p_paid,
           case when p_connected then '5555550100' end,
-          case when p_connected then now() end,
-          case when p_connected then gen_random_uuid() end,
-          case when p_connected then 'test' end);
+          case when p_paid then 'cus_test' end,
+          case when p_paid then 'pm_test' end);
   return v_user;
 end $$;
 
@@ -60,9 +65,9 @@ returns uuid language plpgsql as $$
 declare v_order uuid; v_user uuid;
 begin
   select user_id into v_user from concierge.gift_rounds where id = p_round;
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason,
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, hold_reason,
                                 failure_type, ship_to, ship_city, ship_state)
-  values (v_user, p_round, coalesce(p_idea, tests.zw_idea(p_round)), 'zinc_wallet', 4500, 100, p_status, p_hold,
+  values (v_user, p_round, coalesce(p_idea, tests.zw_idea(p_round)), 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, p_status, p_hold,
           p_failure, 'recipient', 'Dayton', 'OH')
   returning id into v_order;
   insert into concierge.order_addresses (order_id, user_id, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
@@ -98,13 +103,11 @@ select tests.zw_user('b@example.com') as b \gset
 select has_table('concierge', 'zinc_connect_attempts', 'connect attempts are kept server-side');
 select results_eq(
   $q$select key, value::text from concierge.app_settings
-      where key in ('order_price_margin_pct', 'funding_lookahead_days', 'funding_topup_suggest_cents', 'zinc_timeout_ms',
-                    'zinc_poll_claim_seconds', 'placing_stale_minutes', 'zinc_place_budget_ms', 'zinc_retry_attempts',
-                    'zinc_retry_base_ms', 'hold_reminder_days', 'hold_final_days')
+      where key in ('order_price_margin_pct', 'zinc_timeout_ms', 'placing_stale_minutes', 'zinc_place_budget_ms',
+                    'zinc_retry_attempts', 'zinc_retry_base_ms', 'hold_reminder_days', 'hold_final_days')
       order by key$q$,
-  $q$values ('funding_lookahead_days', '21'), ('funding_topup_suggest_cents', '10000'), ('hold_final_days', '2'),
-            ('hold_reminder_days', '7'), ('order_price_margin_pct', '10'), ('placing_stale_minutes', '30'),
-            ('zinc_place_budget_ms', '45000'), ('zinc_poll_claim_seconds', '30'), ('zinc_retry_attempts', '3'),
+  $q$values ('hold_final_days', '2'), ('hold_reminder_days', '7'), ('order_price_margin_pct', '10'),
+            ('placing_stale_minutes', '30'), ('zinc_place_budget_ms', '45000'), ('zinc_retry_attempts', '3'),
             ('zinc_retry_base_ms', '1000'), ('zinc_timeout_ms', '15000')$q$,
   'the Zinc settings rows are there (T23)');
 select ok(exists (select 1 from concierge.app_settings where key = 'zinc_ordering_enabled'), 'the ordering kill switch is a setting');
@@ -126,27 +129,24 @@ select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where (n.nspname = 'concierge' and p.proname in ('reconcile_round', 'release_round', 'claim_round_now', 'approve_round',
             'begin_placing', 'record_outcomes', 'settle_order', 'fail_order', 'hold_orders', 'mark_unconfirmed', 'cancel_held',
-            'reapprove_order', 'zinc_forget', 'zinc_store_secrets', 'zinc_secrets', 'zinc_secret_by_webhook', 'zinc_claim_poll',
-            'zinc_drop_attempt', 'held_rounds_for_user', 'order_by_reference', 'stale_placing_orders', 'lookahead_rounds',
-            'set_seen_balance', 'set_emailed_balance', 'set_last_emailed_reason'))
+            'zinc_secrets', 'held_rounds_for_user', 'order_by_reference', 'stale_placing_orders', 'set_last_emailed_reason'))
        or (n.nspname = 'lists' and p.proname in ('claim_for_order', 'release_for_order'))),
-  27, 'all 27 new functions exist');
+  18, 'the money path''s 18 functions exist');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where ((n.nspname = 'concierge' and p.proname in ('reconcile_round', 'release_round', 'claim_round_now', 'approve_round',
             'begin_placing', 'record_outcomes', 'settle_order', 'fail_order', 'hold_orders', 'mark_unconfirmed', 'cancel_held',
-            'reapprove_order', 'zinc_forget', 'zinc_store_secrets', 'zinc_secrets', 'zinc_secret_by_webhook', 'zinc_claim_poll',
-            'zinc_drop_attempt', 'held_rounds_for_user', 'order_by_reference', 'stale_placing_orders', 'lookahead_rounds',
-            'set_seen_balance', 'set_emailed_balance', 'set_last_emailed_reason', 'fail_order_row', 'remove_zinc_secrets'))
+            'zinc_secrets', 'held_rounds_for_user', 'order_by_reference', 'stale_placing_orders', 'set_last_emailed_reason',
+            'fail_order_row', 'remove_zinc_secrets'))
        or (n.nspname = 'lists' and p.proname in ('claim_for_order', 'release_for_order')))
       and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))),
   0, 'signed-in users and visitors can''t call any of them');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where ((n.nspname = 'concierge' and p.proname in ('reconcile_round', 'begin_placing', 'zinc_secrets', 'zinc_forget', 'settle_order'))
+    where ((n.nspname = 'concierge' and p.proname in ('reconcile_round', 'begin_placing', 'zinc_secrets', 'settle_order'))
        or (n.nspname = 'lists' and p.proname = 'claim_for_order'))
       and has_function_privilege('service_role', p.oid, 'execute') and p.prosecdef),
-  6, 'the server can call them, and they run as their owner');
+  5, 'the server can call them, and they run as their owner');
 select throws_ok(
   format($q$update concierge.accounts set buyer_phone = '555-0100' where user_id = %L$q$, :'a'),
   '23514', null, 'buyer_phone is 10 digits');
@@ -161,17 +161,19 @@ select throws_ok(
   format($q$update concierge.orders set hold_reason = 'unconfirmed' where id = %L$q$, :'idx_order'),
   '23514', null, 'unconfirmed is not an order hold');
 
--- ─── connect attempts ──────────────────────────────────────────────────────
+-- ─── the wallet is gone ────────────────────────────────────────────────────
 
-insert into concierge.zinc_connect_attempts (user_id, device_code, user_code, verification_url, interval_sec, expires_at)
-values (:'a', 'dev-code', 'ABCD-EFGH', 'https://zinc.example/verify', 5, now() + interval '10 minutes');
-select tests.act_as_server();
-select isnt((concierge.zinc_claim_poll(:'a', now())).device_code, null, 'the first poll claims the attempt');
-select is((concierge.zinc_claim_poll(:'a', now() + interval '5 seconds')).device_code, null, 'a second poll within 30 s gets nothing');
-select isnt((concierge.zinc_claim_poll(:'a', now() + interval '31 seconds')).device_code, null, 'after the claim lapses it can poll again');
-select concierge.zinc_drop_attempt(:'a');
-select tests.reset_role();
-select is((select count(*)::int from concierge.zinc_connect_attempts where user_id = :'a'), 0, 'dropping the attempt removes it');
+select is(
+  (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'concierge'
+      and p.proname in ('zinc_store_secrets', 'zinc_secret_by_webhook', 'zinc_forget', 'zinc_claim_poll', 'zinc_drop_attempt',
+                        'zinc_release_poll', 'lookahead_rounds', 'set_seen_balance', 'set_emailed_balance',
+                        'switch_user_to_card', 'switch_account_to_card', 'switch_everyone_to_card', 'reapprove_order')),
+  0, 'the wallet-only functions are gone');
+select is(
+  (select array_agg(p.proname::text order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'concierge' and p.prosrc ~ 'zinc_order_fee_cents|funding_lookahead_days|zinc_topup_fee'),
+  null, 'no function reads a wallet setting');
 
 -- ─── reconcile_round ───────────────────────────────────────────────────────
 
@@ -206,34 +208,34 @@ select is((select status from concierge.orders where id = :'r3_o'), 'unconfirmed
 
 -- final statuses never move
 select tests.zw_round(:'a', 'delivered') as r4 \gset
-select tests.zw_order(:'r4', 'held', 'funds') as r4_o \gset
+select tests.zw_order(:'r4', 'held', 'setup') as r4_o \gset
 select is(concierge.cancel_held(:'r4', 'deadline')::text, 'delivered', 'a delivered round is never moved');
 select is((select status from concierge.orders where id = :'r4_o'), 'held', '... and its orders are left alone');
 
--- hold_count: funds → retry → funds sends no new notice
+-- hold_count: setup → retry → setup sends no new notice
 select tests.zw_round(:'a', 'needs_attention') as r5 \gset
-select tests.zw_order(:'r5', 'held', 'funds') as r5_o \gset
+select tests.zw_order(:'r5', 'held', 'setup') as r5_o \gset
 select concierge.reconcile_round(:'r5');
 select is((select hold_count from concierge.gift_rounds where id = :'r5'), 1, 'the first emailed hold is hold 1');
 select is((select next_action_at from concierge.gift_rounds where id = :'r5'), now(), 'its notice is unsent, so it is due now');
-select concierge.set_last_emailed_reason(:'r5', 'funds');
+select concierge.set_last_emailed_reason(:'r5', 'setup');
 insert into concierge.round_sends (round_id, user_id, step) values (:'r5', :'a', 'hold:1:notice');
 select is(concierge.hold_orders(:'r5', 'retry')::text, 'needs_attention', 'a retry hold');
 select is(tests.zw_state(:'r5'), 'needs_attention/retry', '... with reason retry');
 select is((select next_action_at from concierge.gift_rounds where id = :'r5'), tests.zw_tomorrow(), 'retry waits for tomorrow''s tick');
-select concierge.hold_orders(:'r5', 'funds');
-select is((select hold_count from concierge.gift_rounds where id = :'r5'), 1, 'funds → retry → funds doesn''t bump hold_count');
+select concierge.hold_orders(:'r5', 'setup');
+select is((select hold_count from concierge.gift_rounds where id = :'r5'), 1, 'setup → retry → setup doesn''t bump hold_count');
 select is((select next_action_at from concierge.gift_rounds where id = :'r5'), tests.zw_tomorrow(), 'its notice was sent, so tomorrow');
 
--- a reason change setup → funds bumps hold_count
+-- a reason change setup → address bumps hold_count
 select tests.zw_round(:'a', 'needs_attention') as r6 \gset
 select tests.zw_order(:'r6', 'held', 'setup') as r6_o \gset
 select concierge.reconcile_round(:'r6');
 select concierge.set_last_emailed_reason(:'r6', 'setup');
 select concierge.reconcile_round(:'r6');
 select is((select hold_count from concierge.gift_rounds where id = :'r6'), 1, 'reconciling again doesn''t bump hold_count');
-select concierge.hold_orders(:'r6', 'funds');
-select is((select hold_count from concierge.gift_rounds where id = :'r6'), 2, 'setup → funds bumps hold_count');
+select concierge.hold_orders(:'r6', 'address');
+select is((select hold_count from concierge.gift_rounds where id = :'r6'), 2, 'setup → address bumps hold_count');
 
 -- ─── approve_round ─────────────────────────────────────────────────────────
 
@@ -248,11 +250,11 @@ select tests.zw_round(:'b', 'awaiting_approval') as rb \gset
 select tests.zw_idea(:'rb') as b_idea \gset
 select tests.act_as_server();
 
-select format('[{"idea_id": "%s", "max_price_cents": 4500, "fee_cents": 100, "gift_message": "Enjoy", "ship_to": "recipient",
+select format('[{"idea_id": "%s", "max_price_cents": 4500, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "gift_message": "Enjoy", "ship_to": "recipient",
                  "address": {"recipient_first_name": "Mary", "recipient_last_name": "Allen", "address_line1": "12 Oak St",
                              "city": "Dayton", "state": "OH", "zip": "45402", "country": "US"}}, %s]',
   :'r7_list_idea',
-  format('{"idea_id": "%s", "max_price_cents": 3000, "fee_cents": 100, "ship_to": "buyer",
+  format('{"idea_id": "%s", "max_price_cents": 3000, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "buyer",
            "address": {"recipient_first_name": "Ann", "recipient_last_name": "A", "address_line1": "1 Elm",
                        "city": "Akron", "state": "OH", "zip": "44301", "country": "US"}}', :'r7_idea')) as r7_orders \gset
 
@@ -260,7 +262,7 @@ select throws_ok(format($q$select * from concierge.approve_round(%L, %L, %L, %L)
   'P0001', null, 'approve_round refuses without the lease');
 select throws_ok(
   format($q$select * from concierge.approve_round(%L, %L, %L, %L)$q$, :'r7', :'a', :'r7_lock',
-    format('[{"idea_id": "%s", "max_price_cents": 1, "fee_cents": 100, "ship_to": "buyer", "address": {}}]', :'b_idea')),
+    format('[{"idea_id": "%s", "max_price_cents": 1, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "buyer", "address": {}}]', :'b_idea')),
   'P0001', null, 'approve_round refuses another user''s idea');
 select is((select count(*)::int from concierge.approve_round(:'r7', :'a', :'r7_lock', :'r7_orders')), 2, 'approve_round writes one order per idea');
 select is(tests.zw_state(:'r7'), 'needs_attention/retry', 'the approved round waits as needs_attention/retry');
@@ -299,13 +301,7 @@ select is(tests.zw_state(:'r8'), 'needs_attention/paused', '... and the round is
 select is((select status || '/' || hold_reason from concierge.orders where id = :'r8_o'), 'held/paused', '... with the order held, not placing');
 select tests.reset_role();
 update concierge.app_settings set value = '1' where key = 'zinc_ordering_enabled';
-update concierge.accounts set paid_features = false where user_id = :'a';
-select tests.act_as_server();
-select is((select count(*)::int from concierge.begin_placing(:'r8', :'r8_lock', current_date, :'r8_orders')), 0,
-  'no paid features places nothing');
-select is(tests.zw_state(:'r8'), 'needs_attention/not_allowed', '... and the hold is not_allowed');
-select tests.reset_role();
-update concierge.accounts set paid_features = true, buyer_phone = null where user_id = :'a';
+update concierge.accounts set buyer_phone = null where user_id = :'a';
 select tests.act_as_server();
 select is((select count(*)::int from concierge.begin_placing(:'r8', :'r8_lock', current_date, :'r8_orders')), 0,
   'no phone places nothing');
@@ -347,36 +343,35 @@ select is((select status || '/' || (idempotency_key = :'k_unknown') from concier
   'unknown stays placing with its key');
 select is((select status || '/' || hold_reason || '/' || (idempotency_key = :'k_unsent') from concierge.orders where id = :'o_unsent'),
   'held/retry/true', 'unsent → retry with the same key');
-select is((select status || '/' || hold_reason || '/' || (idempotency_key = :'k_short') from concierge.orders where id = :'o_short'),
-  'held/funds/false', 'insufficient → funds with a new key');
-select is((select seen_balance_cents from concierge.gift_rounds where id = :'r9'), 1200, 'the balance Zinc reported is saved');
+select is((select status || '/' || failure_type from concierge.orders where id = :'o_short'),
+  'failed/failed', 'insufficient (only an old app sends it) → a plain failure, never a funds hold');
 select is((select status || '/' || provider_order_id from concierge.orders where id = :'o_sent'), 'placing/zn_1', 'sent saves the Zinc id');
 
--- one sent plus one insufficient → needs_attention/funds at once, so the customer is told
+-- one sent plus one rejected → needs_attention at once, so the customer is told
 select tests.zw_round(:'a', 'ordered') as r10 \gset
 select tests.zw_order(:'r10', 'placing') as r10_sent \gset
 select tests.zw_order(:'r10', 'placing') as r10_short \gset
 select is(concierge.record_outcomes(:'r10', jsonb_build_array(
     jsonb_build_object('order_id', :'r10_sent', 'outcome', 'sent', 'provider_order_id', 'zn_2'),
-    jsonb_build_object('order_id', :'r10_short', 'outcome', 'insufficient', 'available_cents', 0)))::text,
-  'needs_attention', 'one sent plus one insufficient → needs_attention');
-select is(tests.zw_state(:'r10'), 'needs_attention/funds', '... with reason funds, before any webhook');
-select is((select next_action_at from concierge.gift_rounds where id = :'r10'), now(), '... and the hold email is due now');
+    jsonb_build_object('order_id', :'r10_short', 'outcome', 'rejected', 'failure_type', 'out_of_stock')))::text,
+  'needs_attention', 'one sent plus one rejected → needs_attention');
+select is(tests.zw_state(:'r10'), 'needs_attention/out_of_stock', '... with the failure as the reason, before any webhook');
+select is((select next_action_at from concierge.gift_rounds where id = :'r10'), now(), '... and the failure email is due now');
 select is((select status from concierge.orders where id = :'r10_sent'), 'placing', 'the sent one is untouched');
 select is(concierge.settle_order(:'a', :'r10_sent', 'placed', null, '{"total_cents": 4300}')::text, 'needs_attention',
-  'once the sent one is placed the round still waits on the funds hold');
+  'once the sent one is placed the round still waits on the failure');
 select is((select status || '/' || total_cents from concierge.orders where id = :'r10_sent'), 'placed/4300', 'the placed one is untouched');
 select is(concierge.record_outcomes(:'r10', jsonb_build_array(
-    jsonb_build_object('order_id', :'r10_sent', 'outcome', 'insufficient'))) ::text, 'needs_attention',
+    jsonb_build_object('order_id', :'r10_sent', 'outcome', 'unsent'))) ::text, 'needs_attention',
   'record_outcomes only touches orders still placing');
 select is((select status from concierge.orders where id = :'r10_sent'), 'placed', '... so a placed order stays placed');
 
--- placing + held/funds: begin_placing moves only the held one; all placed → ordered
+-- placing + held/setup: begin_placing moves only the held one; all placed → ordered
 select tests.zw_round(:'a', 'ordered') as r17 \gset
 select tests.zw_order(:'r17', 'placing') as r17_placing \gset
-select tests.zw_order(:'r17', 'held', 'funds') as r17_held \gset
+select tests.zw_order(:'r17', 'held', 'setup') as r17_held \gset
 select concierge.reconcile_round(:'r17');
-select is(tests.zw_state(:'r17'), 'needs_attention/funds', 'placing + held/funds → needs_attention/funds');
+select is(tests.zw_state(:'r17'), 'needs_attention/setup', 'placing + held/setup → needs_attention/setup');
 select tests.zw_lease(:'r17') as r17_lock \gset
 select results_eq(
   format($q$select id from concierge.begin_placing(%L, %L, current_date, %L)$q$, :'r17', :'r17_lock',
@@ -396,16 +391,16 @@ select is((select status || '/' || failure_type from concierge.orders where id =
 
 -- ─── settle_order ──────────────────────────────────────────────────────────
 
--- a failed price_up on a funds round: the held gift decides the reason (ALL-116), so it's
+-- a failed price_up on a setup round: the held gift decides the reason (ALL-116), so it's
 -- still emailed and placed; the failure is told by its own key.
 select tests.zw_round(:'a', 'needs_attention') as r12 \gset
-select tests.zw_order(:'r12', 'held', 'funds') as r12_held \gset
+select tests.zw_order(:'r12', 'held', 'setup') as r12_held \gset
 select tests.zw_order(:'r12', 'placing') as r12_placing \gset
 select is(concierge.settle_order(:'b', :'r12_placing', 'failed', 'price_up', null)::text, null,
   'another user''s webhook can''t settle the order');
 select is((select status from concierge.orders where id = :'r12_placing'), 'placing', '... it is untouched');
 select concierge.settle_order(:'a', :'r12_placing', 'failed', 'price_up', null);
-select is(tests.zw_state(:'r12'), 'needs_attention/funds', 'a failed price_up on a funds round stays funds (ALL-116)');
+select is(tests.zw_state(:'r12'), 'needs_attention/setup', 'a failed price_up on a setup round stays setup (ALL-116)');
 
 -- invalid_shipping_address twice → one replacement
 select tests.zw_round(:'a', 'ordered') as r13 \gset
@@ -418,26 +413,17 @@ select results_eq(
   'a bad address resolves the order and adds one held/address replacement');
 select is(tests.zw_state(:'r13'), 'needs_attention/address', 'the round waits for an address');
 
--- reapprove after price_up
-select tests.zw_round(:'a', 'needs_attention') as r14 \gset
-select tests.zw_order(:'r14', 'failed', p_failure => 'price_up') as r14_o \gset
-select concierge.reconcile_round(:'r14');
-select tests.zw_lease(:'r14') as r14_lock \gset
-select is((select max_price_cents from concierge.reapprove_order(:'r14', :'a', :'r14_lock', :'r14_o', 5200)), 5200,
-  're-approving writes a replacement with the new cap');
-select is(tests.zw_state(:'r14'), 'needs_attention/retry', '... held for retry, the failure resolved');
-
 -- ─── cancel_held and skip_open_rounds ──────────────────────────────────────
 
 select tests.zw_round(:'a', 'needs_attention') as r15 \gset
 select tests.zw_order(:'r15', 'placed') as r15_placed \gset
-select tests.zw_order(:'r15', 'held', 'funds') as r15_held \gset
+select tests.zw_order(:'r15', 'held', 'setup') as r15_held \gset
 select is(concierge.cancel_held(:'r15', 'cancel')::text, 'ordered', 'cancel with one placed and one held → ordered');
 select is((select status from concierge.orders where id = :'r15_held'), 'cancelled', '... the held one is cancelled');
 
 select tests.zw_round(:'a', 'needs_attention') as r16 \gset
 select tests.zw_order(:'r16', 'placed') as r16_placed \gset
-select tests.zw_order(:'r16', 'held', 'funds') as r16_held \gset
+select tests.zw_order(:'r16', 'held', 'setup') as r16_held \gset
 select person_id as p16 from concierge.gift_rounds where id = :'r16' \gset
 select concierge.skip_open_rounds(:'p16', null);
 select is(tests.zw_state(:'r16'), 'ordered/-', 'skip_open_rounds with one placed and one held → ordered');
@@ -450,22 +436,22 @@ select tests.zw_round(:'a', 'needs_attention') as r18 \gset
 select tests.zw_order(:'r18', 'placing') as r18_short \gset
 select tests.zw_order(:'r18', 'placing') as r18_unsent \gset
 select tests.zw_order(:'r18', 'placing') as r18_badaddr \gset
-select tests.zw_order(:'r18', 'held', 'funds') as r18_held \gset
+select tests.zw_order(:'r18', 'held', 'setup') as r18_held \gset
 select is(concierge.cancel_held(:'r18', 'cancel')::text, 'ordered', 'a cancel with orders in flight → ordered');
 select concierge.record_outcomes(:'r18', jsonb_build_array(
-  jsonb_build_object('order_id', :'r18_short', 'outcome', 'insufficient', 'available_cents', 0),
+  jsonb_build_object('order_id', :'r18_short', 'outcome', 'paused'),
   jsonb_build_object('order_id', :'r18_unsent', 'outcome', 'unsent')));
 select concierge.settle_order(:'a', :'r18_badaddr', 'failed', 'invalid_shipping_address', null);
 select is((select count(*)::int from concierge.orders where round_id = :'r18' and status = 'held'), 0,
-  'after a cancel, a 402, an unsent order or a bad address never re-holds anything');
+  'after a cancel, a paused answer, an unsent order or a bad address never re-holds anything');
 select is((select count(*)::int from concierge.orders where round_id = :'r18'), 4, '... and no replacement order is added');
 select results_eq(
   format($q$select failure_type from concierge.orders where id in (%L, %L)$q$, :'r18_short', :'r18_unsent'),
   $q$values ('round_closed'::text), ('round_closed')$q$,
-  'the late 402 and the unsent order are cancelled as round_closed');
+  'the late paused answer and the unsent order are cancelled as round_closed');
 select is(tests.zw_state(:'r18'), 'skipped/-', 'nothing got past held, so the round is skipped with no hold reason');
 
--- The person is deleted while an order is placing; then Zinc answers 402.
+-- The person is deleted while an order is placing; then Zinc refuses for our own account (paused).
 select tests.zw_round(:'a', 'ordered') as r19 \gset
 select tests.zw_order(:'r19', 'placing') as r19_o \gset
 select person_id as p19 from concierge.gift_rounds where id = :'r19' \gset
@@ -475,9 +461,9 @@ select tests.act_as_server();
 select is(tests.zw_state(:'r19'), 'ordered/-', 'deleting the person leaves an in-flight round ordered');
 select isnt((select closed_at from concierge.gift_rounds where id = :'r19'), null, '... but closes it');
 select concierge.record_outcomes(:'r19', jsonb_build_array(
-  jsonb_build_object('order_id', :'r19_o', 'outcome', 'insufficient', 'available_cents', 0)));
+  jsonb_build_object('order_id', :'r19_o', 'outcome', 'paused')));
 select is((select status || '/' || failure_type from concierge.orders where id = :'r19_o'), 'cancelled/round_closed',
-  'person deleted, then a 402 → cancelled, not held');
+  'person deleted, then paused → cancelled, not held');
 select is(tests.zw_state(:'r19'), 'skipped/-', '... and the round is skipped with no hold');
 
 -- Nothing places, approves or re-approves on a closed round.
@@ -498,7 +484,7 @@ update concierge.gift_rounds set closed_at = now() where id = :'r21';
 select tests.act_as_server();
 select throws_ok(
   format($q$select * from concierge.approve_round(%L, %L, %L, %L)$q$, :'r21', :'a', :'r21_lock',
-    format('[{"idea_id": "%s", "max_price_cents": 1, "fee_cents": 100, "ship_to": "buyer", "address": {}}]', :'r21_idea')),
+    format('[{"idea_id": "%s", "max_price_cents": 1, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "buyer", "address": {}}]', :'r21_idea')),
   'P0001', null, 'approve_round refuses a closed round');
 
 -- ─── gate precedence and claimed list picks ────────────────────────────────
@@ -512,7 +498,7 @@ update concierge.app_settings set value = '0' where key = 'zinc_ordering_enabled
 select tests.act_as_server();
 select is((select count(*)::int from concierge.begin_placing(:'r22', :'r22_lock', current_date,
     format('[{"id": "%s", "max_price_cents": 4500}]', :'r22_o')::jsonb)), 0, 'the kill switch places nothing');
-select is(tests.zw_state(:'r22'), 'needs_attention/address', 'an address hold stays address when the kill switch is off');
+select is(tests.zw_state(:'r22'), 'needs_attention/paused', 'with ordering off, a held gift reads paused whatever it waited on');
 select tests.reset_role();
 update concierge.app_settings set value = '1' where key = 'zinc_ordering_enabled';
 
@@ -524,7 +510,7 @@ select tests.zw_lease(:'r23') as r23_lock \gset
 select tests.act_as_server();
 select throws_ok(
   format($q$select * from concierge.approve_round(%L, %L, %L, %L)$q$, :'r23', :'a', :'r23_lock',
-    format('[{"idea_id": "%s", "max_price_cents": 3000, "fee_cents": 100, "ship_to": "buyer",
+    format('[{"idea_id": "%s", "max_price_cents": 3000, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "buyer",
               "address": {"recipient_first_name": "A", "recipient_last_name": "B", "address_line1": "1 Elm",
                           "city": "Akron", "state": "OH", "zip": "44301", "country": "US"}}]', :'r23_idea')),
   'P0001', 'approve_round: claimed', 'approve_round refuses a list pick someone else claimed');
@@ -544,7 +530,7 @@ select tests.act_as_server();
 
 select is((select id from concierge.order_by_reference(:'a', :'r16_placed')), :'r16_placed'::uuid, 'an order is found by our reference');
 select is((select count(*)::int from concierge.order_by_reference(:'b', :'r16_placed')), 0, '... only for its own user');
--- r12 has a funds hold next to a failure: still placeable (ALL-116). r11 has only a failure.
+-- r12 has a setup hold next to a failure: still placeable (ALL-116). r11 has only a failure.
 select ok(not exists (select 1 from concierge.held_rounds_for_user(:'a') where id = :'r11')
           and exists (select 1 from concierge.held_rounds_for_user(:'a') where id = :'r12')
           and exists (select 1 from concierge.held_rounds_for_user(:'a') where id = :'r5'), 'held rounds are the placeable ones');
@@ -557,44 +543,19 @@ select tests.act_as_server();
 select is((select id from concierge.claim_due_rounds(now()) where id in (:'r5', :'rb') limit 1), :'r5'::uuid,
   'held rounds are claimed before earlier-deadline ones');
 
--- ─── zinc_forget and Vault ─────────────────────────────────────────────────
+-- ─── Vault ─────────────────────────────────────────────────────────────────
 
+-- An account connected under the wallet still has its Zinc secrets in Vault; deleting the
+-- account removes them.
 select tests.zw_user('c@example.com') as c \gset
-select concierge.zinc_store_secrets(:'c', 'key-1', 'whsec-1', 'aaaaaaaa-0000-4000-8000-00000000000c', 'test');
-select is((select api_key || '/' || webhook_secret || '/' || zinc_env from concierge.zinc_secrets(:'c')), 'key-1/whsec-1/test',
-  'the key and webhook secret are stored in Vault');
-select is((select user_id from concierge.zinc_secret_by_webhook('aaaaaaaa-0000-4000-8000-00000000000c')), :'c'::uuid,
-  'the webhook id finds its account');
 select tests.reset_role();
-select zinc_api_key_secret_id as old_key from concierge.accounts where user_id = :'c' \gset
+select vault.create_secret('key-3') as k3 \gset
+select vault.create_secret('whsec-3') as w3 \gset
+update concierge.accounts set zinc_api_key_secret_id = :'k3', zinc_webhook_secret_id = :'w3' where user_id = :'c';
 select tests.act_as_server();
-select concierge.zinc_store_secrets(:'c', 'key-2', 'whsec-2', 'aaaaaaaa-0000-4000-8000-00000000000c', 'test');
+select is((select api_key || '/' || webhook_secret from concierge.zinc_secrets(:'c')), 'key-3/whsec-3',
+  'an old wallet account''s secrets are still readable');
 select tests.reset_role();
-select is((select count(*)::int from vault.secrets where id = :'old_key'), 0, 'storing new secrets deletes the old ones');
-select tests.act_as_server();
-
-select tests.zw_round(:'c', 'ordered') as rc \gset
-select tests.zw_order(:'rc', 'placing') as rc_placing \gset
-select tests.zw_round(:'c', 'needs_attention') as rc2 \gset
-select tests.zw_order(:'rc2', 'held', 'funds') as rc2_held \gset
-select is(concierge.zinc_forget(:'c'), 'placing', 'disconnect is refused while an order is placing');
-select is((select api_key from concierge.zinc_secrets(:'c')), 'key-2', '... and nothing is cleared');
-select concierge.settle_order(:'c', :'rc_placing', 'placed', null, null);
-select tests.reset_role();
-select zinc_api_key_secret_id as k2, zinc_webhook_secret_id as w2 from concierge.accounts where user_id = :'c' \gset
-select tests.act_as_server();
-select is(concierge.zinc_forget(:'c'), 'ok', 'disconnect works once nothing is placing');
-select tests.reset_role();
-select is((select count(*)::int from vault.secrets where id in (:'k2', :'w2')), 0, 'the Vault secrets are deleted');
-select is((select row(zinc_api_key_secret_id, zinc_webhook_secret_id, zinc_webhook_id, zinc_connected_at, buyer_phone, zinc_env)::text
-             from concierge.accounts where user_id = :'c'), '(,,,,,)', 'the Zinc columns and phone are cleared');
-select is(tests.zw_state(:'rc2'), 'needs_attention/setup', 'held orders now wait for setup');
-
--- an account delete removes the Vault rows
-select tests.act_as_server();
-select concierge.zinc_store_secrets(:'c', 'key-3', 'whsec-3', 'aaaaaaaa-0000-4000-8000-00000000000d', 'test');
-select tests.reset_role();
-select zinc_api_key_secret_id as k3, zinc_webhook_secret_id as w3 from concierge.accounts where user_id = :'c' \gset
 delete from auth.users where id = :'c';
 select is((select count(*)::int from vault.secrets where id in (:'k3', :'w3')), 0, 'deleting the account removes its Vault secrets');
 

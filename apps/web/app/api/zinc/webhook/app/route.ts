@@ -3,14 +3,14 @@ import { errorFields, logEvent } from "@/lib/log";
 import { handleAppZincWebhook, readCappedBody } from "@/modules/concierge";
 import { connectWiring, settingInt, webhookTellers, zincWiring } from "@/lib/wiring";
 
-// The app's own Zinc account posts card orders' events here (Zinc Connect). The raw body is read
+// The app's own Zinc account posts its orders' events here (Zinc Connect). The raw body is read
 // first because the signature is over exactly those bytes, checked with ZINC_CONNECT_WEBHOOK_SECRET.
 // Replies carry no body. With Zinc or card payments not set up in this environment the answer is
-// 404 before any signature check, as on the buyers' webhook. Nothing here places an order.
+// 404 before any signature check. Nothing here places an order.
 export async function POST(request: Request) {
   try {
     const db = createAdminClient();
-    // A body over zinc_webhook_max_bytes is 413, as on the buyers' webhook.
+    // A body over zinc_webhook_max_bytes is 413.
     const read = await readCappedBody(request, () => settingInt(db, "zinc_webhook_max_bytes"));
     if (!read.ok) return new Response(null, { status: read.status });
     const wiring = await zincWiring(db);

@@ -1,6 +1,6 @@
 // What a card buyer's emails say (design/mockups/ALL-98-card-payments.html part 6): the gift, the
 // GiftsAF fee and the total where money moved, a pending hold that drops off when nothing was
-// bought, and never a Zinc balance. A wallet buyer's are pinned by wallet-emails-unchanged.test.ts.
+// bought, and never a Zinc balance. Every buyer pays by card (planning 72).
 import { describe, expect, it } from "vitest";
 import { TEMPLATES, type RenderedEmail } from "../notify/templates";
 
@@ -109,16 +109,16 @@ describe("store cancelled a card order (6c)", () => {
 describe("held card orders", () => {
   it.each(["hold_setup", "hold_address", "hold_trouble"] as const)("AC-20: %s never mentions Zinc", (kind) => {
     const links = { setup: "s", addAddress: "a", open: "o", cancel: "c" };
-    const m = TEMPLATES[kind]({ ...OCC, giftTitles: ["Mouse pad"], feeText: "$1", card: true }, links);
+    const m = TEMPLATES[kind]({ ...OCC, giftTitles: ["Mouse pad"] }, links);
     expect(said(m)).not.toMatch(ZINC);
     expect(m.text).toContain("its price plus the GiftsAF fee");
   });
 
-  it("hold_setup: for a card buyer only the phone is missing, so it asks for that and never says payment isn't set up", () => {
+  it("hold_setup: only the phone is missing, so it asks for that and never says payment isn't set up", () => {
     const links = { setup: "s", cancel: "c" };
-    const m = TEMPLATES.hold_setup({ ...OCC, giftTitles: ["Mouse pad"], feeText: "$1", card: true }, links);
+    const m = TEMPLATES.hold_setup({ ...OCC, giftTitles: ["Mouse pad"] }, links);
     expect(m.subject).toBe("Add your phone number to buy Jimmy's gift");
-    expect(m.text).toContain("Stores need a phone number for delivery. Add yours and we'll buy it.");
+    expect(m.text).toContain("What happens next: stores need a phone number for delivery. Add yours and we'll buy it on our next daily run.");
     expect(said(m)).not.toMatch(/payment|set up|setup/i);
   });
 });

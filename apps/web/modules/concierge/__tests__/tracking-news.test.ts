@@ -76,7 +76,7 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
   // ─── Late and on time ───
 
   it("late shipped gift is told once, with the arrived button (AC-4)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placedRound(u);
     await estimate(u, r.orderId, 42);
     const before = inbox(u).length;
@@ -93,7 +93,7 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
   });
 
   it("late placed gift without estimate is told without the button (AC-5)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placedRound(u);
     // The store's own range ends after the occasion (placed today + 40 + 5 = day 45).
     await held.pg.query("update concierge.gift_ideas set handling_days_max = 40 where id = $1", [r.ideaIds[0]]);
@@ -107,7 +107,7 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
   });
 
   it("each change is told once: back on time, late again, back on time again (AC-6)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placedRound(u);
     await estimate(u, r.orderId, 42);
     await news(u, 1);
@@ -133,7 +133,7 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
   });
 
   it("nothing after the occasion (AC-7)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await placedRound(u);
     await estimate(u, r.orderId, 42);
     expect(await news(u, 41)).toEqual({ sent: 0 });
@@ -144,7 +144,7 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
   // ─── Grouping ───
 
   it("two late gifts on two rounds plus one on time make one summary, bad news first (AC-6a)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const a = await placedRound(u, { title: "Cozy throw blanket" });
     const b = await placedRound(u, { title: "Reading lamp" });
     const c = await placedRound(u, { title: "Tea sampler" });
@@ -176,7 +176,7 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
   });
 
   it("refused summary releases every claimed key across rounds (AC-6b)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const a = await placedRound(u);
     const b = await placedRound(u);
     await estimate(u, a.orderId, 42);
@@ -205,7 +205,7 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
   }
 
   it("late_check_enabled = 0 sends no late or on-time news but still tells a late store cancel (AC-15)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const late = await placedRound(u);
     await estimate(u, late.orderId, 42);
     const cancelled = await lateCancel(u);
@@ -217,7 +217,7 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
   });
 
   it("a late_check_enabled that can't be read is logged and skipped; cancel news still goes out", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const late = await placedRound(u);
     await estimate(u, late.orderId, 42);
     await lateCancel(u);
@@ -232,14 +232,15 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
   });
 
   it("cancel_late is told once with the store-cancelled wording and no button (AC-9)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await lateCancel(u);
     const before = inbox(u).length;
     expect(await news(u, 31)).toEqual({ sent: 1 });
     expect(inbox(u).slice(before)).toEqual(["Sorry, the store cancelled Mary's gift@31"]);
     const text = lastText(u);
     expect(text).toContain("We're sorry. Walmart cancelled the Stoneware mug set for Mary's Christmas");
-    expect(text).toContain("The $34.50 is back in your Zinc wallet.");
+    // Paid by card (planning 72): the whole charge goes back to the card.
+    expect(text).toMatch(/The whole charge, \$\d+\.\d\d, is refunded to your card, fee included\./);
     expect(text).toContain("It's too late for us to ship another gift in time.");
     // No button: the only links are the legal footer every customer email ends with.
     expect(emailBody(text)).not.toContain("http");
@@ -248,24 +249,21 @@ describe.skipIf(!stack)("the daily news summary (real local database)", () => {
     expect(inbox(u).slice(before)).toHaveLength(1);
   });
 
-  it("a cancel Zinc gave no refund amount for says the money is back, never the order's total", async () => {
-    const u = await newUser({ autoTopUp: null });
-    await lateCancel(u, null);
+  it("a cancel with no known charge says the whole charge is refunded, never an amount we guessed", async () => {
+    const u = await newUser();
+    const r = await lateCancel(u, null);
+    await held.pg.query("update concierge.orders set final_charge_cents = null where id = $1", [r.orderId]);
     expect(await news(u, 31)).toEqual({ sent: 1 });
     const text = lastText(u);
-    expect(text).toContain("The money is back in your Zinc wallet.");
+    expect(text).toContain("The whole charge is refunded to your card, fee included.");
     expect(text).not.toMatch(/\$\d/);
   });
 
   it("a card order's late cancel says the whole charge is refunded to the card, fee included (AC-9)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await lateCancel(u);
-    // Paid by card: the four fee inputs, the card and what it was charged, as approval and settling save them.
-    await held.pg.query(
-      `update concierge.orders set funding_mode = 'connect', margin_cents = 100, zinc_fee_cents = 100, card_fee_bps = 290,
-              card_fee_fixed_cents = 30, max_charge_cents = 4000, payment_method_id = 'pm_x', final_charge_cents = 3655 where id = $1`,
-      [r.orderId],
-    );
+    // What the card was charged, as settling saves it.
+    await held.pg.query("update concierge.orders set final_charge_cents = 3655 where id = $1", [r.orderId]);
     expect(await news(u, 31)).toEqual({ sent: 1 });
     const text = lastText(u);
     expect(text).toContain("The whole charge, $36.55, is refunded to your card, fee included. It can take 5 to 10 days to show.");

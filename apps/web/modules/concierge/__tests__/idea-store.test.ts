@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Database } from "@gifts-af/core";
+import { chargeCents, type Database } from "@gifts-af/core";
 import { AI_MODELS } from "@/lib/ai/models";
 import { LOCAL_DB, localStack } from "../../../test/local-db";
 import type { SavedIdea } from "../ideas/store";
@@ -15,6 +15,7 @@ const { onDemandIdeas } = await import("../ideas/read");
 const { createSupabaseIdeaStore, listGiftCandidates } = await import("../ideas/store");
 const { runIdeas } = await import("../ideas/run");
 const { costRecorder } = await import("../costs/record");
+const { readPayer } = await import("../purchase/payer");
 
 const stack = await localStack({ api: true });
 const dbUp = stack !== null;
@@ -33,7 +34,8 @@ const idea = (o: Partial<SavedIdea> = {}): SavedIdea => ({
   priceCents: 2000,
   estShippingCents: 500,
   estTaxCents: 160,
-  estTotalCents: 2760,
+  // The goods alone, as runIdeas saves it (no order fee since planning 72).
+  estTotalCents: 2660,
   handlingDaysMax: 1,
   deliveryDaysMin: 2,
   deliveryDaysMax: 4,
@@ -53,6 +55,8 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     ? createClient<Database>(s.url, s.serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } })
     : null;
   const store = () => createSupabaseIdeaStore(admin!);
+  /** What `goods` costs a buyer by card at today's fee settings. */
+  const chargeToday = async (goods: number) => chargeCents(goods, (await readPayer({ db: admin!, now: new Date() })).fees);
   const password = "local-only-password";
   let pg: Client;
   const users: string[] = [];
@@ -67,7 +71,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     });
     if (error) throw error;
     users.push(data.user.id);
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, over_budget_pct) values ($1, 'zinc_wallet', true, 20)", [
+    await pg.query("insert into concierge.accounts (user_id, paid_features, over_budget_pct) values ($1, true, 20)", [
       data.user.id,
     ]);
     return { id: data.user.id, email };
@@ -132,22 +136,19 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     expect(got?.facts.map((f) => f.value)).toEqual(["Loves fishing"]);
     expect(got?.relationship).toBe("father");
     expect(got?.overBudgetPct).toBe(20);
-    // A wallet buyer has no card fees; a card buyer gets today's.
-    expect(got?.cardFees).toBeNull();
-    await pg.query("update concierge.accounts set funding_mode = 'connect' where user_id = $1", [buyer.id]);
+    // Every buyer pays by card: today's fees, so the budget counts the GiftsAF fee.
     const fees = (await pg.query(
       `select (select value::int from concierge.app_settings where key = 'fee_part_ai_cents') + (select value::int from concierge.app_settings where key = 'fee_part_running_cents') as margin,
               (select value::int from concierge.app_settings where key = 'zinc_fee_cents') as zinc,
               (select value::int from concierge.app_settings where key = 'card_fee_bps') as bps,
               (select value::int from concierge.app_settings where key = 'card_fee_fixed_cents') as fixed`,
     )).rows[0];
-    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: TODAY }))?.cardFees).toEqual({
+    expect(got?.cardFees).toEqual({
       marginCents: fees.margin,
       zincFeeCents: fees.zinc,
       cardFeeBps: fees.bps,
       cardFeeFixedCents: fees.fixed,
     });
-    await pg.query("update concierge.accounts set funding_mode = 'zinc_wallet' where user_id = $1", [buyer.id]);
     expect(got?.names).toEqual(["Burger", "Smith", "Bob", "Jim"]);
 
     // Another buyer's person, and a deleted one, aren't there at all.
@@ -184,12 +185,12 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     expect(got?.round).toBeNull();
   });
 
-  it("save keeps each idea's goods (price, shipping and tax, no fee) apart from its wallet total", async () => {
+  it("save keeps each idea's goods (price, shipping and tax, no fee) apart from its total", async () => {
     const buyer = await newUser("Jim");
     const person = await newPerson(buyer.id, "Dad");
     const started = await store().start({ userId: buyer.id, personId: person, roundId: null }, new Date());
     if (!("runId" in started)) throw new Error(`refused: ${started.refused}`);
-    // A total whose fee isn't today's wallet fee: the goods come from the parts, not the total.
+    // A total that isn't the goods: the goods come from the parts, not the total.
     await store().save(started.runId, [idea({ estTotalCents: 2900 })]);
     const row = (await pg.query("select est_total_cents, goods_cents from concierge.gift_ideas where person_id = $1", [person])).rows[0];
     expect(row).toEqual({ est_total_cents: 2900, goods_cents: 2660 });
@@ -235,7 +236,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
       price_cents: 2000,
       est_shipping_cents: 500,
       est_tax_cents: 160,
-      est_total_cents: 2760,
+      est_total_cents: 2660,
       handling_days_max: 1,
       delivery_days_min: 2,
       delivery_days_max: 4,
@@ -400,8 +401,9 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
 
   async function order(userId: string, roundId: string, ideaId: string, status: string) {
     await pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-       values ($1, $2, $3, 'zinc_wallet', 4500, 100, $4, 'recipient', 'Dayton', 'OH')`,
+      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state,
+                                     margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+       values ($1, $2, $3, 'connect', 4500, 300, $4, 'recipient', 'Dayton', 'OH', 100, 100, 290, 30, 4900, 'pm_unused')`,
       [userId, roundId, ideaId, status],
     );
   }
@@ -634,7 +636,8 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
       retailerProductId: "B0ROD",
       sellerName: "Amazon",
       priceCents: 2000,
-      totalCents: 2760,
+      // The whole card charge on the goods at today's fees.
+      totalCents: await chargeToday(2660),
       arriveBy: "2026-11-22",
       // The run's day: arrive-by less the slowest handling and delivery (1 + 4).
       orderedOn: "2026-11-17",

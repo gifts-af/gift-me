@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { FAKE_GATEWAY_URL } from "./fake-gateway";
-import { FAKE_CHECKABLE_URL, FAKE_PRODUCTS, FAKE_ZINC_URL } from "./fake-zinc";
+import { holdConnectOn } from "./connect-switch";
+import { cardOrdersSent, FAKE_CHECKABLE_URL, FAKE_PRODUCTS, FAKE_ZINC_URL } from "./fake-zinc";
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
 import { phoneLayoutProblems } from "./phone-layout";
-import { linkList, listFor, ordersOf, personFor, readyBuyer, rest, seedFailedOrder, seedRound, type Buyer } from "./rounds";
+import { cardBuyer, linkList, listFor, ordersOf, personFor, rest, seedFailedOrder, seedRound, type Buyer } from "./rounds";
 import { signIn } from "./sign-in";
 
 // ALL-29: buying from a round, picking several or none, list gifts first, and fixing a gift that
@@ -21,6 +22,20 @@ import { signIn } from "./sign-in";
 // The tick is global (round-engine.spec.ts ticks too, and switches the engine off around its own
 // tests), so `tick` switches the engine on itself and asks again if it found it off. It runs on
 // the real clock: only rounds due now move, which no other spec's round is.
+//
+// Every buyer pays by card (planning 72), so each journey's buyer has a saved card and a phone
+// (rounds.ts's cardBuyer), its orders go to the fake Zinc on the app's card key, and the buttons
+// say the whole card charge. Buying needs paying by card on; card-payments.spec.ts turns it off
+// for one test, so each test here holds it on.
+let release: (() => void) | null = null;
+test.beforeEach(async ({}, info) => {
+  info.setTimeout(120_000);
+  release = await holdConnectOn();
+});
+test.afterEach(() => {
+  release?.();
+  release = null;
+});
 
 const CRON_SECRET = "e2e-cron-secret";
 
@@ -58,8 +73,11 @@ async function photos(page: Page) {
 }
 
 async function buyer(): Promise<Buyer> {
-  return readyBuyer(await createFreshUser());
+  return cardBuyer(await createFreshUser());
 }
+
+/** How many of the round's orders reached the fake Zinc. */
+const sentToZinc = async (roundId: string) => cardOrdersSent((await ordersOf(roundId)).map((o) => o.id));
 
 const ideasOf = (roundId: string) =>
   rest<{ id: string; title: string; status: string; source: string; image_url: string | null }[]>(
@@ -95,7 +113,7 @@ test("Buy this from the heads-up buys in two taps, a second tab buys nothing mor
     await tab.goto(link);
     await expect(tab.getByRole("heading", { name: "Buy this for Nora?" })).toBeVisible();
   }
-  const buyNow = (tab: Page) => tab.getByRole("button", { name: "Buy now · about $30" });
+  const buyNow = (tab: Page) => tab.getByRole("button", { name: /^Buy now · \$/ });
   for (const tab of tabs) await expect(buyNow(tab)).toBeEnabled();
 
   // Tap 2, in both tabs at once.
@@ -111,7 +129,7 @@ test("Buy this from the heads-up buys in two taps, a second tab buys nothing mor
 
   const orders = await ordersOf(roundId);
   expect(orders).toEqual([expect.objectContaining({ idea_id: ideaIds[0], status: "placing" })]);
-  expect(await calls(FAKE_ZINC_URL, `POST /orders Bearer ${b.zincKey}`)).toBe(1);
+  expect(await sentToZinc(roundId)).toBe(1);
 
   // The link now says what was bought, with nothing to buy.
   await page.goto(link);
@@ -153,8 +171,10 @@ test("an over-budget pick needs Yes, pick it, and the confirm page says Buy anyw
   const person = await personFor(b.id, "Nora");
   const { roundId } = await seedRound(b.id, person, {
     budgetCents: 5000,
+    // The boots' card charge (fee on top, and tax for Nora's Ohio address on the buy page) is over
+    // the $50 budget and within the 20% allowance; the fly box's is under the budget.
     ideas: [
-      { title: "Wading boots", totalCents: 5500 },
+      { title: "Wading boots", totalCents: 5100 },
       { title: "Fly box", totalCents: 2000 },
     ],
   });
@@ -162,14 +182,14 @@ test("an over-budget pick needs Yes, pick it, and the confirm page says Buy anyw
   await page.goto(`/rounds/${roundId}`);
   await page.getByRole("checkbox", { name: "Wading boots" }).check();
   const sheet = page.getByRole("dialog", { name: "Over budget" });
-  await expect(sheet).toContainText("$55 is $5 over the $50 budget.");
+  await expect(sheet).toContainText(/\$[\d.]+ is \$[\d.]+ over the \$50 budget\./);
   await expect(page.getByRole("link", { name: "Buy 1 gift" })).toHaveCount(0);
   await sheet.getByRole("button", { name: "Yes, pick it" }).click();
   await page.getByRole("link", { name: "Buy 1 gift" }).click();
 
   await expect(page.getByRole("heading", { name: "Buy this for Nora?" })).toBeVisible();
-  await expect(page.getByText("$5 over Nora's $50 budget.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Buy anyway · $55" })).toBeVisible();
+  await expect(page.getByText(/^\$[\d.]+ over Nora's \$50 budget\.$/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Buy anyway · \$/ })).toBeVisible();
 });
 
 // ─── None of these ──────────────────────────────────────────────────────────
@@ -391,10 +411,8 @@ async function untouched(b: Buyer, roundId: string, personId: string) {
     rejections: await rest(`rejections?select=id&user_id=eq.${b.id}`),
     budgets: await rest(`budgets?select=occasion_kind,amount_cents&person_id=eq.${personId}`),
     facts: await rest(`profile_facts?select=id,updated_at&person_id=eq.${personId}`),
-    // Every call on the buyer's key but the balance: the confirm page reads it (GET /wallet/me,
-    // free) to show it (AC-4); that's a read, not an act. And lookups for either idea's product,
-    // on any key.
-    zincOnKey: (await calls(FAKE_ZINC_URL, b.zincKey)) - (await calls(FAKE_ZINC_URL, `GET /wallet/me Bearer ${b.zincKey}`)),
+    // Orders sent to Zinc for the round, and lookups for either idea's product, on any key.
+    zincOrders: await sentToZinc(roundId),
     zincLookups: [await calls(FAKE_ZINC_URL, FAKE_PRODUCTS.priceUp.productId), await calls(FAKE_ZINC_URL, NEXT_PRODUCT_ID)],
   };
 }
@@ -405,7 +423,7 @@ test("a price_up gift is bought at the new price after Check today's price, and 
   const { priceUp } = FAKE_PRODUCTS;
   const b = await buyer();
   const person = await personFor(b.id, "Nora");
-  // Approved at $20, but the store wants $30 now: Zinc refuses the order, capped at about $20.
+  // Approved at $20 and tax, but the store wants $30 now: Zinc refuses the order, capped near that.
   const { roundId, ideaIds } = await seedRound(b.id, person, {
     ideas: [
       { title: priceUp.title, totalCents: 2000, productId: priceUp.productId, url: priceUp.url },
@@ -414,7 +432,7 @@ test("a price_up gift is bought at the new price after Check today's price, and 
   });
   await signIn(page, b.creds);
   await page.goto(`/rounds/${roundId}/buy?ideas=${ideaIds[0]}`);
-  await page.getByRole("button", { name: "Buy now · about $20" }).click();
+  await page.getByRole("button", { name: /^Buy now · \$/ }).click();
   await expect(page.getByRole("status").filter({ hasText: "Price went up" })).toBeVisible();
   const [failed] = await ordersOf(roundId);
   expect(failed).toMatchObject({ idea_id: ideaIds[0], status: "failed", failure_type: "price_up" });
@@ -440,8 +458,9 @@ test("a price_up gift is bought at the new price after Check today's price, and 
   await page.getByRole("link", { name: "Fix this" }).click();
   await expect(page.getByRole("heading", { name: "The price went up" })).toBeVisible();
   await page.getByRole("button", { name: "Check today's price" }).click();
-  await expect(page.getByText(/^Now \$40/)).toBeVisible();
-  await page.getByRole("button", { name: /^Buy at about \$40/ }).click();
+  // Today's whole card charge, on the store's $30.
+  await expect(page.getByText(/^Total \$/)).toBeVisible();
+  await page.getByRole("button", { name: /^Buy at \$/ }).click();
   // Until the store confirms, the fix page says it's being ordered (ALL-197).
   await expect(page.getByRole("status")).toHaveText(`We're ordering it: ${priceUp.title}. We'll email you when the store confirms.`);
 
@@ -465,7 +484,7 @@ test("an out_of_stock gift is replaced by the next-best idea", async ({ page }) 
   });
   await signIn(page, b.creds);
   await page.goto(`/rounds/${roundId}/buy?ideas=${ideaIds[0]}`);
-  await page.getByRole("button", { name: "Buy now · about $18" }).click();
+  await page.getByRole("button", { name: /^Buy now · \$/ }).click();
   await expect(page.getByRole("status").filter({ hasText: "It's out of stock" })).toBeVisible();
 
   await page.goto(`/rounds/${roundId}`);
@@ -537,7 +556,7 @@ test("two gifts, one sold out: the page after Buy names each, the ordered one an
   });
   await signIn(page, b.creds);
   await page.goto(`/rounds/${roundId}/buy?ideas=${ideaIds.join(",")}`);
-  await page.getByRole("button", { name: "Buy now · about $30" }).click();
+  await page.getByRole("button", { name: /^Buy now · \$/ }).click();
   const panel = page.getByRole("status").filter({ hasText: "1 of 2 gifts ordered" });
   await expect(page.getByRole("heading", { name: "Your gifts for Nora" })).toBeVisible();
   await expect(panel.getByRole("listitem").filter({ hasText: soldOut.title })).toContainText("It's out of stock");
@@ -631,7 +650,8 @@ test("the confirm page fits the screen", { tag: "@layout" }, async ({ page }) =>
   await signIn(page, b.creds);
   const problems = await checkBothSchemes(page, "Confirm page", async () => {
     await page.goto(`/rounds/${roundId}/buy?ideas=${ideaIds[0]},${ideaIds[1]}`);
-    await expect(page.getByRole("button", { name: /^Buy now/ })).toBeEnabled();
+    // Buy now, or Buy anyway once the card fees take the two past the budget: either way the page is laid out.
+    await expect(page.getByRole("button", { name: /^Buy (now|anyway) · \$/ })).toBeEnabled();
   });
   expect(problems).toEqual([]);
 });

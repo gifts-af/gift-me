@@ -39,7 +39,7 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
     const { data, error } = await admin!.auth.admin.createUser({ email, password, email_confirm: true });
     if (error) throw error;
     users.push(data.user.id);
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features) values ($1, 'zinc_wallet', $2)", [data.user.id, paid]);
+    await pg.query("insert into concierge.accounts (user_id, paid_features) values ($1, $2)", [data.user.id, paid]);
     const db = createClient<Database>(s!.url, s!.publishableKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const r = await db.auth.signInWithPassword({ email, password });
     if (r.error) throw r.error;
@@ -81,19 +81,19 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
     const ideaIds: string[] = [];
     for (const [i, idea] of ideas.entries()) {
       const r = await pg.query(
-        `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, list_item_id, status)
-         values ($1, $2, $3, 'Gift', 'https://shop.test/p', 4000, 4000, 2, 3, 5, $4, $5, $6, $7) returning id`,
+        `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source, list_item_id, status)
+         values ($1, $2, $3, 'Gift', 'https://shop.test/p', 4000, 4000, 4000, 2, 3, 5, $4, $5, $6, $7) returning id`,
         [u.id, roundId, personId, i + 1, idea.listItem ? "list" : "generated", idea.listItem ?? null, idea.status ?? "proposed"],
       );
       ideaIds.push(r.rows[0].id as string);
     }
     for (const [i, x] of orders.entries()) {
       await pg.query(
-        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, failure_type, resolved, est_delivery_date, placed_at, ship_to, ship_city, ship_state, hold_reason, delivered_at)
-         values ($1, $2, $3, 'zinc_wallet', 5000, 100, $4, $5, $6, $7, $8, $10, 'Dayton', 'OH', $9, $11)`,
+        `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, status, failure_type, resolved, est_delivery_date, placed_at, ship_to, ship_city, ship_state, hold_reason, delivered_at)
+         values ($1, $2, $3, 'connect', 5000, 387, 100, 100, 290, 30, 5387, 'pm_test', $4, $5, $6, $7, $8, $10, 'Dayton', 'OH', $9, $11)`,
         [
           u.id, roundId, ideaIds[x.idea ?? i], x.status, x.failure ?? null, x.resolved ?? false, x.est === undefined ? null : day(x.est),
-          ["placed", "shipped", "delivered"].includes(x.status) ? NOW : null, x.status === "held" ? (o.reason ?? "funds") : null,
+          ["placed", "shipped", "delivered"].includes(x.status) ? NOW : null, x.status === "held" ? (o.reason ?? "setup") : null,
           x.shipTo ?? "recipient", x.delivered === undefined ? null : day(x.delivered),
         ],
       );
@@ -178,7 +178,6 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
   });
 
   it.each([
-    ["funds", "Waiting on your Zinc balance"],
     ["setup", "Waiting to order"],
     ["address", "Needs an address"],
     ["paused", "Waiting to order"],
@@ -278,14 +277,14 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
       );
       const roundId = r.rows[0].id as string;
       const idea = await pg.query(
-        `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, rank, source)
-         values ($1, $2, $3, 'Gift', 'https://shop.test/p', 4000, 4000, 1, 'generated') returning id`,
+        `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, goods_cents, rank, source)
+         values ($1, $2, $3, 'Gift', 'https://shop.test/p', 4000, 4000, 4000, 1, 'generated') returning id`,
         [u.id, roundId, p],
       );
       for (const x of orders)
         await pg.query(
-          `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, failure_type, est_delivery_date, placed_at, ship_to, ship_city, ship_state)
-           values ($1, $2, $3, 'zinc_wallet', 5000, 100, $4, $5, $6, $7, 'recipient', 'Dayton', 'OH')`,
+          `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, status, failure_type, est_delivery_date, placed_at, ship_to, ship_city, ship_state)
+           values ($1, $2, $3, 'connect', 5000, 387, 100, 100, 290, 30, 5387, 'pm_test', $4, $5, $6, $7, 'recipient', 'Dayton', 'OH')`,
           [u.id, roundId, idea.rows[0].id, x.status, x.failure ?? null, x.est === undefined ? null : day(x.est), x.status === "shipped" ? NOW : null],
         );
       return roundId;
@@ -487,27 +486,33 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
 
   describe("what placing checks, read now (readHoldGate)", () => {
     const gate = (u: User, zincEnv: string | null = "test") => readHoldGate(u.db, u.id, { adminDb: admin!, zincEnv });
-    const connect = (u: User) =>
-      pg.query("select concierge.zinc_store_secrets($1, $2, $3, $4, 'test')", [u.id, `zn_test_${u.id}`, `zn_whsec_${randomUUID()}`, randomUUID()]);
-    const ordering = (value: string) => pg.query("update concierge.app_settings set value = $1 where key = 'zinc_ordering_enabled'", [value]);
+    const SWITCHES = ["zinc_ordering_enabled", "connect_enabled"];
+    const flip = (key: string, value: string) => pg.query("update concierge.app_settings set value = $1 where key = $2", [value, key]);
+    const saveCard = (u: User) =>
+      pg.query("update concierge.accounts set stripe_customer_id = $2, stripe_payment_method_id = $3 where user_id = $1", [u.id, `cus_${u.id}`, `pm_${u.id}`]);
 
-    it("paid, ordering, and a connected account with a phone for this environment", async () => {
-      const was = (await pg.query("select value from concierge.app_settings where key = 'zinc_ordering_enabled'")).rows[0].value as string;
+    // Every buyer pays by card (planning 72): set up means a saved card and a phone, and ordering
+    // is on only while card payments are too.
+    it("paid, ordering with card payments on, and a saved card with a phone", async () => {
+      const was = (await pg.query("select key, value from concierge.app_settings where key = any($1)", [SWITCHES])).rows as { key: string; value: string }[];
       const u = await newUser();
       try {
-        await ordering("1");
+        for (const key of SWITCHES) await flip(key, "1");
         expect(await gate(u)).toEqual({ orderingOn: true, paid: true, setUp: false });
-        await connect(u);
-        expect((await gate(u)).setUp).toBe(false);
         await pg.query("update concierge.accounts set buyer_phone = '5555550100' where user_id = $1", [u.id]);
+        expect((await gate(u)).setUp).toBe(false);
+        await saveCard(u);
         expect(await gate(u)).toEqual({ orderingOn: true, paid: true, setUp: true });
-        expect((await gate(u, "live")).setUp).toBe(false);
         expect((await gate(u, null)).orderingOn).toBe(false);
-        await ordering("0");
+        await flip("connect_enabled", "0");
         expect((await gate(u)).orderingOn).toBe(false);
+        await flip("connect_enabled", "1");
+        await flip("zinc_ordering_enabled", "0");
+        expect((await gate(u)).orderingOn).toBe(false);
+        // With the concierge closed (as seeded), no flag and no card isn't allowed.
         expect((await gate(await newUser(false))).paid).toBe(false);
       } finally {
-        await ordering(JSON.stringify(was));
+        for (const { key, value } of was) await flip(key, value);
       }
     });
   });

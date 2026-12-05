@@ -4,6 +4,12 @@
 -- a window, and every row here rolls back with the transaction.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(84);
 
 -- ─── Settings, as shipped ────────────────────────────────────────────────────
@@ -44,8 +50,8 @@ declare
 begin
   insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank)
   values (p_user, p_round, 'Gift', 4000, 4500, 1) returning id into v_idea;
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, placed_at, ship_to, ship_city, ship_state)
-  values (p_user, p_round, v_idea, 'zinc_wallet', 4500, 100, p_status, p_placed, 'recipient', 'Dayton', 'OH') returning id into v_order;
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, placed_at, ship_to, ship_city, ship_state)
+  values (p_user, p_round, v_idea, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, p_status, p_placed, 'recipient', 'Dayton', 'OH') returning id into v_order;
   return v_order;
 end;
 $$;
@@ -224,7 +230,7 @@ select is(
   'cost_per_gift returns exactly the CostPerGift keys');
 select is((:'r1'::jsonb ->> 'gifts')::int, 5, 'gifts counts placed, shipped and delivered orders in the window, start excluded and p_now included, not excluded accounts');
 select is((:'r1'::jsonb ->> 'windowDays')::int, 90, 'windowDays comes from the setting');
-select is((:'r1'::jsonb ->> 'orderFeeCents')::int, concierge.setting_int('zinc_order_fee_cents'), 'orderFeeCents comes from the setting');
+select is((:'r1'::jsonb ->> 'orderFeeCents')::int, concierge.setting_int('zinc_fee_cents'), 'orderFeeCents comes from Zinc''s fee setting');
 select is(:'r1'::jsonb ->> 'since', '2090-04-01T12:00:00.000Z', 'since is the window start when that is later than cost_tracking_since');
 select is((:'r1'::jsonb ->> 'aiCents')::numeric, 15.75::numeric, 'aiCents adds ai_ideas and ai_capture in the window, not excluded, start excluded, p_now included');
 select is((:'r1'::jsonb ->> 'lookupCents')::numeric, 5::numeric, 'lookupCents adds lookup_ideas and lookup_price_check');
@@ -304,7 +310,7 @@ end;
 $$;
 select ok(tests.ct_without('cost_window_days') like '%cost_window_days%', 'a missing cost_window_days raises');
 select ok(tests.ct_without('cost_tracking_since') like '%cost_tracking_since%', 'a missing cost_tracking_since raises');
-select ok(tests.ct_without('zinc_order_fee_cents') like '%zinc_order_fee_cents%', 'a missing zinc_order_fee_cents raises');
+select ok(tests.ct_without('zinc_fee_cents') like '%zinc_fee_cents%', 'a missing zinc_fee_cents raises');
 select ok(tests.ct_without('cost_tracking_enabled') like '%cost_tracking_enabled%', 'a missing cost_tracking_enabled raises');
 
 select * from finish();

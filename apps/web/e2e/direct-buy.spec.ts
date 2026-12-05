@@ -100,7 +100,7 @@ test("Saved gifts with Buy, its Buy page, and an AI idea's Buy, fit", { tag: "@l
       product_url: "https://www.amazon.com/dp/B0E2ESPICE",
       price_cents: 2499,
       goods_cents: 2799,
-      est_total_cents: 2999,
+      est_total_cents: 2799,
       arrive_by: null,
       reason: "She bakes every weekend.",
       over_budget: false,

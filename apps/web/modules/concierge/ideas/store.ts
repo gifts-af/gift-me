@@ -45,7 +45,6 @@ export type IdeaSettings = {
   runMaxCents: number;
   zincLookupCents: number;
   zincRequestsPerSecond: number;
-  orderFeeCents: number;
   amazonFreeShippingFromCents: number;
   amazonShippingCents: number;
   /** The most Zinc lookups of list gifts in one run (ALL-29). */
@@ -111,8 +110,8 @@ export type IdeaInputs = {
   defaultBudgetCents: number | null;
   /** Rounds only: the linked list's offerable gifts, in list order (listGiftCandidates). Empty on demand. */
   listGifts: ListGift[];
-  /** A card buyer's fees at today's settings, so their budget counts the GiftsAF fee; null for a wallet buyer. */
-  cardFees: FeeInputs | null;
+  /** The card fees at today's settings, so the budget counts the GiftsAF fee. */
+  cardFees: FeeInputs;
   /**
    * The tax rate for the person's current address (a list owner's shared one first), else the
    * flat setting. Only the rate and where it came from: the address itself never reaches the run,
@@ -187,7 +186,6 @@ const SETTING_KEYS = {
   runMaxCents: "idea_run_max_cents",
   zincLookupCents: "zinc_lookup_cents",
   zincRequestsPerSecond: "zinc_requests_per_second",
-  orderFeeCents: "zinc_order_fee_cents",
   amazonFreeShippingFromCents: "amazon_free_shipping_from_cents",
   amazonShippingCents: "amazon_shipping_estimate_cents",
   listLookupsMax: "idea_list_lookups_max",
@@ -430,7 +428,7 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
           .eq("user_id", userId)
           .eq("relationship", person.relationship)
           .maybeSingle(),
-        readPayer({ db, now: new Date() }, userId),
+        readPayer({ db, now: new Date() }),
         // Read once per run, not per idea.
         personTaxPlace({ db, now: new Date() }, personId).then((place) => taxRateFor({ db, now: new Date() }, userId, place)),
       ]);
@@ -507,7 +505,7 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
         baseBudgetCents: budgetFor("any"),
         defaultBudgetCents: byDefault.data?.base_amount_cents ?? null,
         listGifts,
-        cardFees: payer.mode === "connect" ? payer.fees : null,
+        cardFees: payer.fees,
         taxRate,
       };
     },
@@ -560,7 +558,7 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
         est_shipping_cents: i.estShippingCents,
         est_tax_cents: i.estTaxCents,
         est_total_cents: i.estTotalCents,
-        // The same without any fee, for a card buyer's charge (est_total_cents keeps the wallet's).
+        // The goods alone: the card charge is worked out from these with today's fees.
         goods_cents: i.priceCents + i.estShippingCents + i.estTaxCents,
         handling_days_max: i.handlingDaysMax,
         delivery_days_min: i.deliveryDaysMin,

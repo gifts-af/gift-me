@@ -83,7 +83,6 @@ async function Loaded({ params }: { params: Params }) {
           shipTo={fix.shipTo}
           rejected={fix.rejected}
           capCents={fix.capCents}
-          byCard={fix.byCard}
           settingsSame={fix.settingsSame}
           fixAction={fixAddressAction.bind(null, id)}
         />

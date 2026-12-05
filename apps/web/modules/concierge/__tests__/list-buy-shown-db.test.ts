@@ -54,9 +54,8 @@ describe.skipIf(!stack)("Buy on the shared list: who sees it, and what's ordered
       db: db(),
       http,
       env: "test",
-      webhookBaseUrl: "https://giftsaf.test",
       now: new Date(),
-      settings: { feeCents: 100, marginPct: 10 },
+      settings: { marginPct: 10 },
       advanceRound: async () => "advanced",
       sleep: async () => {},
       clock: () => 0,
@@ -66,7 +65,7 @@ describe.skipIf(!stack)("Buy on the shared list: who sees it, and what's ordered
     };
   };
 
-  type Buyer = { card?: boolean; phone?: boolean; mode?: "connect" | "zinc_wallet" };
+  type Buyer = { card?: boolean; phone?: boolean };
   async function newUser(o: Buyer | null = {}): Promise<string> {
     const { data, error } = await admin!.auth.admin.createUser({ email: `list-buy-shown-${randomUUID()}@example.test`, password: "local-only-password", email_confirm: true });
     if (error) throw error;
@@ -74,9 +73,9 @@ describe.skipIf(!stack)("Buy on the shared list: who sees it, and what's ordered
     if (o) {
       const card = o.card ?? true;
       await pg.query(
-        `insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, stripe_customer_id, stripe_payment_method_id, over_budget_pct)
-         values ($1, $2, $3, $4, $5, $6, 20)`,
-        [data.user.id, (o.mode ?? "connect") === "zinc_wallet", o.phone === false ? null : "5555550100", o.mode ?? "connect", card ? `cus_${data.user.id}` : null, card ? `pm_${data.user.id}` : null],
+        `insert into concierge.accounts (user_id, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id, over_budget_pct)
+         values ($1, false, $2, $3, $4, 20)`,
+        [data.user.id, o.phone === false ? null : "5555550100", card ? `cus_${data.user.id}` : null, card ? `pm_${data.user.id}` : null],
       );
     }
     return data.user.id;
@@ -117,7 +116,6 @@ describe.skipIf(!stack)("Buy on the shared list: who sees it, and what's ordered
 
   it.each<[string, Buyer | null]>([
     ["no saved card", { card: false }],
-    ["a wallet buyer", { mode: "zinc_wallet" }],
     ["no account row and no card", null],
   ])("AC-2: %s sees no Buy", async (_, o) => {
     const buyer = await newUser(o);

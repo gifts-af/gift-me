@@ -4,11 +4,18 @@
 -- (list_buy.test.sql covers that and the list-made round).
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(37);
 
 select tests.create_user('drop-buyer@example.com', 'Buyer') as a \gset
 select tests.create_user('drop-mom@example.com', 'Mom') as mom \gset
-insert into concierge.accounts (user_id, paid_features, funding_mode) values (:'a', true, 'zinc_wallet');
+insert into concierge.accounts (user_id, paid_features, funding_mode, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+values (:'a', true, 'connect', '5555550100', 'cus_test', 'pm_test');
 
 insert into lists.lists (owner_id, title) values (:'mom', 'Birthday') returning id as list_id, share_token as token \gset
 insert into lists.list_items (list_id, position, name, price_cents) values (:'list_id', 0, 'Vase', 4000) returning id as i_vase \gset
@@ -40,9 +47,9 @@ begin
   insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank, source, status)
   values (p_user, v_round, 'Mug', 1500, 1700, 2, 'generated', 'proposed')
   returning id into v_other;
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status,
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status,
                                 failure_type, ship_to, ship_city, ship_state)
-  values (p_user, v_round, v_idea, 'zinc_wallet', 2300, 100, 'failed', p_failure, 'recipient', 'Dayton', 'OH')
+  values (p_user, v_round, v_idea, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 2300, 100, 'failed', p_failure, 'recipient', 'Dayton', 'OH')
   returning id into v_order;
   if p_item is not null then
     perform lists.claim_for_order(p_item, p_user);
@@ -58,7 +65,7 @@ $$;
 
 create function tests.df_orders(p_idea uuid)
 returns jsonb language sql as $$
-  select format('[{"idea_id": "%s", "max_price_cents": 1700, "fee_cents": 100, "ship_to": "recipient",
+  select format('[{"idea_id": "%s", "max_price_cents": 1700, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "recipient",
                    "address": {"recipient_first_name": "Pat", "recipient_last_name": "Allen", "address_line1": "12 Oak St",
                                "city": "Dayton", "state": "OH", "zip": "45402", "country": "US"}}]', p_idea)::jsonb;
 $$;
@@ -153,9 +160,9 @@ select tests.reset_role();
 
 -- Another failure still to fix in the same round: only this one goes ("Remove this
 -- gift"), and the round keeps needing attention for the other.
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status,
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status,
                               failure_type, ship_to, ship_city, ship_state)
-values (:'a', :'d4_round_id', :'d4_other_idea', 'zinc_wallet', 1800, 100, 'failed', 'out_of_stock', 'recipient', 'Dayton', 'OH');
+values (:'a', :'d4_round_id', :'d4_other_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 1800, 100, 'failed', 'out_of_stock', 'recipient', 'Dayton', 'OH');
 select tests.act_as_server();
 select lives_ok(tests.df_sql(:'d4_round_id', :'a', :'d4_lock', :'d4_failed_order'),
   'with another gift in play, the failed one is removed alone');
@@ -189,9 +196,9 @@ select ok(not exists (select 1 from concierge.rounds_missing_late_failure_email(
 
 -- Two untold failures, only one shown: the other still goes to the late email.
 select * from tests.df_round(:'a', :'p_pat', 'out_of_stock') \gset s3_
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status,
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status,
                               failure_type, ship_to, ship_city, ship_state)
-values (:'a', :'s3_round_id', :'s3_other_idea', 'zinc_wallet', 1800, 100, 'failed', 'too_late', 'recipient', 'Dayton', 'OH')
+values (:'a', :'s3_round_id', :'s3_other_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 1800, 100, 'failed', 'too_late', 'recipient', 'Dayton', 'OH')
 returning id as s3_unseen \gset
 select tests.act_as_server();
 select tests.sk_sql(:'s3_round_id', :'a', :'s3_lock', array[:'s3_failed_order']::uuid[]) as s3_sql \gset
@@ -223,9 +230,9 @@ select throws_ok(tests.sk_sql(:'s2_round_id', :'a', now() + interval '1 hour'),
 select throws_ok(tests.sk_sql(:'d2_round_id', :'a', :'d2_lock'),
   'P0001', 'skip_failed_round: not open', 'skip refused on a round back to choosing');
 select tests.reset_role();
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason,
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, hold_reason,
                               ship_to, ship_city, ship_state)
-values (:'a', :'s2_round_id', :'s2_other_idea', 'zinc_wallet', 1800, 100, 'held', 'retry', 'recipient', 'Dayton', 'OH')
+values (:'a', :'s2_round_id', :'s2_other_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 1800, 100, 'held', 'retry', 'recipient', 'Dayton', 'OH')
 returning id as s2_held \gset
 select tests.act_as_server();
 select throws_ok(tests.sk_sql(:'s2_round_id', :'a', :'s2_lock'),

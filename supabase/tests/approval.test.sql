@@ -8,6 +8,12 @@
 -- its budget (Task 3).
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(89);
 
 -- This file starts several round runs on one day; the daily limit has its own test (round_fanout).
@@ -19,7 +25,8 @@ select tests.create_user('buyer@example.com', 'Buyer') as a \gset
 select tests.create_user('mom@example.com', 'Mom') as mom \gset
 select tests.create_user('friend@example.com', 'Friend') as friend \gset
 select tests.create_user('stranger@example.com', 'Stranger') as stranger \gset
-insert into concierge.accounts (user_id, paid_features, funding_mode) values (:'a', true, 'zinc_wallet');
+insert into concierge.accounts (user_id, paid_features, funding_mode, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+values (:'a', true, 'connect', '5555550100', 'cus_test', 'pm_test');
 
 -- Mom's list, which the buyer links "Mom" to. A stranger's list nobody links.
 insert into lists.lists (owner_id, title) values (:'mom', 'Birthday') returning id as list_id, share_token as token \gset
@@ -81,7 +88,7 @@ $$;
 
 create function tests.ap_orders(p_idea uuid)
 returns jsonb language sql as $$
-  select format('[{"idea_id": "%s", "max_price_cents": 4500, "fee_cents": 100, "ship_to": "recipient",
+  select format('[{"idea_id": "%s", "max_price_cents": 4500, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "recipient",
                    "address": {"recipient_first_name": "Mary", "recipient_last_name": "Allen", "address_line1": "12 Oak St",
                                "city": "Dayton", "state": "OH", "zip": "45402", "country": "US"}}]', p_idea)::jsonb;
 $$;
@@ -180,8 +187,8 @@ select tests.reset_role();
 
 select tests.ap_round(:'a', :'p_mom') as r_first \gset
 select tests.ap_idea(:'r_first', :'i_bought', 'selected') as r_first_idea \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-values (:'a', :'r_first', :'r_first_idea', 'zinc_wallet', 4500, 100, 'placed', 'recipient', 'Dayton', 'OH');
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
+values (:'a', :'r_first', :'r_first_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, 'placed', 'recipient', 'Dayton', 'OH');
 select tests.ap_round(:'a', :'p_mom') as r_again \gset
 select tests.ap_idea(:'r_again', :'i_bought') as r_again_idea \gset
 select locked_until as r_again_lock from concierge.gift_rounds where id = :'r_again' \gset
@@ -200,9 +207,9 @@ declare v_round uuid; v_idea uuid;
 begin
   v_round := tests.ap_round(p_user, p_person);
   v_idea := tests.ap_idea(v_round, p_item, 'selected');
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, resolved,
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, resolved,
                                 ship_to, ship_city, ship_state)
-  values (p_user, v_round, v_idea, 'zinc_wallet', 4500, 100, p_status, p_resolved, 'recipient', 'Dayton', 'OH');
+  values (p_user, v_round, v_idea, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, p_status, p_resolved, 'recipient', 'Dayton', 'OH');
   v_round := tests.ap_round(p_user, p_person);
   v_idea := tests.ap_idea(v_round, p_item);
   return query select v_round, v_idea, r.locked_until from concierge.gift_rounds r where r.id = v_round;
@@ -279,9 +286,9 @@ insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_tot
 values (:'a', :'r_ex', 'Cup', 1000, 1100, 4, 'amazon', 'B0OPEN');
 insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank, retailer, retailer_product_id, status)
 values (:'a', :'r_ex', 'Toy', 1000, 1100, 5, 'amazon', 'B0REJ', 'rejected');
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-values (:'a', :'r_ex', :'given_idea', 'zinc_wallet', 3300, 100, 'delivered', 'recipient', 'Dayton', 'OH'),
-       (:'a', :'r_ex', :'failed_idea', 'zinc_wallet', 1100, 100, 'failed', 'recipient', 'Dayton', 'OH');
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
+values (:'a', :'r_ex', :'given_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 3300, 100, 'delivered', 'recipient', 'Dayton', 'OH'),
+       (:'a', :'r_ex', :'failed_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 1100, 100, 'failed', 'recipient', 'Dayton', 'OH');
 -- The failed order is resolved, so it isn't given (an unresolved one is; see below).
 update concierge.orders set resolved = true where idea_id = :'failed_idea';
 select tests.act_as_server();
@@ -307,9 +314,9 @@ insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_tot
 values (:'a', :'r_unres', 'Kit', 1000, 1100, 1, 'list', :'i_unres', 'selected') returning id as unres_list_idea \gset
 insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank, retailer, retailer_product_id, status)
 values (:'a', :'r_unres', 'Lamp', 3000, 3300, 2, 'amazon', 'B0UNRES', 'selected') returning id as unres_idea \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, resolved, ship_to, ship_city, ship_state)
-values (:'a', :'r_unres', :'unres_list_idea', 'zinc_wallet', 1100, 100, 'failed', false, 'recipient', 'Dayton', 'OH'),
-       (:'a', :'r_unres', :'unres_idea', 'zinc_wallet', 3300, 100, 'failed', false, 'recipient', 'Dayton', 'OH');
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, resolved, ship_to, ship_city, ship_state)
+values (:'a', :'r_unres', :'unres_list_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 1100, 100, 'failed', false, 'recipient', 'Dayton', 'OH'),
+       (:'a', :'r_unres', :'unres_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 3300, 100, 'failed', false, 'recipient', 'Dayton', 'OH');
 select tests.act_as_server();
 select set_eq(
   format($q$select retailer, product_id, list_item_id from concierge.excluded_offers(%L, null)$q$, :'p_unres'),
@@ -335,9 +342,9 @@ begin
   v_round := tests.ap_round(p_user, p_person);
   v_idea := tests.ap_idea(v_round, p_item, 'selected');
   v_next := tests.ap_idea(v_round, p_next_item);
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, gift_message, status,
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, gift_message, status,
                                 failure_type, ship_to, ship_city, ship_state)
-  values (p_user, v_round, v_idea, 'zinc_wallet', 4600, 100, 'Old note', 'failed', p_failure, 'recipient', 'Dayton', 'OH')
+  values (p_user, v_round, v_idea, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4600, 100, 'Old note', 'failed', p_failure, 'recipient', 'Dayton', 'OH')
   returning id into v_order;
   perform concierge.reconcile_round(v_round);
   return query select v_round, v_idea, v_order, v_next, r.locked_until from concierge.gift_rounds r where r.id = v_round;
@@ -348,7 +355,7 @@ create function tests.rf_order(p_idea uuid, p_ship_to text default 'recipient', 
                                p_new_total integer default null)
 returns jsonb language sql as $$
   select jsonb_build_object(
-    'idea_id', p_idea, 'max_price_cents', 4500, 'fee_cents', 100, 'gift_message', 'Happy birthday',
+    'idea_id', p_idea, 'max_price_cents', 4500, 'margin_cents', 45, 'zinc_fee_cents', 100, 'card_fee_bps', 290, 'card_fee_fixed_cents', 30, 'gift_message', 'Happy birthday',
     'ship_to', p_ship_to, 'address_source', p_source, 'new_total_cents', p_new_total,
     'address', jsonb_build_object('recipient_first_name', 'Mary', 'recipient_last_name', 'Allen',
                                   'address_line1', '12 Oak St', 'city', 'Dayton', 'state', 'OH', 'zip', '45402',
@@ -504,8 +511,8 @@ select tests.reset_role();
 -- i_rf_both is also on a placed order in an earlier round.
 select tests.ap_round(:'a', :'p_mom') as r_both \gset
 select tests.ap_idea(:'r_both', :'i_rf_both', 'selected') as r_both_idea \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-values (:'a', :'r_both', :'r_both_idea', 'zinc_wallet', 4500, 100, 'placed', 'recipient', 'Dayton', 'OH');
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
+values (:'a', :'r_both', :'r_both_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, 'placed', 'recipient', 'Dayton', 'OH');
 select * from tests.rf_round(:'a', :'p_mom', 'out_of_stock', :'i_rf_both') \gset rf13_
 insert into lists.gift_claims (item_id, claimer_id, claimer_name, for_order) values (:'i_rf_both', :'a', 'Buyer', true);
 select tests.act_as_server();
@@ -661,8 +668,8 @@ select is(
 select tests.ap_round(:'a', :'p_sel') as rsel \gset
 select tests.ap_idea(:'rsel', null, 'selected') as rsel_idea \gset
 select tests.ap_idea(:'rsel', null) as rsel_other \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-values (:'a', :'rsel', :'rsel_idea', 'zinc_wallet', 4500, 100, 'cancelled', 'recipient', 'Dayton', 'OH');
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
+values (:'a', :'rsel', :'rsel_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, 'cancelled', 'recipient', 'Dayton', 'OH');
 select locked_until as rsel_lock from concierge.gift_rounds where id = :'rsel' \gset
 select tests.act_as_server();
 select concierge.reject_round_ideas(:'rsel', :'a', :'rsel_lock', 'too_generic', null, '[]', true, true);
@@ -731,7 +738,7 @@ select is(
 update concierge.app_settings set value = '1' where key = 'round_engine_enabled';
 
 select tests.create_user('unpaid@example.com', 'Unpaid') as unpaid \gset
-insert into concierge.accounts (user_id, paid_features, funding_mode) values (:'unpaid', false, 'zinc_wallet');
+insert into concierge.accounts (user_id, paid_features) values (:'unpaid', false);
 select tests.act_as(:'unpaid');
 insert into public.people (name, relationship) values ('Unp', 'friend') returning id as p_unp \gset
 select tests.reset_role();
@@ -757,8 +764,8 @@ select throws_ok(tests.rj_sql(:'rbad', :'a', now(), 'not_style', '[]', true),
 select throws_ok(tests.rj_sql(:'rbad', :'stranger', :'rbad_lock', 'not_style', '[]', true),
   'P0001', 'reject_round_ideas: lease not held', 'another user''s round is refused');
 select tests.reset_role();
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-values (:'a', :'rbad', :'rbad_idea', 'zinc_wallet', 4500, 100, 'placed', 'recipient', 'Dayton', 'OH');
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
+values (:'a', :'rbad', :'rbad_idea', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, 'placed', 'recipient', 'Dayton', 'OH');
 select tests.act_as_server();
 select throws_ok(tests.rj_sql(:'rbad', :'a', :'rbad_lock', 'not_style', '[]', true),
   'P0001', 'reject_round_ideas: live order', 'a round with a live order can''t be rejected');

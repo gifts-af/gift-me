@@ -37,9 +37,6 @@ describe("runTick", () => {
     const zinc: EngineZinc = {
       placeRound: vi.fn(async () => {}),
       sweep,
-      wallet: async () => ({ balanceCents: null, autoTopUp: null }),
-      lookahead: async () => ({ cents: 0, atLeast: false }),
-      walletUrl: "https://zinc.test/wallet",
     };
     const h = harness({ zinc });
     await h.tick("2027-02-11"); // an ordinary round, awaiting approval

@@ -78,17 +78,16 @@ export type JudgeContext = {
   overBudgetPct: number;
   /** The tax rate for the person's address, in basis points (taxRateFor; 800 = 8%). */
   taxRateBps: number;
-  feeCents: number;
   occasionDate: CalendarDate | null;
   orderDate: CalendarDate;
   excluded: ReadonlySet<string>;
   /** After a "Too pricey" rejection (ALL-29): a total at or above this drops as over_limit. */
   maxTotalCents: number | null;
   /**
-   * A card buyer's fees at today's settings, else null. A card buyer's budget is judged on the
-   * whole charge, GiftsAF fee included (planning 66); the total kept stays the wallet one.
+   * The card fees at today's settings. The budget is judged on the whole charge, GiftsAF fee
+   * included (planning 66); the total kept is the goods alone.
    */
-  cardFees: FeeInputs | null;
+  cardFees: FeeInputs;
 };
 
 export function judgeCandidate(
@@ -114,9 +113,9 @@ export function judgeCandidate(
     return { keep: false, reason: "late" };
   }
   const taxCents = taxCentsAt(offer.priceCents, ctx.taxRateBps);
-  const totalCents = estimatedTotalCents({ priceCents: offer.priceCents, shippingCents: offer.shippingCents, taxCents, feeCents: ctx.feeCents });
+  const totalCents = estimatedTotalCents({ priceCents: offer.priceCents, shippingCents: offer.shippingCents, taxCents, feeCents: 0 });
   if (ctx.maxTotalCents !== null && totalCents >= ctx.maxTotalCents) return { keep: false, reason: "over_limit" };
-  const judged = ctx.cardFees === null ? totalCents : chargeCents(offer.priceCents + offer.shippingCents + taxCents, ctx.cardFees);
+  const judged = chargeCents(totalCents, ctx.cardFees);
   const fit = classifyTotal(judged, ctx.budgetCents, ctx.overBudgetPct);
   if (fit === "dropped") return { keep: false, reason: "over_limit" };
   return {

@@ -17,12 +17,9 @@ import {
   createSupabaseNotifyStore,
   createSupabaseRoundStore,
   defaultChannels,
-  fundingLookahead,
   tellOrdered,
-  getWallet,
-  getZincWallet,
+  getAccountBalance,
   placeAddressHeldFor,
-  placeHeldForUser,
   placeRound,
   repriceIdeas,
   runIdeas,
@@ -35,7 +32,6 @@ import {
   type HealthDeps,
   type IdeaDeps,
   type PlaceAddressHeld,
-  type PlaceHeld,
   type PurchaseDeps,
   type DbDeps,
   type ConnectKey,
@@ -48,24 +44,15 @@ import {
 
 type Env = Record<string, string | undefined>;
 
-// Where ZINC_ENV, ZINC_API_BASE and ZINC_WALLET_URL are read (E3): the module logic only sees `deps`.
-// Anything missing, or ZINC_ENV not "test" or "live", means Zinc is off in this environment.
-// The webhook address Zinc is told about is the site's own (siteUrl), never the request's Host,
-// so a preview or vercel.app address can't end up registered.
-export async function zincWiring(
-  db: SupabaseClient<Database>,
-  env: Env = process.env,
-): Promise<{ deps: ZincDeps; walletUrl: string } | null> {
+// Where ZINC_ENV and ZINC_API_BASE are read (E3): the module logic only sees `deps`. Either
+// missing, or ZINC_ENV not "test" or "live", means Zinc is off in this environment.
+export async function zincWiring(db: SupabaseClient<Database>, env: Env = process.env): Promise<{ deps: ZincDeps } | null> {
   const zincEnv = env.ZINC_ENV;
   const base = env.ZINC_API_BASE;
-  const walletUrl = env.ZINC_WALLET_URL;
-  if ((zincEnv !== "test" && zincEnv !== "live") || !base || !walletUrl) return null;
+  if ((zincEnv !== "test" && zincEnv !== "live") || !base) return null;
   const { data, error } = await db.schema("concierge").rpc("setting_int", { p_key: "zinc_timeout_ms" });
   if (error || typeof data !== "number") throw new Error("Reading setting zinc_timeout_ms failed.");
-  return {
-    deps: { db, http: { base, timeoutMs: data, fetch }, env: zincEnv, webhookBaseUrl: siteUrl(env), now: new Date() },
-    walletUrl,
-  };
+  return { deps: { db, http: { base, timeoutMs: data, fetch }, env: zincEnv, now: new Date() } };
 }
 
 /**
@@ -191,7 +178,7 @@ function ideaWiring(db: SupabaseClient<Database>, env: Env, now: Date, zincShare
 }
 
 /** What every round needs, whether or not its job can place a gift. */
-function roundBase(now: Date, env: Env, zincShare: number): { db: SupabaseClient<Database>; base: Omit<StepDeps, "zinc"> } {
+function roundBase(now: Date, env: Env, zincShare: number): { db: SupabaseClient<Database>; base: StepDeps } {
   if (!Number.isInteger(zincShare) || zincShare < 1) throw new Error("zincShare must be at least 1.");
   const db = createAdminClient();
   return {
@@ -205,23 +192,9 @@ function roundBase(now: Date, env: Env, zincShare: number): { db: SupabaseClient
   };
 }
 
-/**
- * A round message's deps: the wallet side for the heads-up's low-balance warning, and nothing that
- * places a gift. So the wiring itself reads no fee or margin, and Zinc being off here isn't worth a log.
- */
+/** A round message's deps: nothing that places a gift, so the wiring itself reads no fee or margin. */
 export async function roundWiring(now: Date, env: Env, zincShare: number): Promise<StepDeps> {
-  const { db, base } = roundBase(now, env, zincShare);
-  const wiring = await zincWiring(db, env);
-  if (!wiring) return { ...base, zinc: null };
-  const zinc: ZincDeps = { ...wiring.deps, now };
-  return {
-    ...base,
-    zinc: {
-      wallet: (userId) => getZincWallet(userId, zinc),
-      lookahead: (userId, days, fee) => fundingLookahead(userId, zinc, fee, days),
-      walletUrl: wiring.walletUrl,
-    },
-  };
+  return roundBase(now, env, zincShare).base;
 }
 
 /**
@@ -259,13 +232,10 @@ export async function buyingWiring(
     return { engine, purchase: null };
   }
   const zinc: ZincDeps = { ...wiring.deps, now };
-  const [feeCents, marginPct] = await Promise.all([
-    settingInt(db, "zinc_order_fee_cents"),
-    settingInt(db, "order_price_margin_pct"),
-  ]);
+  const marginPct = await settingInt(db, "order_price_margin_pct");
   const purchase: PurchaseDeps = {
     ...zinc,
-    settings: { feeCents, marginPct },
+    settings: { marginPct },
     connectKey: connectWiring(env)?.key ?? null,
     // The caller has just tried placing; the engine only tells the buyer.
     advanceRound: (roundId) => advanceRound(roundId, engine, { justPlaced: true }),
@@ -275,9 +245,6 @@ export async function buyingWiring(
     // The tick's one placing deadline (engine and purchase both read Date.now).
     placeRound: (roundId, lock, deadlineMs, opts) => placeRound(roundId, lock, purchase, { deadlineMs, ...opts }),
     sweep: () => sweepStalePlacing(purchase),
-    wallet: (userId) => getZincWallet(userId, zinc),
-    lookahead: (userId, days, fee) => fundingLookahead(userId, zinc, fee, days),
-    walletUrl: wiring.walletUrl,
   };
   return { engine, purchase };
 }
@@ -298,16 +265,6 @@ export function webhookTellers(): {
     orderPlaced: async (roundId) => tellOrdered(roundId, (await buyingWiring(new Date())).engine),
   };
 }
-
-/**
- * Tries a user's held gifts again: after setup is finished, the phone saved, an address saved,
- * or Zinc's auto top-up worked. With Zinc off here, nothing is placed and it's logged.
- */
-export const placeHeld: PlaceHeld = async (userId) => {
-  // buyingWiring logs zinc.wiring_missing (with the user id) when Zinc is off here.
-  const { purchase } = await buyingWiring(new Date(), process.env, { user_id: userId });
-  if (purchase) await placeHeldForUser(userId, purchase);
-};
 
 /** After a person's address is saved: places that person's gifts held for an address (ALL-32 S10). */
 export const placeAddressHeld: PlaceAddressHeld = async (userId, personId) => {
@@ -349,7 +306,7 @@ export function healthWiring(now: Date, env: Env = process.env): HealthDeps {
           (await gatewayCredits({ base: gatewayBase!, apiKey: gatewayKey!, fetch }, AbortSignal.timeout(timeoutMs))).balanceCents
       : null,
     zincBalance: zincConfigured
-      ? async (timeoutMs) => (await getWallet({ base: zincBase!, timeoutMs, fetch }, zincKey!)).balanceCents
+      ? async (timeoutMs) => (await getAccountBalance({ base: zincBase!, timeoutMs, fetch }, zincKey!)).balanceCents
       : null,
   };
 }

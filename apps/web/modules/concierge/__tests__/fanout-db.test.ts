@@ -16,6 +16,7 @@ import type { PurchaseDeps } from "../purchase/store";
 import { advanceRound, runBuyerMessage, runRoundMessage, runTick, type EngineDeps, type GenerateIdeas } from "../rounds/engine";
 import { planJobs, type JobMessage, type QueuedJob, type RoundMessage, type SendJobs } from "../rounds/fanout";
 import { createSupabaseRoundStore, type RoundStore } from "../rounds/store";
+import { connectKey } from "../zinc/orders";
 import { FakeZinc } from "./fake-zinc";
 
 vi.mock("server-only", () => ({}));
@@ -29,12 +30,15 @@ describe.skipIf(!stack)("fan-out jobs (real local database, fake Zinc; ALL-125)"
   let pg: Client;
   const users: string[] = [];
   let zinc: FakeZinc;
+  // Every order is placed with the app's Zinc key and paid by the buyer's card (planning 72).
+  const APP_KEY = `zn_test_app_${randomUUID()}`;
   const before = new Map<string, string>();
   const mail: { to: string; subject: string }[] = [];
   let today: CalendarDate;
 
   // Shared switches, saved and put back (another agent shares this database).
-  const ON = ["round_fanout_enabled", "round_engine_enabled", "zinc_ordering_enabled", "idea_engine_enabled"];
+  // connect_enabled: card payments on, without which a card order is held as paused.
+  const ON = ["round_fanout_enabled", "round_engine_enabled", "zinc_ordering_enabled", "connect_enabled", "idea_engine_enabled"];
   const SAVED = [...ON, "idea_round_runs_per_day", "idea_busy_retry_seconds", "idea_busy_retries_max"];
   beforeAll(async () => {
     pg = new Client({ connectionString: LOCAL_DB });
@@ -49,7 +53,7 @@ describe.skipIf(!stack)("fan-out jobs (real local database, fake Zinc; ALL-125)"
   });
   beforeEach(async () => {
     for (const key of ON) await pg.query("update concierge.app_settings set value = '1' where key = $1", [key]);
-    zinc = new FakeZinc((key) => users.some((u) => key === `zn_test_${u}`));
+    zinc = new FakeZinc((key) => key === APP_KEY);
   });
 
   const client = () => createClient<Database>(local!.url, local!.serviceRoleKey, { auth: { persistSession: false } });
@@ -69,12 +73,12 @@ describe.skipIf(!stack)("fan-out jobs (real local database, fake Zinc; ALL-125)"
       db,
       http: { base: "https://zinc.test", timeoutMs: 1000, fetch: zinc.fetch },
       env: "test",
-      webhookBaseUrl: BASE,
       now,
-      settings: { feeCents: 100, marginPct: 10 },
+      settings: { marginPct: 10 },
       advanceRound: (roundId) => advanceRound(roundId, deps, { justPlaced: true }),
       sleep: async () => {},
       clock,
+      connectKey: connectKey(APP_KEY),
     };
     const deps: EngineDeps = {
       clock,
@@ -85,9 +89,6 @@ describe.skipIf(!stack)("fan-out jobs (real local database, fake Zinc; ALL-125)"
       zinc: {
         placeRound: (id, lock, deadlineMs, opts) => placeRound(id, lock, purchase, { deadlineMs, ...opts }),
         sweep: async () => {},
-        wallet: async () => ({ balanceCents: zinc.balance, autoTopUp: false }),
-        lookahead: async () => ({ cents: 0, atLeast: false }),
-        walletUrl: "https://zinc.test/wallet",
       },
     };
     return deps;
@@ -107,8 +108,11 @@ describe.skipIf(!stack)("fan-out jobs (real local database, fake Zinc; ALL-125)"
        values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
       [userId, `fanout-${userId}@example.com`],
     );
-    await pg.query("insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, auto_topup_on) values ($1, 'zinc_wallet', true, '5555550100', false)", [userId]);
-    await pg.query("select concierge.zinc_store_secrets($1, $2, $3, $4, 'test')", [userId, `zn_test_${userId}`, `zn_whsec_${randomUUID()}`, randomUUID()]);
+    // A card buyer: a saved card (fake Stripe ids) and a phone.
+    await pg.query(
+      "insert into concierge.accounts (user_id, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id) values ($1, true, '5555550100', $2, $3)",
+      [userId, `cus_${userId}`, `pm_${userId}`],
+    );
     return userId;
   }
 
@@ -158,11 +162,18 @@ describe.skipIf(!stack)("fan-out jobs (real local database, fake Zinc; ALL-125)"
   async function heldRound(userId: string, deadline: CalendarDate): Promise<string> {
     const { roundId, ideaId } = await newRound(userId, { status: "awaiting_approval", deadline, nextAt: "2020-01-01", headsUpOn: today });
     const lock = (await pg.query("select locked_until::text from concierge.claim_round_now($1, now())", [roundId])).rows[0].locked_until;
+    // A card order carries today's fee settings, which approve_round checks against its own.
+    const fees = (
+      await pg.query(
+        `select concierge.card_margin_cents() as margin_cents, concierge.setting_int('zinc_fee_cents') as zinc_fee_cents,
+                concierge.setting_int('card_fee_bps') as card_fee_bps, concierge.setting_int('card_fee_fixed_cents') as card_fee_fixed_cents`,
+      )
+    ).rows[0];
     const orders = [
       {
         idea_id: ideaId,
         max_price_cents: 4520,
-        fee_cents: 100,
+        ...fees,
         ship_to: "recipient",
         address: { recipient_first_name: "Mary", recipient_last_name: "Allen", address_line1: "12 Oak St", city: "Dayton", state: "OH", zip: "45402", country: "US" },
       },
@@ -216,23 +227,23 @@ describe.skipIf(!stack)("fan-out jobs (real local database, fake Zinc; ALL-125)"
     expect((await roundRow(roundId)).locked_until).toBeNull();
   }, 30_000);
 
-  it("places one buyer's held rounds earliest deadline first, holding the one the wallet can't cover (AC-6)", async () => {
+  it("places one buyer's held rounds earliest deadline first (AC-6)", async () => {
     const userId = await newUser();
     const later = await heldRound(userId, addDays(today, 30));
     const earlier = await heldRound(userId, addDays(today, 20));
     const now = tomorrowNoon();
-    zinc.balance = 5000;
-    zinc.onPost = () => void (zinc.balance -= 4620);
     const deps = engine(now);
     const jobs = planJobs(await onlyOurs(deps.store, new Set([earlier, later])).dueRounds(now), true, now, false);
     expect(jobs.map((j) => j.message)).toEqual([{ kind: "buyer", userId, roundIds: [earlier, later] }]);
 
     expect(await runJob(jobs[0]!.message, deps)).toBe("advanced");
 
-    expect(zinc.posts).toHaveLength(1);
-    expect((await orderRows(earlier))[0].status).not.toBe("held");
-    expect(await roundRow(later)).toMatchObject({ status: "needs_attention", attention_reason: "funds", locked_until: null });
-    expect(await orderRows(later)).toEqual([{ status: "held", hold_reason: "funds" }]);
+    const orderOf = async (roundId: string) => (await pg.query("select id from concierge.orders where round_id = $1", [roundId])).rows[0].id as string;
+    expect(zinc.posts.map((p) => p.ref)).toEqual([await orderOf(earlier), await orderOf(later)]);
+    for (const roundId of [earlier, later]) {
+      expect(await orderRows(roundId)).toEqual([{ status: "placing", hold_reason: null }]);
+      expect(await roundRow(roundId)).toMatchObject({ locked_until: null });
+    }
   }, 30_000);
 
   it("runs a tick's 20 rounds at once: held placed, reminders sent, 5 idea runs and 5 released (AC-15)", async () => {

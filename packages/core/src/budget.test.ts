@@ -6,7 +6,6 @@ import {
   estimatedTotalCents,
   maxPriceCents,
   overBudgetLimitCents,
-  walletRequiredCents,
   type CommittedOrder,
 } from "./budget";
 
@@ -128,12 +127,6 @@ describe("max_price for an order", () => {
   });
 });
 
-describe("wallet", () => {
-  it("must hold the full cap plus the fee", () => {
-    expect(walletRequiredCents(5900, 100)).toBe(6000);
-    expect(walletRequiredCents(5900, 250)).toBe(6150);
-  });
-});
 
 describe("bad input", () => {
   it("rejects negative or fractional cents", () => {
@@ -141,8 +134,6 @@ describe("bad input", () => {
     expect(() => classifyTotal(100.5, 10000, 15)).toThrow(RangeError);
     expect(() => overBudgetLimitCents(10000, -5)).toThrow(RangeError);
     expect(() => estimatedTotalCents({ priceCents: 1, shippingCents: -1, taxCents: 0, feeCents: 100 })).toThrow(RangeError);
-    expect(() => walletRequiredCents(0.5, 100)).toThrow(RangeError);
-    expect(() => walletRequiredCents(5900, -1)).toThrow(RangeError);
     const order = { ceilingCents: 10000, budgetCents: 10000, committedCents: 0, reservedCents: 0, feeCents: 100, pickTotalCents: 5800, marginPct: 10 };
     expect(() => maxPriceCents({ ...order, feeCents: -1 })).toThrow(RangeError);
     expect(() => maxPriceCents({ ...order, pickTotalCents: -1 })).toThrow(RangeError);

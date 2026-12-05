@@ -7,38 +7,38 @@ import { advanceRound, type EngineDeps } from "../rounds/engine";
 import { createSupabaseRoundStore } from "../rounds/store";
 import { runTrackingNews } from "../tracking/news";
 import { retryOrderedEmails, tellOrdered } from "../rounds/money-path";
-import { handleZincWebhook } from "../zinc/events";
+import { handleAppZincWebhook } from "../zinc/events";
+import { connectKey } from "../zinc/orders";
 import { heldRounds, type User } from "./round-engine-held";
 import { BASE, captureLog } from "./round-engine-fakes";
 
 vi.mock("server-only", () => ({}));
 
-// Store cancellations (ALL-33 AC-8, AC-9): Zinc's order.cancelled through the real webhook, the
-// real engine and the real local database (E5); only Zinc and the email service are faked.
+// Store cancellations (ALL-33 AC-8, AC-9) of card orders: Zinc's order.cancelled through the
+// app's webhook (the only one since the wallet went, planning 72), the real engine and the real
+// local database (E5); only Zinc and the email service are faked.
 
 captureLog();
 
 const stack = await localStack({ api: true });
 
+// The app's webhook secret and key. A cancel names an order whose Zinc id we saved, so the key
+// never reaches Zinc here.
+const APP_SECRET = `zn_whsec_app_${randomUUID()}`;
+const APP_KEY = connectKey(`zn_test_app_${randomUUID()}`);
+
 describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", () => {
   const held = heldRounds(stack?.supabase ?? null);
   const { mail, dayAt, wiring, engine, advance, approve, newUser, newRound, roundRow, sends, inbox } = held;
-  const hooks = new Map<string, { webhookId: string; secret: string }>();
 
-  /** The user's Zinc account again, with a webhook id and secret this test knows. */
-  async function webhookFor(u: User) {
-    const webhookId = randomUUID();
-    const secret = `zn_whsec_${randomUUID()}`;
-    await held.pg.query("select concierge.zinc_store_secrets($1, $2, $3, $4, 'test')", [u.userId, `zn_test_${u.userId}`, secret, webhookId]);
-    hooks.set(u.userId, { webhookId, secret });
-  }
+  /** What the card was charged for each bought gift. */
+  const CHARGE = "$46.40";
 
   /**
-   * A round with its first `placed` gifts bought and placed with Zinc (Walmart, $42.18 each), the
-   * rest still proposed. Ids in rank order.
+   * A round with its first `placed` gifts bought by card and placed with Zinc (Walmart, $42.18 of
+   * goods and $46.40 charged each), the rest still proposed. Ids in rank order.
    */
   async function boughtRound(u: User, o: { totals?: number[]; placed?: number } = {}) {
-    await webhookFor(u);
     const r = await newRound(u, { totals: o.totals ?? [4200] });
     await held.pg.query("update concierge.gift_ideas set retailer = 'walmart' where round_id = $1", [r.roundId]);
     const picks = r.ideaIds.slice(0, o.placed ?? 1);
@@ -57,7 +57,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
       await held.pg.query("select concierge.settle_order($1, $2, 'placed', 'failed', $3::jsonb)", [
         u.userId,
         id,
-        JSON.stringify({ provider_order_id: zincId, total_cents: 4218 }),
+        JSON.stringify({ provider_order_id: zincId, total_cents: 4218, final_charge_cents: 4640 }),
       ]);
     }
     await held.pg.query("select concierge.reconcile_round($1)", [r.roundId]);
@@ -66,18 +66,18 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
 
   /**
    * Zinc's order.cancelled for `zincId`, arriving on day `n`, wired as the app's route does.
-   * `data` is the event's data: by default a refund of the whole $42.18.
+   * `data` is the event's data: by default a refund of the whole $46.40.
    */
-  async function storeCancels(u: User, zincId: string, n: number, o: { engine?: EngineDeps; data?: Record<string, unknown> } = {}) {
+  async function storeCancels(zincId: string, n: number, o: { engine?: EngineDeps; data?: Record<string, unknown> } = {}) {
     const now = dayAt(n);
     const { engine: eng, purchase } = wiring(now);
     const e = o.engine ?? eng;
-    const hook = hooks.get(u.userId)!;
-    const body = JSON.stringify({ event: "order.cancelled", order_id: zincId, timestamp: now.toISOString(), data: o.data ?? { refund_amount: 4218 } });
-    const sig = createHmac("sha256", hook.secret).update(body).digest("hex");
-    return handleZincWebhook(hook.webhookId, body, sig, {
+    const body = JSON.stringify({ event: "order.cancelled", order_id: zincId, timestamp: now.toISOString(), data: o.data ?? { refund_amount: 4640 } });
+    const sig = createHmac("sha256", APP_SECRET).update(body).digest("hex");
+    return handleAppZincWebhook(body, sig, {
       ...purchase,
-      placeHeld: async () => {},
+      secret: APP_SECRET,
+      connectKey: APP_KEY,
       advanceRound: (roundId) => advanceRound(roundId, e, { justPlaced: true }),
       orderPlaced: (roundId) => tellOrdered(roundId, e),
       tellDelivered: async () => {},
@@ -85,19 +85,28 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     });
   }
 
+  /** A card order for `ideaId` held, never bought (ordering was paused for it). */
+  const heldCardOrder = (u: User, roundId: string, ideaId: string) =>
+    held.pg.query(
+      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state,
+                                     margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id)
+       values ($1, $2, $3, 'connect', 3500, 305, 'held', 'paused', 'recipient', 'Dayton', 'OH', 100, 100, 290, 30, 3805, 'pm_test')`,
+      [u.userId, roundId, ideaId],
+    );
+
   const orderRow = async (id: string) =>
     (await held.pg.query("select status, failure_type, resolved, failed_after_close from concierge.orders where id = $1", [id])).rows[0];
   const lastText = (u: User) => mail.filter((m) => m.to === u.email).at(-1)!.text;
 
   it("cancel before ship-by emails the failure with the store wording and the fix link (AC-8)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u);
     const before = inbox(u).length;
-    expect(await storeCancels(u, r.zincIds[0], 1)).toEqual({ status: 200 });
+    expect(await storeCancels(r.zincIds[0], 1)).toEqual({ status: 200 });
     expect(await orderRow(r.orderIds[0])).toMatchObject({ status: "failed", failure_type: "store_cancelled", resolved: false });
     expect(inbox(u).slice(before)).toEqual(["Sorry, there's a problem with Mary's gift@1"]);
     const text = lastText(u);
-    expect(text).toContain("Walmart cancelled the Stoneware mug set, and the $42.18 is back in your Zinc wallet.");
+    expect(text).toContain(`Walmart cancelled the Stoneware mug set, and the whole charge, ${CHARGE}, is refunded to your card, fee included.`);
     expect(text).toContain(`Review the gift: ${BASE}/rounds/${r.roundId}/fix/${r.orderIds[0]}`);
     expect(text).toContain("Choose another gift by");
     expect(await sends(r.roundId)).toContain(`fail:${r.orderIds[0]}`);
@@ -107,18 +116,18 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it("a cancel before the store bought it is told as a plain failure: no store-cancel or refund wording", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u);
     // order.placed never came: the order is still placing.
     await held.pg.query("update concierge.orders set status = 'placing', placed_at = null where id = $1", [r.orderIds[0]]);
     const before = inbox(u).length;
-    expect(await storeCancels(u, r.zincIds[0], 1)).toEqual({ status: 200 });
+    expect(await storeCancels(r.zincIds[0], 1)).toEqual({ status: 200 });
     expect(await orderRow(r.orderIds[0])).toMatchObject({ status: "failed", failure_type: "failed", resolved: false });
     expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention" });
     expect(inbox(u).slice(before)).toEqual(["Sorry, there's a problem with Mary's gift@1"]);
     const text = lastText(u);
     expect(text).toContain(`${BASE}/rounds/${r.roundId}/fix/${r.orderIds[0]}`);
-    expect(text).not.toMatch(/cancelled|refund|back in your Zinc wallet/i);
+    expect(text).not.toMatch(/cancelled|refund/i);
     expect(await sends(r.roundId)).toContain(`fail:${r.orderIds[0]}`);
     // Never counted as bought, and the news run has nothing to tell about it.
     expect(await news(u, 2)).toEqual({ sent: 0 });
@@ -129,7 +138,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it("two store cancels before one look: one summary, each row with the store wording", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u, { totals: [4200, 3000], placed: 2 });
     for (const id of r.orderIds) await held.pg.query("select concierge.store_cancel_order($1, $2, current_date + 1, null)", [u.userId, id]);
     const before = inbox(u).length;
@@ -137,14 +146,14 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     expect(inbox(u).slice(before)).toEqual(["Sorry, the store cancelled 2 of Mary's Christmas gifts@1"]);
     const text = lastText(u);
     expect(text).toContain("The store cancelled 2 of the gifts we ordered for Mary's Christmas");
-    expect(text).toContain("The money for them is back in your Zinc wallet.");
-    expect(text).toContain("- Stoneware mug set (The store cancelled it, and the money is back in your Zinc wallet. Choose another gift.)");
-    expect(text).toContain("- Linen apron (The store cancelled it, and the money is back in your Zinc wallet. Choose another gift.)");
+    expect(text).toContain("The whole charge for them is refunded to your card, fee included.");
+    expect(text).toContain(`- Stoneware mug set (The store cancelled it, and the whole charge, ${CHARGE}, is refunded to your card, fee included.`);
+    expect(text).toContain(`- Linen apron (The store cancelled it, and the whole charge, ${CHARGE}, is refunded to your card, fee included.`);
     expect(text).not.toMatch(/haven't been charged|couldn't be bought/);
   });
 
   it("a store cancel and an out-of-stock gift before one look: one summary that never says the cancelled one wasn't charged", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u, { totals: [4200, 3000], placed: 2 });
     await held.pg.query("select concierge.store_cancel_order($1, $2, current_date + 1, null)", [u.userId, r.orderIds[0]]);
     await held.pg.query("update concierge.orders set status = 'failed', failure_type = 'out_of_stock', failed_at = now() where id = $1", [r.orderIds[1]]);
@@ -154,18 +163,18 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     expect(inbox(u).slice(before)).toEqual(["Sorry, 2 of Mary's Christmas gifts need another choice@1"]);
     const text = lastText(u);
     expect(text).toContain("the store cancelled 1 and 1 didn't go through.");
-    expect(text).toContain("The money for the cancelled gift is back in your Zinc wallet, and you haven't been charged for the other.");
+    expect(text).toContain("The whole charge for the cancelled gift is refunded to your card, fee included, and you haven't been charged for the other.");
     expect(text).not.toMatch(/couldn't be bought|haven't been charged for either/);
   });
 
   it("after the replacement the cancelled order no longer counts toward the budget (AC-8)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     // Budget $200: the cancelled $150 gift plus the $90 replacement would be over it.
     const r = await boughtRound(u, { totals: [15000, 9000] });
     await held.pg.query("update concierge.orders set max_price_cents = 15000 where id = $1", [r.orderIds[0]]);
-    await storeCancels(u, r.zincIds[0], 1);
+    await storeCancels(r.zincIds[0], 1);
     const result = await replaceFailedOrder(
-      { userId: u.userId, roundId: r.roundId, failedOrderId: r.orderIds[0], ideaId: r.ideaIds[1] },
+      { shownMaxCents: 1_000_000, userId: u.userId, roundId: r.roundId, failedOrderId: r.orderIds[0], ideaId: r.ideaIds[1] },
       { ...wiring(dayAt(1)).purchase, lookup: null, recordCost: async () => {} },
     );
     expect(result).toMatchObject({ ok: true });
@@ -178,10 +187,10 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it("cancel after ship-by sends nothing now and leaves the order resolved; no 'No gift was chosen' (AC-9)", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u);
     const before = inbox(u).length;
-    await storeCancels(u, r.zincIds[0], 30);
+    await storeCancels(r.zincIds[0], 30);
     expect(await orderRow(r.orderIds[0])).toMatchObject({ status: "failed", resolved: true, failed_after_close: false });
     expect(await roundRow(r.roundId)).toMatchObject({ status: "skipped" });
     await retryOrderedEmails(engine(dayAt(30)));
@@ -192,13 +201,13 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it("cancel on an ordered round with closed_at set: no failed_late, and the news run has it once", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u, { totals: [4200, 3000], placed: 2 });
     await held.pg.query("update concierge.gift_rounds set closed_at = now() where id = $1", [r.roundId]);
     // The "ordered" emails go first, so only what the cancel causes is left to see.
     await retryOrderedEmails(engine(dayAt(0)));
     const before = inbox(u).length;
-    await storeCancels(u, r.zincIds[0], 1);
+    await storeCancels(r.zincIds[0], 1);
     expect(await orderRow(r.orderIds[0])).toMatchObject({ status: "failed", resolved: true, failed_after_close: false });
     expect(await roundRow(r.roundId)).toMatchObject({ status: "ordered" });
     await retryOrderedEmails(engine(dayAt(1)));
@@ -209,15 +218,15 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it("a store cancel told before ship-by and never replaced: the deadline says the store cancelled it, not 'No gift was chosen'", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u);
-    await storeCancels(u, r.zincIds[0], 1);
+    await storeCancels(r.zincIds[0], 1);
     const before = inbox(u).length;
     await advance(r.roundId, 30);
     expect(inbox(u).slice(before)).toEqual(["Sorry, the store cancelled Mary's gift@30"]);
     const text = lastText(u);
     expect(text).toContain("Walmart cancelled the Stoneware mug set");
-    expect(text).toContain("The $42.18 is back in your Zinc wallet.");
+    expect(text).toContain(`The whole charge, ${CHARGE}, is refunded to your card, fee included.`);
     expect(text).toContain("It's too late for us to ship another gift in time.");
     expect(await roundRow(r.roundId)).toMatchObject({ status: "skipped" });
     const steps = await sends(r.roundId);
@@ -231,9 +240,9 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it("the deadline's store-cancelled email refused: the round stays open and the next look sends it", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u);
-    await storeCancels(u, r.zincIds[0], 1);
+    await storeCancels(r.zincIds[0], 1);
     const before = inbox(u).length;
     held.refuse = true;
     await advance(r.roundId, 30);
@@ -246,7 +255,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it('ship-by-day race: a told failure plus a store cancel ends skipped with the store wording, once, and no "No gift was chosen"', async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u, { totals: [4200, 3000], placed: 2 });
     // The apron fails (told on day 1); the mug is on its way.
     await held.pg.query("update concierge.orders set status = 'failed', failure_type = 'out_of_stock', failed_at = now() where id = $1", [r.orderIds[1]]);
@@ -263,7 +272,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
       store: {
         ...store,
         cancelHeld: async (id) => {
-          await storeCancels(u, r.zincIds[0], 30);
+          await storeCancels(r.zincIds[0], 30);
           return store.cancelHeld(id);
         },
       },
@@ -281,13 +290,9 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it("at the deadline, a store cancel next to a held gift: nothing is coming, so the email opens their page", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u, { totals: [4200, 3000], placed: 1 });
-    await held.pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
-       values ($1, $2, $3, 'zinc_wallet', 3500, 100, 'held', 'funds', 'recipient', 'Dayton', 'OH')`,
-      [u.userId, r.roundId, r.ideaIds[1]],
-    );
+    await heldCardOrder(u, r.roundId, r.ideaIds[1]);
     await held.pg.query("select concierge.store_cancel_order($1, $2, current_date + 1, null)", [u.userId, r.orderIds[0]]);
     await held.pg.query("select concierge.reconcile_round($1)", [r.roundId]);
     await advance(r.roundId, 30);
@@ -301,13 +306,9 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     ["alone", 1, "Open Mary's page:"],
     ["next to one on its way", 2, "See Mary's gift:"],
   ])("at the deadline, a held gift and a refunded one %s: the refunded one is never said to be coming", async (_what, placed, button) => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u, { totals: [4200, 3000, 2000], placed });
-    await held.pg.query(
-      `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
-       values ($1, $2, $3, 'zinc_wallet', 3500, 100, 'held', 'funds', 'recipient', 'Dayton', 'OH')`,
-      [u.userId, r.roundId, r.ideaIds[2]],
-    );
+    await heldCardOrder(u, r.roundId, r.ideaIds[2]);
     await held.pg.query("update concierge.orders set status = 'refunded' where id = $1", [r.orderIds[0]]);
     await held.pg.query("select concierge.reconcile_round($1)", [r.roundId]);
     await advance(r.roundId, 30);
@@ -325,7 +326,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     mail.filter((m) => m.to === u.email && /Stoneware mug set/.test(m.text.replace("The good news: the Stoneware mug set is ordered and on its way.", "")) && /haven't been charged/.test(m.text));
 
   it("a cancel on the ship-by day before the deadline look: the store wording once, no 'No gift was chosen'", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u, { totals: [4200, 3000], placed: 2 });
     // The apron failed and was told: it keeps the round open past the cancel below.
     await held.pg.query("update concierge.orders set status = 'failed', failure_type = 'out_of_stock', failed_at = now() where id = $1", [r.orderIds[1]]);
@@ -334,7 +335,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     const before = inbox(u).length;
     // The round is still open (the told apron), so the webhook's own engine call may close it;
     // the deadline look follows either way.
-    await storeCancels(u, r.zincIds[0], 30);
+    await storeCancels(r.zincIds[0], 30);
     expect(await orderRow(r.orderIds[0])).toMatchObject({ status: "failed", resolved: true });
     await advance(r.roundId, 30);
     expect(inbox(u).slice(before)).toEqual(["Sorry, the store cancelled Mary's gift@30"]);
@@ -346,21 +347,20 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     expect(noChargeClaim(u)).toEqual([]);
   });
 
-  it("an untold store cancel at the deadline gets the store wording, not 'we couldn't buy it'; no refund_amount means no amount", async () => {
-    const u = await newUser({ autoTopUp: null });
+  it("an untold store cancel at the deadline gets the store wording, not 'we couldn't buy it'", async () => {
+    const u = await newUser();
     const r = await boughtRound(u);
     // The cancel's own email is refused, so it's still untold on the ship-by day.
     held.refuse = true;
-    // Zinc didn't say what came back: the order's own total ($42.18) is never said instead.
-    await storeCancels(u, r.zincIds[0], 1, { data: {} });
+    // Zinc didn't say what came back: a card order is refunded whole, so the email names the charge.
+    await storeCancels(r.zincIds[0], 1, { data: {} });
     held.refuse = false;
     expect(await sends(r.roundId)).not.toContain(`fail:${r.orderIds[0]}`);
     const before = inbox(u).length;
     await advance(r.roundId, 30);
     expect(inbox(u).slice(before)).toEqual(["Sorry, the store cancelled Mary's gift@30"]);
     const text = lastText(u);
-    expect(text).toContain("The money is back in your Zinc wallet.");
-    expect(text).not.toMatch(/\$\d/);
+    expect(text).toContain(`The whole charge, ${CHARGE}, is refunded to your card, fee included.`);
     expect(await sends(r.roundId)).toEqual(expect.arrayContaining([`cancel_late:${r.orderIds[0]}`, `fail:${r.orderIds[0]}`]));
     expect(noChargeClaim(u)).toEqual([]);
     await advance(r.roundId, 31);
@@ -368,9 +368,9 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it("with ordering paused at the deadline, a told store cancel gets the store wording, not 'missed on us'", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u);
-    await storeCancels(u, r.zincIds[0], 1);
+    await storeCancels(r.zincIds[0], 1);
     await held.pg.query("update concierge.app_settings set value = '0' where key = 'zinc_ordering_enabled'");
     const before = inbox(u).length;
     await advance(r.roundId, 30);
@@ -381,24 +381,24 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it("a held gift plus a told store cancel, nothing placed: the store wording for one, the held email for the other", async () => {
-    const u = await newUser({ autoTopUp: null });
-    await webhookFor(u);
+    const u = await newUser();
     const r = await newRound(u, { totals: [4200, 3000] });
     await held.pg.query("update concierge.gift_ideas set retailer = 'walmart' where round_id = $1", [r.roundId]);
-    held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[0]}`, ["timeout"]);
-    held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[1]}`, ["402"]);
+    for (const id of r.ideaIds) held.zinc.plan.set(`https://shop.test/p/${id}`, ["timeout"]);
     await approve(u, r);
-    const [mug] = (
+    const [mug, apron] = (
       await held.pg.query("select o.id from concierge.orders o join concierge.gift_ideas i on i.id = o.idea_id where o.round_id = $1 order by i.rank", [r.roundId])
     ).rows.map((x) => x.id as string);
+    // The apron is held, never bought (ordering was paused for it).
+    await held.pg.query("update concierge.orders set status = 'held', hold_reason = 'paused' where id = $1", [apron]);
     const zincId = randomUUID();
     await held.pg.query("update concierge.orders set status = 'placing', hold_reason = null where id = $1", [mug]);
     await held.pg.query("select concierge.settle_order($1, $2, 'placed', 'failed', $3::jsonb)", [
       u.userId,
       mug,
-      JSON.stringify({ provider_order_id: zincId, total_cents: 4218 }),
+      JSON.stringify({ provider_order_id: zincId, total_cents: 4218, final_charge_cents: 4640 }),
     ]);
-    await storeCancels(u, zincId, 1);
+    await storeCancels(zincId, 1);
     expect(await orderRow(mug)).toMatchObject({ status: "failed", failure_type: "store_cancelled" });
     const before = inbox(u).length;
     await advance(r.roundId, 30);
@@ -409,20 +409,6 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     expect(await sends(r.roundId)).toContain(`cancel_late:${mug}`);
     expect(await roundRow(r.roundId)).toMatchObject({ status: "skipped" });
     expect(noChargeClaim(u)).toEqual([]);
-  });
-
-  it("the emails state Zinc's refund_amount, not what we were charged (owner, 2026-11-23)", async () => {
-    const u = await newUser({ autoTopUp: null });
-    const r = await boughtRound(u);
-    const before = inbox(u).length;
-    await storeCancels(u, r.zincIds[0], 1, { data: { refund_amount: 4050 } });
-    expect(inbox(u).slice(before)).toEqual(["Sorry, there's a problem with Mary's gift@1"]);
-    expect(lastText(u)).toContain("Walmart cancelled the Stoneware mug set, and the $40.50 is back in your Zinc wallet.");
-    expect(lastText(u)).not.toContain("$42.18");
-    // And at the deadline, when it was never replaced.
-    await advance(r.roundId, 30);
-    expect(lastText(u)).toContain("The $40.50 is back in your Zinc wallet.");
-    expect(lastText(u)).not.toContain("$42.18");
   });
 
   // ─── A close that isn't the deadline never tells a store cancel as "not charged" ───
@@ -443,7 +429,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     const r = await boughtRound(u);
     await retryOrderedEmails(engine(dayAt(0)));
     held.refuse = true;
-    await storeCancels(u, r.zincIds[0], 1);
+    await storeCancels(r.zincIds[0], 1);
     held.refuse = false;
     expect(await sends(r.roundId)).not.toContain(`fail:${r.orderIds[0]}`);
     return r;
@@ -459,7 +445,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     ["the cancel link", (roundId: string) => held.pg.query("select concierge.cancel_held($1, 'cancel')", [roundId])],
     ["the person removed", removePerson],
   ])("an untold store cancel, then %s closes the round: the store wording once from the news run, never 'not charged'", async (_, close) => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await untoldCancel(u);
     const before = inbox(u).length;
     await close(r.roundId);
@@ -471,14 +457,14 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     expect(await news(u, 1)).toEqual({ sent: 1 });
     expect(inbox(u).slice(before)).toEqual(["Sorry, the store cancelled Mary's gift@1"]);
     expect(lastText(u)).toContain("Walmart cancelled the Stoneware mug set");
-    expect(lastText(u)).toContain("The $42.18 is back in your Zinc wallet.");
+    expect(lastText(u)).toContain(`The whole charge, ${CHARGE}, is refunded to your card, fee included.`);
     expect(await sends(r.roundId)).toContain(`cancel_late:${r.orderIds[0]}`);
     expect(await news(u, 2)).toEqual({ sent: 0 });
     expect(noChargeClaim(u)).toEqual([]);
   });
 
   it("a store cancel somehow handed to the late email is still never told as 'not charged'", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await untoldCancel(u);
     await held.pg.query("select concierge.cancel_held($1, 'cancel')", [r.roundId]);
     // As older code, or a path we haven't thought of, might leave it.
@@ -490,7 +476,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
   });
 
   it("a store cancel landing while the deadline claims its failure email: the late email names only the other gift", async () => {
-    const u = await newUser({ autoTopUp: null });
+    const u = await newUser();
     const r = await boughtRound(u, { totals: [4200, 3000], placed: 2 });
     await retryOrderedEmails(engine(dayAt(0)));
     // The apron fails on the ship-by day: untold when the deadline look starts.
@@ -505,7 +491,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
         ...store,
         // The store's cancel was dated the day before ship-by, so it lands untold, just before the claim.
         claimFailureNotices: async (id) => {
-          await held.pg.query("select concierge.store_cancel_order($1, $2, current_date + 29, 4218)", [u.userId, r.orderIds[0]]);
+          await held.pg.query("select concierge.store_cancel_order($1, $2, current_date + 29, 4640)", [u.userId, r.orderIds[0]]);
           return store.claimFailureNotices(id);
         },
       },

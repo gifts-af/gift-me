@@ -1,10 +1,9 @@
 import { ideaRunWorstMs, isLastTick, nextAction, type CalendarDate, type RoundStatus, type RoundView, type ScheduleSettings, type StepKey } from "@gifts-af/core";
 import { errorFields, logEvent } from "@/lib/log";
 import type { IdeaOutcome } from "../ideas/run";
-import type { Funding } from "../notify/templates";
 import { LeaseLost } from "./lease-lost";
 import type { ClaimedRound, RoundContext, RoundFinish } from "./store";
-import { money, sendEmail } from "./emails";
+import { sendEmail } from "./emails";
 import type { StepDeps } from "./engine";
 
 // Taking one ordinary step of a round: record the send, notify, finish (see engine.ts),
@@ -49,36 +48,7 @@ export async function releaseQuietly(round: ClaimedRound, deps: StepDeps): Promi
   }
 }
 
-/**
- * The heads-up's low-balance warning (AC-11): what the next few weeks need against the
- * wallet, when auto top-up isn't known to be on. Only for a user with paid features and
- * Zinc connected who pays by wallet (canBuy): a card buyer has no balance to warn about. Any Zinc
- * error leaves it out rather than holding up the email.
- */
-async function headsUpFunding(round: ClaimedRound, deps: StepDeps): Promise<Funding | undefined> {
-  const { zinc, store } = deps;
-  if (!zinc) return undefined;
-  try {
-    if (!(await store.canBuy(round.userId))) return undefined;
-    const wallet = await zinc.wallet(round.userId);
-    if (wallet.balanceCents === null || wallet.autoTopUp === true) return undefined;
-    const [days, feeCents] = await Promise.all([store.setting("funding_lookahead_days"), store.setting("zinc_order_fee_cents")]);
-    const due = await zinc.lookahead(round.userId, days, feeCents);
-    if (due.cents <= wallet.balanceCents) return undefined;
-    return {
-      dueText: money(due.cents),
-      haveText: money(wallet.balanceCents),
-      atLeast: due.atLeast,
-      windowText: days % 7 === 0 ? `the next ${days / 7 === 1 ? "week" : `${days / 7} weeks`}` : `the next ${days} days`,
-      walletUrl: zinc.walletUrl,
-    };
-  } catch (err) {
-    logEvent("heads_up_funding_failed", { round_id: round.id, user_id: round.userId, ...errorFields(err) });
-    return undefined;
-  }
-}
-
-export function view(round: ClaimedRound, ctx: RoundContext, sent: Set<StepKey>, placeTried = false, orderingPaused = false): RoundView {
+export function view(round: ClaimedRound, ctx: RoundContext, sent: Set<StepKey>, placeTried = false): RoundView {
   // A round whose ideas are saved needs no run, whatever the checks say now: its heads-up goes (B1).
   const hasIdeas = ctx.ideas.length > 0;
   return {
@@ -89,10 +59,7 @@ export function view(round: ClaimedRound, ctx: RoundContext, sent: Set<StepKey>,
     sent,
     attentionReason: round.status === "needs_attention" ? round.attentionReason : null,
     holdCount: round.holdCount,
-    seenBalanceCents: round.seenBalanceCents,
-    emailedBalanceCents: round.emailedBalanceCents,
     placeTried,
-    orderingPaused,
     hasInputs: hasIdeas || ctx.hasFacts || ctx.hasListGifts,
     ideaRunsLeft: hasIdeas || ctx.ideaRunsLeft,
     ranSinceNoIdeas: ctx.ranSinceNoIdeas,
@@ -128,8 +95,7 @@ export const isNoIdeas = (step: StepKey) => step === "no_ideas" || step === "no_
 export async function sendHeadsUp(round: ClaimedRound, deps: StepDeps, s: ScheduleSettings): Promise<void> {
   const ctx = await deps.store.roundContext(round.id);
   const sent = await deps.store.sentSteps(round.id);
-  const funding = await headsUpFunding(round, deps);
-  await sendStep(round, ctx, "heads_up", sent, deps, { funding });
+  await sendStep(round, ctx, "heads_up", sent, deps);
   return finishStep(round, ctx, sent, { status: "awaiting_approval", headsUpOn: dayOf(deps.now) }, deps, s, "heads_up");
 }
 
@@ -338,7 +304,7 @@ export async function moveToGenerating(round: ClaimedRound, { store, now }: Step
 }
 
 /** What some emails add to the round's own data. */
-export type Extra = { funding?: Funding; partial?: { cancelled: string[]; onItsWay: string[]; coming: boolean } };
+export type Extra = { partial?: { cancelled: string[]; onItsWay: string[]; coming: boolean } };
 
 /** Records the step, then sends it; fails on a clean refusal, so the next tick tries again. */
 export async function sendStep(

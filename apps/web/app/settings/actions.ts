@@ -10,24 +10,17 @@ import { isTimeZone } from "@/lib/time-zones";
 import { errorFields, logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
-  cancelConnect,
   createSupabaseNotifyStore,
   defaultChannels,
-  disconnectZinc,
   hasConciergeAccess,
-  pollConnect,
   removeCard,
   saveCardPhone,
   saveConciergeSettings,
-  savePhone,
   sendTestNotification,
-  startConnect,
-  type PaymentResult,
   type SaveResult,
-  type ZincDeps,
 } from "@/modules/concierge";
 import { baseUrlFrom } from "./base-url";
-import { placeHeld, stripeWiring, zincWiring } from "@/lib/wiring";
+import { stripeWiring } from "@/lib/wiring";
 import { siteUrl } from "@/lib/site-url";
 import { z } from "zod";
 import type { RemoveCardResult, SavePhoneResult } from "./card-paying";
@@ -116,73 +109,9 @@ export async function sendTestEmail(): Promise<{ ok: true } | { ok: false; error
   }
 }
 
-// Paying for gifts (ALL-32). Each action checks who is signed in, builds the Zinc wiring and
-// hands both to the module, which re-checks paid features before any Zinc call (AC-1). Results
-// are plain data with no keys in them (AC-6); details go to the log as ids only (E6).
-// The Settings list shows a one-word Zinc state, so it changes with the paying page. The paying
-// page keeps its own state in the browser, so it isn't revalidated (that would re-run a Zinc call).
+// The Settings list shows the card row, so it changes with the paying page.
 function refreshPaying() {
   revalidatePath("/settings");
-}
-
-// `refresh` says whether a result changes what Settings shows. Polling while waiting doesn't:
-// a re-render then would push new props into the open connect screen every few seconds.
-async function withZinc(
-  run: (userId: string, deps: ZincDeps) => Promise<PaymentResult>,
-  refresh: (result: PaymentResult) => boolean = () => true,
-): Promise<PaymentResult> {
-  const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getClaims();
-  const userId = auth?.claims?.sub;
-  if (!userId) return { error: "Your session ended. Sign in again." };
-  try {
-    const wiring = await zincWiring(createAdminClient());
-    if (!wiring) return { error: "Paying for gifts isn't switched on here yet." };
-    const result = await run(userId, wiring.deps);
-    if (refresh(result)) refreshPaying();
-    return result;
-  } catch (error) {
-    logEvent("zinc.action_failed", { user_id: userId, ...errorFields(error) });
-    return { error: "That didn't work. Try again in a minute." };
-  }
-}
-
-export async function startZincConnect(): Promise<PaymentResult> {
-  return withZinc((userId, deps) => startConnect(userId, deps, placeHeld));
-}
-
-export async function pollZincConnect(): Promise<PaymentResult> {
-  return withZinc(
-    (userId, deps) => pollConnect(userId, deps, placeHeld),
-    (result) => "kind" in result && result.kind !== "waiting",
-  );
-}
-
-export async function cancelZincConnect(): Promise<PaymentResult> {
-  return withZinc((userId, deps) => cancelConnect(userId, deps));
-}
-
-// Disconnecting needs only sign-in (owner, S7): no paid features, and it works with Zinc
-// switched off here (the key is still removed; clearing the webhook at Zinc is skipped).
-export async function disconnectZincAccount(): Promise<PaymentResult> {
-  const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getClaims();
-  const userId = auth?.claims?.sub;
-  if (!userId) return { error: "Your session ended. Sign in again." };
-  try {
-    const db = createAdminClient();
-    const wiring = await zincWiring(db);
-    const result = await disconnectZinc(userId, { db, http: wiring?.deps.http ?? null });
-    refreshPaying();
-    return result;
-  } catch (error) {
-    logEvent("zinc.action_failed", { user_id: userId, ...errorFields(error) });
-    return { error: "That didn't work. Try again in a minute." };
-  }
-}
-
-export async function saveBuyerPhone(raw: string): Promise<PaymentResult> {
-  return withZinc((userId, deps) => savePhone(userId, String(raw), deps, placeHeld));
 }
 
 // ─── paying by card ──────────────────────────────────────────────────────────
@@ -220,7 +149,6 @@ export async function saveCardPhoneAction(raw: string): Promise<SavePhoneResult>
   try {
     const out = await saveCardPhone({ db: createAdminClient(), now: new Date() }, userId, value.data);
     if (out === "bad_phone") return { ok: false, error: "Enter a valid 10-digit US phone number." };
-    if (out === "not_card") return { ok: false, error: "That didn't work. Reload and try again." };
     refreshPaying();
     return { ok: true };
   } catch (error) {
