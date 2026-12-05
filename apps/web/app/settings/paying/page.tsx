@@ -11,10 +11,9 @@ async function CardReturn({ searchParams }: { searchParams: Search }) {
   return <PayingForGiftsSection cardReturn={card ?? null} />;
 }
 
-// For the Server Actions on this page: finishing Zinc setup or saving the phone places held gifts.
-// Placing gifts at Zinc can run for a while: one zinc_place_budget_ms (45 s by default) for the
-// run, plus a request already in flight with its retries. 300 s is the most Vercel's Fluid
-// compute allows on our plan; keep zinc_place_budget_ms well under it. Next needs a literal here.
+// The Server Actions on this page call Stripe and save the phone; none places a gift since the
+// wallet went (planning 72). 300 s is the most Vercel's Fluid compute allows on our plan, kept as
+// headroom. Next needs a literal here.
 export const maxDuration = 300;
 
 type Search = Promise<{ card?: string }>;
