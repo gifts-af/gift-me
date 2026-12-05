@@ -1068,7 +1068,7 @@ export type Database = {
           fee_part_ai_cents?: number | null;
           fee_part_running_cents?: number | null;
           final_charge_cents?: number | null;
-          funding_mode: string;
+          funding_mode?: string;
           gift_message?: string | null;
           hold_reason?: string | null;
           id?: string;
