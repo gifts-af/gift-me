@@ -70,15 +70,16 @@ async function openList(page: Page) {
 
 test("the link preview: noindex, the owner's name, an image, and no gift details", async ({ page, request }) => {
   const gift = `Live check preview ${Date.now()}`;
-  await openList(page);
-  await page.getByRole("button", { name: "Add by hand" }).click();
-  await page.getByLabel("Gift name").fill(gift);
-  await page.getByLabel("Price").fill("12");
-  await page.getByRole("button", { name: "Add to list" }).click();
-  await expect(page.getByRole("heading", { level: 3, name: gift, exact: true })).toBeVisible();
-  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
-
   try {
+    // Inside the try, so a timeout after the add still cleans up.
+    await openList(page);
+    await page.getByRole("button", { name: "Add by hand" }).click();
+    await page.getByLabel("Gift name").fill(gift);
+    await page.getByLabel("Price").fill("12");
+    await page.getByRole("button", { name: "Add to list" }).click();
+    await expect(page.getByRole("heading", { level: 3, name: gift, exact: true })).toBeVisible();
+    await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+
     const url = await qaShareUrl(page);
     const path = new URL(url).pathname;
     const response = await request.get(path, { headers: AS_BOT });
