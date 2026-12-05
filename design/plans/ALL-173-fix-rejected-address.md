@@ -66,7 +66,7 @@ Money criteria run against the local database (local-db Vitest, E5); Zinc and em
 
 - **Saving the corrected address anywhere else** (Settings, the person): see What was decided, 3.
 - **A round holding both a person-bound and a buyer-bound rejected gift** (only possible with a list buy or a "Buy again" to a new destination, T104, T81): rare (scope freeze rule 2). The round page then offers Fix the address, not Change address, for the person's gift; each fix re-sends the person's address only if one was saved meanwhile, and is otherwise held again with nothing charged.
-- **A wallet buyer with auto top-up off who is short of funds when fixing** (PR review): placing holds the gift for funds, which replaces the address hold before the corrected address is saved, so after topping up they're asked for the address again. Rare (scope freeze rule 2); recorded in T117.
+- **A wallet buyer with auto top-up off who is short of funds when fixing** (PR review): placing holds the gift for funds, which replaces the address hold before the corrected address is saved, so after topping up they're asked for the address again. Rare (scope freeze rule 2); recorded in T118.
 - **Held gifts going to different places, or rejected at different addresses:** one form can't fix them (it could send a gift to the wrong place, T18). The page says so and the email's cancel link stays the way out (rare, scope freeze rule 2).
 - **Cancelling from the page:** the email's cancel link stays the way out, as ALL-167 left it.
 - **Changing the email's words:** they already say "add or fix the address and we'll send the gift straight away"; only where its button goes changes.
@@ -93,7 +93,7 @@ None left. The owner approved the spec and the mock-up and answered 1–3 below 
 - **Hard-coded values?** None.
 - **Product boundaries?** All inside `modules/concierge` and `app/rounds`.
 - **New personal data?** None stored. The corrected address goes into `order_addresses` like every order's (D38). Events carry ids only.
-- **Docs and decisions:** `design/technical-design.md` §6.5 step 4 (the address-rejected line), `design/round-engine.html` (the `needs_attention` / `address` exit), a T117 line in `design/decisions.md` once the owner answers.
+- **Docs and decisions:** `design/technical-design.md` §6.5 step 4 (the address-rejected line), `design/round-engine.html` (the `needs_attention` / `address` exit), a T118 line in `design/decisions.md` once the owner answers.
 
 ## Plan
 
@@ -140,7 +140,7 @@ None left. The owner approved the spec and the mock-up and answered 1–3 below 
 
 - `design/technical-design.md` §6.5 step 4: an address rejected for the buyer or another address is fixed on `/rounds/<id>/address`.
 - `design/round-engine.html`: the `needs_attention` / `address` exit names both fixes.
-- `design/decisions.md` T117: this ticket's three owner answers and no migration.
+- `design/decisions.md` T118: this ticket's three owner answers and no migration.
 - PR body: E9's two answers.
 
 ## Before coding: consistency check
