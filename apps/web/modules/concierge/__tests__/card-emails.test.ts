@@ -118,7 +118,7 @@ describe("held card orders", () => {
     const links = { setup: "s", cancel: "c" };
     const m = TEMPLATES.hold_setup({ ...OCC, giftTitles: ["Mouse pad"] }, links);
     expect(m.subject).toBe("Add your phone number to buy Jimmy's gift");
-    expect(m.text).toContain("Stores need a phone number for delivery. Add yours and we'll buy it.");
+    expect(m.text).toContain("What happens next: stores need a phone number for delivery. Add yours and we'll buy it on our next daily run.");
     expect(said(m)).not.toMatch(/payment|set up|setup/i);
   });
 });

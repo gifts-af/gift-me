@@ -118,7 +118,7 @@ describe.skipIf(!stack)("held rounds: holds and the deadline (real local databas
     await setupHold(u);
     const [m] = mail.filter((x) => x.to === u.email);
     expect(m.subject).toBe(NO_PHONE);
-    expect(m.text).toContain("Stores need a phone number for delivery. Add yours and we'll buy it.");
+    expect(m.text).toContain("What happens next: stores need a phone number for delivery. Add yours and we'll buy it on our next daily run.");
     expect(m.text).toContain("Once it's sorted, we'll buy the gift: its price plus the GiftsAF fee.");
     expect(m.text).not.toMatch(/zinc|wallet|balance|alpha/i);
     expect(m.text).toMatch(/Cancel this gift: https:\/\/giftsaf\.test\/a\/\S+/);

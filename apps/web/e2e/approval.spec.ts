@@ -650,7 +650,8 @@ test("the confirm page fits the screen", { tag: "@layout" }, async ({ page }) =>
   await signIn(page, b.creds);
   const problems = await checkBothSchemes(page, "Confirm page", async () => {
     await page.goto(`/rounds/${roundId}/buy?ideas=${ideaIds[0]},${ideaIds[1]}`);
-    await expect(page.getByRole("button", { name: /^Buy now/ })).toBeEnabled();
+    // Buy now, or Buy anyway once the card fees take the two past the budget: either way the page is laid out.
+    await expect(page.getByRole("button", { name: /^Buy (now|anyway) · \$/ })).toBeEnabled();
   });
   expect(problems).toEqual([]);
 });
