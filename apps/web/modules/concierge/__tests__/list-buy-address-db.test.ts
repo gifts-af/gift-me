@@ -362,6 +362,25 @@ describe.skipIf(!stack)("an address typed on the Buy sheet (real local database,
     expect(zinc.posts).toEqual([]);
   });
 
+  it("an address saved on the person after Buy now's checks is kept, never overwritten by the typed one; the gift is still bought", async () => {
+    const buyer = await newUser();
+    const j = await jordan(buyer);
+    const v = await viewFor(buyer, j, list(j));
+    // Saved in another tab inside Buy now, after its address_changed check.
+    const otherTab = () =>
+      pg.query("update public.people set recipient_first_name = 'Jordan', recipient_last_name = 'Allen', address_line1 = '12 Oak St', city = 'Dayton', state = 'OH', zip = '45402', country = 'US' where id = $1", [
+        j.personId,
+      ]);
+    const result = await buyNow(buyer, j, v, { kind: "recipient", address: TYPED }, { db: racing(otherTab) });
+    expect(result).toMatchObject({ ok: true });
+    expect(await personAddress(j.personId)).toEqual({ recipient_first_name: "Jordan", address_line1: "12 Oak St", city: "Dayton", state: "OH", zip: "45402" });
+    const [o] = await ordersOf(j.personId);
+    expect(o).toMatchObject({ ship_to: "recipient", address_source: "own" });
+    const kept = events("order.person_address_kept");
+    expect(kept).toEqual([expect.objectContaining({ person_id: j.personId })]);
+    for (const text of ["Rowan", "Juniperhollow", "Portland", "97205", "Oak St", "Dayton"]) expect(JSON.stringify(kept)).not.toContain(text);
+  });
+
   it("an address saved on the person, or a shared one appearing, meanwhile is address_changed and saves nothing (AC-7)", async () => {
     const buyer = await newUser();
     // Saved on Jordan in another tab after Buy.
