@@ -37,7 +37,7 @@ export interface SavedGiftsStore {
   count(personId: string): Promise<number>;
   insert(gift: NewSavedGift): Promise<void>;
   remove(personId: string, giftId: string): Promise<void>;
-  /** One of the caller's on-demand ideas (RLS), or null once a newer run replaced it. */
+  /** One of the caller's on-demand ideas (RLS), or null once it's gone (bought, rejected, or found again by a newer run, T119). */
   idea(ideaId: string): Promise<IdeaToSave | null>;
   /** Product ids of the gifts saved for a person, for "Saved" on the Gift ideas screen. */
   savedProductIds(personId: string): Promise<string[]>;

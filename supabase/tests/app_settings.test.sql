@@ -81,7 +81,8 @@ select set_eq(
     'list_buy_enabled', 'list_buy_checks_per_day', 'list_buy_checks_per_day_total', 'list_buy_check_minutes', 'direct_buy_enabled',
     'list_buy_reshow_max_increase_pct',
     'store_failure_retries_per_gift',
-    'tax_by_address_enabled', 'tax_learned_tolerance_bps', 'tax_estimate_buffer_bps'
+    'tax_by_address_enabled', 'tax_learned_tolerance_bps', 'tax_estimate_buffer_bps',
+    'idea_topup_rounds_max', 'idea_topup_min_ms', 'idea_zinc_429_retries', 'idea_zinc_429_wait_ms'
   ],
   'every fee, limit, default and schedule setting is seeded'
 );

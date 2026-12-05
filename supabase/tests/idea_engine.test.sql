@@ -156,8 +156,8 @@ select concierge.save_ideas(:'run_od2', '[{"title":"C","price_cents":100,"est_to
 select is(
   (select array_agg(title order by title) from concierge.gift_ideas where person_id = :'p_busy' and round_id is null)
     || (select array_agg(title) from concierge.gift_ideas where person_id = :'p_busy' and round_id is not null),
-  array['C', 'Not mine to touch'],
-  'save_ideas replaces the previous on-demand set and leaves round ideas alone'
+  array['A', 'B', 'C', 'Not mine to touch'],
+  'save_ideas adds to the previous on-demand ideas (T119) and leaves round ideas alone'
 );
 
 insert into concierge.idea_runs (user_id, person_id, started_at) values (:'a', :'p_gone2', :'base') returning id as run_gone \gset
