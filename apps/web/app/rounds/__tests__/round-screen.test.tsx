@@ -856,6 +856,7 @@ describe("a held gift", () => {
     ["address", "Needs an address", "Add address", address],
     ["check_address", "Check the address", "Open the address", address],
     ["change_address", "Needs an address", "Change address", address],
+    ["fix_address", "Needs an address", "Fix the address", "/rounds/r1/address"],
     ["setup", "Waiting on payment setup", "Finish setup", "/settings/paying"],
     ["funds", "Waiting on your Zinc balance", "Top up your Zinc balance", "https://zinc.test/wallet"],
   ])("%s", (kind, text, label, href) => {
@@ -873,7 +874,6 @@ describe("a held gift", () => {
 
   it.each([
     ["waiting", "Waiting to order"],
-    ["cancel_only", "Needs an address"],
     ["", "Not ordered"],
   ])("%s has nothing to do here", (kind, text) => {
     held(kind, text);
@@ -882,10 +882,13 @@ describe("a held gift", () => {
     expect(within(gifts).queryByRole("link")).toBeNull();
   });
 
-  it("says where to cancel one whose address can't be changed here, on that gift's row only", () => {
-    held("cancel_only", "Needs an address", "first");
+  it("says what happened to an address the store couldn't use for a gift going elsewhere, on that gift's row only", () => {
+    held("fix_address", "Needs an address", "first");
     const row = (title: string) => screen.getByText(title).closest("li")!;
-    expect(row("Mug")).toHaveTextContent(/Needs an address.*has a link to cancel it/);
+    expect(row("Mug")).toHaveTextContent(
+      /Needs an address.*The store couldn't ship to the address you chose\. Fix it and we'll order it straight away\. Nothing was charged\./,
+    );
+    expect(within(row("Mug")).getByRole("link", { name: "Fix the address" })).toHaveAttribute("href", "/rounds/r1/address");
     expect(row("Vase")).toHaveTextContent("Waiting to order");
     expect(row("Vase")).not.toHaveTextContent(/address|cancel/);
   });

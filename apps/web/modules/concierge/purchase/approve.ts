@@ -163,7 +163,7 @@ export type Destination = {
   saveToBuyer?: Address;
 };
 
-function typedSnapshot(a: Address): AddressSnapshot {
+export function typedSnapshot(a: Address): AddressSnapshot {
   return {
     recipient_first_name: a.firstName,
     recipient_last_name: a.lastName,

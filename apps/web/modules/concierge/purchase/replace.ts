@@ -584,7 +584,7 @@ async function failedOrderDestination(deps: DbDeps, failed: FailedOrderRow, pers
 }
 
 /** The same place to ship to: names and address lines, ignoring case and spacing (not the phone). */
-function sameAddress(a: AddressSnapshot, b: AddressSnapshot): boolean {
+export function sameAddress(a: AddressSnapshot, b: AddressSnapshot): boolean {
   const keys = ["recipient_first_name", "recipient_last_name", "address_line1", "address_line2", "city", "state", "zip", "country"] as const;
   const norm = (v: string | null) => (v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   return keys.every((k) => norm(a[k]) === norm(b[k]));

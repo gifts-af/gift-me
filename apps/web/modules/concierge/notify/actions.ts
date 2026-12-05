@@ -110,6 +110,12 @@ const NOTE_PERSON_GONE = {
   body: "That person was removed, so the note wasn't filed. Use another button in the email, or add them again first.",
 };
 
+/** add_address's words for a gift going to the buyer or another address. */
+const FIX_GIFT_ADDRESS = {
+  confirm: { title: "Fix the address", body: "Confirm to open the gift's address.", button: "Fix the address" },
+  done: { title: "Done", body: "Open the gift to fix its address." },
+};
+
 export const ACTIONS: Record<ActionName, Action> = {
   // The Settings test email's button: proves the whole path and does nothing else.
   test: {
@@ -152,21 +158,26 @@ export const ACTIONS: Record<ActionName, Action> = {
 
   // The "Add an address" button in address emails: the address hold's, and requests sent before
   // ideas stopped waiting for an address (T115). Like open_person, but the done page opens the
-  // person's address screen with its form.
+  // person's address screen with its form; or, for a gift going to the buyer or another address
+  // whose address the store rejected, that gift's own fix page, since the person's can't help it.
   add_address: {
     confirm: {
       title: "Add their address",
       body: "Confirm to open this person's page at their address.",
       button: "Add an address",
     },
+    async confirmFor(link, store) {
+      return link.roundId && (await store.roundAddressElsewhere(link.roundId, link.userId)) ? FIX_GIFT_ADDRESS.confirm : ACTIONS.add_address.confirm;
+    },
     done: {
       title: "Done",
       body: "Open their page to add the address.",
     },
-    async run() {
-      return { ok: true };
+    async run({ userId, roundId, store }) {
+      return roundId && (await store.roundAddressElsewhere(roundId, userId)) ? { ok: true, done: FIX_GIFT_ADDRESS.done } : { ok: true };
     },
-    async next({ roundId }, store) {
+    async next({ userId, roundId }, store) {
+      if (roundId && (await store.roundAddressElsewhere(roundId, userId))) return `/rounds/${roundId}/address`;
       const personId = roundId ? await store.roundPersonId(roundId) : null;
       // The address screen, form open (ALL-127). Links already sent use the
       // person's page with ?address=open, which redirects here.

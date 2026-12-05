@@ -33,12 +33,17 @@ export function AddressForm({
   submitLabel,
   save,
   onDone,
+  onCancel = onDone,
+  cancelLabel = "Cancel",
 }: {
   start: AddressValues;
   startErrors?: Errors;
   submitLabel: string;
   save: (form: FormData) => Promise<SaveResult>;
   onDone: () => void;
+  /** Where the secondary button goes, when that isn't the same as after saving. */
+  onCancel?: () => void;
+  cancelLabel?: string;
 }) {
   // Unique per form: Next keeps visited routes in the page, hidden, so two forms can coexist.
   const formId = useId();
@@ -134,8 +139,8 @@ export function AddressForm({
         <Button type="submit" disabled={busy}>
           {submitLabel}
         </Button>
-        <Button type="button" variant="ghost" disabled={busy} onClick={onDone}>
-          Cancel
+        <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
+          {cancelLabel}
         </Button>
       </div>
     </form>

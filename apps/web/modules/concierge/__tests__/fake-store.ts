@@ -28,6 +28,13 @@ export class FakeStore implements NotifyStore {
     return this.roundPeople.get(roundId) ?? null;
   }
 
+  /** Rounds, as "round:user", with a gift whose own or other address the store rejected. The real one is tested against the database. */
+  addressElsewhere = new Set<string>();
+
+  async roundAddressElsewhere(roundId: string, userId: string) {
+    return this.addressElsewhere.has(`${roundId}:${userId}`);
+  }
+
   /** Rounds cancelled through cancel_held_gift, as "round:user". The real one is tested against the database. */
   cancelled: string[] = [];
 

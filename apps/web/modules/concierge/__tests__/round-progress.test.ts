@@ -138,8 +138,10 @@ describe("what a hold waits on", () => {
     ["address", { ...none, own: true }, {}, "check_address", "Check the address", true],
     // The store couldn't use it, however well formed it is.
     ["address", { ...none, own: true, rejected: true }, {}, "change_address", "Needs an address", true],
-    // Going to the buyer or somewhere else: a person's address can't help it.
-    ["address", { ...none, own: true, shared: true, toPerson: false }, {}, "cancel_only", "Needs an address", true],
+    // Going to the buyer or somewhere else: fixed on the gift's page, not the person's.
+    ["address", { ...none, own: true, shared: true, toPerson: false }, {}, "fix_address", "Needs an address", true],
+    // Fixing it places at once, so setup comes first.
+    ["address", { ...none, toPerson: false }, { setUp: false }, "setup", "Waiting on payment setup", true],
     ["address", null, {}, "waiting", "Waiting to order", false],
     ["paused", none, {}, "waiting", "Waiting to order", false],
     ["unconfirmed", none, { setUp: false }, "waiting", "Waiting to order", false],

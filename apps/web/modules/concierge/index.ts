@@ -137,6 +137,9 @@ export type { ApproveError, ApproveInput, ApproveResult, GiftOutcome } from "./p
 export { capsFor } from "./purchase/approve";
 export type { ShipTo } from "./purchase/approve";
 export { quoteFailedOrder, replaceFailedOrder, replacementMaxCents } from "./purchase/replace";
+export { fixHeldAddress, readAddressFix } from "./purchase/fix-address";
+export type { AddressFix, FixAddressError, FixAddressResult } from "./purchase/fix-address";
+export type { AddressSnapshot } from "./purchase/store";
 export type { QuoteDeps, QuoteResult, ReplaceError, ReplaceInput, ReplaceResult } from "./purchase/replace";
 // Buying a gift straight from someone's list (T104): Buy, Buy now and what each refusal says.
 export { buyFromList, buyGift, checkGift, checkListGift, directBuyOpen, listBuyOpen, listBuyRefusalText, orderedListItems, quoteGift } from "./purchase/list-buy";

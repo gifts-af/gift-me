@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixing an address the store rejected, for a gift going to you or elsewhere</title>
+<style>
+  :root {
+    --background: #ffffff; --foreground: #18181b; --card: #ffffff; --muted: #f4f4f5;
+    --muted-foreground: #71717a; --border: #e4e4e7; --primary: #0f766e; --primary-foreground: #ffffff;
+    --accent: #f0fdfa; --accent-foreground: #0f766e; --destructive: #b91c1c; --warning: #b45309;
+    --warning-soft: #fffbeb; --stage: #f4f4f5; --scrim: rgba(9, 9, 11, 0.5);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --background: #09090b; --foreground: #fafafa; --card: #18181b; --muted: #27272a;
+      --muted-foreground: #a1a1aa; --border: #27272a; --primary: #2dd4bf; --primary-foreground: #042f2e;
+      --accent: #042f2e; --accent-foreground: #5eead4; --destructive: #f87171; --warning: #fbbf24;
+      --warning-soft: #2a1f06; --stage: #18181b; --scrim: rgba(0, 0, 0, 0.7);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --background: #09090b; --foreground: #fafafa; --card: #18181b; --muted: #27272a;
+    --muted-foreground: #a1a1aa; --border: #27272a; --primary: #2dd4bf; --primary-foreground: #042f2e;
+    --accent: #042f2e; --accent-foreground: #5eead4; --destructive: #f87171; --warning: #fbbf24;
+    --warning-soft: #2a1f06; --stage: #18181b; --scrim: rgba(0, 0, 0, 0.7);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--stage); color: var(--foreground);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .num { font-variant-numeric: tabular-nums; }
+  header.page { max-width: 1700px; margin: 0 auto; padding: 24px 16px 8px; display: flex; gap: 16px;
+    align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+  header.page h1 { margin: 0 0 4px; font-size: 22px; font-weight: 700; text-wrap: balance; }
+  header.page p { margin: 0; font-size: 15px; color: var(--muted-foreground); max-width: 70ch; text-wrap: pretty; }
+  .toggle { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--muted-foreground);
+    background: var(--background); color: var(--foreground); font: 600 15px system-ui, sans-serif; cursor: pointer; }
+  .toggle:focus-visible, button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .frames { max-width: 1700px; margin: 0 auto; padding: 16px; display: flex; gap: 24px; align-items: flex-start;
+    flex-wrap: wrap; justify-content: center; }
+  @media (max-width: 860px) { .frames { flex-direction: column; align-items: center; } }
+  figure { margin: 0; width: 390px; max-width: 100%; }
+  figcaption { font-size: 15px; margin: 0 0 8px; min-height: 63px; text-wrap: pretty; }
+  figcaption b { display: block; font-size: 13px; font-weight: 600; color: var(--muted-foreground); }
+  figure.today figcaption b { color: var(--destructive); }
+  .phone { position: relative; width: 390px; max-width: 100%; height: 844px; overflow: hidden; border-radius: 28px;
+    border: 1px solid var(--border); background: var(--background); box-shadow: 0 8px 24px rgba(0,0,0,.08); }
+  .bar { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+  .logo { font-weight: 800; font-size: 17px; letter-spacing: -0.02em; }
+  .tag { display: inline-block; background: #facc15; color: #18181b; font-weight: 800; font-size: 12px;
+    padding: 1px 6px; border-radius: 4px; transform: rotate(-6deg); margin-left: 2px; }
+  .bar nav { margin-left: auto; display: flex; gap: 14px; font-size: 15px; color: var(--muted-foreground); }
+  .bar nav .on { color: var(--foreground); font-weight: 600; }
+  .screen { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  h2 { margin: 0; font-size: 22px; font-weight: 700; text-wrap: balance; }
+  h3 { margin: 0; font-size: 17px; font-weight: 700; }
+  .sub { margin: -8px 0 0; font-size: 13px; color: var(--muted-foreground); }
+  .box { border: 1px solid var(--border); border-radius: 12px; }
+  .gift { display: flex; gap: 12px; padding: 12px; align-items: flex-start; }
+  .photo { width: 56px; height: 56px; border-radius: 8px; background: var(--muted); flex: none;
+    display: flex; align-items: center; justify-content: center; font-size: 24px; }
+  .gift .col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .gift .t { font-size: 15px; font-weight: 600; }
+  .meta { font-size: 13px; color: var(--muted-foreground); }
+  .chip { align-self: flex-start; border-radius: 6px; background: var(--warning-soft); color: var(--warning);
+    padding: 2px 6px; font-size: 12px; font-weight: 600; }
+  .line { font-size: 13px; color: var(--muted-foreground); }
+  .obtn { align-self: flex-start; margin-top: 4px; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--background); color: var(--foreground); font: 600 14px system-ui, sans-serif; display: inline-flex; align-items: center; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); margin-right: 6px; }
+  .st { font-size: 13px; font-weight: 600; display: flex; align-items: center; }
+  .status { border-radius: 12px; padding: 12px; font-size: 15px; background: var(--accent); color: var(--accent-foreground); }
+  .lead { font-size: 15px; margin: 0; text-wrap: pretty; }
+  .row { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; font-size: 15px; }
+  .lbl { color: var(--muted-foreground); }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; }
+  .fields .full { grid-column: 1 / -1; }
+  .f { display: flex; flex-direction: column; gap: 3px; font-size: 13px; font-weight: 600; }
+  .in { min-height: 40px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 16px; font-weight: 400; background: var(--background); }
+  .in.sel { display: flex; align-items: center; justify-content: space-between; }
+  .in.bad { border-color: var(--destructive); }
+  .chev { color: var(--muted-foreground); }
+  .cap { font-size: 13px; color: var(--muted-foreground); padding: 0 12px 12px; }
+  .settings { font-size: 13px; background: var(--muted); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .link { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; font-weight: 600; font-size: 14px; min-height: 32px; display: inline-flex; align-items: center; }
+  .btn { min-height: 48px; border-radius: 12px; border: 0; background: var(--primary); color: var(--primary-foreground);
+    font: 600 16px system-ui, sans-serif; width: 100%; }
+  .err { color: var(--destructive); font-size: 13px; border: 1px solid var(--destructive); border-radius: 8px; padding: 8px 10px; }
+  .back { color: var(--primary); font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; padding: 4px 0; }
+  .muted { color: var(--muted-foreground); }
+  .confirm { margin: 40px 16px; border: 1px solid var(--border); border-radius: 12px; padding: 20px 16px; display: flex; flex-direction: column; gap: 12px; }
+</style>
+</head>
+<body>
+<header class="page">
+  <div>
+    <h1>Fixing an address the store rejected, for a gift going to you or elsewhere</h1>
+    <p>ALL-173. Today, when Amazon (through our ordering service) can't ship to the address you picked for yourself or "Another address", the gift can only be cancelled. Proposed: the gift's row offers <b>Fix the address</b>, a short page shows the address the store rejected so you can correct it, and the gift is ordered straight away, still within the "never more than" you approved. The email's "Fix the address" button opens the same page. A gift going to the person is unchanged. Figures are illustrative.</p>
+  </div>
+  <button class="toggle" id="theme" type="button" aria-label="Switch light or dark">Light / dark</button>
+</header>
+
+<main class="frames">
+
+<!-- 0. Today -->
+<figure class="today">
+  <figcaption><b>Today, for comparison</b>Jordan's birthday gift was going to you. The store rejected your address. The row only points at the email's cancel link; the email's "Fix the address" opens Jordan's page, which can't help.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen">
+      <span class="back">‹ Jordan</span>
+      <h2>Jordan's birthday</h2>
+      <p class="sub">Birthday Dec 18 · Budget $60.00 · Choose by Dec 9</p>
+      <h3>Your gifts</h3>
+      <div class="box gift">
+        <span class="photo" aria-hidden="true">☕</span>
+        <span class="col">
+          <span class="t">Ceramic pour-over coffee set</span>
+          <span class="meta num">$39.62 · Amazon</span>
+          <span class="chip">Needs an address</span>
+          <span class="line">The store couldn't use the address it was going to. Our email about this gift has a link to cancel it.</span>
+        </span>
+      </div>
+    </div>
+  </div>
+</figure>
+
+<!-- 1. Proposed: round page -->
+<figure>
+  <figcaption><b>Proposed · the gift's page</b>Same chip. The line says what happened and what's next, and a button opens the fix. (A gift going to Jordan keeps "Change address", as today.)</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen">
+      <span class="back">‹ Jordan</span>
+      <h2>Jordan's birthday</h2>
+      <p class="sub">Birthday Dec 18 · Budget $60.00 · Choose by Dec 9</p>
+      <h3>Your gifts</h3>
+      <div class="box gift">
+        <span class="photo" aria-hidden="true">☕</span>
+        <span class="col">
+          <span class="t">Ceramic pour-over coffee set</span>
+          <span class="meta num">$39.62 · Amazon</span>
+          <span class="chip">Needs an address</span>
+          <span class="line">The store couldn't ship to the address you chose. Fix it and we'll order it straight away. Nothing was charged.</span>
+          <span class="obtn">Fix the address</span>
+        </span>
+      </div>
+    </div>
+  </div>
+</figure>
+
+<!-- 2. Proposed: the fix page, to you -->
+<figure>
+  <figcaption><b>Proposed · the fix page (to you)</b>The form starts with the address the store rejected, so usually one field changes. Your Settings address is left alone; when it's the same one, the page says so.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen">
+      <span class="back">‹ Jordan's birthday</span>
+      <h2>Fix the address</h2>
+      <p class="lead">The store couldn't ship <b>Ceramic pour-over coffee set</b> to this address. Check it, fix what's wrong, and we'll order it straight away.</p>
+      <div class="box">
+        <div class="row"><span class="lbl">Ships to</span><span>You</span></div>
+        <div class="fields" style="padding-top:0">
+          <label class="f">First name<span class="in">Alex</span></label>
+          <label class="f">Last name<span class="in">Morgan</span></label>
+          <label class="f full">Street address<span class="in">88 Pine Avenue</span></label>
+          <label class="f full">Apt, suite (optional)<span class="in">Apt 3B</span></label>
+          <label class="f">City<span class="in">Denver</span></label>
+          <label class="f">State<span class="in sel"><span>CO · Colorado</span><span class="chev">▾</span></span></label>
+          <label class="f">ZIP code<span class="in num">80230</span></label>
+        </div>
+        <p class="cap num">Still never more than $43.40. You haven't been charged.</p>
+      </div>
+      <div class="settings"><span>Your saved address in Settings is the one the store couldn't use.</span><span class="link">Update it in Settings</span></div>
+      <button class="btn" type="button">Order with this address</button>
+      <p class="meta" style="margin:0;text-align:center">Rather not send it? Our email about this gift has a link to cancel it.</p>
+    </div>
+  </div>
+</figure>
+
+<!-- 3. Proposed: same address again -->
+<figure>
+  <figcaption><b>Proposed · nothing changed</b>Sending the same address back is refused before anything is ordered, and what was typed stays.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen">
+      <span class="back">‹ Jordan's birthday</span>
+      <h2>Fix the address</h2>
+      <p class="lead">The store couldn't ship <b>Ceramic pour-over coffee set</b> to this address. Check it, fix what's wrong, and we'll order it straight away.</p>
+      <p class="err" role="alert">That's the address the store couldn't use. Check the street, apartment and ZIP.</p>
+      <div class="box">
+        <div class="row"><span class="lbl">Ships to</span><span>You</span></div>
+        <div class="fields" style="padding-top:0">
+          <label class="f">First name<span class="in">Alex</span></label>
+          <label class="f">Last name<span class="in">Morgan</span></label>
+          <label class="f full">Street address<span class="in">88 Pine Avenue</span></label>
+          <label class="f full">Apt, suite (optional)<span class="in">Apt 3B</span></label>
+          <label class="f">City<span class="in">Denver</span></label>
+          <label class="f">State<span class="in sel"><span>CO · Colorado</span><span class="chev">▾</span></span></label>
+          <label class="f">ZIP code<span class="in num">80230</span></label>
+        </div>
+        <p class="cap num">Still never more than $43.40. You haven't been charged.</p>
+      </div>
+      <button class="btn" type="button">Order with this address</button>
+    </div>
+  </div>
+</figure>
+
+<!-- 4. Proposed: another address -->
+<figure>
+  <figcaption><b>Proposed · the fix page (another address)</b>Same page for "Another address": it names who it ships to. Nothing is saved on Jordan or in Settings.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen">
+      <span class="back">‹ Jordan's birthday</span>
+      <h2>Fix the address</h2>
+      <p class="lead">The store couldn't ship <b>Ceramic pour-over coffee set</b> to this address. Check it, fix what's wrong, and we'll order it straight away.</p>
+      <div class="box">
+        <div class="row"><span class="lbl">Ships to</span><span>Jordan Lee (another address)</span></div>
+        <div class="fields" style="padding-top:0">
+          <label class="f">First name<span class="in">Jordan</span></label>
+          <label class="f">Last name<span class="in">Lee</span></label>
+          <label class="f full">Street address<span class="in">1200 Harbor Blvd</span></label>
+          <label class="f full">Apt, suite (optional)<span class="in">Dorm C, Rm 214</span></label>
+          <label class="f">City<span class="in">Costa Mesa</span></label>
+          <label class="f">State<span class="in sel"><span>CA · California</span><span class="chev">▾</span></span></label>
+          <label class="f">ZIP code<span class="in num">92626</span></label>
+        </div>
+        <p class="cap num">Still never more than $43.40. You haven't been charged.</p>
+      </div>
+      <button class="btn" type="button">Order with this address</button>
+      <p class="meta" style="margin:0;text-align:center">Rather not send it? Our email about this gift has a link to cancel it.</p>
+    </div>
+  </div>
+</figure>
+
+<!-- 5. Proposed: after -->
+<figure>
+  <figcaption><b>Proposed · after Order</b>Back on the gift's page with what's happening and what comes next. If the store rejects this one too, the row comes back with "Fix the address" and we email you, as today.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span><nav><span>Get</span><span class="on">Give</span><span>☰</span></nav></div>
+    <div class="screen">
+      <span class="back">‹ Jordan</span>
+      <h2>Jordan's birthday</h2>
+      <p class="sub">Birthday Dec 18 · Budget $60.00</p>
+      <p class="status" role="status">Ordering it now. We'll email you when the store confirms it.</p>
+      <h3>Your gifts</h3>
+      <div class="box gift">
+        <span class="photo" aria-hidden="true">☕</span>
+        <span class="col">
+          <span class="t">Ceramic pour-over coffee set</span>
+          <span class="meta num">$39.62 · Amazon</span>
+          <span class="st">Ordering</span>
+        </span>
+      </div>
+    </div>
+  </div>
+</figure>
+
+<!-- 6. Proposed: email link confirm page -->
+<figure>
+  <figcaption><b>Proposed · from the email</b>The hold email's words don't change ("add or fix the address and we'll send the gift straight away"). Its "Fix the address" button now confirms here and opens the fix page, not Jordan's address.</figcaption>
+  <div class="phone">
+    <div class="bar"><span class="logo">Gifts<span class="tag">AF</span></span></div>
+    <div class="confirm">
+      <h2>Fix the address</h2>
+      <p class="lead">Confirm to open the gift's address.</p>
+      <button class="btn" type="button">Fix the address</button>
+    </div>
+  </div>
+</figure>
+
+</main>
+<script>
+  // Light/dark switch: starts from the device setting, then flips.
+  const root = document.documentElement;
+  document.getElementById("theme").addEventListener("click", () => {
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+  });
+</script>
+</body>
+</html>

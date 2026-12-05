@@ -350,7 +350,7 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
       expect(await said(u)).toEqual(["Waiting to order"]);
     });
 
-    it("still needs one the store couldn't use, and can't be helped by theirs when it goes elsewhere", async () => {
+    it("still needs one the store couldn't use, fixed on the gift's page when it goes elsewhere", async () => {
       const u = await newUser();
       for (const shipTo of ["recipient", "buyer"]) {
         const p = await person(u, "Mary", { address: true });
@@ -360,7 +360,7 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
         ]);
         expect(await said(u, p)).toEqual(["Needs an address"]);
         const view = await roundView(roundId, u.db, NOW, async () => GATE);
-        expect(view?.hold?.kind).toBe(shipTo === "recipient" ? "change_address" : "cancel_only");
+        expect(view?.hold?.kind).toBe(shipTo === "recipient" ? "change_address" : "fix_address");
       }
     });
 
@@ -378,7 +378,7 @@ describe.skipIf(stack === null)("giftsInProgress (real local database)", () => {
         ],
       });
       const refused = (await pg.query("select o.id from concierge.orders o where o.round_id = $1 and status = 'held' and ship_to = 'buyer'", [roundId])).rows[0].id;
-      expect((await roundView(roundId, u.db, NOW, async () => GATE))?.hold).toEqual({ kind: "cancel_only", text: "Needs an address", orderIds: [refused] });
+      expect((await roundView(roundId, u.db, NOW, async () => GATE))?.hold).toEqual({ kind: "fix_address", text: "Needs an address", orderIds: [refused] });
     });
 
     it("the round page says the same, and still opens when the address can't be read", async () => {

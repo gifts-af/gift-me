@@ -14,6 +14,8 @@ import {
   approveAndBuy,
   costRecorder,
   dropFailedOrder,
+  fixHeldAddress,
+  type FixAddressResult,
   markGiftArrived,
   MAX_BUDGET_CENTS,
   parseBudget,
@@ -348,6 +350,31 @@ export async function replaceAction(roundId: string, orderId: string, form: Form
     { ...purchase, lookup, recordCost: costRecorder(createAdminClient) },
   );
   if (result.ok) revalidatePath(`/rounds/${id.data}`);
+  return result;
+}
+
+/**
+ * Fixing an address the store rejected for a gift going to you or elsewhere: places the held
+ * gift at once with the corrected address. The address is never logged (E6).
+ */
+export async function fixAddressAction(roundId: string, form: FormData): Promise<FixAddressResult | { ok: false; error: "bad_form" | "session" | "zinc_off" }> {
+  const id = RoundId.safeParse(roundId);
+  if (!id.success) return { ok: false, error: "bad_form" };
+  const user = await signedIn();
+  if (!user) return { ok: false, error: "session" };
+  const { purchase } = await buyingWiring(new Date(), process.env, { user_id: user.userId });
+  if (!purchase) return { ok: false, error: "zinc_off" };
+  const address = {
+    firstName: field(form, "firstName") ?? "",
+    lastName: field(form, "lastName") ?? "",
+    line1: field(form, "line1") ?? "",
+    line2: field(form, "line2") ?? "",
+    city: field(form, "city") ?? "",
+    state: field(form, "state") ?? "",
+    zip: field(form, "zip") ?? "",
+  };
+  const result = await fixHeldAddress({ userId: user.userId, roundId: id.data, address }, purchase);
+  revalidatePath(`/rounds/${id.data}`);
   return result;
 }
 
