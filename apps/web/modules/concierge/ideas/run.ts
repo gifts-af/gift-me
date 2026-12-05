@@ -254,7 +254,7 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
   const s = await store.settings();
   if (!s.enabled) return { status: "off" };
   if (!(await store.hasPaidFeatures(req.userId))) return refuse("not_paid");
-  const inputs = await store.inputs(req);
+  const inputs = await store.inputs({ userId: req.userId, personId: req.personId, roundId: req.roundId, today: deps.today });
   if (inputs === null) return refuse("not_found");
   t.taxSource = inputs.taxRate.source;
   // A person with no facts can still have gifts on their own list (AC-28).

@@ -28,13 +28,15 @@ export type ShownIdea = {
   listItemId: string | null;
 };
 
-export async function onDemandIdeas(db: Db, personId: string): Promise<ShownIdea[]> {
+/** Hides an idea whose arrive-by is before `today`, the buyer's day: it has expired (T120). */
+export async function onDemandIdeas(db: Db, personId: string, today: CalendarDate): Promise<ShownIdea[]> {
   const { data, error } = await db
     .schema("concierge")
     .from("gift_ideas")
     .select("id, title, retailer, product_url, image_url, retailer_product_id, seller_name, price_cents, est_total_cents, goods_cents, arrive_by, reason, over_budget, source, list_item_id")
     .eq("person_id", personId)
     .is("round_id", null)
+    .or(`arrive_by.is.null,arrive_by.gte.${today}`)
     .order("rank");
   if (error) throw new Error(`Couldn't load gift ideas: ${error.message}`);
   if (data.length === 0) return [];

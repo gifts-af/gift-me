@@ -44,7 +44,7 @@ describe.skipIf(!stack)("held rounds: lists and addresses (real local database, 
       ).rows[0].id as string;
       const both = async () => ({
         hasListGifts: (await createSupabaseRoundStore(client()).roundContext(r.roundId)).hasListGifts,
-        listGifts: (await createSupabaseIdeaStore(client()).inputs({ userId: u.userId, personId, roundId: r.roundId }))?.listGifts.length,
+        listGifts: (await createSupabaseIdeaStore(client()).inputs({ userId: u.userId, personId, roundId: r.roundId, today: new Date().toISOString().slice(0, 10) }))?.listGifts.length,
       });
       return { owner, item, both };
     }

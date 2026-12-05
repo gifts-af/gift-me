@@ -159,8 +159,8 @@ export type RunEnd = (typeof RUN_ENDS)[number];
 export interface IdeaStore {
   settings(): Promise<IdeaSettings>;
   hasPaidFeatures(userId: string): Promise<boolean>;
-  /** Null when the person (or the round) isn't a live one of this buyer's. */
-  inputs(req: { userId: string; personId: string; roundId: string | null }): Promise<IdeaInputs | null>;
+  /** Null when the person (or the round) isn't a live one of this buyer's. `today` is the run's day: an earlier on-demand idea due before it has expired (T120). */
+  inputs(req: { userId: string; personId: string; roundId: string | null; today: CalendarDate }): Promise<IdeaInputs | null>;
   start(
     req: { userId: string; personId: string; roundId: string | null },
     now: Date,
@@ -374,7 +374,7 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
 
     hasPaidFeatures: (userId) => hasPaidFeatures(db, userId),
 
-    async inputs({ userId, personId, roundId }) {
+    async inputs({ userId, personId, roundId, today }) {
       const { data: person, error } = await db
         .from("people")
         .select("name, relationship, recipient_first_name, recipient_last_name")
@@ -481,6 +481,8 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
           .is("round_id", null)
           .eq("status", "proposed")
           .eq("source", "generated")
+          // An expired one (T120) is gone, so the AI may find it again.
+          .or(`arrive_by.is.null,arrive_by.gte.${today}`)
           .order("rank");
         if (shownError) fail("Loading the earlier ideas failed", shownError);
         avoidTitles = [...new Set([...avoidTitles, ...shown.map((t) => t.title)])];

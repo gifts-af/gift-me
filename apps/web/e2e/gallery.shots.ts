@@ -7,7 +7,7 @@ import { holdConnectOn, keepConciergeClosed, whileConciergeOpen, whileConnectOff
 import { createFreshUser } from "./fresh-user";
 import { localSupabase } from "./local-supabase";
 import { FAKE_PRODUCTS } from "./fake-zinc";
-import { cardBuyer, listBuyer, listFor, personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type ListBuyer, type PastGiftsSeed } from "./rounds";
+import { cardBuyer, dayFromNow, listBuyer, listFor, personFor, readyBuyer, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type ListBuyer, type PastGiftsSeed } from "./rounds";
 import { addMother, addSavedGift, linkListWithPhotos, saveBudgets, saveOneGiftList, saveSharedShoeAndColor, saveSneakerList } from "./seed";
 import { signIn, session, type Credentials } from "./sign-in";
 
@@ -369,7 +369,8 @@ async function addOnDemandIdeas(user: Credentials, personId: string): Promise<vo
     retailer_product_id: `B0GALLERY${rank}`,
     price_cents: cents,
     est_total_cents: cents + 500,
-    arrive_by: "2026-12-10",
+    // Relative, so the ideas never expire (T120) and drop off the screenshots.
+    arrive_by: dayFromNow(5),
     reason,
     over_budget: over,
     rank,

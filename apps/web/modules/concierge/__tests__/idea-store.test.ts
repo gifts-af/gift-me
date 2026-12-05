@@ -18,6 +18,9 @@ const { costRecorder } = await import("../costs/record");
 
 const stack = await localStack({ api: true });
 const dbUp = stack !== null;
+/** The run's day in these tests; an earlier on-demand idea with an arrive-by before it is gone (T120). */
+const TODAY = new Date().toISOString().slice(0, 10);
+const daysFromToday = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 
 const idea = (o: Partial<SavedIdea> = {}): SavedIdea => ({
   title: "Acme fly rod",
@@ -125,7 +128,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     await addFact(buyer.id, person, "Loves fishing");
     await addFact(buyer.id, person, "Turned off", false);
 
-    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null });
+    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: TODAY });
     expect(got?.facts.map((f) => f.value)).toEqual(["Loves fishing"]);
     expect(got?.relationship).toBe("father");
     expect(got?.overBudgetPct).toBe(20);
@@ -138,7 +141,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
               (select value::int from concierge.app_settings where key = 'card_fee_bps') as bps,
               (select value::int from concierge.app_settings where key = 'card_fee_fixed_cents') as fixed`,
     )).rows[0];
-    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: null }))?.cardFees).toEqual({
+    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: TODAY }))?.cardFees).toEqual({
       marginCents: fees.margin,
       zincFeeCents: fees.zinc,
       cardFeeBps: fees.bps,
@@ -149,9 +152,9 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
 
     // Another buyer's person, and a deleted one, aren't there at all.
     const other = await newUser("Someone Else");
-    expect(await store().inputs({ userId: other.id, personId: person, roundId: null })).toBeNull();
+    expect(await store().inputs({ userId: other.id, personId: person, roundId: null, today: TODAY })).toBeNull();
     await pg.query("update public.people set deleted_at = now() where id = $1", [person]);
-    expect(await store().inputs({ userId: buyer.id, personId: person, roundId: null })).toBeNull();
+    expect(await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: TODAY })).toBeNull();
   });
 
   it("inputs uses the base budget when the occasion has none", async () => {
@@ -174,7 +177,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
       [buyer.id],
     );
 
-    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null });
+    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: TODAY });
     expect(got?.occasions).toEqual([{ rule: { kind: "birthday", month: 12, day: 20 }, ownBudgetCents: null }]);
     expect(got?.baseBudgetCents).toBe(4000);
     expect(got?.defaultBudgetCents).toBe(2500);
@@ -296,7 +299,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
               ($1, $2, 'Still proposed', 'B0NEW', 1000, 1000, 2, 'proposed')`,
       [buyer.id, person],
     );
-    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null });
+    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: TODAY });
     expect(got?.excluded).toEqual(["B0REJ"]);
     // The on-demand idea still on offer isn't excluded, but the AI is told it was suggested (T119).
     expect(got?.avoidTitles).toEqual(["Old kettle", "Still proposed"]);
@@ -312,7 +315,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
               ($1, $2, 'Red mug', 'walmart', '456', 1000, 1000, 3, 'rejected')`,
       [buyer.id, person],
     );
-    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null });
+    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: TODAY });
     expect([...(got?.excluded ?? [])].sort()).toEqual(["B0REJ", "walmart:123", "walmart:456"]);
     // Titles go to the AI only for Amazon's own ideas.
     expect(got?.avoidTitles).toEqual(["Old kettle"]);
@@ -342,7 +345,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
               ($1, null, $3, 'Stoneware mug', 'B0MUG', 1000, 1000, 1, 'rejected')`,
       [buyer.id, mom, round],
     );
-    const got = await store().inputs({ userId: buyer.id, personId: dad, roundId: null });
+    const got = await store().inputs({ userId: buyer.id, personId: dad, roundId: null, today: TODAY });
     expect(got?.excluded).toEqual(["B0MUG"]);
     expect(got?.avoidTitles).toEqual(["Stoneware mug"]);
   });
@@ -437,8 +440,8 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
 
     // A round's inputs carry the same list; on demand, none.
     const r4 = await newRound(buyer.id, person, 2033);
-    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: r4 }))?.listGifts).toEqual(want);
-    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: null }))?.listGifts).toEqual([]);
+    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: r4, today: TODAY }))?.listGifts).toEqual(want);
+    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: TODAY }))?.listGifts).toEqual([]);
   });
 
   it("a list gift carries its photo only when the lists product stored it in our bucket (T106)", async () => {
@@ -458,7 +461,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     for (const [id, url] of photos) await pg.query("update lists.list_items set image_url = $2 where id = $1", [id, url]);
 
     const round = await newRound(buyer.id, person, 2034);
-    const gifts = (await store().inputs({ userId: buyer.id, personId: person, roundId: round }))?.listGifts ?? [];
+    const gifts = (await store().inputs({ userId: buyer.id, personId: person, roundId: round, today: TODAY }))?.listGifts ?? [];
     expect(gifts.map((g) => [g.itemId, g.imageUrl])).toEqual([
       [stored, ours],
       [lookalike, null],
@@ -484,14 +487,14 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     await reject(await listIdea(buyer.id, person, round, null, { title: "Small kettle", status: "rejected", total: 3000, productId: "B0K2" }), "too_pricey");
     await reject(await listIdea(buyer.id, person, round, lamp, { title: "Grandma's lamp", status: "rejected", total: 1000, productId: "B0LAMP" }), "too_pricey");
 
-    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: round });
+    const got = await store().inputs({ userId: buyer.id, personId: person, roundId: round, today: TODAY });
     expect(got?.round?.maxTotalCents).toBe(3000);
     // A list gift's title is the list owner's words: never something the AI is told to avoid (T42).
     expect(got?.avoidTitles.sort()).toEqual(["Big kettle", "Small kettle"]);
 
     // Another round of the same person has no ceiling.
     const fresh = await newRound(buyer.id, person, 2031);
-    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: fresh }))?.round?.maxTotalCents).toBeNull();
+    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: fresh, today: TODAY }))?.round?.maxTotalCents).toBeNull();
   });
 
   it("save sends photos, sources and list items", async () => {
@@ -623,7 +626,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
       idea({ title: "First", rank: 1 }),
     ]);
 
-    const mine = await onDemandIdeas(await signedIn(buyer.email), person);
+    const mine = await onDemandIdeas(await signedIn(buyer.email), person, "2026-11-22");
     expect(mine.map((i) => i.title)).toEqual(["First", "Second"]);
     expect(mine[0]).toMatchObject({
       retailer: "amazon",
@@ -638,7 +641,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     });
     expect(mine[1].overBudget).toBe(true);
 
-    expect(await onDemandIdeas(await signedIn(stranger.email), person)).toEqual([]);
+    expect(await onDemandIdeas(await signedIn(stranger.email), person, "2026-11-22")).toEqual([]);
   });
 
   // ─── a new on-demand run adds to the person's ideas (T119) ──────────────────
@@ -653,7 +656,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
   }
 
   const product = (id: string, o: Partial<SavedIdea> = {}) =>
-    idea({ title: `Idea ${id}`, retailerProductId: id, productUrl: `https://www.amazon.com/dp/${id}`, ...o });
+    idea({ title: `Idea ${id}`, retailerProductId: id, productUrl: `https://www.amazon.com/dp/${id}`, arriveBy: null, ...o });
 
   async function onDemandRows(personId: string) {
     return (
@@ -744,9 +747,53 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     await addFact(buyer.id, person, "Loves fishing");
     await onDemandRun(buyer.id, person, [product("B0AAA", { title: "Acme fly rod", rank: 1 })]);
     await onDemandRun(buyer.id, other, [product("B0MOM", { title: "A mug for her", rank: 1 })]);
-    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: null }))?.avoidTitles).toEqual(["Acme fly rod"]);
+    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: TODAY }))?.avoidTitles).toEqual(["Acme fly rod"]);
     // A round's run is told only what was given or rejected, as before.
     const round = await newRound(buyer.id, person, 2026);
-    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: round }))?.avoidTitles).toEqual([]);
+    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: round, today: TODAY }))?.avoidTitles).toEqual([]);
+  });
+
+  // ─── an earlier on-demand idea expires once its arrive-by has passed (T120) ──
+
+  it("on demand, a new run drops earlier ideas whose arrive-by passed everywhere; none, or recent, stay", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    await onDemandRun(buyer.id, person, [
+      product("B0OLD", { rank: 1, arriveBy: daysFromToday(-3) }),
+      product("B0NONE", { rank: 2, arriveBy: null }),
+      // Yesterday in UTC can still be today somewhere: save_ideas leaves it, the reads hide it.
+      product("B0YDAY", { rank: 3, arriveBy: daysFromToday(-1) }),
+      product("B0SOON", { rank: 4, arriveBy: daysFromToday(4) }),
+    ]);
+    await onDemandRun(buyer.id, person, [product("B0NEW", { rank: 1 })]);
+    expect((await onDemandRows(person)).map((r) => [r.retailer_product_id, r.rank])).toEqual([
+      ["B0NEW", 1],
+      ["B0NONE", 2],
+      ["B0YDAY", 3],
+      ["B0SOON", 4],
+    ]);
+  });
+
+  it("onDemandIdeas hides an idea whose arrive-by is before the buyer's day, and shows one due that day or with none", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    await onDemandRun(buyer.id, person, [
+      product("B0PAST", { rank: 1, arriveBy: "2026-12-04" }),
+      product("B0DUE", { rank: 2, arriveBy: "2026-12-05" }),
+      product("B0NONE", { rank: 3, arriveBy: null }),
+    ]);
+    const shown = await onDemandIdeas(await signedIn(buyer.email), person, "2026-12-05");
+    expect(shown.map((i) => i.retailerProductId)).toEqual(["B0DUE", "B0NONE"]);
+  });
+
+  it("on demand, avoidTitles leave out an earlier idea whose arrive-by is before the run's day", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    await onDemandRun(buyer.id, person, [
+      product("B0PAST", { title: "Gone rod", rank: 1, arriveBy: "2026-12-04" }),
+      product("B0DUE", { title: "Due reel", rank: 2, arriveBy: "2026-12-05" }),
+      product("B0NONE", { title: "Undated net", rank: 3, arriveBy: null }),
+    ]);
+    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: "2026-12-05" }))?.avoidTitles).toEqual(["Due reel", "Undated net"]);
   });
 });
