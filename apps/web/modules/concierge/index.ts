@@ -157,6 +157,7 @@ export { captureStoreFor } from "./capture/supabase-store";
 export { runIdeas } from "./ideas/run";
 export type { IdeaDeps, IdeaOutcome, IdeaRequest } from "./ideas/run";
 export { createSupabaseIdeaStore } from "./ideas/store";
+export { repriceIdeas } from "./ideas/reprice";
 export type { AdminDb, IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, SavedIdea } from "./ideas/store";
 export { ideaRunOffer, onDemandIdeas, onDemandRun, type IdeaRunOffer, type OnDemandRun } from "./ideas/read";
 export type { ShownIdea } from "./ideas/read";
@@ -185,6 +186,8 @@ export type { CardBuyer, CardDeps, CardFrom, FeeSheet } from "./stripe/card";
 // Settings > Paying for gifts > Payments: the buyer's card orders and their receipts.
 export { cardPayment, cardPayments, type CardPayment } from "./stripe/payments";
 export { capsForPayer, readPayer, type Payer } from "./purchase/payer";
+// A card buyer's figures at a ship-to: the buy screen's quote.
+export { quoteRound, type QuoteError, type RoundQuote } from "./purchase/quote";
 export type { StripeHttp } from "./stripe/client";
 // A wallet's balance at Zinc; the health check reads the app's own (T17).
 export { getWallet } from "./zinc/account";

@@ -1,7 +1,6 @@
 import "server-only";
 import type { Address, CalendarDate, OccasionKind } from "@gifts-af/core";
 import type { SaveResult } from "../settings";
-import type { PlaceAddressHeld } from "../zinc/types";
 import type { ImportRow, MonthDay, PersonInput } from "./rules";
 import { logEvent } from "@/lib/log";
 import * as service from "./service";
@@ -47,15 +46,16 @@ export function removeDatedOccasion(id: string, kind: service.DatedKind): Promis
 }
 
 /**
- * Saves a checked address (ALL-81), and this person's gifts held for an address are placed
- * through `placeAddressHeld` (ALL-32).
+ * Saves a checked address (ALL-81); then this person's gifts held for an address are placed
+ * through `placeAddressHeld` (ALL-32), and their open ideas re-priced through `repriceIdeas`.
  */
-export async function saveAddress(id: string, address: Address, wiring: { placeAddressHeld: PlaceAddressHeld }): Promise<SaveResult> {
-  return service.saveAddress(createSupabasePeopleStore(), id, address, new Date(), wiring.placeAddressHeld);
+export async function saveAddress(id: string, address: Address, wiring: service.AddressWiring): Promise<SaveResult> {
+  return service.saveAddress(createSupabasePeopleStore(), id, address, new Date(), wiring);
 }
 
-export function removeAddress(id: string): Promise<SaveResult> {
-  return service.removeAddress(createSupabasePeopleStore(), id);
+/** Removes the address; the open ideas re-price through `repriceIdeas`. */
+export function removeAddress(id: string, wiring: service.AddressWiring = {}): Promise<SaveResult> {
+  return service.removeAddress(createSupabasePeopleStore(), id, wiring);
 }
 
 export function setOccasionEnabled(id: string, kind: OccasionKind, enabled: boolean): Promise<SaveResult> {

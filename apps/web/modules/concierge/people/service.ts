@@ -379,34 +379,61 @@ function writeAddress(store: PeopleStore, id: string, a: (Address & { checkedAt:
   );
 }
 
+/** What runs after an address is saved or removed; neither can fail the save. */
+export type AddressWiring = {
+  placeAddressHeld?: PlaceAddressHeld;
+  /** Re-prices the person's open ideas at their new address's tax rate. */
+  repriceIdeas?: (userId: string, personId: string) => Promise<void>;
+};
+
+/**
+ * Runs one after-save step, logging a failure with ids only (E6): the address
+ * is already saved, so nothing here may turn the save into an error.
+ */
+async function afterSave(
+  event: string,
+  userId: string | null,
+  id: string,
+  step: ((userId: string, personId: string) => Promise<void>) | undefined,
+): Promise<void> {
+  if (!step || !userId) return;
+  try {
+    await step(userId, id);
+  } catch (e) {
+    logEvent(event, { person_id: id, user_id: userId, ...errorFields(e) });
+  }
+}
+
 /**
  * Saves a checked address as a US address, checked at `now` (T51). Then this
  * person's gifts held for an address are tried again (`placeAddressHeld`), so
  * they ship to the new address (ALL-32 AC-21); nothing else the buyer has held
- * is placed from a form save. That never affects the save.
+ * is placed from a form save. Then their open ideas are re-priced at the new
+ * address's tax rate. Neither affects the save.
  */
 export async function saveAddress(
   store: PeopleStore,
   id: string,
   a: Address,
   now: Date,
-  placeAddressHeld?: PlaceAddressHeld,
+  wiring: AddressWiring = {},
 ): Promise<SaveResult> {
   const result = await writeAddress(store, id, { ...a, checkedAt: now.toISOString() });
-  if (result.ok && placeAddressHeld) {
+  if (result.ok && (wiring.placeAddressHeld || wiring.repriceIdeas)) {
     const userId = await store.userId();
-    try {
-      if (userId) await placeAddressHeld(userId, id);
-    } catch (e) {
-      logEvent("person_address_place_failed", { person_id: id, user_id: userId, ...errorFields(e) });
-    }
+    await afterSave("person_address_place_failed", userId, id, wiring.placeAddressHeld);
+    await afterSave("person_address_reprice_failed", userId, id, wiring.repriceIdeas);
   }
   return result;
 }
 
-/** Clears every address column at once (AC-6). */
-export function removeAddress(store: PeopleStore, id: string): Promise<SaveResult> {
-  return writeAddress(store, id, null);
+/** Clears every address column at once (AC-6); the open ideas then re-price at the flat rate. */
+export async function removeAddress(store: PeopleStore, id: string, wiring: AddressWiring = {}): Promise<SaveResult> {
+  const result = await writeAddress(store, id, null);
+  if (result.ok && wiring.repriceIdeas) {
+    await afterSave("person_address_reprice_failed", await store.userId(), id, wiring.repriceIdeas);
+  }
+  return result;
 }
 
 export function setOccasionEnabled(

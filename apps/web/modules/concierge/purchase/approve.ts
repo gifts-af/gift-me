@@ -3,12 +3,13 @@
 // (AC-9), writes one held order per pick with its cap (AC-15) and address snapshot (D38)
 // through approve_round, then tries to place them. A crash anywhere after approve_round
 // leaves the round needs_attention/retry for the next tick (review focus 6).
-import { checkAddress, classifyTotal, isShippableAddress, type Address, type AddressDraft } from "@gifts-af/core";
+import { checkAddress, classifyTotal, isShippableAddress, type Address, type AddressDraft, type TaxSource } from "@gifts-af/core";
 import { addMyAddressIfNone } from "@/lib/account-address";
 import { errorFields, logEvent } from "@/lib/log";
+import { repriceIdeas } from "../ideas/reprice";
 import { hasPaidFeatures } from "../paid-features";
 import type { DbDeps } from "../zinc/types";
-import { capsForPayer, ideaTotalCents, readPayer, type Payer } from "./payer";
+import { capsForPayer, ideaTotalCents, pricePicksAt, readPayer, type Payer, type PricedPick } from "./payer";
 import { EMAILED_REASONS, FAILURE_REASONS, placeRound, sequentialCaps } from "./place";
 import {
   buyerAddress,
@@ -31,6 +32,7 @@ import {
   type RoundRow,
   withLease,
 } from "./store";
+import { destinationPlace, taxRateFor } from "./tax-rate";
 
 /**
  * Where the gifts ship (AC-10, D38): the recipient (their shared address or the one saved on
@@ -168,7 +170,7 @@ function typedSnapshot(a: Address): AddressSnapshot {
 }
 
 /** Where a ShipTo goes, read now; null when there's no usable address. */
-export async function destinationFor(deps: PurchaseDeps, userId: string, personId: string, shipTo: ShipTo): Promise<Destination | null> {
+export async function destinationFor(deps: DbDeps, userId: string, personId: string, shipTo: ShipTo): Promise<Destination | null> {
   if (shipTo.kind === "recipient" && shipTo.address) {
     const checked = checkAddress(shipTo.address);
     if (!checked.ok) return null;
@@ -217,11 +219,16 @@ export async function destinationFor(deps: PurchaseDeps, userId: string, personI
  */
 export async function saveDestination(deps: PurchaseDeps, userId: string, personId: string, d: Destination, ids: Record<string, string>): Promise<void> {
   if (d.saveToPerson) {
+    let saved = false;
     try {
       await savePersonAddress(deps, userId, personId, d.saveToPerson);
+      saved = true;
     } catch (e) {
       logEvent("order.address_save_failed", { ...ids, to: "person", ...errorFields(e) });
     }
+    // The person's other open ideas now price at the new address. It never throws, and the
+    // bought ones are already selected, so it can't touch their totals or caps.
+    if (saved) await repriceIdeas(deps, { userId, personId });
   }
   if (d.saveToBuyer) {
     let saved: "saved" | "kept" | "failed";
@@ -328,21 +335,9 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
     const account = await readAccount(deps, userId);
     if (!account) return { ok: false, error: "not_allowed" };
 
-    // 3. The budget check and the caps (AC-6, AC-7, AC-15), on what each gift costs this buyer:
-    //    a card buyer's whole charge, fee included (AC-5).
-    const payer = await readPayer(deps, userId);
-    const totals = picks.map((id) => ideaTotalCents(ideas.get(id)!, payer));
-    const fit = capsForPayer(round, totals, account, input.overBudgetConfirmed === true, payer, deps.settings.marginPct, 0);
-    if (typeof fit === "string") return { ok: false, error: fit };
-    const changed = shownTooLow(payer, fit.neverMoreThanCents, input.shownMaxCents);
-    if (changed) {
-      logEvent("order.approve_refused", { ...ids, reason: "price_changed" });
-      return changed;
-    }
-
-    // 4. Where it ships (AC-10). An address typed for the person while one they can ship to was
-    //    saved meanwhile (another tab) would overwrite it, so it's a "try again": the page
-    //    re-reads and shows the one on file.
+    // 3. Where it ships (AC-10), read before the pricing, since a card buyer's tax depends on it.
+    //    An address typed for the person while one they can ship to was saved meanwhile (another
+    //    tab) would overwrite it, so it's a "try again": the page re-reads and shows the one on file.
     const shipTo = input.shipTo ?? { kind: "recipient" };
     if (shipTo.kind === "recipient" && shipTo.address) {
       const now = await recipientAddress(deps, round.person_id);
@@ -354,6 +349,31 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
     const dest = await destinationFor(deps, userId, round.person_id, shipTo);
     if (!dest) return { ok: false, error: "no_address" };
 
+    // 4. The budget check and the caps (AC-6, AC-7, AC-15), on what each gift costs this buyer.
+    //    A card buyer's whole charge, fee included (AC-5), re-priced at the destination's tax rate
+    //    the same way the buy screen's quote is, so the figure checked is the one shown and the
+    //    card hold equals it. A wallet buyer buys at the saved estimate.
+    const payer = await readPayer(deps, userId);
+    let priced: PricedPick[] | null = null;
+    let taxSource: TaxSource | null = null;
+    if (payer.mode === "connect") {
+      const rate = await taxRateFor(deps, userId, destinationPlace(dest));
+      priced = pricePicksAt(
+        picks.map((id) => ideas.get(id)!),
+        rate.bps,
+        payer.fees,
+      );
+      taxSource = rate.source;
+    }
+    const totals = priced ? priced.map((p) => p.chargeCents) : picks.map((id) => ideaTotalCents(ideas.get(id)!, payer));
+    const fit = capsForPayer(round, totals, account, input.overBudgetConfirmed === true, payer, deps.settings.marginPct, 0);
+    if (typeof fit === "string") return { ok: false, error: fit };
+    const changed = shownTooLow(payer, fit.neverMoreThanCents, input.shownMaxCents);
+    if (changed) {
+      logEvent("order.approve_refused", { ...ids, reason: "price_changed" });
+      return changed;
+    }
+
     const { error } = await concierge(deps).rpc("approve_round", {
       p_round_id: roundId,
       p_user_id: userId,
@@ -361,6 +381,9 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
       p_orders: picks.map((id, i) => ({
         idea_id: id,
         ...moneyFields(payer, fit.caps[i]),
+        // Saved on the idea with the order, so placing's cap re-check works from the same figures
+        // and can't shrink the cap. approve_round refuses them if they don't add up.
+        ...(priced ? { est_tax_cents: priced[i].taxCents, goods_cents: priced[i].goodsCents, est_total_cents: priced[i].estTotalCents } : {}),
         gift_message: giftMessage,
         ship_to: dest.ship_to,
         address_source: dest.address_source,
@@ -377,6 +400,9 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
         return { ok: false, error: refusal };
       }
       if (CARD_REFUSALS[refusal]) return { ok: false, error: CARD_REFUSALS[refusal] };
+      // The idea changed under the re-priced totals (its price or the fee in its total): the
+      // figures shown are stale, so the page asks again.
+      if (refusal === "bad totals") return { ok: false, error: "price_changed" };
       // Another tab or the tick took the lease in between.
       if (refusal === "lease not held") return { ok: false, error: "busy" };
       // The person was relinked after the address was read (T88). Trying again reads the
@@ -384,7 +410,8 @@ export async function approveAndBuy(input: ApproveInput, deps: PurchaseDeps): Pr
       if (refusal === "address changed") return { ok: false, error: "busy" };
       return { ok: false, error: "not_open" };
     }
-    logEvent("order.approved", { ...ids, orders: picks.length });
+    // The rate's source only, never the place it was read for (E6).
+    logEvent("order.approved", { ...ids, orders: picks.length, ...(taxSource ? { tax_source: taxSource } : {}) });
     await saveDestination(deps, userId, round.person_id, dest, ids);
 
     // 5. Place them now.

@@ -8,9 +8,9 @@ import { TopBar } from "@/components/app-shell/top-bar";
 import { APP_NAME } from "@/lib/brand";
 import { errorFields, logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { capsFor, capsForPayer, cardBuyer, cardGoods, getZincWallet, type RoundPageIdea, type RoundPageView } from "@/modules/concierge";
+import { capsFor, capsForPayer, cardBuyer, cardGoods, getZincWallet, quoteRound, type QuoteError, type RoundPageIdea, type RoundPageView, type RoundQuote } from "@/modules/concierge";
 import { settingInt, zincWiring } from "@/lib/wiring";
-import { buyAction, startCardAction } from "../../actions";
+import { buyAction, quoteAction, startCardAction } from "../../actions";
 import { OtherAccount } from "../../access";
 import { loadRound, shipToChoices } from "../../load";
 import { ConfirmScreen, type ConfirmCard } from "./confirm-screen";
@@ -71,6 +71,21 @@ function blockedText(view: RoundPageView, picks: RoundPageIdea[]): string | null
   return null;
 }
 
+/**
+ * A card buyer's figures for the default ship-to, or "failed" when they couldn't be worked out:
+ * the page then shows the saved estimate with Buy off until the screen's own quote comes back.
+ */
+async function pageQuote(userId: string, roundId: string, ideaIds: string[]): Promise<RoundQuote | QuoteError | "failed"> {
+  try {
+    return await quoteRound({ db: createAdminClient(), now: new Date() }, { userId, roundId, ideaIds, shipTo: { kind: "recipient" } });
+  } catch (error) {
+    unstable_rethrow(error); // Next's end-of-prerender signal isn't a failure (ALL-87).
+    // Ids only (E6).
+    logEvent("order.quote_failed", { round_id: roundId, user_id: userId, ...errorFields(error) });
+    return "failed";
+  }
+}
+
 /** The Zinc balance for the money notice; null when Zinc is off here, not connected, or unreadable. */
 async function balanceCents(userId: string): Promise<number | null> {
   try {
@@ -97,7 +112,7 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
 
   const db = createAdminClient();
   const reading = cardBuyer({ db, now: new Date() }, userId);
-  const [buyer, feeCents, marginPct, giftMessageMax, choices, balance] = await Promise.all([
+  const [buyer, feeCents, marginPct, giftMessageMax, choices, balance, quote] = await Promise.all([
     reading,
     settingInt(db, "zinc_order_fee_cents"),
     settingInt(db, "order_price_margin_pct"),
@@ -105,16 +120,31 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
     shipToChoices(view.round.personId, userId),
     // A card buyer has no Zinc balance.
     reading.then((b) => (b.mode === "connect" ? null : balanceCents(userId))),
+    // A card buyer's figures for the default ship-to, priced as approval will price them. With
+    // no address for the person yet there's nowhere to price for (no_address), so the saved
+    // estimate shows until the buyer picks or types one, and the screen asks again then.
+    reading.then((b) => (b.mode === "connect" ? pageQuote(userId, id, ids) : null)),
   ]);
+  const quoted = quote !== null && typeof quote !== "string" ? quote : null;
+  // Each pick's whole charge and goods as the quote priced them.
+  const priced = quoted
+    ? picks.map((i) => {
+        const pick = quoted.picks.find((p) => p.ideaId === i.id);
+        if (!pick) throw new Error("The quote is missing a pick.");
+        return { ...i, totalCents: pick.chargeCents, goodsCents: pick.goodsCents };
+      })
+    : picks;
   const pct = view.overBudgetPct ?? 0;
   const round = { budget_cents: view.round.budgetCents };
-  const totals = picks.map((i) => i.totalCents);
+  const totals = priced.map((i) => i.totalCents);
   // The most the buyer can be charged, as approveAndBuy will cap it; past the allowance there's none.
   // A card buyer's is the whole charge at the goods caps, fee included (AC-4).
   const caps =
     buyer.mode === "connect"
       ? capsForPayer(round, totals, { over_budget_pct: pct }, true, buyer.payer, marginPct, 0)
       : capsFor(round, totals, { over_budget_pct: pct }, true, { feeCents, marginPct }, 0);
+  const capGoodsCents = quoted ? quoted.capGoodsCents : typeof caps === "string" ? null : caps.caps.reduce((a, b) => a + b, 0);
+  const neverMoreThanCents = quoted ? quoted.neverMoreThanCents : typeof caps === "string" ? null : caps.neverMoreThanCents;
   const card: ConfirmCard | undefined =
     buyer.mode === "connect"
       ? {
@@ -122,10 +152,10 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
           hasCard: buyer.hasCard,
           needsPhone: buyer.phone === null,
           fee: buyer.fee,
-          capGoodsCents: typeof caps === "string" ? null : caps.caps.reduce((a, b) => a + b, 0),
+          capGoodsCents,
           // Only "cancelled" comes back to the gift; the return route sends the rest to Settings.
           cardReturn: back === "cancelled" ? back : null,
-          goodsFor: cardGoods(picks),
+          goodsFor: cardGoods(priced),
           startCard: startCardAction.bind(null, { roundId: id, ideaIds: ids }),
         }
       : undefined;
@@ -137,19 +167,21 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
       <ConfirmScreen
         roundId={id}
         personName={name}
-        ideas={picks}
+        ideas={priced}
         blocked={blockedText(view, picks)}
         budgetCents={view.round.budgetCents}
         overBudgetPct={pct}
         feeCents={feeCents}
-        neverMoreThanCents={typeof caps === "string" ? null : caps.neverMoreThanCents}
+        neverMoreThanCents={neverMoreThanCents}
         giftMessageMax={giftMessageMax}
         balanceCents={balance}
         recipient={choices.recipient}
         buyerAddress={choices.buyerAddress}
         buyerAddressUnread={choices.buyerAddressUnread}
         buyAction={buyAction}
+        quoteAction={quoteAction}
         card={card}
+        quoteFailed={quote === "failed"}
       />
     </>
   );

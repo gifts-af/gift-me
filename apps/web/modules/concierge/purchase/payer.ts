@@ -3,7 +3,7 @@
 // fee). A card buyer's is the whole charge: the goods plus the GiftsAF fee at today's
 // settings (planning 59, 61), which counts toward the person's budget (planning 66). Nothing
 // card-shaped is saved on the idea, so a fee change or a switch of payer never goes stale.
-import { cardPickCapCents, chargeCents, goodsCapCents, listBuyCapCents, type FeeInputs } from "@gifts-af/core";
+import { cardPickCapCents, chargeCents, goodsCapCents, listBuyCapCents, repricedAt, type FeeInputs } from "@gifts-af/core";
 import type { DbDeps } from "../zinc/types";
 import { capsFor, type ApproveError } from "./approve";
 import { concierge, fail, setting, type Account, type RoundRow } from "./store";
@@ -36,6 +36,28 @@ export function ideaTotalCents(i: { goods_cents: number | null; est_total_cents:
   if (p.mode === "zinc_wallet") return i.est_total_cents;
   if (i.goods_cents === null) throw new Error("The idea has no goods total saved.");
   return chargeCents(i.goods_cents, p.fees);
+}
+
+/** One pick re-priced at a tax rate: the idea's three saved totals at that rate, and a card buyer's whole charge on them. */
+export type PricedPick = { ideaId: string; taxCents: number; goodsCents: number; estTotalCents: number; chargeCents: number };
+
+/**
+ * Each pick at `rateBps`, in the order given: the same re-price the database's
+ * reprice_person_ideas does (tax on the price alone, the fee already in the total kept: total
+ * less goods, as approve_round checks it), then the card charge on the new goods. The buy
+ * screen's quote and a card buyer's approval both price this way, so the figure shown is the
+ * figure checked.
+ */
+export function pricePicksAt(
+  ideas: { id: string; price_cents: number; est_shipping_cents: number; goods_cents: number | null; est_total_cents: number }[],
+  rateBps: number,
+  fees: FeeInputs,
+): PricedPick[] {
+  return ideas.map((i) => {
+    if (i.goods_cents === null) throw new Error("The idea has no goods total saved.");
+    const r = repricedAt({ priceCents: i.price_cents, shippingCents: i.est_shipping_cents, goodsCents: i.goods_cents, totalCents: i.est_total_cents }, rateBps);
+    return { ideaId: i.id, taxCents: r.taxCents, goodsCents: r.goodsCents, estTotalCents: r.totalCents, chargeCents: chargeCents(r.goodsCents, fees) };
+  });
 }
 
 /** The fee inputs a card order was approved with, as approve_round saved them. */

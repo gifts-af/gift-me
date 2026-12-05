@@ -3,7 +3,7 @@
 // approval-db.test.ts and replace.test.ts.
 import { describe, expect, it } from "vitest";
 import { chargeCents, goodsCapCents, type FeeInputs } from "@gifts-af/core";
-import { capsForPayer, ideaTotalCents, listBuyCapsForPayer, type Payer } from "../purchase/payer";
+import { capsForPayer, ideaTotalCents, listBuyCapsForPayer, pricePicksAt, type Payer } from "../purchase/payer";
 import { recheckedCaps } from "../purchase/place";
 import type { OrderRow, RoundRow } from "../purchase/store";
 
@@ -265,5 +265,37 @@ describe("listBuyCapsForPayer: a list-bought gift's own cap (T104)", () => {
 
   it("is over_budget when the shown figure can't cover the fees", () => {
     expect(listBuyCapsForPayer(1000, card, 10, 200)).toBe("over_budget");
+  });
+});
+
+describe("pricePicksAt: each pick at a rate, and what a card buyer is charged for it", () => {
+  // The seeded fees: margin 45¢, Zinc 100¢, card 2.9% + 30¢.
+  const fees: FeeInputs = { marginCents: 45, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
+  // $50.00, no shipping, saved at the flat 8% with Zinc's $1.00 fee in the total.
+  const idea = { id: "i1", price_cents: 5000, est_shipping_cents: 0, goods_cents: 5400, est_total_cents: 5500 };
+
+  it("AC-9b: New York with the buffer (954) is tax 477, goods 5477, total 5577, charge 5821", () => {
+    expect(pricePicksAt([idea], 954, fees)).toEqual([{ ideaId: "i1", taxCents: 477, goodsCents: 5477, estTotalCents: 5577, chargeCents: 5821 }]);
+  });
+
+  it("charges on the re-priced goods: at 100 bps the charge is 5382", () => {
+    expect(pricePicksAt([idea], 100, fees)[0].chargeCents).toBe(5382);
+  });
+
+  it("keeps shipping, the fee in the total, and each pick's order", () => {
+    const shipped = { id: "i2", price_cents: 9000, est_shipping_cents: 599, goods_cents: 10319, est_total_cents: 10419 };
+    expect(pricePicksAt([idea, shipped], 0, fees).map((p) => [p.ideaId, p.taxCents, p.goodsCents, p.estTotalCents])).toEqual([
+      ["i1", 0, 5000, 5100],
+      ["i2", 0, 9599, 9699],
+    ]);
+  });
+
+  it("keeps the fee as the total less the saved goods, as approve_round checks it", () => {
+    const odd = { id: "i3", price_cents: 5000, est_shipping_cents: 0, goods_cents: 5450, est_total_cents: 5600 };
+    expect(pricePicksAt([odd], 1003, fees)[0]).toMatchObject({ taxCents: 502, goodsCents: 5502, estTotalCents: 5652 });
+  });
+
+  it("refuses an idea with no goods total saved, as ideaTotalCents does", () => {
+    expect(() => pricePicksAt([{ ...idea, goods_cents: null }], 954, fees)).toThrow("The idea has no goods total saved.");
   });
 });

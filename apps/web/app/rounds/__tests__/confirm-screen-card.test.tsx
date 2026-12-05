@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { FeeSheet, RoundPageIdea } from "@/modules/concierge";
 import { ConfirmScreen, type BuyResult, type ConfirmCard, type ConfirmScreenProps } from "../[id]/buy/confirm-screen";
 import type { StartCardResult } from "../card-ui";
+import type { QuoteActionResult } from "../actions";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 
@@ -56,6 +57,7 @@ function setup(
 ) {
   const buyAction = vi.fn(async (...a: [string, FormData]): Promise<BuyResult> => (void a, result));
   const startCard = vi.fn(async (): Promise<StartCardResult> => start);
+  const quoteAction = vi.fn(async (...a: [string, FormData]): Promise<QuoteActionResult> => (void a, { ok: false, error: "not_found" }));
   const props: ConfirmScreenProps = {
     roundId: "r1",
     personName: "Jimmy",
@@ -71,6 +73,7 @@ function setup(
     buyerAddress: null,
     buyerAddressUnread: false,
     buyAction,
+    quoteAction,
     card: { on: true, hasCard: true, needsPhone: false, fee: FEE, capGoodsCents: 2485, cardReturn: null, goodsFor: { i1: 2259 }, startCard, ...card },
     ...o,
   };
@@ -234,5 +237,257 @@ describe("ConfirmScreen for a card buyer", () => {
     expect(row("Hosting")).toHaveTextContent("the infrastructure that runs the app, our estimate per gift");
     await userEvent.click(within(sheet).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+// The buy screen re-prices for where it ships. The spec's example: a $50.00 pick with no
+// shipping, no budget, Sam with no address and the buyer's Settings address in Texas; the page
+// loads at the flat 8%. quoteAction is faked with the figures quoteRound gives for each place
+// (quote-db.test.ts proves them against the real database; approve-tax-db.test.ts that approval
+// checks the shownMaxCents sent here).
+
+type Typed = { first: string; last: string; line1: string; city: string; state: string; zip: string };
+const NY: Typed = { first: "Sam", last: "Rivera", line1: "1 Main St", city: "Albany", state: "NY", zip: "12207" };
+const OR: Typed = { first: "Sam", last: "Rivera", line1: "2 Oak St", city: "Portland", state: "OR", zip: "97201" };
+const LA: Typed = { first: "Sam", last: "Rivera", line1: "3 Bay St", city: "New Orleans", state: "LA", zip: "70112" };
+
+type Quoted = Extract<QuoteActionResult, { ok: true }>;
+const at = (goods: number, total: number, o: Partial<Quoted> = {}): Quoted => ({
+  ok: true,
+  goodsFor: { i1: goods },
+  totalCents: total,
+  fit: "within",
+  capGoodsCents: goods,
+  neverMoreThanCents: total,
+  ...o,
+});
+// By where the form says it ships: a typed address by its state, else the choice.
+const PRICES: Record<string, Quoted> = { NY: at(5477, 5821), buyer: at(5460, 5804), OR: at(5000, 5330), LA: at(5477, 5821), recipient: at(5400, 5742) };
+
+async function fillAddress(dialog: HTMLElement, a: Typed) {
+  const w = within(dialog);
+  await userEvent.type(w.getByLabelText("First name"), a.first);
+  await userEvent.type(w.getByLabelText("Last name"), a.last);
+  await userEvent.type(w.getByLabelText("Street address"), a.line1);
+  await userEvent.type(w.getByLabelText("City"), a.city);
+  await userEvent.selectOptions(w.getByLabelText("State"), a.state);
+  await userEvent.type(w.getByLabelText("ZIP code"), a.zip);
+  await userEvent.click(w.getByRole("button", { name: "Ship here" }));
+}
+
+/** Types an address for Sam ("Ship here"); with one typed already the form starts filled, so it's cleared first. */
+async function shipToSam(a: Typed) {
+  await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+  await userEvent.click(within(dialog).getByRole("radio", { name: "Sam's address" }));
+  for (const label of ["First name", "Last name", "Street address", "City", "ZIP code"]) await userEvent.clear(within(dialog).getByLabelText(label));
+  await fillAddress(dialog, a);
+}
+
+async function shipToMe() {
+  await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Where should it go?" });
+  await userEvent.click(within(dialog).getByRole("radio", { name: "My address" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+}
+
+function priced(o: { prices?: Record<string, Quoted>; result?: BuyResult | BuyResult[]; budgetCents?: number | null; quoteFailed?: boolean } = {}) {
+  const prices = o.prices ?? PRICES;
+  const results = Array.isArray(o.result) ? [...o.result] : [o.result ?? { ok: true, status: "ordered", reason: null }];
+  const buyAction = vi.fn(async (...a: [string, FormData]): Promise<BuyResult> => (void a, results.length > 1 ? results.shift()! : results[0]));
+  const quoteAction = vi.fn(async (_roundId: string, form: FormData): Promise<QuoteActionResult> => {
+    const key = form.get("line1") ? String(form.get("state")) : String(form.get("shipTo"));
+    return prices[key] ?? { ok: false, error: "no_address" };
+  });
+  const props: ConfirmScreenProps = {
+    roundId: "r1",
+    personName: "Sam",
+    ideas: [idea({ title: "Desk lamp", priceCents: 5000, totalCents: 5742, goodsCents: 5400 })],
+    blocked: null,
+    budgetCents: o.budgetCents === undefined ? null : o.budgetCents,
+    overBudgetPct: 10,
+    feeCents: 100,
+    neverMoreThanCents: 5742,
+    giftMessageMax: 240,
+    balanceCents: null,
+    recipient: { kind: "none" },
+    buyerAddress: { city: "Austin", state: "TX" },
+    buyerAddressUnread: false,
+    buyAction,
+    quoteAction,
+    card: { on: true, hasCard: true, needsPhone: false, fee: FEE, capGoodsCents: 5400, cardReturn: null, goodsFor: { i1: 5400 }, startCard: vi.fn() },
+    ...(o.quoteFailed ? { quoteFailed: true } : {}),
+  };
+  render(<ConfirmScreen {...props} />);
+  return { buyAction, quoteAction };
+}
+
+const costs = () => screen.getByRole("list", { name: "What it costs" });
+const shown = (label: string) => within(costs()).getByText(label).nextSibling;
+
+describe("ConfirmScreen re-prices a card buyer's figures for where it ships", () => {
+  it("AC-9: it loads at the saved figures and asks for no quote", () => {
+    const { quoteAction } = priced();
+    expect(shown("Price, shipping and tax")).toHaveTextContent("$54");
+    expect(shown("Total")).toHaveTextContent("$57.42");
+    expect(screen.getByRole("button", { name: "Buy now · $57.42" })).toBeInTheDocument();
+    expect(quoteAction).not.toHaveBeenCalled();
+  });
+
+  it("AC-9b: Ship here with a New York address quotes once for it, shows its figures, and Buy now sends its cap", async () => {
+    const { quoteAction, buyAction } = priced();
+    await shipToSam(NY);
+    expect(quoteAction).toHaveBeenCalledTimes(1);
+    const [roundId, form] = quoteAction.mock.calls[0];
+    expect(roundId).toBe("r1");
+    expect(form.get("ideas")).toBe("i1");
+    expect(form.get("shipTo")).toBe("recipient");
+    expect(form.get("line1")).toBe("1 Main St");
+    expect(form.get("state")).toBe("NY");
+    expect(form.get("zip")).toBe("12207");
+    expect(await screen.findByRole("button", { name: "Buy now · $58.21" })).toBeInTheDocument();
+    expect(shown("Price, shipping and tax")).toHaveTextContent("$54.77");
+    expect(shown("Total")).toHaveTextContent("$58.21");
+    // The gift's own figure is its goods at the new rate.
+    expect(screen.getAllByText("$54.77").length).toBeGreaterThanOrEqual(2);
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $58.21" }));
+    const sent = buyAction.mock.calls[0][1];
+    expect(sent.get("shownMaxCents")).toBe("5821");
+    expect(sent.get("state")).toBe("NY");
+  });
+
+  it("AC-9b: the (i) breakdown's cap is the quote's", async () => {
+    priced({ prices: { ...PRICES, NY: at(5477, 5821, { capGoodsCents: 6025, neverMoreThanCents: 6400 }) } });
+    await shipToSam(NY);
+    await screen.findByRole("button", { name: "Buy now · $58.21" });
+    expect(costs()).toHaveTextContent("we'll never charge more than $64.");
+    await userEvent.click(screen.getByRole("button", { name: "What's in the GiftsAF fee" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("If the price goes up before we order (up to $60.25)");
+  });
+
+  it("AC-9c, AC-9d: My address, then back to Sam, each quote once and show their figures", async () => {
+    const { quoteAction } = priced();
+    await shipToSam(NY);
+    await screen.findByRole("button", { name: "Buy now · $58.21" });
+    await shipToMe();
+    expect(quoteAction).toHaveBeenCalledTimes(2);
+    expect(quoteAction.mock.calls[1][1].get("shipTo")).toBe("buyer");
+    expect(quoteAction.mock.calls[1][1].get("line1")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Buy now · $58.04" })).toBeInTheDocument();
+    expect(shown("Price, shipping and tax")).toHaveTextContent("$54.60");
+    // Back to Sam: the address typed for Sam is still there, so it ships, and prices, there again.
+    await userEvent.click(screen.getByRole("button", { name: /Ships to/ }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Sam's address" }));
+    for (const label of ["First name", "Last name", "Street address", "City", "ZIP code"]) await userEvent.clear(within(dialog).getByLabelText(label));
+    await fillAddress(dialog, NY);
+    expect(quoteAction).toHaveBeenCalledTimes(3);
+    expect(await screen.findByRole("button", { name: "Buy now · $58.21" })).toBeInTheDocument();
+  });
+
+  it("AC-9e: a typed Oregon address shows no tax", async () => {
+    priced();
+    await shipToSam(OR);
+    expect(await screen.findByRole("button", { name: "Buy now · $53.30" })).toBeInTheDocument();
+    expect(shown("Price, shipping and tax")).toHaveTextContent("$50");
+  });
+
+  it("AC-9f: a quote over the budget says how far and offers Buy anyway, which sends over", async () => {
+    const { buyAction } = priced({ budgetCents: 10200, prices: { ...PRICES, LA: at(10002, 10481, { fit: "over", neverMoreThanCents: 10481 }) } });
+    await shipToSam(LA);
+    expect(await screen.findByRole("button", { name: "Buy anyway · $104.81" })).toBeInTheDocument();
+    expect(screen.getByText("$2.81 over Sam's $102 budget.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · $104.81" }));
+    expect(buyAction.mock.calls[0][1].get("over")).toBe("1");
+  });
+
+  it("AC-9g: a quote past the allowance can't be bought", async () => {
+    priced({ budgetCents: 9300, prices: { ...PRICES, LA: at(10002, 10481, { fit: "dropped", capGoodsCents: null, neverMoreThanCents: null }) } });
+    await shipToSam(LA);
+    expect(await screen.findByText("Over the most you allowed ($102.30)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Buy/ })).toBeNull();
+  });
+
+  it("Buy now is disabled while a quote is on its way", async () => {
+    let answer: (r: QuoteActionResult) => void = () => {};
+    const { quoteAction } = priced();
+    quoteAction.mockImplementationOnce(() => new Promise<QuoteActionResult>((resolve) => (answer = resolve)));
+    await shipToSam(NY);
+    expect(screen.getByRole("button", { name: /^Buy now/ })).toBeDisabled();
+    answer(PRICES.NY);
+    expect(await screen.findByRole("button", { name: "Buy now · $58.21" })).toBeEnabled();
+  });
+
+  it("only the latest quote is shown when an earlier one answers last", async () => {
+    let answer: (r: QuoteActionResult) => void = () => {};
+    const { quoteAction } = priced();
+    quoteAction.mockImplementationOnce(() => new Promise<QuoteActionResult>((resolve) => (answer = resolve)));
+    await shipToSam(NY);
+    await shipToSam(OR);
+    expect(await screen.findByRole("button", { name: "Buy now · $53.30" })).toBeEnabled();
+    answer(PRICES.NY);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByRole("button", { name: "Buy now · $53.30" })).toBeInTheDocument();
+  });
+
+  it("a refused quote says so in words and stays on the page, with Buy off until a quote comes back", async () => {
+    priced({ prices: { ...PRICES, NY: undefined as unknown as Quoted } });
+    await shipToSam(NY);
+    expect(await screen.findByRole("alert")).toHaveTextContent("We need an address");
+    expect(screen.getByRole("button", { name: /^Buy now/ })).toBeDisabled();
+    await shipToSam(OR);
+    expect(await screen.findByRole("button", { name: "Buy now · $53.30" })).toBeEnabled();
+  });
+
+  it("a quote that fails keeps Buy off, with a try-again note, until one succeeds: never the last place's figures", async () => {
+    const { quoteAction, buyAction } = priced();
+    await shipToSam(NY);
+    expect(await screen.findByRole("button", { name: "Buy now · $58.21" })).toBeEnabled();
+    quoteAction.mockImplementationOnce(async () => {
+      throw new Error("down");
+    });
+    await shipToSam(OR);
+    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't work out the price");
+    expect(screen.getByRole("button", { name: /^Buy now/ })).toBeDisabled();
+    // Try again asks for the same place once more.
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(quoteAction).toHaveBeenCalledTimes(3);
+    expect(quoteAction.mock.calls[2][1].get("state")).toBe("OR");
+    expect(await screen.findByRole("button", { name: "Buy now · $53.30" })).toBeEnabled();
+    expect(screen.queryByText(/We couldn't work out the price/)).toBeNull();
+    expect(buyAction).not.toHaveBeenCalled();
+  });
+
+  it("when the page couldn't price it on load, it shows the saved figures with Buy off and a try-again note", async () => {
+    const { quoteAction } = priced({ quoteFailed: true });
+    expect(shown("Total")).toHaveTextContent("$57.42");
+    expect(screen.getByRole("alert")).toHaveTextContent("We couldn't work out the price");
+    expect(screen.getByRole("button", { name: /^Buy now/ })).toBeDisabled();
+    expect(quoteAction).not.toHaveBeenCalled();
+    await shipToSam(NY);
+    expect(await screen.findByRole("button", { name: "Buy now · $58.21" })).toBeEnabled();
+  });
+
+  it("stale cap: a New York price_changed, then Oregon, shows and sends Oregon's cap, not New York's", async () => {
+    const { buyAction } = priced({ result: [{ ok: false, error: "price_changed", neverMoreThanCents: 5900 }, { ok: true, status: "ordered", reason: null }] });
+    await shipToSam(NY);
+    await userEvent.click(await screen.findByRole("button", { name: "Buy now · $58.21" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The most we'd charge is now $59.");
+    expect(costs()).toHaveTextContent("we'll never charge more than $59.");
+    await shipToSam(OR);
+    await userEvent.click(await screen.findByRole("button", { name: "Buy now · $53.30" }));
+    expect(buyAction.mock.calls[1][1].get("shownMaxCents")).toBe("5330");
+    expect(buyAction.mock.calls[1][1].get("state")).toBe("OR");
+  });
+
+  it("stale confirmation: a Louisiana needs_confirmation no longer offers Buy anyway after switching to Oregon", async () => {
+    const { buyAction } = priced({ budgetCents: 10200, result: { ok: false, error: "needs_confirmation" } });
+    await shipToSam(LA);
+    await userEvent.click(await screen.findByRole("button", { name: "Buy now · $58.21" }));
+    expect(await screen.findByRole("button", { name: "Buy anyway · $58.21" })).toBeInTheDocument();
+    await shipToSam(OR);
+    expect(await screen.findByRole("button", { name: "Buy now · $53.30" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $53.30" }));
+    expect(buyAction.mock.calls[1][1].get("over")).toBeNull();
   });
 });

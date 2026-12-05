@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { classifyTotal, overBudgetLimitCents, possessive } from "@gifts-af/core";
@@ -17,6 +17,7 @@ import { listPriceNote } from "../round-screen";
 import { MoneyNotice, Outcome, UNKNOWN, outcomeWords, type BuyResult } from "../../outcome";
 import { AddCard, BuyingPaused, CapLine, CardMoneyNotice, CardReturnNotice, CostLine, FeeInfo, PhoneField, SavedCard, type StartCardResult } from "../../card-ui";
 import { LegalLine } from "@/components/legal-line";
+import type { QuoteActionResult } from "../../actions";
 import { ChevronRight } from "lucide-react";
 import {
   EMPTY_ADDRESS,
@@ -81,8 +82,12 @@ export type ConfirmScreenProps = {
   /** Settings couldn't be read: it may hold an address, so typing one here promises no save. */
   buyerAddressUnread: boolean;
   buyAction: (roundId: string, form: FormData) => Promise<BuyResult>;
+  /** A card buyer's figures for a ship-to; asked on every change of it, never for a wallet buyer. */
+  quoteAction: (roundId: string, form: FormData) => Promise<QuoteActionResult>;
   /** Set for a card buyer; a wallet buyer sees the page as it was before cards. */
   card?: ConfirmCard;
+  /** A card buyer's figures couldn't be worked out on load: the saved ones show, and Buy waits for a quote. */
+  quoteFailed?: boolean;
 };
 
 /** Errors that leave the page as it was, with the button, so the buyer can act and try again. */
@@ -97,10 +102,22 @@ function Line({ label, value, strong }: { label: string; value: string; strong?:
   );
 }
 
+type Quoted = Extract<QuoteActionResult, { ok: true }>;
+
 export function ConfirmScreen(p: ConfirmScreenProps) {
   const { roundId, ideas, budgetCents, feeCents, personName } = p;
-  const total = ideas.reduce((sum, i) => sum + i.totalCents, 0);
-  const fit = classifyTotal(total, budgetCents, p.overBudgetPct);
+  // A card buyer's figures for the ship-to chosen on this page, once one is; till then the
+  // page's own, which are for the default ship-to. Each change asks the server, so the page
+  // never holds a tax rate (T61, D38).
+  const [quoted, setQuoted] = useState<Quoted | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  // The last ask for figures failed (or the page's own did): what's shown isn't for where it
+  // ships, so Buy waits until a quote comes back.
+  const [quoteFailed, setQuoteFailed] = useState(p.quoteFailed === true);
+  // Only the latest ask's answer counts, so a slow one can't put back an earlier place's figures.
+  const asked = useRef(0);
+  const total = quoted ? quoted.totalCents : ideas.reduce((sum, i) => sum + i.totalCents, 0);
+  const fit = quoted ? quoted.fit : classifyTotal(total, budgetCents, p.overBudgetPct);
 
   const router = useRouter();
   const [choice, setChoice] = useState<ShipChoice>({ kind: "recipient" });
@@ -121,7 +138,10 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
   // A card buyer's cap ("never charge more than"): the server's newer, higher figure once it said so (AC-4).
   const [maxNow, setMaxNow] = useState<number | null>(null);
   const card = p.card;
-  const neverMoreThan = maxNow ?? p.neverMoreThanCents;
+  const quotedMax = quoted ? quoted.neverMoreThanCents : p.neverMoreThanCents;
+  const neverMoreThan = maxNow ?? quotedMax;
+  const goodsFor = quoted ? quoted.goodsFor : card?.goodsFor;
+  const capGoodsCents = quoted ? quoted.capGoodsCents : (card?.capGoodsCents ?? null);
   const [phone, setPhone] = useState("");
   const asksPhone = card !== undefined && card.on && card.hasCard && card.needsPhone;
 
@@ -155,7 +175,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
               {[storeOf(i), listPriceNote(i), i.arriveBy ? `Arrives by ${shortDate(i.arriveBy)}` : null].filter(Boolean).join(" · ")}
             </span>
           </span>
-          <span className="flex-none text-[15px] font-semibold tabular-nums">{money(card ? card.goodsFor[i.id] : i.totalCents)}</span>
+          <span className="flex-none text-[15px] font-semibold tabular-nums">{money(goodsFor ? goodsFor[i.id] : i.totalCents)}</span>
         </li>
       ))}
     </ul>
@@ -175,9 +195,39 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
   }
 
   const over = fit === "over" || overNow;
-  const buyable = fit !== "dropped" && p.neverMoreThanCents !== null;
+  const buyable = fit !== "dropped" && quotedMax !== null;
   // A card buyer sees one Total, so the button says it plainly; a wallet total is still an estimate.
   const label = over ? `Buy anyway · ${money(total)}` : card ? `Buy now · ${money(total)}` : `Buy now · about ${money(total)}`;
+
+  /** Where it ships changed: a card buyer's figures are asked for again, for the new place. */
+  function shipTo(c: ShipChoice) {
+    setChoice(c);
+    if (!card) return;
+    const n = ++asked.current;
+    // A higher cap or an over-budget answer from Buy was about the last place, not this one.
+    setMaxNow(null);
+    setOverNow(false);
+    setQuoting(true);
+    const form = new FormData();
+    form.set("ideas", ideas.map((i) => i.id).join(","));
+    putShipTo(form, c);
+    p.quoteAction(roundId, form).then(
+      (r) => {
+        if (n !== asked.current) return;
+        setQuoting(false);
+        setQuoteFailed(!r.ok);
+        if (r.ok) setQuoted(r);
+        // A wallet buyer never sees this screen as a card buyer, so that one reads as "try again".
+        else setError({ ok: false, error: r.error === "not_card" ? "try_again" : r.error });
+      },
+      () => {
+        if (n !== asked.current) return;
+        setQuoting(false);
+        // Only the figures failed to come back: nothing was bought. The note says so.
+        setQuoteFailed(true);
+      },
+    );
+  }
 
   function buy() {
     // Nowhere to ship yet: ask on this page, so the gift note typed so far stays, and send nothing.
@@ -211,7 +261,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
       // An address typed for the person is refused as busy when one was saved meanwhile: re-read
       // the page and drop the typed one, so the row shows the address now on file.
       if (!r.ok && r.error === "busy" && choice.kind === "recipient" && choice.address) {
-        setChoice({ kind: "recipient" });
+        shipTo({ kind: "recipient" });
         router.refresh();
       }
       if (!r.ok && r.error === "no_address") openShip(choice.kind === "recipient" && p.recipient.kind === "shared" ? "other" : choice.kind, true);
@@ -222,7 +272,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
 
   const n = ideas.length;
   // A card buyer's goods alone.
-  const goods = card ? ideas.reduce((sum, i) => sum + card.goodsFor[i.id], 0) : 0;
+  const goods = goodsFor ? ideas.reduce((sum, i) => sum + goodsFor[i.id], 0) : 0;
   const paused = card !== undefined && !card.on;
   return (
     <>
@@ -241,7 +291,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
                 gifts={n}
                 goodsCents={goods}
                 totalCents={total}
-                capGoodsCents={maxNow === null ? card.capGoodsCents : null}
+                capGoodsCents={maxNow === null ? capGoodsCents : null}
                 maxChargeCents={neverMoreThan}
               />
             }
@@ -352,9 +402,18 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
         </div>
       )}
 
+      {card && quoteFailed && !quoting && error === null && (
+        <div role="alert" className="flex flex-col gap-2 text-[13px] text-destructive">
+          <span>We couldn&apos;t work out the price for where it ships. Nothing was bought.</span>
+          <Button type="button" variant="outline" className="w-full" onClick={() => shipTo(choice)}>
+            Try again
+          </Button>
+        </div>
+      )}
+
       {buyable && (!card || (card.on && card.hasCard)) && (
         <>
-          <Button type="button" className="w-full" disabled={pending} aria-busy={pending} onClick={buy}>
+          <Button type="button" className="w-full" disabled={pending || quoting || quoteFailed} aria-busy={pending || quoting} onClick={buy}>
             {label}
           </Button>
           <LegalLine action="buying" />
@@ -378,7 +437,7 @@ export function ConfirmScreen(p: ConfirmScreenProps) {
         ask={ship.ask}
         choice={choice}
         onChoose={(c) => {
-          setChoice(c);
+          shipTo(c);
           // A "We need an address" left from the last Buy no longer applies.
           setError(null);
         }}

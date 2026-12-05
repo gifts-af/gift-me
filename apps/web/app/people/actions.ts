@@ -13,7 +13,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { todayForRequest } from "@/lib/today";
 import { scheduleNotesTip } from "./notes-tip";
-import { onDemandIdeaDeps, placeAddressHeld } from "@/lib/wiring";
+import { onDemandIdeaDeps, placeAddressHeld, repriceIdeasFor } from "@/lib/wiring";
 import { IDEA_MESSAGES, NO_FACTS, ONDEMAND_TOTAL_LIMIT, ondemandLimitMessage } from "./[id]/ideas/messages";
 import {
   addPerson,
@@ -168,13 +168,15 @@ export async function saveAddressAction(_previous: AddressSaveResult | null, for
   const parsed = parseAddressForm(formData);
   if (!parsed.ok) return parsed;
   const id = text(formData, "id");
-  // This person's gifts held for an address are tried again (ALL-32), through the Zinc wiring.
-  return refresh(await saveAddress(id, parsed.value, { placeAddressHeld }), id);
+  // This person's gifts held for an address are tried again (ALL-32), through the Zinc wiring;
+  // then their open ideas re-price at the new address's tax rate.
+  return refresh(await saveAddress(id, parsed.value, { placeAddressHeld, repriceIdeas: repriceIdeasFor }), id);
 }
 
 export async function removeAddressAction(_previous: SaveResult | null, formData: FormData): Promise<SaveResult> {
   const id = text(formData, "id");
-  return refresh(await removeAddress(id), id);
+  // With no address, the person's open ideas re-price at the flat rate.
+  return refresh(await removeAddress(id, { repriceIdeas: repriceIdeasFor }), id);
 }
 
 export async function setOccasionEnabledAction(_previous: SaveResult | null, formData: FormData): Promise<SaveResult> {

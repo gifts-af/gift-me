@@ -880,7 +880,11 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     return u;
   }
 
-  /** A round whose person has an address, with one idea of goods $22.59 (wallet total $23.59). */
+  /**
+   * A round whose person has an address, with one idea of goods $22.59 (wallet total $23.59): a
+   * $20.86 price and $1.73 tax, saved at the person's Ohio rate (7.29% plus the 1-point buffer), so
+   * a card approval re-pricing at that address arrives at the same figures, as a real idea's would.
+   */
   async function buyableRound(u: User, budget: number | null = 10000): Promise<{ roundId: string; ideaId: string }> {
     const person = await pg.query(
       `insert into public.people (user_id, name, relationship, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
@@ -895,8 +899,8 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
       [u.id, personId, occasion.rows[0].id, budget],
     );
     const idea = await pg.query(
-      `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source)
-       values ($1, $2, $3, 'Mouse pad', 'https://shop.test/p', 2100, 2359, 2259, 2, 3, 5, 1, 'generated') returning id`,
+      `insert into concierge.gift_ideas (user_id, round_id, person_id, title, product_url, price_cents, est_tax_cents, est_total_cents, goods_cents, handling_days_max, delivery_days_min, delivery_days_max, rank, source)
+       values ($1, $2, $3, 'Mouse pad', 'https://shop.test/p', 2086, 173, 2359, 2259, 2, 3, 5, 1, 'generated') returning id`,
       [u.id, round.rows[0].id, personId],
     );
     return { roundId: round.rows[0].id as string, ideaId: idea.rows[0].id as string };

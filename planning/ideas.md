@@ -167,6 +167,8 @@ One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 - **New gifts on a list shared with you (owner, 2026-11-30):** tell a buyer when someone whose list they've linked (`lists.person_links`) adds a gift. Send at most one email a day per buyer, covering every list that changed, so a burst of adds doesn't flood their inbox. Let them turn it off for each list, and say whose list it is and what was added. Brings people back before the holidays; pairs with friends' lists (ALL-180).
 - Drop `needs_address` from the status enum, notification kinds and send-key checks once no row uses it, with the health email's 'waiting on an address' count (ALL-213).
 - The list-buy sheet (`app/_buy/`) still refuses a person with no address and links away to add one; ask for it in place, as the round's buy screen does (ALL-213; owner to decide).
+- Re-price a person's open ideas when a list owner changes or stops sharing their address, or the person is linked or unlinked; today those ideas keep their tax estimate until the next run, and the cap bounds it (ALL-214, T116; crosses the lists boundary, T19).
+- Ideas put back as `proposed` after an empty run keep the tax they were priced at, even if an address was saved while they were rejected (ALL-214, T116; rare, the cap bounds it).
 
 ## A common thread
 

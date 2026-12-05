@@ -1,10 +1,12 @@
 import "server-only";
-import type { CalendarDate, FeeInputs, OccasionKind, OccasionRule, ScheduleSettings } from "@gifts-af/core";
+import type { CalendarDate, FeeInputs, OccasionKind, OccasionRule, ScheduleSettings, TaxRate } from "@gifts-af/core";
 import { z } from "zod";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { hasPaidFeatures } from "../paid-features";
 import { activeFacts, type ActiveFact } from "../profile/profile";
 import { readPayer } from "../purchase/payer";
+import { personTaxPlace, taxRateFor } from "../purchase/tax-rate";
+import { repriceIdeas } from "./reprice";
 import { productKey } from "../zinc/products";
 
 // Everything one idea run needs from the database (ALL-27). runIdeas works on
@@ -40,7 +42,6 @@ export type IdeaSettings = {
   aiTimeoutMs: number;
   keepMin: number;
   keepMax: number;
-  taxPct: number;
   runMaxCents: number;
   zincLookupCents: number;
   zincRequestsPerSecond: number;
@@ -101,6 +102,12 @@ export type IdeaInputs = {
   listGifts: ListGift[];
   /** A card buyer's fees at today's settings, so their budget counts the GiftsAF fee; null for a wallet buyer. */
   cardFees: FeeInputs | null;
+  /**
+   * The tax rate for the person's current address (a list owner's shared one first), else the
+   * flat setting. Only the rate and where it came from: the address itself never reaches the run,
+   * so it can't reach the AI or an event (T42, E6).
+   */
+  taxRate: TaxRate;
 };
 
 /**
@@ -152,6 +159,8 @@ export interface IdeaStore {
   finish(runId: string, outcome: RunEnd, costCents: number): Promise<void>;
   /** How many were saved; -1 when the round ended during the run, so none were. */
   save(runId: string, ideas: SavedIdea[]): Promise<number>;
+  /** Re-prices the person's open ideas at their current address's rate. Never throws. */
+  reprice(userId: string, personId: string): Promise<void>;
 }
 
 const SETTING_KEYS = {
@@ -164,7 +173,6 @@ const SETTING_KEYS = {
   aiTimeoutMs: "idea_ai_timeout_ms",
   keepMin: "idea_keep_min",
   keepMax: "idea_keep_max",
-  taxPct: "idea_tax_estimate_pct",
   runMaxCents: "idea_run_max_cents",
   zincLookupCents: "zinc_lookup_cents",
   zincRequestsPerSecond: "zinc_requests_per_second",
@@ -388,7 +396,7 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
         };
       }
 
-      const [buyer, facts, excludedRows, account, occasions, budgets, byDefault, payer] = await Promise.all([
+      const [buyer, facts, excludedRows, account, occasions, budgets, byDefault, payer, taxRate] = await Promise.all([
         db.from("profiles").select("display_name").eq("id", userId).maybeSingle(),
         activeFacts(db, personId),
         excludedOffers(db, personId, roundId),
@@ -408,6 +416,8 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
           .eq("relationship", person.relationship)
           .maybeSingle(),
         readPayer({ db, now: new Date() }, userId),
+        // Read once per run, not per idea.
+        personTaxPlace({ db, now: new Date() }, personId).then((place) => taxRateFor({ db, now: new Date() }, userId, place)),
       ]);
       if (buyer.error) fail("Loading the buyer failed", buyer.error);
       if (account.error) fail("Loading the account failed", account.error);
@@ -466,7 +476,12 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
         defaultBudgetCents: byDefault.data?.base_amount_cents ?? null,
         listGifts,
         cardFees: payer.mode === "connect" ? payer.fees : null,
+        taxRate,
       };
+    },
+
+    reprice: async (userId, personId) => {
+      await repriceIdeas({ db, now: new Date() }, { userId, personId });
     },
 
     async start({ userId, personId, roundId }, now) {

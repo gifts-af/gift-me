@@ -34,7 +34,6 @@ const settings = (o: Partial<IdeaSettings> = {}): IdeaSettings => ({
   aiTimeoutMs: 60000,
   keepMin: 3,
   keepMax: 5,
-  taxPct: 8,
   runMaxCents: 100,
   zincLookupCents: 1,
   zincRequestsPerSecond: 10,
@@ -63,6 +62,7 @@ const inputs = (o: Partial<IdeaInputs> = {}): IdeaInputs => ({
   defaultBudgetCents: null,
   listGifts: [],
   cardFees: null,
+  taxRate: { bps: 800, source: "flat" },
   ...o,
 });
 
@@ -75,6 +75,7 @@ class FakeStore implements IdeaStore {
   progressed: { stage: RunStage; cost: number }[] = [];
   finished: { outcome: RunEnd; cost: number }[] = [];
   saved: SavedIdea[] = [];
+  repriced: { userId: string; personId: string }[] = [];
   async settings() {
     return this.s;
   }
@@ -101,6 +102,9 @@ class FakeStore implements IdeaStore {
     if (this.ended) return -1;
     this.saved = ideas;
     return ideas.length;
+  }
+  async reprice(userId: string, personId: string) {
+    this.repriced.push({ userId, personId });
   }
 }
 
@@ -1748,5 +1752,66 @@ describe("runIdeas: recorded costs (ALL-144 AC-1, AC-2)", () => {
       },
     });
     expect(done).toBe(2);
+  });
+});
+
+// ─── the tax rate for the person's address ─────────────────────────────────
+
+describe("runIdeas: tax at the person's rate", () => {
+  const noBudget = { occasions: [], baseBudgetCents: null, defaultBudgetCents: null };
+
+  it.each([
+    ["AC-2: a state rate with its buffer", { bps: 1057, source: "state" as const }, 529],
+    ["AC-3: the flat rate", { bps: 800, source: "flat" as const }, 400],
+    ["AC-7: a state with no sales tax", { bps: 0, source: "state" as const }, 0],
+  ])("%s prices an AI idea's tax and total", async (_name, taxRate, tax) => {
+    world([5000], { zinc, gateway });
+    store.in = inputs({ ...noBudget, taxRate });
+    await runIdeas(req(), deps());
+    // $50.00 + $5.00 shipping + tax + the $1.00 order fee.
+    expect(store.saved[0]).toMatchObject({ priceCents: 5000, estTaxCents: tax, estTotalCents: 5000 + 500 + tax + 100 });
+  });
+
+  it("prices a list gift at the same rate", async () => {
+    store.in = inputs({ facts: [], round: { ...ROUND, budgetCents: null }, listGifts: listWorld(1, zinc, 5000), taxRate: { bps: 1057, source: "state" } });
+    await runIdeas(roundReq(), deps());
+    expect(store.saved[0]).toMatchObject({ source: "list", estTaxCents: 529, estTotalCents: 5000 + 500 + 529 + 100 });
+  });
+
+  it("judges the budget at the rate: within at 8%, over at 10.57%", async () => {
+    // 2000 + 500 shipping + 100 fee = 2600 before tax; a 2780 budget fits 160 of tax, not 211.
+    world([2000], { zinc, gateway });
+    const budget = { occasions: [{ rule: { kind: "birthday" as const, month: 12, day: 20 }, ownBudgetCents: 2780 }] };
+    store.in = inputs({ ...budget, taxRate: { bps: 800, source: "flat" } });
+    await runIdeas(req(), deps());
+    expect(store.saved[0]).toMatchObject({ overBudget: false, estTotalCents: 2760 });
+    store.in = inputs({ ...budget, taxRate: { bps: 1057, source: "state" } });
+    await runIdeas(req(), deps());
+    expect(store.saved[0]).toMatchObject({ overBudget: true, estTotalCents: 2811 });
+  });
+
+  it("AC-16: ideas.run says where the rate came from and nothing about the address", async () => {
+    world([2000], { zinc, gateway });
+    store.in = inputs({ taxRate: { bps: 775, source: "learned" } });
+    await runIdeas(req(), deps());
+    const run = event("ideas.run");
+    expect(run).toMatchObject({ tax_source: "learned" });
+    expect(Object.keys(run ?? {}).filter((k) => /state|zip|street|address|city/i.test(k))).toEqual([]);
+  });
+
+  it("AC-22: after saving, it re-prices the person's ideas once, catching an address saved during the run", async () => {
+    world([2000], { zinc, gateway });
+    await runIdeas(req(), deps());
+    expect(store.repriced).toEqual([{ userId: "user-1", personId: "person-1" }]);
+  });
+
+  it("re-prices nothing when nothing was saved", async () => {
+    world([2000], { zinc, gateway });
+    store.ended = true;
+    expect(await runIdeas(req({ roundId: "round-1" }), deps())).toEqual({ status: "none" });
+    store.ended = false;
+    store.in = inputs({ facts: [] });
+    await runIdeas(req(), deps());
+    expect(store.repriced).toEqual([]);
   });
 });
