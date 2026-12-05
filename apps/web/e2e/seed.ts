@@ -1,5 +1,6 @@
 import { startingOccasions } from "@gifts-af/core";
 import { localSupabase } from "./local-supabase";
+import { rest } from "./rounds";
 import { session, type Credentials } from "./sign-in";
 
 // Sets up data the way the app does, as the user, so a layout test can open the
@@ -109,4 +110,70 @@ export async function addSavedGift(user: Credentials, personId: string, name: st
 /** Saves budgets as the Budget screen does: the base ("any") and occasions (ALL-120). */
 export async function saveBudgets(user: Credentials, personId: string, amounts: Record<string, number | null>): Promise<void> {
   await rpc(user, "concierge", "save_budgets", { p_person_id: personId, p_amounts: amounts });
+}
+
+// The writes below are the service role's, as rounds.ts's are: an idea's figures and the
+// address in Settings are saved by the idea run and the Settings form, which other specs cover.
+
+/** The buyer's own address in Settings, as My address saves it, not shared for gifts. */
+export async function saveMyAddress(userId: string, a: { first: string; last: string; street: string; city: string; state: string; zip: string }): Promise<void> {
+  await rest("account_addresses", {
+    method: "POST",
+    profile: "public",
+    body: {
+      user_id: userId,
+      recipient_first_name: a.first,
+      recipient_last_name: a.last,
+      address_line1: a.street,
+      city: a.city,
+      state: a.state,
+      zip: a.zip,
+      country: "US",
+      address_checked_at: new Date().toISOString(),
+      share_for_gifts: false,
+    },
+  });
+}
+
+/**
+ * An idea's figures as an idea run saves them: price, no shipping, tax at `taxCents`, and Zinc's
+ * order fee (`zincFeeCents`) in its total.
+ */
+export async function priceIdea(ideaId: string, o: { priceCents: number; taxCents: number; zincFeeCents: number }): Promise<void> {
+  const goods = o.priceCents + o.taxCents;
+  await rest(`gift_ideas?id=eq.${ideaId}`, {
+    method: "PATCH",
+    body: { price_cents: o.priceCents, est_shipping_cents: 0, est_tax_cents: o.taxCents, goods_cents: goods, est_total_cents: goods + o.zincFeeCents },
+  });
+}
+
+/** One AI idea on a person's Gift ideas (no round), priced as `priceIdea` prices it. Its id. */
+export async function addGiftIdea(
+  buyerId: string,
+  personId: string,
+  o: { title: string; priceCents: number; taxCents: number; zincFeeCents: number },
+): Promise<string> {
+  const goods = o.priceCents + o.taxCents;
+  const [idea] = await rest<{ id: string }[]>("gift_ideas", {
+    method: "POST",
+    body: {
+      user_id: buyerId,
+      person_id: personId,
+      title: o.title,
+      retailer: "amazon",
+      retailer_product_id: "B0E2ETAX01",
+      product_url: "https://www.amazon.com/dp/B0E2ETAX01",
+      price_cents: o.priceCents,
+      est_shipping_cents: 0,
+      est_tax_cents: o.taxCents,
+      goods_cents: goods,
+      est_total_cents: goods + o.zincFeeCents,
+      arrive_by: null,
+      reason: "She's been asking for one.",
+      over_budget: false,
+      rank: 1,
+      source: "generated",
+    },
+  });
+  return idea.id;
 }
