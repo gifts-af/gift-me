@@ -73,6 +73,7 @@ function form(over: Record<string, string | null> = {}) {
     path: SHARE,
     occasionId: OCCASION,
     checkId: CHECK,
+    shownMaxCents: "6400",
     shipTo: "recipient",
     note: "",
     ...over,
@@ -196,6 +197,7 @@ describe("buyGiftAction (Buy now)", () => {
         occasionId: OCCASION,
         checkId: CHECK,
         overBudgetConfirmed: true,
+        shownMaxCents: 6400,
         shipTo: { kind: "buyer" },
         giftMessage: " Happy birthday ",
       },
@@ -436,10 +438,9 @@ describe("buyGiftAction sends the M the page shows", () => {
     expect(buyGift).toHaveBeenCalledWith(expect.objectContaining({ shownMaxCents: 6400 }), expect.anything());
   });
 
-  it("a form without shownMaxCents (a page from before the deploy) still reaches buyGift, which answers price_changed with fresh figures", async () => {
-    await buyGiftAction(form({}));
-    expect(buyGift).toHaveBeenCalledTimes(1);
-    expect(buyGift.mock.calls[0][0]).not.toHaveProperty("shownMaxCents");
+  it("a form without shownMaxCents (a page from before the deploy) is bad_form, Reload the page, and buys nothing", async () => {
+    expect(await buyGiftAction(form({ shownMaxCents: null }))).toEqual({ ok: false, error: "bad_form", text: "Something changed. Reload the page." });
+    expect(buyGift).not.toHaveBeenCalled();
   });
 
   it.each(["0", "-1", "12.5", "abc", "9".repeat(12)])("refuses shownMaxCents %s as bad_form", async (v) => {

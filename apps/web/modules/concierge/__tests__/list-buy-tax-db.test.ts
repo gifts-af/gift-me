@@ -170,7 +170,8 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
         overBudgetConfirmed: o.confirmed ?? true,
         shipTo,
         giftMessage: null,
-        shownMaxCents: o.shownMaxCents,
+        // What the page shows; the sheet always sends it.
+        shownMaxCents: o.shownMaxCents ?? v.neverMoreThanCents,
       },
       deps(),
     );
@@ -260,34 +261,26 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
     }
   });
 
-  it("a shown M that differs from the check's is price_changed (AC-14c)", async () => {
+  it("a shown M that differs from the check's is refused before the check is used: no Zinc call, nothing counted; re-quoted, it buys (AC-14c)", async () => {
     const buyer = await newUser();
     const oregonM = await mAt(buyer, OREGON);
     const louisianaM = await mAt(buyer, LOUISIANA);
-    const j = await jordan(buyer);
-    const v = await viewFor(buyer, j, { kind: "list", listItemId: j.itemId });
-    // Two quotes whose answers landed in reverse order: the check holds Louisiana's, the page shows Oregon's.
-    await reshow(buyer, v, oregonM);
-    await reshow(buyer, v, louisianaM);
-    const result = await buyNow(buyer, j, v, { kind: "recipient", address: OREGON }, { shownMaxCents: oregonM });
-    expect(result).toMatchObject({ ok: false, error: "price_changed", view: { quote: { taxCents: 0, goodsCents: 5000, totalCents: 5330 }, neverMoreThanCents: oregonM } });
-    expect(await ordersFor(j.personId)).toEqual([]);
-  });
-
-  it("a card buyer's Buy now without a shown M is price_changed with fresh figures, never bought; the next tap buys", async () => {
-    const buyer = await newUser();
     for (const kind of ["list", "direct"]) {
       const j = await jordan(buyer);
       const [, source] = (await bothSources(buyer, j)).find(([k]) => k === kind)!;
       const v = await viewFor(buyer, j, source);
-      // A page from before the deploy: it sends no M. Fresh figures for where it ships instead.
-      const result = await buyNow(buyer, j, v, { kind: "recipient", address: NEW_YORK });
-      expect(result, kind).toMatchObject({ ok: false, error: "price_changed", view: { quote: { taxCents: 477 } } });
+      // Two quotes whose answers landed in reverse order: the check holds Louisiana's, the page shows Oregon's.
+      await reshow(buyer, v, oregonM);
+      await reshow(buyer, v, louisianaM);
+      const calls = zinc.requests.length;
+      const result = await buyNow(buyer, j, v, { kind: "recipient", address: OREGON }, { shownMaxCents: oregonM });
+      expect(result, kind).toEqual({ ok: false, error: "shown_changed" });
+      expect(zinc.requests.length, kind).toBe(calls);
+      expect((await pg.query("select used_at from concierge.list_buy_checks where id = $1", [v.checkId])).rows[0].used_at, kind).toBeNull();
       expect(await ordersFor(j.personId), kind).toEqual([]);
-      if (result.ok || !result.view) continue;
-      expect(result.view.checkId, kind).not.toBe(v.checkId);
-      const again = await buyNow(buyer, j, result.view, { kind: "recipient", address: NEW_YORK }, { shownMaxCents: result.view.neverMoreThanCents });
-      expect(again, kind).toMatchObject({ ok: true });
+      // The page quotes its ship-to again, which re-saves Oregon's, and Buy now buys.
+      await reshow(buyer, v, oregonM);
+      expect(await buyNow(buyer, j, v, { kind: "recipient", address: OREGON }, { shownMaxCents: oregonM }), kind).toMatchObject({ ok: true });
     }
   });
 
@@ -495,15 +488,15 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
 
   it("a quote after a fresh view uses the new check", async () => {
     const buyer = await newUser();
-    const oregonM = await mAt(buyer, OREGON);
     const j = await jordan(buyer);
     const v = await viewFor(buyer, j, { kind: "list", listItemId: j.itemId });
-    // The page sent another M than the check holds: price_changed with a fresh view on a new check.
-    const refused = await buyNow(buyer, j, v, { kind: "recipient", address: OREGON }, { shownMaxCents: oregonM });
+    // The store's price rose past the cap: price_changed with a fresh view on a new check.
+    zinc.catalog.set(`amazon:${ASIN}`, { priceCents: 6000 });
+    const refused = await buyNow(buyer, j, v, { kind: "recipient", address: NEW_YORK });
     expect(refused).toMatchObject({ ok: false, error: "price_changed" });
     if (refused.ok || !refused.view) throw new Error("no fresh view");
     expect(await quote(buyer, j, v, { kind: "recipient", address: NEW_YORK })).toMatchObject({ ok: false, error: "check" });
-    expect(await quote(buyer, j, refused.view, { kind: "recipient", address: NEW_YORK })).toMatchObject({ ok: true, quote: { totalCents: 5821 } });
+    expect(await quote(buyer, j, refused.view, { kind: "recipient", address: NEW_YORK })).toMatchObject({ ok: true, quote: { priceCents: 6000, taxCents: 572 } });
   });
 
   it("a cap past the re-show limit is a server error, not a price change", async () => {

@@ -169,6 +169,8 @@ export type ListBuyError =
   | "price_changed"
   | "bad_dates"
   | "address_changed"
+  /** Buy now's shown "never more than" isn't the one saved on its check (quotes saved out of order): the page quotes again. */
+  | "shown_changed"
   /** A direct buy's AI idea was replaced by an idea run, or its saved gift removed, since Buy. */
   | "gone"
   /** A direct buy's product went onto the person's list since Buy: Buy again buys it from the list. */
@@ -198,8 +200,8 @@ export type ListBuyInput = {
   overBudgetConfirmed: boolean;
   shipTo: ShipTo;
   giftMessage: string | null;
-  /** The M the page shows; when missing or not the check's saved M, Buy now is refused price_changed with fresh figures. */
-  shownMaxCents?: number;
+  /** The M the page shows; Buy now buys only under the M saved on its check when it's this one (T104). */
+  shownMaxCents: number;
 };
 
 const ON_THEIR_LIST = "On their list";
@@ -311,8 +313,19 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
   // Priced where it ships, so the tax of an address just entered is the one its quote showed.
   const rate = await taxRateFor(deps, input.userId, destinationPlace(dest));
 
-  // The check, used before the lookup: a replayed, foreign or stale one costs nothing.
+  // The page shows another M than the check holds (two ship-to quotes saved out of order): never
+  // buy under an M the buyer didn't see (T104, as shownTooLow does on the round screen). Asked
+  // before the check is used, so it costs no lookup and no check; the page quotes its ship-to
+  // again, which saves the M it shows, and Buy now works on the next tap.
   const c = concierge(deps);
+  const saved = await c.from("list_buy_checks").select("user_id, shown_max_cents").eq("id", input.checkId).maybeSingle();
+  if (saved.error) fail("Reading the price check failed", saved.error);
+  // Someone else's or a missing check is use_*_buy_check's to refuse, in its own words.
+  if (saved.data && saved.data.user_id === input.userId && saved.data.shown_max_cents !== input.shownMaxCents) {
+    return refuse({ ok: false, error: "shown_changed" });
+  }
+
+  // The check, used before the lookup: a replayed, foreign or stale one costs nothing.
   const source = ctx.source;
   const used =
     source.kind === "list"
@@ -326,6 +339,8 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
     fail("Using the price check failed", used.error);
   }
   const shownMaxCents = z.number().int().positive().parse(used.data);
+  // A quote re-saved it between the read above and the use (rare): this check is spent, so Buy again.
+  if (shownMaxCents !== input.shownMaxCents) return refuse({ ok: false, error: "check" });
   const shown = await checkRow(deps, input.checkId);
 
   // A store Zinc can only check isn't looked up again: its price is the list's (AC-15).
@@ -343,11 +358,6 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
   };
   // The gift's link now names another product than the one shown.
   if (!sameProduct(quote, ctx.item.url, shown)) return fresh("changed");
-  // The page shows another M than the check holds (two ship-to quotes answered out of order), or
-  // sent none: never buy under an M the buyer didn't see (T104, as shownTooLow does on the round
-  // screen); show today's figures for where it's going. A page opened before the M was sent gets
-  // this once, and its next tap sends the fresh view's M. Only card buyers get here (gate).
-  if (input.shownMaxCents !== shownMaxCents) return fresh("price_changed");
 
   const occasion = offeredOccasions(ctx, quote).find((o) => o.occasionId === input.occasionId);
   if (!occasion) return refuse({ ok: false, error: "no_occasion", noOccasion: "too_late" });
@@ -625,6 +635,8 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
     case "bad_dates":
     case "address_changed":
       return "Something changed. Reload the page.";
+    case "shown_changed":
+      return "The price for where it ships changed. Check the total, then tap Buy now again.";
   }
 }
 

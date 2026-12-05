@@ -818,6 +818,21 @@ describe("re-pricing at the ship-to", { timeout: 15_000 }, () => {
     expect(sent(buy, 1)).toMatchObject({ checkId: "check-2", shownMaxCents: "1530" });
   });
 
+  it("shown_changed: the check holds another place's cap, so the page says so, quotes its ship-to again, and keeps its choices", async () => {
+    quoteGiftAction.mockResolvedValueOnce(ME_QUOTE).mockResolvedValueOnce(ME_QUOTE);
+    const words = "The price for where it ships changed. Check the total, then tap Buy now again.";
+    const { buy } = setup({ buy: refused({ error: "shown_changed", text: words }) });
+    await openBuy();
+    await chooseMine();
+    await userEvent.click(await screen.findByRole("button", { name: "Buy now · $14.12" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    await waitFor(() => expect(quoteGiftAction).toHaveBeenCalledTimes(2));
+    expect(quoteSent(1)).toMatchObject({ checkId: "check-1", shipTo: "buyer" });
+    expect(await screen.findByRole("button", { name: "Buy now · $14.12" })).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
+    expect(buy).toHaveBeenCalledTimes(1);
+  });
+
   it("a refused quote shows its words, and Buy now stays off: the figures shown are for the last place", async () => {
     quoteGiftAction.mockResolvedValueOnce(ME_QUOTE).mockResolvedValueOnce(refused({ error: "address_changed", text: "Something changed. Reload the page." }));
     const { buy } = setup();

@@ -145,13 +145,13 @@ const BuyInput = z.object({
   occasionId: Id,
   checkId: Id,
   over: z.literal("1").optional(),
-  // The "never more than" the page shows (from its latest quote): when the check holds another,
-  // the page is behind, so Buy now shows today's figures instead of buying (T104).
+  // The "never more than" the page shows (from its latest quote), which Buy now buys under only when
+  // it's the one saved on the check (T104). Required: a page opened before it was sent gets bad_form
+  // ("Reload the page") at no cost, and the reloaded page sends it.
   shownMaxCents: z
     .string()
     .regex(/^[1-9][0-9]{0,8}$/)
-    .transform(Number)
-    .optional(),
+    .transform(Number),
   // Only the person or the buyer here; another address isn't offered on this page.
   shipTo: z.enum(["recipient", "buyer"]),
   // An address typed in the "Where should it go?" dialog; `line1` marks it typed. Bounded as the
@@ -334,7 +334,7 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
       checkId: f.checkId,
       // Only the page's own "Buy anyway" sends it (AC-13).
       overBudgetConfirmed: f.over === "1",
-      ...(f.shownMaxCents !== undefined ? { shownMaxCents: f.shownMaxCents } : {}),
+      shownMaxCents: f.shownMaxCents,
       // A typed address is never logged (E6); the module refuses a bad one as no_address.
       shipTo,
       // Never logged (E6).

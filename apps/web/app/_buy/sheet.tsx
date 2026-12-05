@@ -98,7 +98,7 @@ type Screen =
 const word = (kind: OccasionKind) => (kind === "birthday" || kind === "anniversary" ? OCCASION_NAMES[kind].toLowerCase() : OCCASION_NAMES[kind]);
 
 /** Buy now's refusals that come before its check is used: the page stays, to fix and try again. */
-const STAY = new Set(["bad_phone", "no_phone", "gift_message_too_long"]);
+const STAY = new Set(["bad_phone", "no_phone", "gift_message_too_long", "shown_changed"]);
 
 const THROWN = "Something went wrong. Check Gifts in progress before trying again.";
 const QUOTE_FAILED = "We couldn't price it for that address just now. Try again.";
@@ -329,8 +329,11 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
     setAsked(ask);
     openShip(choice.kind, true);
   }
-  /** Where it ships changed: the figures are asked for again, for the new place, on the current check. */
-  function chooseShipTo(c: ShipChoice) {
+  /**
+   * Where it ships changed: the figures are asked for again, for the new place, on the current check.
+   * `keepWords`: a re-quote after shown_changed, whose words stay up with the new figures.
+   */
+  function chooseShipTo(c: ShipChoice, keepWords = false) {
     setChoice(c);
     const n = ++quoteAsk.current;
     setQuoteAlert(null);
@@ -357,7 +360,7 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
         if (r.ok) {
           setQuoted({ ...r, checkId });
           setFailedOn(null);
-          onQuoted();
+          if (!keepWords) onQuoted();
         } else {
           // Nothing was saved for the new place: the figures shown are the last place's, so Buy now waits.
           setQuoteAlert(r.text);
@@ -423,7 +426,11 @@ function BuyView({ back, name, personId, entry, returnPath, askedFor, opened, wa
         return;
       }
       if (r.ok) onDone(r);
-      else onRefused(r, shownTotal);
+      else {
+        onRefused(r, shownTotal);
+        // The check holds another place's cap: price this one again, which saves the cap shown.
+        if (r.error === "shown_changed") chooseShipTo(choice, true);
+      }
     });
   }
 
