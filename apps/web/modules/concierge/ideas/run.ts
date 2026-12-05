@@ -107,6 +107,8 @@ type Tally = {
   topUpSkipped: "time" | "cost" | null;
   /** Lookups Zinc refused with 429 that were tried again (T119). */
   retries429: number;
+  /** A top-up left no room for the rank, so the finds were kept in the order found (T119). */
+  unranked: boolean;
   candidates: number;
   resolved: number;
   kept: number;
@@ -151,6 +153,7 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
     topUps: 0,
     topUpSkipped: null,
     retries429: 0,
+    unranked: false,
     candidates: 0,
     resolved: 0,
     kept: 0,
@@ -188,6 +191,7 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
       top_ups: t.topUps,
       top_up_skipped: t.topUpSkipped,
       zinc_429_retries: t.retries429,
+      ...(t.unranked ? { unranked: true } : {}),
       stage: t.stage,
       outcome: outcome.status,
       refusal: t.refusal,
@@ -671,6 +675,9 @@ async function brainstormPass(
         if (!v.keep) return { drop: v.reason };
         return { found: { c, hit, offer, totalCents: v.totalCents, fit: v.fit, arriveBy: v.arriveBy } };
       } catch (e) {
+        // A lookup a top-up's window cut off was stopped by us, not lost to Zinc: it mustn't turn
+        // a run that found nothing into a failed one that tries again (T68).
+        if (e instanceof ZincError && until.aborted && !req.signal.aborted) return { stopped: true };
         if (e instanceof ZincError) {
           t.vendorError ??= e;
           return { drop: "vendor_error", error: e };
@@ -763,19 +770,29 @@ async function brainstormPass(
   // ─── rank once over everything, only if its worst case fits under the cap (S3) ──
   // Should the top-up's finds make the rank too dear, rank the first brainstorm's alone.
   const options = canAffordRank(t.spent, rankWorst(found), s.runMaxCents) || firstFound === 0 ? found : found.slice(0, firstFound);
-  const byId = new Map(options.map((f) => [f.c.id, f]));
-  const rankInput = rankInputFor(options);
-  const worst = rankWorst(options);
-  if (!canAffordRank(t.spent, worst, s.runMaxCents)) return { end: "cost_cap" };
-  const r = await ai((signal) => rank(deps.gateway, rankInput, { maxTokens: s.aiMaxTokens, keepMin: s.keepMin, keepMax: s.keepMax, prices, signal }));
-  paidAi(t, r.costCents);
-  t.stage = "ranked";
-  await store.progress(runId, "ranked", cents(t.spent));
+  const byId = new Map(found.map((f) => [f.c.id, f]));
+  let order: { id: string; reason: string }[];
+  if (canAffordRank(t.spent, rankWorst(options), s.runMaxCents)) {
+    const rankInput = rankInputFor(options);
+    const r = await ai((signal) => rank(deps.gateway, rankInput, { maxTokens: s.aiMaxTokens, keepMin: s.keepMin, keepMax: s.keepMax, prices, signal }));
+    paidAi(t, r.costCents);
+    t.stage = "ranked";
+    await store.progress(runId, "ranked", cents(t.spent));
+    order = r.order;
+  } else if (t.topUps > 0) {
+    // The top-up's brainstorm cost more than the last one, which was its guess, and left no room
+    // for the rank. Rather than lose what the run found, keep it in the order found, each with the
+    // brainstorm's own reason for it (T119).
+    t.unranked = true;
+    order = found.map((f) => ({ id: f.c.id, reason: f.c.why }));
+  } else {
+    return { end: "cost_cap" };
+  }
 
   // ─── the sensitive-trait filter, then keep (S4, AC-1) ──
   const seen = new Set<string>();
   const ranked: (Found & { reason: string })[] = [];
-  for (const { id, reason } of r.order) {
+  for (const { id, reason } of order) {
     const f = byId.get(id);
     if (!f || seen.has(id)) continue;
     seen.add(id);

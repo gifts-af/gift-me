@@ -46,7 +46,7 @@ const settings = (o: Partial<IdeaSettings> = {}): IdeaSettings => ({
   // Off here, so the tests above each feature's own describe see one brainstorm and no retry;
   // the top-up and 429 tests turn them on.
   topUpRoundsMax: 0,
-  topUpMinMs: 60000,
+  topUpMinMs: 90000,
   zinc429Retries: 0,
   zinc429WaitMs: 1000,
   schedule: SCHEDULE,
@@ -189,8 +189,10 @@ class FakeZinc {
   onCall: ((kind: ZincKind) => Promise<void> | void) | null = null;
   /** Error statuses a target answers first, one per call, before its usual reply. */
   first = new Map<string, number[]>();
+  /** Targets that never answer: the call ends only when its signal aborts, as a real fetch does. */
+  hang = new Set<string>();
   constructor(private now: () => number) {}
-  fetch = (async (input: string) => {
+  fetch = (async (input: string, init?: RequestInit) => {
     const url = new URL(input);
     const parts = url.pathname.split("/");
     const kind: ZincKind =
@@ -205,6 +207,9 @@ class FakeZinc {
       kind === "search" ? url.searchParams.get("query")! : kind === "check" ? url.searchParams.get("url")! : decodeURIComponent(parts[2]);
     this.calls.push({ kind, at: this.now(), target, retailer: url.searchParams.get("retailer") });
     await this.onCall?.(kind);
+    if (this.hang.has(target)) {
+      await new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+    }
     if (kind === "check") return json({ orderable: this.orderable.has(target) });
     const early = this.first.get(target)?.shift();
     if (early !== undefined) return json({ error: { code: "x" } }, early);
@@ -1980,6 +1985,34 @@ describe("runIdeas: a short run tops up (T119)", () => {
       expect(zinc.calls.filter((c) => c.kind === "search").map((c) => c.target)).toEqual(["thing 1"]);
       expect(gateway.rankCount).toBe(0);
     });
+
+    it("a lookup in flight when the top-up's window closes is cut off as stopped, not a Zinc failure: a run that found nothing ends none", async () => {
+      // About 1.5 s (real time) left in the window when the top-up starts; its search never answers.
+      store.s = topUp({ topUpMinMs: 1000 });
+      gateway.onBrainstorm = (n) => {
+        if (n === 1) t += 149_500;
+      };
+      gateway.brainstorms = [more(1, [9999]), more(2, [2000])];
+      zinc.hang.add("thing 2");
+      expect(await runIdeas(req(), deps())).toEqual({ status: "none" });
+      expect(zinc.calls.filter((c) => c.target === "thing 2")).toHaveLength(1);
+      expect(events().filter((e) => e.event === "ideas.candidate_dropped" && e.reason === "vendor_error")).toEqual([]);
+      expect(event("ideas.run")).toMatchObject({ top_ups: 1, outcome: "none" });
+    });
+  });
+
+  it("a top-up that costs more than its guess and leaves no room for the rank still saves what the run found, unranked", async () => {
+    // 14¢ brainstorm + 2¢ of lookups, and room for a 14¢ top-up plus the rank's ~61¢. The top-up costs 33¢.
+    store.s = topUp({ runMaxCents: 100 });
+    gateway.onBrainstorm = (n) => {
+      if (n === 2) gateway.brainstormUsage = { input_tokens: 0, output_tokens: 3000, server_tool_use: { web_search_requests: 3 } };
+    };
+    gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000])];
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(gateway.rankCount).toBe(0);
+    expect(store.saved).toMatchObject([{ retailerProductId: "P1", reason: "fits" }]);
+    expect(store.finished.at(-1)!.cost).toBeLessThanOrEqual(100);
+    expect(event("ideas.run")).toMatchObject({ top_ups: 1, unranked: true });
   });
 
   it("a round run tops up the same way", async () => {

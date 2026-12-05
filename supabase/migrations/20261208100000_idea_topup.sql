@@ -6,7 +6,7 @@
 
 insert into concierge.app_settings (key, value, description) values
   ('idea_topup_rounds_max', '1', 'How many extra brainstorms a run may make when it kept fewer than idea_keep_min ideas. 0 turns the top-up off.'),
-  ('idea_topup_min_ms', '60000', 'A top-up starts only with at least this long left before the run must rank and fetch photos, in milliseconds.'),
+  ('idea_topup_min_ms', '90000', 'A top-up starts only with at least this long left before the run must rank and fetch photos, in milliseconds: room for a brainstorm and its two lookups at idea_ai_timeout_ms and idea_zinc_timeout_ms.'),
   ('idea_zinc_429_retries', '2', 'How many times an idea lookup Zinc refused with 429 (too many requests) is tried again. 0 turns the retry off.'),
   ('idea_zinc_429_wait_ms', '1000', 'The wait before the first retry of a 429 idea lookup, in milliseconds; it doubles for each retry after.')
 on conflict (key) do nothing;
@@ -18,7 +18,7 @@ where key = 'idea_keep_min';
 -- ─── save_ideas: a new on-demand run adds to the person's ideas ─────────────────
 -- From 20261130120000_card_payments.sql; only the lines marked New differ. A round's ideas
 -- are saved exactly as before. On demand, the earlier ideas stay after the new ones, except
--- one no longer on offer (not 'proposed'), one whose product was since bought or rejected
+-- one no longer on offer (not 'proposed'), one that isn't an AI idea, one whose product was since bought or rejected
 -- (excluded_offers, as the run itself excludes them), and one the new run found again: its
 -- new copy, with today's price, replaces it. Products match by store (store_key) and id,
 -- case-blind, as product_given compares them.
@@ -68,10 +68,15 @@ begin
   end if;
 
   if v_run.round_id is null then
+    with gone as ( -- New: read once, not per row.
+      select x.retailer, x.product_id from concierge.excluded_offers(v_run.person_id, null) x
+    )
     delete from concierge.gift_ideas i
      where i.person_id = v_run.person_id and i.user_id = v_run.user_id and i.round_id is null
        and (i.status <> 'proposed' -- New: from here to the end of the statement.
-            or exists (select 1 from concierge.excluded_offers(v_run.person_id, null) x
+            -- Only AI ideas are kept: anything else on demand (none today) has no product to match.
+            or i.source <> 'generated'
+            or exists (select 1 from gone x
                         where x.product_id is not null
                           and lower(x.product_id) = lower(i.retailer_product_id)
                           and concierge.store_key(x.retailer) = concierge.store_key(i.retailer))

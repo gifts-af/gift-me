@@ -705,6 +705,22 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     ]);
   });
 
+  it("on demand, only earlier AI ideas are kept: one with no product id that isn't an AI idea can't be matched, so it goes", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    const { item } = await linkedList(buyer.id, person);
+    const listItemId = await item("A wish", 1000, "https://example.com/wish");
+    await onDemandRun(buyer.id, person, [
+      product("B0AAA", { rank: 1 }),
+      product("unused", { rank: 2, source: "list", listItemId, retailerProductId: null, title: "From a list" }),
+    ]);
+    await onDemandRun(buyer.id, person, [product("B0DDD", { rank: 1 })]);
+    expect((await onDemandRows(person)).map((r) => [r.retailer_product_id, r.rank])).toEqual([
+      ["B0DDD", 1],
+      ["B0AAA", 2],
+    ]);
+  });
+
   it("a round run still saves only its own ideas and leaves the person's on-demand ideas alone", async () => {
     const buyer = await newUser("Jim");
     const person = await newPerson(buyer.id, "Dad");

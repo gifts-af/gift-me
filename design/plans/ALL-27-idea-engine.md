@@ -301,7 +301,7 @@ No live calls: no money while testing.
 *`concierge.save_ideas(p_run_id uuid, p_ideas jsonb) returns int`:*
 - Security definer, service_role only. One transaction.
 - Returns 0 when the person is no longer live or the user's, or when the round already has ideas.
-- On demand, it deletes that person's earlier `round_id is null` ideas (AC-18).
+- On demand, it deletes that person's earlier `round_id is null` ideas (AC-18). (**Revised by T119:** it keeps the earlier AI ideas still on offer, after the new ones.)
 - Inserts with `source 'generated'` and `status 'proposed'`, plus the run's user, person and round.
 
 *`concierge.excluded_products(p_person_id uuid) returns setof text`:*
