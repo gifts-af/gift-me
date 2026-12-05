@@ -1086,7 +1086,11 @@ The engine finds gift ideas for a round and on demand (a person's Gift ideas scr
 | `idea_candidates_per_open_slot` | 3 | Candidates asked for per slot list gifts leave open (`idea_keep_max` less list gifts kept), so a long-list round with 2 slots open asks for 6, not 8 (ALL-211, T112). Set it to `idea_candidates` (8) to always ask for the ceiling |
 | `idea_candidates_min` | 3 | The fewest candidates a brainstorm asks for, however few slots are open (T112). With both this and the per-slot rate at 0, the brainstorm is skipped |
 | `idea_max_searches` | 3 | Web searches per brainstorm |
-| `idea_keep_min` / `idea_keep_max` | 3 / 5 | Fewer survivors than the first is logged as a shortfall; the second is the most ideas kept within budget (plus one over budget) |
+| `idea_keep_min` / `idea_keep_max` | 3 / 5 | Fewer ideas than the first after the brainstorm brings a top-up, and fewer after that is logged as a shortfall (T119); the second is the most ideas kept within budget (plus one over budget) |
+| `idea_topup_rounds_max` | 1 | Extra brainstorms a run short of `idea_keep_min` may make, telling the AI what it already tried; one rank then covers them all (T119). **0 turns the top-up off** |
+| `idea_topup_min_ms` | 60000 | A top-up starts only with at least this long left before the run must rank and fetch photos (its end, `ideaRunWorstMs`, less one AI and one Zinc timeout). Raise it to top up only early runs |
+| `idea_zinc_429_retries` | 2 | Times an idea lookup Zinc refused with 429 (too many requests) is tried again, each rate-limited and charged like any lookup (T119). **0 turns the retry off.** Placing orders has its own `zinc_retry_attempts` |
+| `idea_zinc_429_wait_ms` | 1000 | Wait before the first such retry; it doubles each retry after |
 | `idea_ai_timeout_ms` | 60000 | Per AI call |
 | `idea_zinc_timeout_ms` | 15000 | Per Zinc call |
 | `idea_ai_max_tokens` | 6000 | Output limit per AI call, which bounds the cost of the call in flight |
@@ -1140,7 +1144,7 @@ update concierge.gift_rounds r set next_action_at = now()
 
 **Zinc offers are judged on the worst case:** orders don't choose a shipping method, so each offer is judged on its slowest delivery and its highest shipping price.
 
-**How we see it working:** the events `ideas.run_started` and `ideas.run` in the Vercel logs, with ids, counts, stage, outcome and cents (AI plus Zinc), never names or gift text. `costUnknown: true` on `ideas.run` means an AI call was cut off by its timeout or the tick's deadline, its connection dropped, or its reply couldn't be read or priced, so its cost never came back and `cost_cents` is too low; check the Gateway's own spend for that time. Each run is also a row in `concierge.idea_runs`.
+**How we see it working:** the events `ideas.run_started` and `ideas.run` in the Vercel logs, with ids, counts, stage, outcome and cents (AI plus Zinc), never names or gift text. `costUnknown: true` on `ideas.run` means an AI call was cut off by its timeout or the tick's deadline, its connection dropped, or its reply couldn't be read or priced, so its cost never came back and `cost_cents` is too low; check the Gateway's own spend for that time. Each run is also a row in `concierge.idea_runs`. On `ideas.run`, `top_ups` counts the extra brainstorms of a short run, `top_up_skipped` says why a short run didn't top up (`time` or `cost`), and `zinc_429_retries` counts lookups tried again after a 429 (T119). Each `ideas.candidate_dropped` with `reason: not_found` carries `hits` (how many Zinc gave) and `brand_mismatch` (true when it gave some but none named the brand); many `brand_mismatch: true` means the brand match is too strict, many `hits: 0` means the AI's searches are.
 
 **Tests and money.** Browser tests use the fake Gateway (`apps/web/e2e/fake-gateway.ts`) and the fake Zinc (`e2e/fake-zinc.ts`), so they spend nothing. `pnpm ai:eval --ideas` is the only command that calls the real AI and Zinc for ideas; it spends money, so run it only with Jim's go-ahead, never in CI.
 

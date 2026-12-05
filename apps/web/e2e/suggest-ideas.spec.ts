@@ -55,7 +55,7 @@ test.beforeAll(async () => {
 
 const money = (cents: number) => `$${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
 
-test("Suggest finds three checked ideas, and a second run replaces them", async ({ page }) => {
+test("Suggest finds three checked ideas, and a second run finding the same products keeps one copy of each", async ({ page }) => {
   test.setTimeout(90_000);
   const { user, personId } = await seed(true);
   await signIn(page, user);
@@ -108,7 +108,7 @@ test("Suggest finds three checked ideas, and a second run replaces them", async 
   await expect(otherTab.getByRole("main").getByRole("alert")).toHaveCount(0);
   await otherTab.close();
 
-  // Again: the set is replaced, not added to.
+  // Again: earlier ideas stay (T119), but the fake finds the same three products, and each is kept once, the new copy first.
   await expect(suggest).toBeEnabled();
   await suggest.click();
   await expect(suggest).toBeDisabled();

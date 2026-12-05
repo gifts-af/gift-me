@@ -43,6 +43,12 @@ const settings = (o: Partial<IdeaSettings> = {}): IdeaSettings => ({
   listLookupsMax: 10,
   listMin: 3,
   listKeepMax: 5,
+  // Off here, so the tests above each feature's own describe see one brainstorm and no retry;
+  // the top-up and 429 tests turn them on.
+  topUpRoundsMax: 0,
+  topUpMinMs: 60000,
+  zinc429Retries: 0,
+  zinc429WaitMs: 1000,
   schedule: SCHEDULE,
   ...o,
 });
@@ -119,6 +125,16 @@ class FakeGateway {
   reasons: Record<string, string> = {};
   /** The call the Gateway answers with 402, out of credit. */
   outOfCredit: "brainstorm" | "rank" | null = null;
+  /** Each brainstorm's ideas in turn, for a run that tops up; once used up, `ideas`. */
+  brainstorms: Idea[][] = [];
+  /** Called as each brainstorm arrives, with its number from 1. */
+  onBrainstorm: ((n: number) => void) | null = null;
+  get brainstormCount() {
+    return this.bodies.filter((b) => b.tools).length;
+  }
+  get rankCount() {
+    return this.bodies.filter((b) => !b.tools).length;
+  }
   fetch = (async (url: string, init?: RequestInit) => {
     if (url.endsWith("/v1/models")) {
       // 0.001¢ an input token, 0.01¢ an output token, 1¢ a search.
@@ -131,7 +147,9 @@ class FakeGateway {
       return json({ error: { type: "insufficient_funds", message: "team-secret has $0.00 left" } }, 402);
     }
     if (body.tools) {
-      return json({ content: [{ type: "text", text: JSON.stringify({ ideas: this.ideas }) }], usage: this.brainstormUsage });
+      this.onBrainstorm?.(this.brainstormCount);
+      const ideas = this.brainstorms.shift() ?? this.ideas;
+      return json({ content: [{ type: "text", text: JSON.stringify({ ideas }) }], usage: this.brainstormUsage });
     }
     const ids = [...content.matchAll(/- id (c\d+):/g)].map((m) => m[1]);
     const order = ids.map((id) => ({ id, reason: this.reasons[id] ?? `Reason for ${id}` }));
@@ -169,6 +187,8 @@ class FakeZinc {
   orderable = new Set<string>();
   calls: { kind: ZincKind; at: number; target: string; retailer: string | null }[] = [];
   onCall: ((kind: ZincKind) => Promise<void> | void) | null = null;
+  /** Error statuses a target answers first, one per call, before its usual reply. */
+  first = new Map<string, number[]>();
   constructor(private now: () => number) {}
   fetch = (async (input: string) => {
     const url = new URL(input);
@@ -186,6 +206,8 @@ class FakeZinc {
     this.calls.push({ kind, at: this.now(), target, retailer: url.searchParams.get("retailer") });
     await this.onCall?.(kind);
     if (kind === "check") return json({ orderable: this.orderable.has(target) });
+    const early = this.first.get(target)?.shift();
+    if (early !== undefined) return json({ error: { code: "x" } }, early);
     const reply = kind === "search" ? this.search.get(target) : kind === "offers" ? this.offers.get(target) : this.details.get(target);
     if (reply === undefined) return json({ error: { code: "not_found" } }, 404);
     if (typeof reply === "number") return json({ error: { code: "x" } }, reply);
@@ -1813,5 +1835,227 @@ describe("runIdeas: tax at the person's rate", () => {
     store.in = inputs({ facts: [] });
     await runIdeas(req(), deps());
     expect(store.repriced).toEqual([]);
+  });
+});
+
+/** Ideas `from`.. at these prices, each found by its own search, as world() makes them, but without setting the brainstorm. */
+function more(from: number, prices: number[]): Idea[] {
+  return prices.map((price, i) => {
+    const n = from + i;
+    zinc.search.set(`thing ${n}`, [{ product_id: `P${n}`, title: `Acme thing ${n}`, price, image: `https://img.test/P${n}.jpg` }]);
+    zinc.offers.set(`P${n}`, [rawOffer({ offer_id: `offer-${n}`, price })]);
+    return { title: `Idea ${n}`, search: `thing ${n}`, brand: "Acme", why: "fits" };
+  });
+}
+
+describe("runIdeas: a short run tops up (T119)", () => {
+  const topUp = (o: Partial<IdeaSettings> = {}) => settings({ topUpRoundsMax: 1, runMaxCents: 300, ...o });
+
+  it("with fewer than idea_keep_min kept, brainstorms again for the open slots and ranks once over everything", async () => {
+    store.s = topUp();
+    gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000, 2000])];
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 4 });
+    expect(gateway.brainstormCount).toBe(2);
+    expect(gateway.rankCount).toBe(1);
+    expect(store.saved.map((i) => i.retailerProductId)).toEqual(["P1", "P2", "P3", "P4"]);
+    // One rank call saw both brainstorms' finds, each under its own id.
+    const rankPrompt = gateway.bodies.find((b) => !b.tools)!.content;
+    expect([...rankPrompt.matchAll(/- id (c\d+):/g)].map((m) => m[1])).toEqual(["c1", "c2", "c3", "c4"]);
+    // The top-up is told what was already tried, so it doesn't propose it again.
+    const second = gateway.bodies.filter((b) => b.tools)[1].content;
+    expect(second).toContain("Already suggested:\n- Idea 1");
+    // 5 slots open less the 1 found: 4 slots at 3 a slot, capped at idea_candidates.
+    expect(gateway.bodies.filter((b) => b.tools)[1].system).toContain("Propose 8 distinct");
+    expect(event("ideas.run")).toMatchObject({ outcome: "saved", kept: 4, short: false, top_ups: 1, top_up_skipped: null });
+  });
+
+  it("the top-up's avoid titles are redacted like the rest: names and contact details never reach the AI", async () => {
+    store.s = topUp();
+    gateway.brainstorms = [
+      [{ title: "Bob's fishing kit, call 614-867-5309", search: "thing 1", brand: "Acme", why: "fits" }],
+      more(2, [2000, 2000]),
+    ];
+    more(1, [2000]);
+    await runIdeas(req(), deps());
+    const second = gateway.bodies.filter((b) => b.tools)[1].content;
+    expect(second).not.toContain("Bob");
+    expect(second).not.toContain("867");
+  });
+
+  it("a run that kept idea_keep_min makes no top-up", async () => {
+    store.s = topUp();
+    gateway.brainstorms = [more(1, [2000, 2000, 2000])];
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 3 });
+    expect(gateway.brainstormCount).toBe(1);
+    expect(event("ideas.run")).toMatchObject({ top_ups: 0, short: false });
+  });
+
+  it("idea_topup_rounds_max 0 is the off switch: a short run saves what it has, as before", async () => {
+    store.s = topUp({ topUpRoundsMax: 0 });
+    gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000])];
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(gateway.brainstormCount).toBe(1);
+    expect(event("ideas.run")).toMatchObject({ short: true, top_ups: 0 });
+  });
+
+  it("tops up at most idea_topup_rounds_max times", async () => {
+    store.s = topUp({ topUpRoundsMax: 2 });
+    gateway.brainstorms = [more(1, [2000]), more(2, [9999]), more(3, [9999]), more(4, [2000, 2000])];
+    // The budget is $30: 9999 is past the allowance, so the top-ups find nothing.
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(gateway.brainstormCount).toBe(3);
+    expect(event("ideas.run")).toMatchObject({ short: true, top_ups: 2 });
+  });
+
+  it("a run whose first brainstorm found nothing tops up too", async () => {
+    store.s = topUp();
+    gateway.brainstorms = [more(1, [9999]), more(2, [2000, 2000, 2000])];
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 3 });
+    expect(store.saved.map((i) => i.retailerProductId)).toEqual(["P2", "P3", "P4"]);
+  });
+
+  it("a top-up that lands on a product already found keeps it once", async () => {
+    store.s = topUp();
+    gateway.brainstorms = [more(1, [2000]), [{ title: "Same again", search: "thing 1", brand: "Acme", why: "fits" }, ...more(2, [2000])]];
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
+    expect(store.saved.map((i) => i.retailerProductId)).toEqual(["P1", "P2"]);
+  });
+
+  describe("the cost cap", () => {
+    it("no top-up when the last brainstorm's cost plus the rank's worst case wouldn't fit; the run still ranks and saves", async () => {
+      // 14¢ brainstorm + 2¢ of lookups; the rank's worst case is about 61¢. 16 + 14 + 61 > 85, but 16 + 61 fits.
+      store.s = topUp({ runMaxCents: 85 });
+      gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000])];
+      expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+      expect(gateway.brainstormCount).toBe(1);
+      expect(gateway.rankCount).toBe(1);
+      expect(event("ideas.run")).toMatchObject({ top_ups: 0, top_up_skipped: "cost" });
+    });
+
+    it("the top-up's lookups stop where the rank still fits, so the run ranks, saves and stays under the cap", async () => {
+      store.s = topUp({ runMaxCents: 100 });
+      gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000])];
+      const outcome = await runIdeas(req(), deps());
+      expect(outcome.status).toBe("saved");
+      expect(gateway.rankCount).toBe(1);
+      // Fewer lookups than the top-up's 8 candidates would take (2 each).
+      expect(zinc.count("search") + zinc.count("offers")).toBeLessThan(2 + 16);
+      expect(store.finished.at(-1)!.cost).toBeLessThanOrEqual(100);
+    });
+  });
+
+  describe("time", () => {
+    it("no top-up with less than idea_topup_min_ms left before the run must rank and fetch photos", async () => {
+      // The run's worst case is 226 s: 2 AI + 2 Zinc timeouts and the list pass's 61 s + one photo timeout.
+      // It must stop topping up 75 s (one AI and one Zinc timeout) before that: at 151 s. At 100 s, 51 s are left.
+      store.s = topUp();
+      gateway.onBrainstorm = (n) => {
+        if (n === 1) t += 100_000;
+      };
+      gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000])];
+      expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+      expect(gateway.brainstormCount).toBe(1);
+      expect(event("ideas.run")).toMatchObject({ top_ups: 0, top_up_skipped: "time" });
+    });
+
+    it("a top-up still going at its window's end makes no more lookups, and the run ranks what it found", async () => {
+      store.s = topUp();
+      gateway.onBrainstorm = (n) => {
+        if (n === 2) t += 160_000;
+      };
+      gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000])];
+      expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+      expect(zinc.calls.filter((c) => c.kind === "search").map((c) => c.target)).toEqual(["thing 1"]);
+      expect(gateway.rankCount).toBe(1);
+    });
+
+    it("the run's own signal ending during a top-up ends the run at its deadline, with no lookup after it", async () => {
+      store.s = topUp();
+      const controller = new AbortController();
+      gateway.onBrainstorm = (n) => {
+        if (n === 2) controller.abort();
+      };
+      gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000])];
+      expect(await runIdeas(req({ signal: controller.signal }), deps())).toEqual({ status: "deadline" });
+      expect(zinc.calls.filter((c) => c.kind === "search").map((c) => c.target)).toEqual(["thing 1"]);
+      expect(gateway.rankCount).toBe(0);
+    });
+  });
+
+  it("a round run tops up the same way", async () => {
+    store.s = topUp();
+    store.in = inputs({ round: { occasion: "birthday", occasionDate: "2026-12-20", shipByDeadline: "2026-12-10", budgetCents: 3000, maxTotalCents: null } });
+    gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000])];
+    expect(await runIdeas(req({ roundId: "round-1" }), deps())).toEqual({ status: "saved", count: 3 });
+    expect(gateway.brainstormCount).toBe(2);
+  });
+});
+
+describe("runIdeas: a Zinc 429 on an idea lookup is tried again (T119)", () => {
+  it("retried after idea_zinc_429_wait_ms, it succeeds, and the retry is charged and rate-limited like any lookup", async () => {
+    store.s = settings({ zinc429Retries: 2, zinc429WaitMs: 1000 });
+    world([2000, 2000, 2000], { zinc, gateway });
+    zinc.first.set("thing 2", [429]);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 3 });
+    const tries = zinc.calls.filter((c) => c.target === "thing 2");
+    expect(tries).toHaveLength(2);
+    expect(tries[1].at - tries[0].at).toBeGreaterThanOrEqual(1000);
+    // 3 searches, 1 retry and 3 offers.
+    expect(costs.find((c) => c.kind === "lookup_ideas")?.cents).toBe(7);
+    expect(event("ideas.run")).toMatchObject({ zinc_429_retries: 1 });
+    expect(events().filter((e) => e.event === "ideas.candidate_dropped")).toEqual([]);
+  });
+
+  it("gives up after idea_zinc_429_retries, the wait doubling, and drops the candidate as before", async () => {
+    store.s = settings({ zinc429Retries: 2, zinc429WaitMs: 1000 });
+    world([2000, 2000, 2000], { zinc, gateway });
+    zinc.first.set("thing 2", [429, 429, 429]);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
+    const tries = zinc.calls.filter((c) => c.target === "thing 2");
+    expect(tries).toHaveLength(3);
+    expect(tries[2].at - tries[1].at).toBeGreaterThanOrEqual(2000);
+    expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "vendor_error", kind: "unavailable" });
+  });
+
+  it("only a 429 is retried: a 500 drops the candidate on its first try", async () => {
+    store.s = settings({ zinc429Retries: 2, zinc429WaitMs: 1000 });
+    world([2000, 2000, 2000], { zinc, gateway });
+    zinc.first.set("thing 2", [500]);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
+    expect(zinc.calls.filter((c) => c.target === "thing 2")).toHaveLength(1);
+  });
+
+  it("idea_zinc_429_retries 0 is the off switch", async () => {
+    store.s = settings({ zinc429Retries: 0 });
+    world([2000, 2000, 2000], { zinc, gateway });
+    zinc.first.set("thing 2", [429]);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
+    expect(zinc.calls.filter((c) => c.target === "thing 2")).toHaveLength(1);
+  });
+
+  it("a retry never passes the cost cap", async () => {
+    // 95.5¢ of output plus 3¢ of searches leaves room for one 1¢ lookup: the retry isn't paid for.
+    store.s = settings({ zinc429Retries: 2 });
+    world([2000], { zinc, gateway });
+    gateway.brainstormUsage = { input_tokens: 0, output_tokens: 9550, server_tool_use: { web_search_requests: 3 } };
+    zinc.first.set("thing 1", [429]);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "cost_cap" });
+    expect(zinc.calls).toHaveLength(1);
+    expect(store.finished).toEqual([{ outcome: "cost_cap", cost: 100 }]);
+  });
+});
+
+describe("runIdeas: why a candidate wasn't found (T119)", () => {
+  it("ideas.candidate_dropped says how many hits Zinc gave and whether only the brand missed, never the text", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    zinc.search.set("thing 1", []);
+    zinc.search.set("thing 2", [{ product_id: "P2", title: "Other maker thing 2", price: 2000 }]);
+    await runIdeas(req(), deps());
+    const notFound = events().filter((e) => e.event === "ideas.candidate_dropped" && e.reason === "not_found");
+    expect(notFound.map((e) => [e.hits, e.brand_mismatch]).sort()).toEqual([
+      [0, false],
+      [1, true],
+    ]);
+    for (const e of notFound) expect(JSON.stringify(e)).not.toMatch(/thing|maker|Acme/i);
   });
 });

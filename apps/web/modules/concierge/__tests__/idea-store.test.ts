@@ -298,7 +298,8 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     );
     const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null });
     expect(got?.excluded).toEqual(["B0REJ"]);
-    expect(got?.avoidTitles).toEqual(["Old kettle"]);
+    // The on-demand idea still on offer isn't excluded, but the AI is told it was suggested (T119).
+    expect(got?.avoidTitles).toEqual(["Old kettle", "Still proposed"]);
   });
 
   it("excluded covers another store's products too, keyed by store (walmart and walmart.com alike)", async () => {
@@ -638,5 +639,98 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     expect(mine[1].overBudget).toBe(true);
 
     expect(await onDemandIdeas(await signedIn(stranger.email), person)).toEqual([]);
+  });
+
+  // ─── a new on-demand run adds to the person's ideas (T119) ──────────────────
+
+  /** One finished on-demand run that saved `ideas`; returns what save said. */
+  async function onDemandRun(userId: string, personId: string, ideas: SavedIdea[]): Promise<number> {
+    const started = await store().start({ userId, personId, roundId: null }, new Date());
+    if (!("runId" in started)) throw new Error(`refused: ${started.refused}`);
+    const count = await store().save(started.runId, ideas);
+    await store().finish(started.runId, "saved", 30);
+    return count;
+  }
+
+  const product = (id: string, o: Partial<SavedIdea> = {}) =>
+    idea({ title: `Idea ${id}`, retailerProductId: id, productUrl: `https://www.amazon.com/dp/${id}`, ...o });
+
+  async function onDemandRows(personId: string) {
+    return (
+      await pg.query(
+        "select retailer_product_id, price_cents, rank from concierge.gift_ideas where person_id = $1 and round_id is null order by rank",
+        [personId],
+      )
+    ).rows as { retailer_product_id: string; price_cents: number; rank: number }[];
+  }
+
+  it("on demand, a new run's ideas come first and the earlier ones stay after them, renumbered", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    expect(await onDemandRun(buyer.id, person, [product("B0AAA", { rank: 1 }), product("B0BBB", { rank: 2 }), product("B0CCC", { rank: 3 })])).toBe(3);
+    expect(await onDemandRun(buyer.id, person, [product("B0DDD", { rank: 1 })])).toBe(1);
+    expect((await onDemandRows(person)).map((r) => [r.retailer_product_id, r.rank])).toEqual([
+      ["B0DDD", 1],
+      ["B0AAA", 2],
+      ["B0BBB", 3],
+      ["B0CCC", 4],
+    ]);
+  });
+
+  it("on demand, a product found again is saved once: the new copy, at today's price, first", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    await onDemandRun(buyer.id, person, [product("B0AAA", { rank: 1 }), product("B0BBB", { rank: 2 })]);
+    // Product ids are case-blind, as product_given reads them.
+    expect(await onDemandRun(buyer.id, person, [product("b0bbb", { rank: 1, priceCents: 2500 })])).toBe(1);
+    expect((await onDemandRows(person)).map((r) => [r.retailer_product_id, r.price_cents, r.rank])).toEqual([
+      ["b0bbb", 2500, 1],
+      ["B0AAA", 2000, 2],
+    ]);
+  });
+
+  it("on demand, an earlier idea whose product was since bought or rejected isn't kept", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    await onDemandRun(buyer.id, person, [product("B0AAA", { rank: 1 }), product("B0BBB", { rank: 2 }), product("B0CCC", { rank: 3 })]);
+    // B0BBB bought in a round; B0CCC rejected in another.
+    const round = await newRound(buyer.id, person, 2026);
+    await order(buyer.id, round, await listIdea(buyer.id, person, round, null, { title: "Bought", status: "selected", productId: "B0BBB" }), "placed");
+    const other = await newRound(buyer.id, person, 2027);
+    await listIdea(buyer.id, person, other, null, { title: "Rejected", status: "rejected", productId: "B0CCC" });
+    await onDemandRun(buyer.id, person, [product("B0DDD", { rank: 1 })]);
+    expect((await onDemandRows(person)).map((r) => [r.retailer_product_id, r.rank])).toEqual([
+      ["B0DDD", 1],
+      ["B0AAA", 2],
+    ]);
+  });
+
+  it("a round run still saves only its own ideas and leaves the person's on-demand ideas alone", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    await onDemandRun(buyer.id, person, [product("B0AAA", { rank: 1 })]);
+    const round = await newRound(buyer.id, person, 2026);
+    const started = await store().start({ userId: buyer.id, personId: person, roundId: round }, new Date());
+    if (!("runId" in started)) throw new Error(`refused: ${started.refused}`);
+    expect(await store().save(started.runId, [product("B0AAA", { rank: 1 }), product("B0EEE", { rank: 2 })])).toBe(2);
+    expect((await onDemandRows(person)).map((r) => [r.retailer_product_id, r.rank])).toEqual([["B0AAA", 1]]);
+    const inRound = (await pg.query("select retailer_product_id, rank from concierge.gift_ideas where round_id = $1 order by rank", [round])).rows;
+    expect(inRound).toEqual([
+      { retailer_product_id: "B0AAA", rank: 1 },
+      { retailer_product_id: "B0EEE", rank: 2 },
+    ]);
+  });
+
+  it("on demand, avoidTitles carry the person's earlier AI ideas, so a new run looks for new ones", async () => {
+    const buyer = await newUser("Jim");
+    const person = await newPerson(buyer.id, "Dad");
+    const other = await newPerson(buyer.id, "Mom");
+    await addFact(buyer.id, person, "Loves fishing");
+    await onDemandRun(buyer.id, person, [product("B0AAA", { title: "Acme fly rod", rank: 1 })]);
+    await onDemandRun(buyer.id, other, [product("B0MOM", { title: "A mug for her", rank: 1 })]);
+    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: null }))?.avoidTitles).toEqual(["Acme fly rod"]);
+    // A round's run is told only what was given or rejected, as before.
+    const round = await newRound(buyer.id, person, 2026);
+    expect((await store().inputs({ userId: buyer.id, personId: person, roundId: round }))?.avoidTitles).toEqual([]);
   });
 });

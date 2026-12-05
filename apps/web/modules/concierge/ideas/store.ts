@@ -54,6 +54,14 @@ export type IdeaSettings = {
   listMin: number;
   /** The most list gifts one run keeps; AI ideas fill the rest of keepMax (T105). At keepMax the cap is off. */
   listKeepMax: number;
+  /** Extra brainstorms a run may make when it kept fewer than keepMin (T119); 0 is off. */
+  topUpRoundsMax: number;
+  /** A top-up starts only with at least this long left before the run must rank and fetch photos (T119). */
+  topUpMinMs: number;
+  /** Times an idea lookup Zinc refused with 429 is tried again (T119); 0 is off. */
+  zinc429Retries: number;
+  /** The wait before the first such retry; it doubles each retry after. */
+  zinc429WaitMs: number;
   schedule: ScheduleSettings;
 };
 
@@ -78,7 +86,10 @@ export type IdeaInputs = {
   facts: ActiveFact[];
   /** Products given, rejected as AI ideas, or already offered from the list in this round (excluded_offers), keyed by productKey: an ASIN as it is, "walmart:123". */
   excluded: string[];
-  /** Titles of those ideas, so the AI doesn't suggest them again. Never a list gift's title (T42). */
+  /**
+   * Titles of those ideas, so the AI doesn't suggest them again, plus, on demand, the person's
+   * earlier AI ideas still on offer (T119). Never a list gift's title (T42).
+   */
   avoidTitles: string[];
   overBudgetPct: number;
   /**
@@ -182,6 +193,10 @@ const SETTING_KEYS = {
   listLookupsMax: "idea_list_lookups_max",
   listMin: "idea_list_min",
   listKeepMax: "idea_list_keep_max",
+  topUpRoundsMax: "idea_topup_rounds_max",
+  topUpMinMs: "idea_topup_min_ms",
+  zinc429Retries: "idea_zinc_429_retries",
+  zinc429WaitMs: "idea_zinc_429_wait_ms",
 } as const;
 
 const SCHEDULE_KEYS: Record<keyof ScheduleSettings, string> = {
@@ -454,6 +469,21 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
           .or(owner.join(","));
         if (titleError) fail("Loading excluded titles failed", titleError);
         avoidTitles = [...new Set(titles.map((t) => t.title))];
+      }
+      if (round === null) {
+        // On demand, a new run adds to the person's earlier ideas (T119), so the AI is told
+        // which it already suggested and looks for new ones. AI ideas only: never a list title (T42).
+        const { data: shown, error: shownError } = await concierge
+          .from("gift_ideas")
+          .select("title")
+          .eq("user_id", userId)
+          .eq("person_id", personId)
+          .is("round_id", null)
+          .eq("status", "proposed")
+          .eq("source", "generated")
+          .order("rank");
+        if (shownError) fail("Loading the earlier ideas failed", shownError);
+        avoidTitles = [...new Set([...avoidTitles, ...shown.map((t) => t.title)])];
       }
 
       const budgetFor = (kind: string) => budgets.data.find((b) => b.occasion_kind === kind)?.amount_cents ?? null;

@@ -1,5 +1,6 @@
 import {
   appliedBudget,
+  ideaRunWorstMs,
   canAffordRank,
   judgeCandidate,
   keepIdeas,
@@ -96,10 +97,16 @@ type Tally = {
   lookups: number;
   /** List gifts that qualified (ALL-29). */
   listKept: number;
-  /** How many candidates the brainstorm asked for (T112). */
+  /** How many candidates the brainstorms asked for (T112), top-ups included. */
   asked: number;
-  /** How many the AI's reply held, before the cut to the ask. */
+  /** How many the AI's replies held, before the cut to the ask. */
   returned: number;
+  /** Extra brainstorms made because the run was short (T119). */
+  topUps: number;
+  /** Why a short run made no (further) top-up: too little time or room under the cap left. */
+  topUpSkipped: "time" | "cost" | null;
+  /** Lookups Zinc refused with 429 that were tried again (T119). */
+  retries429: number;
   candidates: number;
   resolved: number;
   kept: number;
@@ -119,7 +126,13 @@ type Tally = {
 };
 
 type Found = { c: IdeaCandidate; hit: ZincHit; offer: ZincOffer; totalCents: number; fit: "within" | "over"; arriveBy: CalendarDate | null };
-type Resolved = { found: Found } | { drop: DropReason; error?: ZincError } | { stopped: true };
+/** For not_found: how many hits Zinc gave, and whether it gave some but none named the brand. Counts only (E6). */
+type NotFound = { hits: number; brand_mismatch: boolean };
+type Drop = { drop: DropReason; error?: ZincError; notFound?: NotFound };
+type Resolved = { found: Found } | Drop | { stopped: true };
+
+/** A true constant: HTTP's "too many requests". */
+const TOO_MANY_REQUESTS = 429;
 
 /** Whole cents, rounded up, after dropping float noise below a thousandth of a cent. */
 const cents = (x: number) => Math.ceil(Math.round(x * 1000) / 1000);
@@ -135,6 +148,9 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
     listKept: 0,
     asked: 0,
     returned: 0,
+    topUps: 0,
+    topUpSkipped: null,
+    retries429: 0,
     candidates: 0,
     resolved: 0,
     kept: 0,
@@ -149,7 +165,7 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
   };
   let outcome: IdeaOutcome = { status: "failed" };
   try {
-    outcome = await attempt(req, deps, t);
+    outcome = await attempt(req, deps, t, startedMs);
   } catch (e) {
     // An AI reply we paid for but couldn't read still counts toward the cap.
     if (e instanceof AiError && e.costCents) paidAi(t, e.costCents);
@@ -169,6 +185,9 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
       resolved: t.resolved,
       kept: t.kept,
       short: t.keepMin !== null && t.kept < t.keepMin,
+      top_ups: t.topUps,
+      top_up_skipped: t.topUpSkipped,
+      zinc_429_retries: t.retries429,
       stage: t.stage,
       outcome: outcome.status,
       refusal: t.refusal,
@@ -220,7 +239,7 @@ function ids(req: IdeaRequest, runId: string | null) {
   return { run_id: runId, user_id: req.userId, person_id: req.personId, round_id: req.roundId };
 }
 
-async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<IdeaOutcome> {
+async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: number): Promise<IdeaOutcome> {
   const { store } = deps;
   const refuse = (reason: IdeaRefusal): IdeaOutcome => {
     t.refusal = reason;
@@ -263,32 +282,44 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<Idea
     await store.finish(runId, outcome, cents(t.spent));
     return { status: outcome } as IdeaOutcome;
   };
-  const dropped = (reason: DropReason, kind?: ZincErrorKind) =>
-    logEvent("ideas.candidate_dropped", { run_id: runId, reason, ...(kind ? { kind } : {}) });
+  const dropped = (reason: DropReason, kind?: ZincErrorKind, notFound?: NotFound) =>
+    logEvent("ideas.candidate_dropped", { run_id: runId, reason, ...(kind ? { kind } : {}), ...notFound });
 
   // ─── every Zinc call, capped by cost and rate ──
   const limit = limiter(s.zincRequestsPerSecond / (deps.zincShare ?? 1), deps.clock, deps.sleep);
   let capped = false;
   // Set when a lookup fails with an error that ends the run: no new paid call starts after it.
   let stopping = false;
-  /** `still`: checked again after the rate limit's wait, so a call that's no longer needed isn't paid for. */
+  /**
+   * `still`: checked again after the rate limit's wait, so a call that's no longer needed isn't paid for.
+   * A 429 (Zinc's "too many requests") is tried again after idea_zinc_429_wait_ms, doubling, up to
+   * idea_zinc_429_retries times (T119); each retry waits its turn and is charged like any call.
+   * Every other error is thrown at once, as before.
+   */
   const lookup = async <T>(call: () => Promise<T>, still: () => boolean = () => true): Promise<T | "stop"> => {
-    if (capped || stopping || req.signal.aborted) return "stop";
-    await limit();
-    if (stopping || req.signal.aborted || !still()) return "stop";
-    if (t.spent + s.zincLookupCents > s.runMaxCents) {
-      capped = true;
-      return "stop";
-    }
-    t.spent += s.zincLookupCents;
-    t.lookups += s.zincLookupCents;
-    try {
-      return await call();
-    } catch (e) {
-      if (e instanceof ZincError && e.kind === "unauthorized") t.unauthorized = true;
-      throw e;
+    for (let retry = 0; ; retry++) {
+      if (capped || stopping || req.signal.aborted) return "stop";
+      await limit();
+      if (stopping || req.signal.aborted || !still()) return "stop";
+      if (t.spent + s.zincLookupCents > s.runMaxCents) {
+        capped = true;
+        return "stop";
+      }
+      t.spent += s.zincLookupCents;
+      t.lookups += s.zincLookupCents;
+      try {
+        return await call();
+      } catch (e) {
+        if (e instanceof ZincError && e.kind === "unauthorized") t.unauthorized = true;
+        if (!(e instanceof ZincError && e.status === TOO_MANY_REQUESTS) || retry >= s.zinc429Retries) throw e;
+        t.retries429++;
+        await deps.sleep(s.zinc429WaitMs * 2 ** retry);
+      }
     }
   };
+  // When the run must be done: what both callers give its signal (ideaRunWorstMs; a round's tick
+  // deadline is never sooner), so a top-up leaves the rank and the photos their time (T119).
+  const runEnds = startedMs + ideaRunWorstMs(s.aiTimeoutMs, deps.zinc.http.timeoutMs, s.listLookupsMax, s.zincRequestsPerSecond);
   const ctx: JudgeContext = {
     budgetCents: plan.budgetCents,
     overBudgetPct: inputs.overBudgetPct,
@@ -315,7 +346,7 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally): Promise<Idea
   const brainstormNeeded = roomForAi && inputs.facts.length > 0 && !capped && !req.signal.aborted;
   if (brainstormNeeded) {
     try {
-      const r = await brainstormPass(inputs, plan, listed, { req, deps, s, ctx, runId, t, lookup, dropped, capped: () => capped, halt });
+      const r = await brainstormPass(inputs, plan, listed, { req, deps, s, ctx, runId, t, lookup, dropped, capped: () => capped, halt, runEnds });
       // List gifts that qualified are saved even when the cap or the deadline stopped the brainstorm (B1).
       if ("end" in r && listed.length === 0) return end(r.end);
       if ("kept" in r) generated = r.kept;
@@ -528,9 +559,11 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
 }
 
 /**
- * The brainstorm (ALL-27): ask the AI, look each candidate up on Zinc, judge, rank and keep up to
- * idea_keep_max less the list gifts already kept. Returns the ideas to save, or how the run ends
- * when it has none.
+ * The brainstorm (ALL-27): ask the AI, look each candidate up on Zinc and judge it. A run that
+ * would keep fewer than idea_keep_min brainstorms again for the open slots (T119), up to
+ * idea_topup_rounds_max times, while time and the cap allow. Then one rank over everything found,
+ * keeping up to idea_keep_max less the list gifts already kept. Returns the ideas to save, or how
+ * the run ends when it has none.
  */
 async function brainstormPass(
   inputs: IdeaInputs,
@@ -538,9 +571,11 @@ async function brainstormPass(
   listed: Kept[],
   p: PassDeps & {
     t: Tally;
-    dropped: (reason: DropReason, kind?: ZincErrorKind) => void;
+    dropped: (reason: DropReason, kind?: ZincErrorKind, notFound?: NotFound) => void;
     capped: () => boolean;
     halt: () => void;
+    /** When the run must be done (clock ms). */
+    runEnds: number;
   },
 ): Promise<{ kept: Kept[] } | { end: RunEnd }> {
   const { req, deps, s, ctx, runId, t, lookup, dropped } = p;
@@ -556,8 +591,8 @@ async function brainstormPass(
   const facts = inputs.facts.map((f) => forAi(`${f.category}: ${f.value}${f.source === "capture" ? " (captured)" : ""}`));
   // An AI call cut off mid-way may have spent, but no reply says how much: the run's cost is then
   // unknown. An AiError says so itself: a refusal, or a reply we priced, is known even if the signal fired.
-  const ai = async <T>(call: (signal: AbortSignal) => Promise<T>): Promise<T> => {
-    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(s.aiTimeoutMs)]);
+  const ai = async <T>(call: (signal: AbortSignal) => Promise<T>, until: AbortSignal = req.signal): Promise<T> => {
+    const signal = AbortSignal.any([until, AbortSignal.timeout(s.aiTimeoutMs)]);
     try {
       return await call(signal);
     } catch (e) {
@@ -569,103 +604,168 @@ async function brainstormPass(
   const budgetCents =
     ctx.maxTotalCents === null ? plan.budgetCents : Math.min(plan.budgetCents ?? ctx.maxTotalCents, ctx.maxTotalCents);
   // Only as many candidates as the open slots need (T112), so a run filling 2 slots doesn't pay to look up 8.
-  const asked = candidateCount(s.keepMax - listed.length, s);
-  t.asked = asked;
+  const room = s.keepMax - listed.length;
+  const asked = candidateCount(room, s);
   // Settings that ask for none (both at 0) don't pay for a brainstorm told to propose nothing.
   if (asked < 1) return { end: "none" };
-  const b = await ai((signal) =>
-    brainstorm(
-      deps.gateway,
-      {
-        relationship,
-        occasion: plan.occasion,
-        budgetCents,
-        facts,
-        avoidTitles: inputs.avoidTitles.map(forAi),
-      },
-      { candidates: asked, maxSearches: s.maxSearches, maxTokens: s.aiMaxTokens, overBudgetPct: inputs.overBudgetPct, prices, signal },
-    ),
-  );
-  paidAi(t, b.costCents);
-  t.returned = b.candidates.length;
-  // A reply with more than were asked for doesn't buy more lookups.
-  const candidates = b.candidates.slice(0, asked);
-  t.candidates = candidates.length;
-  t.stage = "brainstormed";
-  await store.progress(runId, "brainstormed", cents(t.spent));
 
-  const searchable = candidates.filter((c) => {
-    if (!mentionsName(c.search, names)) return true;
-    dropped("names");
-    return false;
-  });
-
-  // ─── resolve, all candidates at once (B2), capped by cost and rate ──
-  const resolveOne = async (c: IdeaCandidate): Promise<Resolved> => {
-    try {
-      const hits = await lookup(() => searchProducts(deps.zinc.http, deps.zinc.key, c.search, req.signal));
-      if (hits === "stop") return { stopped: true };
-      const hit = matchHit(hits, c.brand);
-      if (!hit) return { drop: "not_found" };
-      const offers = await lookup(() => productOffers(deps.zinc.http, deps.zinc.key, "amazon", hit.productId, s, req.signal));
-      if (offers === "stop") return { stopped: true };
-      const offer = pickOffer(offers);
-      if (!offer) return { drop: "unavailable" };
-      const v = judgeCandidate({ productId: hit.productId, offer }, ctx, s.schedule);
-      if (!v.keep) return { drop: v.reason };
-      return { found: { c, hit, offer, totalCents: v.totalCents, fit: v.fit, arriveBy: v.arriveBy } };
-    } catch (e) {
-      if (e instanceof ZincError) {
-        t.vendorError ??= e;
-        return { drop: "vendor_error", error: e };
-      }
-      p.halt();
-      throw e;
-    }
-  };
-  // Settled, not Promise.all: every call that started is counted before the run can finish.
-  const settled = await Promise.allSettled(searchable.map(resolveOne));
-  const failure = settled.find((r) => r.status === "rejected");
-  if (failure) throw failure.reason;
   const found: Found[] = [];
-  const drops: { drop: DropReason; error?: ZincError }[] = [];
+  const drops: Drop[] = [];
   // A product already kept from the list isn't offered twice.
   const products = new Set<string>(listed.map((k) => k.amazonId).filter((id) => id !== null));
-  for (const one of settled) {
-    if (one.status !== "fulfilled") continue;
-    const r = one.value;
-    // Two searches can land on one product; it's saved once (the first candidate keeps it).
-    if ("found" in r && products.has(r.found.hit.productId)) {
-      drops.push({ drop: "duplicate" });
-      dropped("duplicate");
-    } else if ("found" in r) {
-      products.add(r.found.hit.productId);
-      found.push(r.found);
-    } else if ("drop" in r) {
-      drops.push(r);
-      dropped(r.drop, r.error?.kind);
-    }
-  }
-  t.resolved = found.length;
-  t.stage = "resolved";
-  await store.progress(runId, "resolved", cents(t.spent));
+  // Every candidate title the AI has proposed in this run, so a top-up doesn't propose it again.
+  const tried: string[] = [];
+  // Candidate ids run on across brainstorms, so the one rank tells every candidate apart.
+  let nextId = 1;
 
+  /**
+   * One brainstorm of `count` candidates, each looked up through `look` and judged, adding to
+   * `found` and `drops`. `until` ends its AI and Zinc calls. Returns what the brainstorm cost.
+   */
+  const pass = async (count: number, until: AbortSignal, look: Lookup): Promise<number> => {
+    t.asked += count;
+    const b = await ai(
+      (signal) =>
+        brainstorm(
+          deps.gateway,
+          {
+            relationship,
+            occasion: plan.occasion,
+            budgetCents,
+            facts,
+            // The tried titles are the AI's own words from redacted input, but go through the same filter.
+            avoidTitles: [...inputs.avoidTitles, ...tried].map(forAi),
+          },
+          { candidates: count, maxSearches: s.maxSearches, maxTokens: s.aiMaxTokens, overBudgetPct: inputs.overBudgetPct, prices, signal },
+        ),
+      until,
+    );
+    paidAi(t, b.costCents);
+    t.returned += b.candidates.length;
+    // A reply with more than were asked for doesn't buy more lookups.
+    const candidates = b.candidates.slice(0, count).map((c) => ({ ...c, id: `c${nextId++}` }));
+    tried.push(...candidates.map((c) => c.title));
+    t.candidates += candidates.length;
+    t.stage = "brainstormed";
+    await store.progress(runId, "brainstormed", cents(t.spent));
+
+    const searchable = candidates.filter((c) => {
+      if (!mentionsName(c.search, names)) return true;
+      dropped("names");
+      return false;
+    });
+
+    // ─── resolve, all candidates at once (B2), capped by cost and rate ──
+    const resolveOne = async (c: IdeaCandidate): Promise<Resolved> => {
+      try {
+        const hits = await look(() => searchProducts(deps.zinc.http, deps.zinc.key, c.search, until));
+        if (hits === "stop") return { stopped: true };
+        const hit = matchHit(hits, c.brand);
+        // Counts only, to tell "Zinc found nothing" from "found things, none of the brand" (E6).
+        if (!hit) return { drop: "not_found", notFound: { hits: hits.length, brand_mismatch: hits.length > 0 } };
+        const offers = await look(() => productOffers(deps.zinc.http, deps.zinc.key, "amazon", hit.productId, s, until));
+        if (offers === "stop") return { stopped: true };
+        const offer = pickOffer(offers);
+        if (!offer) return { drop: "unavailable" };
+        const v = judgeCandidate({ productId: hit.productId, offer }, ctx, s.schedule);
+        if (!v.keep) return { drop: v.reason };
+        return { found: { c, hit, offer, totalCents: v.totalCents, fit: v.fit, arriveBy: v.arriveBy } };
+      } catch (e) {
+        if (e instanceof ZincError) {
+          t.vendorError ??= e;
+          return { drop: "vendor_error", error: e };
+        }
+        p.halt();
+        throw e;
+      }
+    };
+    // Settled, not Promise.all: every call that started is counted before the run can finish.
+    const settled = await Promise.allSettled(searchable.map(resolveOne));
+    const failure = settled.find((r) => r.status === "rejected");
+    if (failure) throw failure.reason;
+    for (const one of settled) {
+      if (one.status !== "fulfilled") continue;
+      const r = one.value;
+      // Two searches can land on one product, in one brainstorm or across two; it's saved once (the first candidate keeps it).
+      if ("found" in r && products.has(r.found.hit.productId)) {
+        drops.push({ drop: "duplicate" });
+        dropped("duplicate");
+      } else if ("found" in r) {
+        products.add(r.found.hit.productId);
+        found.push(r.found);
+      } else if ("drop" in r) {
+        drops.push(r);
+        dropped(r.drop, r.error?.kind, r.notFound);
+      }
+    }
+    t.resolved = found.length;
+    t.stage = "resolved";
+    await store.progress(runId, "resolved", cents(t.spent));
+    return b.costCents;
+  };
+
+  let lastCents = await pass(asked, req.signal, lookup);
   if (req.signal.aborted) return { end: "deadline" };
   if (p.capped()) return { end: "cost_cap" };
+  // Every lookup lost to Zinc: a top-up would pay for a brainstorm whose lookups go the same way.
   if (found.length === 0 && drops.length > 0 && drops.every((d) => d.drop === "vendor_error")) {
     t.error = errorNote(drops[0].error);
     return { end: "failed" };
   }
-  if (found.length === 0) return { end: "none" };
+  const firstFound = found.length;
 
-  // ─── rank, only if its worst case fits under the cap (S3) ──
-  const byId = new Map(found.map((f) => [f.c.id, f]));
-  const rankInput = {
+  // ─── the rank's input and worst cost, for any set of finds ──
+  const rankInputFor = (fs: Found[]) => ({
     relationship,
     facts,
-    options: found.map((f) => ({ id: f.c.id, title: redactNames(f.hit.title, names), totalCents: f.totalCents, fit: f.fit })),
-  };
-  const worst = rankWorstCents(prices, s.aiMaxTokens, rankInputTokensMax(rankInput, s));
+    options: fs.map((f) => ({ id: f.c.id, title: redactNames(f.hit.title, names), totalCents: f.totalCents, fit: f.fit })),
+  });
+  const rankWorst = (fs: Found[]) => rankWorstCents(prices, s.aiMaxTokens, rankInputTokensMax(rankInputFor(fs), s));
+
+  // ─── top up a short run (T119) ──
+  // The top-up stops one AI timeout (the rank) and one Zinc timeout (the photos) before the run's
+  // end, so what it found can still be ranked and saved however slow it is.
+  const topUpEnds = p.runEnds - s.aiTimeoutMs - deps.zinc.http.timeoutMs;
+  for (let n = 0; n < s.topUpRoundsMax; n++) {
+    const likely = likelyKept(found, room);
+    if (listed.length + likely >= s.keepMin) break;
+    const left = topUpEnds - deps.clock();
+    if (left < s.topUpMinMs) {
+      t.topUpSkipped = "time";
+      break;
+    }
+    // The brainstorm's cost isn't known before it's made (its searches feed it input), so the last
+    // one's is the guess; the rank's worst case is kept free throughout.
+    const reserve = rankWorst(found);
+    if (t.spent + lastCents + reserve > s.runMaxCents) {
+      t.topUpSkipped = "cost";
+      break;
+    }
+    const until = AbortSignal.any([req.signal, AbortSignal.timeout(left)]);
+    const look: Lookup = (call, still = () => true) =>
+      lookup(call, () => still() && !until.aborted && deps.clock() < topUpEnds && t.spent + s.zincLookupCents + reserve <= s.runMaxCents);
+    t.topUps++;
+    try {
+      lastCents = await pass(candidateCount(room - likely, s), until, look);
+    } catch (e) {
+      // The run's own end, or no AI credit (the rank would fail too), ends the run as before.
+      if (req.signal.aborted || (e instanceof AiError && e.kind === "no_credit")) throw e;
+      // The top-up cut off at its window, or an AI failure: keep what the run found. Anything else is a bug.
+      if (!(e instanceof AiError) && !until.aborted) throw e;
+      if (e instanceof AiError && e.costCents) paidAi(t, e.costCents);
+      t.error = errorNote(e);
+      break;
+    }
+    if (req.signal.aborted) return { end: "deadline" };
+  }
+  if (found.length === 0) return { end: "none" };
+
+  // ─── rank once over everything, only if its worst case fits under the cap (S3) ──
+  // Should the top-up's finds make the rank too dear, rank the first brainstorm's alone.
+  const options = canAffordRank(t.spent, rankWorst(found), s.runMaxCents) || firstFound === 0 ? found : found.slice(0, firstFound);
+  const byId = new Map(options.map((f) => [f.c.id, f]));
+  const rankInput = rankInputFor(options);
+  const worst = rankWorst(options);
   if (!canAffordRank(t.spent, worst, s.runMaxCents)) return { end: "cost_cap" };
   const r = await ai((signal) => rank(deps.gateway, rankInput, { maxTokens: s.aiMaxTokens, keepMin: s.keepMin, keepMax: s.keepMax, prices, signal }));
   paidAi(t, r.costCents);
@@ -696,6 +796,16 @@ async function brainstormPass(
  */
 function candidateCount(openSlots: number, s: IdeaSettings): number {
   return Math.min(s.candidates, Math.max(s.candidatesMin, openSlots * s.candidatesPerOpenSlot));
+}
+
+/**
+ * How many of these finds keepIdeas would keep in `room` slots if the rank kept them all: those
+ * within budget up to the room, plus one over. The rank may drop some; this is the best guess
+ * before it, for deciding a top-up (T119).
+ */
+function likelyKept(found: Found[], room: number): number {
+  const within = found.filter((f) => f.fit === "within").length;
+  return Math.min(within, Math.max(0, room)) + (found.some((f) => f.fit === "over") ? 1 : 0);
 }
 
 /** The tax is the same judgeCandidate put in the total: the person's rate, on the price alone. */
