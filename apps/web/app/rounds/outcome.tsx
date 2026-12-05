@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ApproveError, ApproveResult, GiftOutcome, ReplaceError } from "@/modules/concierge";
-import { money } from "@/app/people/[id]/money";
 import { CARD_CODE_TITLE, PHONE_SETTINGS } from "./gift-status";
 
 // What the confirm and fix pages say after Buy (ALL-29 AC-2, AC-18, AC-19): every result of

@@ -58,7 +58,6 @@ function emailStep(step: StepKey): EmailStep {
 }
 
 export const LIVE_HELD = (o: RoundOrder) => o.status === "held";
-const ON_ITS_WAY = (o: RoundOrder) => ["placing", "placed", "shipped", "delivered"].includes(o.status);
 
 export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundContext, deps: StepDeps, extra: Extra): Promise<NotifyResult> {
   const notifyDeps: NotifyDeps = deps.notify;
@@ -170,7 +169,7 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
       );
     case "hold":
     case "hold_short":
-      return sendHold(reason, kind === "hold_short");
+      return sendHold(reason);
     case "fail":
       // Told by tellFailures and tellClosing, which claim each failure's key first; never a round step.
       throw new Error("Failures are told by tellFailures");
@@ -189,7 +188,7 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
     }
   }
 
-  async function sendHold(r: AttentionReason | null, still: boolean): Promise<NotifyResult> {
+  async function sendHold(r: AttentionReason | null): Promise<NotifyResult> {
     switch (r) {
       case "setup":
         return notify(

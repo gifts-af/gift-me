@@ -3,7 +3,7 @@ import { errorFields, logEvent } from "@/lib/log";
 import type { IdeaOutcome } from "../ideas/run";
 import { LeaseLost } from "./lease-lost";
 import type { ClaimedRound, RoundContext, RoundFinish } from "./store";
-import { money, sendEmail } from "./emails";
+import { sendEmail } from "./emails";
 import type { StepDeps } from "./engine";
 
 // Taking one ordinary step of a round: record the send, notify, finish (see engine.ts),
