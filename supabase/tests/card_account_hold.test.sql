@@ -92,9 +92,9 @@ select tests.create_user('wallet-hold@example.com') as w \gset
 insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode)
 values (:'w', true, '5555550101', 'zinc_wallet');
 select tests.ah_round(:'w') as rw \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status,
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status,
                               ship_to, ship_city, ship_state)
-select :'w', :'rw', i.id, 'zinc_wallet', 2485, 100, 'placing', 'recipient', 'Dayton', 'OH'
+select :'w', :'rw', i.id, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 2485, 100, 'placing', 'recipient', 'Dayton', 'OH'
   from concierge.gift_ideas i where i.round_id = :'rw';
 select throws_ok(format($$select concierge.record_outcomes(%L, jsonb_build_array(jsonb_build_object('order_id', %L, 'outcome', 'paused')))$$,
                         :'rw', (tests.ah_order(:'rw')).id),

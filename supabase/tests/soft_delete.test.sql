@@ -2,6 +2,12 @@
 -- requests such as GDPR erasure (T27).
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(19);
 
 select tests.create_user('a@example.com') as a \gset
@@ -23,8 +29,8 @@ insert into concierge.gift_rounds (user_id, person_id, occasion_id, occasion_yea
 values (:'a', :'mom', :'bday', 2026, '2026-03-14', '2026-03-05', 10000, 'complete') returning id as old_round \gset
 insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank)
 values (:'a', :'old_round', 'Garden kneeler', 3500, 4200, 1) returning id as idea \gset
-insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, status, ship_to, ship_city, ship_state)
-values (:'a', :'old_round', :'idea', 5000, 100, 'zinc_wallet', 'delivered', 'recipient', 'Dayton', 'OH');
+insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, status, ship_to, ship_city, ship_state)
+values (:'a', :'old_round', :'idea', 5000, 100, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 'delivered', 'recipient', 'Dayton', 'OH');
 insert into concierge.gift_rounds (user_id, person_id, occasion_id, occasion_year, occasion_date, ship_by_deadline, budget_cents, status, next_action_at)
 values (:'a', :'dad', :'fday', 2027, '2027-06-20', '2027-06-11', 8000, 'scheduled', now()) returning id as dad_round \gset
 

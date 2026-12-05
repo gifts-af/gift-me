@@ -5,6 +5,12 @@
 -- own list (decision 37).
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(8);
 
 select tests.create_user('a@example.com') as a \gset
@@ -22,8 +28,8 @@ returning id as round \gset
 insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank, source, list_item_id)
 values (:'a', :'round', 'Mug set', 4200, 4800, 1, 'list', 'aaaaaaaa-0000-4000-8000-000000000001')
 returning id as idea \gset
-insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, ship_to, ship_city, ship_state)
-values (:'a', :'round', :'idea', 4700, 100, 'zinc_wallet', 'recipient', 'Dayton', 'OH')
+insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, ship_to, ship_city, ship_state)
+values (:'a', :'round', :'idea', 4700, 100, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 'recipient', 'Dayton', 'OH')
 returning id as order_id \gset
 select throws_ok(
   format($$insert into concierge.order_addresses (order_id, user_id, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
@@ -38,8 +44,8 @@ select lives_ok(
 );
 
 select throws_ok(
-  format($$insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, ship_to, ship_city, ship_state)
-           values (%L, %L, %L, 4700, 100, 'zinc_wallet', 'friend', 'X', 'OH')$$, :'a', :'round', :'idea'),
+  format($$insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, ship_to, ship_city, ship_state)
+           values (%L, %L, %L, 4700, 100, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 'friend', 'X', 'OH')$$, :'a', :'round', :'idea'),
   '23514', null,
   'an order ships to the recipient, the buyer or another address, nothing else'
 );

@@ -4,6 +4,12 @@
 -- is cleared.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(33);
 
 create function tests.as_round(p_user uuid)
@@ -31,9 +37,9 @@ returns uuid language plpgsql as $$
 declare v_order uuid; v_user uuid;
 begin
   select user_id into v_user from concierge.gift_rounds where id = p_round;
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason,
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, hold_reason,
                                 failure_type, ship_to, ship_city, ship_state, address_source)
-  values (v_user, p_round, tests.as_idea(p_round), 'zinc_wallet', 4500, 100, p_status, p_hold, p_failure,
+  values (v_user, p_round, tests.as_idea(p_round), 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, p_status, p_hold, p_failure,
           'recipient', 'Dayton', 'OH', p_source)
   returning id into v_order;
   insert into concierge.order_addresses (order_id, user_id, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
@@ -55,8 +61,8 @@ grant execute on all functions in schema tests to anon, authenticated, service_r
 
 select tests.create_user('buyer@example.com') as buyer \gset
 select tests.create_user('owner@example.com') as owner_id \gset
-insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, zinc_connected_at, zinc_api_key_secret_id, zinc_env)
-values (:'buyer', 'zinc_wallet', true, '5555550100', now(), gen_random_uuid(), 'test');
+insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+values (:'buyer', 'connect', true, '5555550100', 'cus_test', 'pm_test');
 update concierge.app_settings set value = '1' where key = 'zinc_ordering_enabled';
 
 -- ─── the column and the setting ──────────────────────────────────
@@ -64,8 +70,8 @@ update concierge.app_settings set value = '1' where key = 'zinc_ordering_enabled
 select has_column('concierge', 'orders', 'address_source', 'an order remembers which address was approved');
 select col_is_null('concierge', 'orders', 'address_source', 'older orders have none');
 select throws_ok(
-  format($$insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state, address_source)
-           values (%L, %L, %L, 'zinc_wallet', 1, 1, 'held', 'retry', 'recipient', 'X', 'Y', 'other')$$,
+  format($$insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state, address_source)
+           values (%L, %L, %L, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 1, 1, 'held', 'retry', 'recipient', 'X', 'Y', 'other')$$,
          :'buyer', tests.as_round(:'buyer'), gen_random_uuid()),
   '23514', null, 'only shared or own'
 );
@@ -80,7 +86,7 @@ select tests.as_round(:'buyer') as r1 \gset
 select tests.as_idea(:'r1') as r1_idea \gset
 update concierge.gift_rounds set locked_until = now() + interval '10 minutes' where id = :'r1' returning locked_until as r1_lock \gset
 select concierge.approve_round(:'r1', :'buyer', :'r1_lock', jsonb_build_array(jsonb_build_object(
-  'idea_id', :'r1_idea', 'max_price_cents', 4500, 'fee_cents', 100, 'ship_to', 'recipient', 'address_source', 'own',
+  'idea_id', :'r1_idea', 'max_price_cents', 4500, 'margin_cents', 45, 'zinc_fee_cents', 100, 'card_fee_bps', 290, 'card_fee_fixed_cents', 30, 'ship_to', 'recipient', 'address_source', 'own',
   'address', jsonb_build_object('recipient_first_name', 'Mary', 'recipient_last_name', 'Allen', 'address_line1', '12 Oak St',
                                 'city', 'Dayton', 'state', 'OH', 'zip', '45402', 'country', 'US'))));
 -- A shared order also needs its owner: order_address_owner.test.sql.

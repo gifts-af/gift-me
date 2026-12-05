@@ -3,6 +3,12 @@
 -- role); users only read them.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(24);
 
 select tests.create_user('a@example.com') as a \gset
@@ -34,8 +40,8 @@ returning id as dad_round \gset
 insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank)
 values (:'a', :'round', 'Garden kneeler', 3500, 4200, 1)
 returning id as idea \gset
-insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, ship_to, ship_city, ship_state)
-values (:'a', :'round', :'idea', 5000, 100, 'zinc_wallet', 'recipient', 'Dayton', 'OH')
+insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, ship_to, ship_city, ship_state)
+values (:'a', :'round', :'idea', 5000, 100, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 'recipient', 'Dayton', 'OH')
 returning id as order_id \gset
 insert into concierge.rejections (user_id, round_id, reason_code) values (:'a', :'round', 'has_it');
 insert into concierge.reactions (user_id, round_id, rating, source) values (:'a', :'round', 'loved', 'web');
@@ -96,18 +102,18 @@ insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_tot
 values (:'a', :'round', 'Seed kit', 2000, 2600, 2)
 returning id as idea2 \gset
 select throws_ok(
-  format($q$insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, ship_to, ship_city, ship_state) values (%L, %L, %L, 1, 100, 'zinc_wallet', 'recipient', 'Dayton', 'OH')$q$, :'a', :'dad_round', :'idea2'),
+  format($q$insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, ship_to, ship_city, ship_state) values (%L, %L, %L, 1, 100, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 'recipient', 'Dayton', 'OH')$q$, :'a', :'dad_round', :'idea2'),
   '23503', null, 'an order can''t use an idea from a different round'
 );
 
 -- One live order per idea, so a retry or double approval can't buy twice.
 select throws_ok(
-  format($q$insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, ship_to, ship_city, ship_state) values (%L, %L, %L, 5000, 100, 'zinc_wallet', 'recipient', 'Dayton', 'OH')$q$, :'a', :'round', :'idea'),
+  format($q$insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, ship_to, ship_city, ship_state) values (%L, %L, %L, 5000, 100, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 'recipient', 'Dayton', 'OH')$q$, :'a', :'round', :'idea'),
   '23505', null, 'a second live order for the same idea is refused'
 );
 update concierge.orders set status = 'failed' where id = :'order_id';
 select lives_ok(
-  format($q$insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, ship_to, ship_city, ship_state) values (%L, %L, %L, 5000, 100, 'zinc_wallet', 'recipient', 'Dayton', 'OH')$q$, :'a', :'round', :'idea'),
+  format($q$insert into concierge.orders (user_id, round_id, idea_id, max_price_cents, fee_cents, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, ship_to, ship_city, ship_state) values (%L, %L, %L, 5000, 100, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 'recipient', 'Dayton', 'OH')$q$, :'a', :'round', :'idea'),
   'after an order fails, the same idea can be ordered again'
 );
 

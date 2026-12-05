@@ -3,6 +3,12 @@
 -- (restore_rejected_ideas and what reject_round_ideas saves for it).
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(96);
 
 update concierge.app_settings set value = '1000' where key = 'idea_round_runs_per_day';
@@ -13,7 +19,8 @@ update concierge.app_settings set value = '2' where key = 'safety_buffer_days';
 
 select tests.create_user('nn-buyer@example.com', 'Buyer') as a \gset
 select tests.create_user('nn-mom@example.com', 'Mom') as mom \gset
-insert into concierge.accounts (user_id, paid_features, funding_mode) values (:'a', true, 'zinc_wallet');
+insert into concierge.accounts (user_id, paid_features, funding_mode, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+values (:'a', true, 'connect', '5555550100', 'cus_test', 'pm_test');
 insert into lists.lists (owner_id, title) values (:'mom', 'Birthday') returning id as list_id, share_token as token \gset
 
 -- A generating round under a lease, for a person of its own, 30 days before its ship-by day and
@@ -350,8 +357,8 @@ select is(tests.nn_case('unknown days', :'a', $$with x as (update concierge.gift
     update concierge.gift_ideas set handling_days_max = null where id = $b$$),
   '0 - rejected rejected', 'AC-5: unknown delivery days count as can''t');
 create function tests.nn_order(p_round uuid, p_idea uuid, p_user uuid, p_status text, p_resolved boolean) returns void language sql as $$
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, resolved, failure_type, ship_to, ship_city, ship_state)
-  values (p_user, p_round, p_idea, 'zinc_wallet', 4500, 100, p_status, p_resolved, case when p_status = 'failed' then 'out_of_stock' end, 'recipient', 'Dayton', 'OH');
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, resolved, failure_type, ship_to, ship_city, ship_state)
+  values (p_user, p_round, p_idea, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, p_status, p_resolved, case when p_status = 'failed' then 'out_of_stock' end, 'recipient', 'Dayton', 'OH');
 $$;
 select is(tests.nn_case('cancelled', :'a', $$select tests.nn_order($round, $a, $user, 'cancelled', false)$$),
   '1 none rejected proposed', 'AC-5: an idea with a cancelled order stays rejected');
@@ -479,7 +486,7 @@ declare n tests.nn; v int;
 begin
   select * into n from tests.nn where label = p_label;
   select count(*) into v from concierge.approve_round(n.round_id, n.user_id, n.lock,
-    format('[{"idea_id": "%s", "max_price_cents": 4500, "fee_cents": 100, "ship_to": "recipient",
+    format('[{"idea_id": "%s", "max_price_cents": 4500, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "recipient",
               "address": {"recipient_first_name": "Mary", "recipient_last_name": "Allen", "address_line1": "12 Oak St",
                           "city": "Dayton", "state": "OH", "zip": "45402", "country": "US"}}]', p_idea)::jsonb);
   return v;

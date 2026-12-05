@@ -3,6 +3,12 @@
 -- re-judged on the buyer's whole charge, a Gift ideas idea keeps its flag. It reads no address.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(27);
 
 -- Fees as seeded, so a card charge is known: margin 45, Zinc 100, card 2.9% + 30.
@@ -64,8 +70,8 @@ select tests.rp_idea(:'card', :'r', null, 5000) as in_round \gset
 select tests.rp_idea(:'card', null, :'p', 5000) as on_gift_ideas \gset
 select tests.rp_idea(:'card', :'r', null, 5000, 'selected') as selected \gset
 select tests.rp_idea(:'card', :'r', null, 5000, 'rejected') as rejected \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, max_charge_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
-values (:'card', :'r', :'selected', 'zinc_wallet', 6000, null, 400, 'held', 'retry', 'recipient', 'Dayton', 'OH');
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, max_charge_cents, fee_cents, status, hold_reason, ship_to, ship_city, ship_state)
+values (:'card', :'r', :'selected', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 6000, null, 400, 'held', 'retry', 'recipient', 'Dayton', 'OH');
 -- Another person of the same buyer, and another buyer's idea for a person of their own.
 select tests.rp_person(:'card') as p2 \gset
 select tests.rp_idea(:'card', null, :'p2', 5000) as other_person \gset

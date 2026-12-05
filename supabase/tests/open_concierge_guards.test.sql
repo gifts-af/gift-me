@@ -217,8 +217,8 @@ select is(tests.og_state(:'rk'), 'failed/card_needed', 'the held card gift ends 
 
 -- A wallet order still meets the paid gate first.
 select tests.create_user('og-wallet@example.com') as w \gset
-insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, zinc_connected_at, zinc_api_key_secret_id, zinc_env)
-values (:'w', 'zinc_wallet', true, '5555550101', now(), gen_random_uuid(), 'test');
+insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+values (:'w', 'connect', true, '5555550101', 'cus_test', 'pm_test');
 select tests.og_round(:'w') as rw \gset
 select tests.og_approve(:'rw');
 update concierge.accounts set paid_features = false where user_id = :'w';

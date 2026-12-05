@@ -4,6 +4,12 @@
 -- The two-connection races are in apps/web/modules/concierge/__tests__/placing-race.test.ts.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(131);
 
 -- ─── fixtures ───────────────────────────────────────────────────────────────
@@ -60,9 +66,9 @@ returns uuid language plpgsql as $$
 declare v_order uuid; v_user uuid;
 begin
   select user_id into v_user from concierge.gift_rounds where id = p_round;
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, hold_reason,
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, hold_reason,
                                 failure_type, ship_to, ship_city, ship_state)
-  values (v_user, p_round, coalesce(p_idea, tests.zw_idea(p_round)), 'zinc_wallet', 4500, 100, p_status, p_hold,
+  values (v_user, p_round, coalesce(p_idea, tests.zw_idea(p_round)), 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, p_status, p_hold,
           p_failure, 'recipient', 'Dayton', 'OH')
   returning id into v_order;
   insert into concierge.order_addresses (order_id, user_id, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
@@ -248,11 +254,11 @@ select tests.zw_round(:'b', 'awaiting_approval') as rb \gset
 select tests.zw_idea(:'rb') as b_idea \gset
 select tests.act_as_server();
 
-select format('[{"idea_id": "%s", "max_price_cents": 4500, "fee_cents": 100, "gift_message": "Enjoy", "ship_to": "recipient",
+select format('[{"idea_id": "%s", "max_price_cents": 4500, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "gift_message": "Enjoy", "ship_to": "recipient",
                  "address": {"recipient_first_name": "Mary", "recipient_last_name": "Allen", "address_line1": "12 Oak St",
                              "city": "Dayton", "state": "OH", "zip": "45402", "country": "US"}}, %s]',
   :'r7_list_idea',
-  format('{"idea_id": "%s", "max_price_cents": 3000, "fee_cents": 100, "ship_to": "buyer",
+  format('{"idea_id": "%s", "max_price_cents": 3000, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "buyer",
            "address": {"recipient_first_name": "Ann", "recipient_last_name": "A", "address_line1": "1 Elm",
                        "city": "Akron", "state": "OH", "zip": "44301", "country": "US"}}', :'r7_idea')) as r7_orders \gset
 
@@ -260,7 +266,7 @@ select throws_ok(format($q$select * from concierge.approve_round(%L, %L, %L, %L)
   'P0001', null, 'approve_round refuses without the lease');
 select throws_ok(
   format($q$select * from concierge.approve_round(%L, %L, %L, %L)$q$, :'r7', :'a', :'r7_lock',
-    format('[{"idea_id": "%s", "max_price_cents": 1, "fee_cents": 100, "ship_to": "buyer", "address": {}}]', :'b_idea')),
+    format('[{"idea_id": "%s", "max_price_cents": 1, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "buyer", "address": {}}]', :'b_idea')),
   'P0001', null, 'approve_round refuses another user''s idea');
 select is((select count(*)::int from concierge.approve_round(:'r7', :'a', :'r7_lock', :'r7_orders')), 2, 'approve_round writes one order per idea');
 select is(tests.zw_state(:'r7'), 'needs_attention/retry', 'the approved round waits as needs_attention/retry');
@@ -498,7 +504,7 @@ update concierge.gift_rounds set closed_at = now() where id = :'r21';
 select tests.act_as_server();
 select throws_ok(
   format($q$select * from concierge.approve_round(%L, %L, %L, %L)$q$, :'r21', :'a', :'r21_lock',
-    format('[{"idea_id": "%s", "max_price_cents": 1, "fee_cents": 100, "ship_to": "buyer", "address": {}}]', :'r21_idea')),
+    format('[{"idea_id": "%s", "max_price_cents": 1, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "buyer", "address": {}}]', :'r21_idea')),
   'P0001', null, 'approve_round refuses a closed round');
 
 -- ─── gate precedence and claimed list picks ────────────────────────────────
@@ -524,7 +530,7 @@ select tests.zw_lease(:'r23') as r23_lock \gset
 select tests.act_as_server();
 select throws_ok(
   format($q$select * from concierge.approve_round(%L, %L, %L, %L)$q$, :'r23', :'a', :'r23_lock',
-    format('[{"idea_id": "%s", "max_price_cents": 3000, "fee_cents": 100, "ship_to": "buyer",
+    format('[{"idea_id": "%s", "max_price_cents": 3000, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "buyer",
               "address": {"recipient_first_name": "A", "recipient_last_name": "B", "address_line1": "1 Elm",
                           "city": "Akron", "state": "OH", "zip": "44301", "country": "US"}}]', :'r23_idea')),
   'P0001', 'approve_round: claimed', 'approve_round refuses a list pick someone else claimed');

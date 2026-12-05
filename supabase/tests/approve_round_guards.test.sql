@@ -4,6 +4,12 @@
 -- second copy; and a round on or after its ship-by deadline can't be approved.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(6);
 
 select tests.create_user('buyer@example.com') as a \gset
@@ -45,7 +51,7 @@ $$;
 
 create function tests.ag_orders(p_idea uuid)
 returns jsonb language sql as $$
-  select format('[{"idea_id": "%s", "max_price_cents": 4500, "fee_cents": 100, "ship_to": "recipient",
+  select format('[{"idea_id": "%s", "max_price_cents": 4500, "margin_cents": 45, "zinc_fee_cents": 100, "card_fee_bps": 290, "card_fee_fixed_cents": 30, "ship_to": "recipient",
                    "address": {"recipient_first_name": "Mary", "recipient_last_name": "Allen", "address_line1": "12 Oak St",
                                "city": "Dayton", "state": "OH", "zip": "45402", "country": "US"}}]', p_idea)::jsonb;
 $$;

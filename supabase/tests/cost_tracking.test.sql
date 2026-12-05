@@ -4,6 +4,12 @@
 -- a window, and every row here rolls back with the transaction.
 begin;
 \ir _helpers.psql
+-- Card payments on, at the launch fees the fixtures' card orders were approved with.
+update concierge.app_settings set value = '1' where key = 'connect_enabled';
+update concierge.app_settings s set value = v.value::jsonb
+  from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
+               ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
+ where s.key = v.key;
 select plan(84);
 
 -- ─── Settings, as shipped ────────────────────────────────────────────────────
@@ -44,8 +50,8 @@ declare
 begin
   insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank)
   values (p_user, p_round, 'Gift', 4000, 4500, 1) returning id into v_idea;
-  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, placed_at, ship_to, ship_city, ship_state)
-  values (p_user, p_round, v_idea, 'zinc_wallet', 4500, 100, p_status, p_placed, 'recipient', 'Dayton', 'OH') returning id into v_order;
+  insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, placed_at, ship_to, ship_city, ship_state)
+  values (p_user, p_round, v_idea, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 4500, 100, p_status, p_placed, 'recipient', 'Dayton', 'OH') returning id into v_order;
   return v_order;
 end;
 $$;

@@ -67,8 +67,8 @@ select ok((select fee_part_ai_cents is null and fee_part_running_cents is null f
 
 -- A wallet order has no margin, so no parts.
 select tests.fp_round(:'u') as r3 \gset
-insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
-select :'u', :'r3', id, 'zinc_wallet', 2485, 100, 'cancelled', 'recipient', 'Dayton', 'OH' from concierge.gift_ideas where round_id = :'r3'
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
+select :'u', :'r3', id, 'connect', 45, 100, 290, 30, 99999, 'pm_test', 2485, 100, 'cancelled', 'recipient', 'Dayton', 'OH' from concierge.gift_ideas where round_id = :'r3'
 returning id as o3 \gset
 select ok((select fee_part_ai_cents is null from concierge.orders where id = :'o3'), 'a wallet order has no fee parts');
 

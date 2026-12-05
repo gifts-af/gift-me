@@ -24,8 +24,8 @@ select tests.create_user('lb-buyer@example.com', 'Aaron') as u \gset
 insert into concierge.accounts (user_id, paid_features, buyer_phone, funding_mode, stripe_customer_id, stripe_payment_method_id)
 values (:'u', true, '5555550100', 'connect', 'cus_1', 'pm_1');
 select tests.create_user('lb-wallet@example.com', 'Wally') as w \gset
-insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, zinc_connected_at, zinc_api_key_secret_id, zinc_env)
-values (:'w', 'zinc_wallet', true, '5555550101', now(), gen_random_uuid(), 'test');
+insert into concierge.accounts (user_id, funding_mode, paid_features, buyer_phone, stripe_customer_id, stripe_payment_method_id)
+values (:'w', 'connect', true, '5555550101', 'cus_test', 'pm_test');
 select tests.create_user('lb-other@example.com', 'Olive') as other \gset
 select tests.create_user('lb-jen@example.com', 'Jennifer') as jen \gset
 insert into lists.lists (owner_id, title) values (:'jen', 'Jen''s list') returning id as list_id, share_token as token \gset
