@@ -85,7 +85,8 @@ test("add a list's owner from their link, open their list from their page, and r
   // 6. Remove, then Unlink: the add card comes back (AC-12).
   await card(page).getByRole("button", { name: "Remove" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Unlink" }).click();
-  await expect(card(page).getByRole("link", { name: "Add to your people" })).toBeVisible();
+  // They're still in your people, so the card asks "Is this your …?" and the add is the text link.
+  await expect(card(page).getByRole("link", { name: `Add ${name} to your people` })).toBeVisible();
 
   // 7. They're still in your people, now with the prompt to link a list (AC-12, AC-14).
   await page.goto(personUrl);
