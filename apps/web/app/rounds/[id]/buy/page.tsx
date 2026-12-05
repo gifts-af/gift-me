@@ -8,8 +8,8 @@ import { TopBar } from "@/components/app-shell/top-bar";
 import { APP_NAME } from "@/lib/brand";
 import { errorFields, logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { capsFor, capsForPayer, cardBuyer, cardGoods, getZincWallet, quoteRound, type QuoteError, type RoundPageIdea, type RoundPageView, type RoundQuote } from "@/modules/concierge";
-import { settingInt, zincWiring } from "@/lib/wiring";
+import { capsForPayer, cardBuyer, cardGoods, quoteRound, type QuoteError, type RoundPageIdea, type RoundPageView, type RoundQuote } from "@/modules/concierge";
+import { settingInt } from "@/lib/wiring";
 import { buyAction, quoteAction, startCardAction } from "../../actions";
 import { OtherAccount } from "../../access";
 import { loadRound, shipToChoices } from "../../load";
@@ -72,7 +72,7 @@ function blockedText(view: RoundPageView, picks: RoundPageIdea[]): string | null
 }
 
 /**
- * A card buyer's figures for the default ship-to, or "failed" when they couldn't be worked out:
+ * The figures for the default ship-to, or "failed" when they couldn't be worked out:
  * the page then shows the saved estimate with Buy off until the screen's own quote comes back.
  */
 async function pageQuote(userId: string, roundId: string, ideaIds: string[]): Promise<RoundQuote | QuoteError | "failed"> {
@@ -83,18 +83,6 @@ async function pageQuote(userId: string, roundId: string, ideaIds: string[]): Pr
     // Ids only (E6).
     logEvent("order.quote_failed", { round_id: roundId, user_id: userId, ...errorFields(error) });
     return "failed";
-  }
-}
-
-/** The Zinc balance for the money notice; null when Zinc is off here, not connected, or unreadable. */
-async function balanceCents(userId: string): Promise<number | null> {
-  try {
-    const wiring = await zincWiring(createAdminClient());
-    return wiring ? (await getZincWallet(userId, wiring.deps)).balanceCents : null;
-  } catch (error) {
-    unstable_rethrow(error); // Next's end-of-prerender signal isn't a failure (ALL-87).
-    logEvent("zinc.wallet_unavailable", { user_id: userId, ...errorFields(error) });
-    return null;
   }
 }
 
@@ -111,21 +99,17 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
   const picks = ids.map((i) => byId.get(i)!).sort((a, b) => a.rank - b.rank);
 
   const db = createAdminClient();
-  const reading = cardBuyer({ db, now: new Date() }, userId);
-  const [buyer, feeCents, marginPct, giftMessageMax, choices, balance, quote] = await Promise.all([
-    reading,
-    settingInt(db, "zinc_order_fee_cents"),
+  const [buyer, marginPct, giftMessageMax, choices, quote] = await Promise.all([
+    cardBuyer({ db, now: new Date() }, userId),
     settingInt(db, "order_price_margin_pct"),
     settingInt(db, "zinc_gift_message_max_chars"),
     shipToChoices(view.round.personId, userId),
-    // A card buyer has no Zinc balance.
-    reading.then((b) => (b.mode === "connect" ? null : balanceCents(userId))),
-    // A card buyer's figures for the default ship-to, priced as approval will price them. With
-    // no address for the person yet there's nowhere to price for (no_address), so the saved
-    // estimate shows until the buyer picks or types one, and the screen asks again then.
-    reading.then((b) => (b.mode === "connect" ? pageQuote(userId, id, ids) : null)),
+    // The figures for the default ship-to, priced as approval will price them. With no address
+    // for the person yet there's nowhere to price for (no_address), so the saved estimate shows
+    // until the buyer picks or types one, and the screen asks again then.
+    pageQuote(userId, id, ids),
   ]);
-  const quoted = quote !== null && typeof quote !== "string" ? quote : null;
+  const quoted = typeof quote !== "string" ? quote : null;
   // Each pick's whole charge and goods as the quote priced them.
   const priced = quoted
     ? picks.map((i) => {
@@ -138,27 +122,21 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
   const round = { budget_cents: view.round.budgetCents };
   const totals = priced.map((i) => i.totalCents);
   // The most the buyer can be charged, as approveAndBuy will cap it; past the allowance there's none.
-  // A card buyer's is the whole charge at the goods caps, fee included (AC-4).
-  const caps =
-    buyer.mode === "connect"
-      ? capsForPayer(round, totals, { over_budget_pct: pct }, true, buyer.payer, marginPct, 0)
-      : capsFor(round, totals, { over_budget_pct: pct }, true, { feeCents, marginPct }, 0);
+  // It's the whole charge at the goods caps, fee included (AC-4).
+  const caps = capsForPayer(round, totals, { over_budget_pct: pct }, true, buyer.payer, marginPct, 0);
   const capGoodsCents = quoted ? quoted.capGoodsCents : typeof caps === "string" ? null : caps.caps.reduce((a, b) => a + b, 0);
   const neverMoreThanCents = quoted ? quoted.neverMoreThanCents : typeof caps === "string" ? null : caps.neverMoreThanCents;
-  const card: ConfirmCard | undefined =
-    buyer.mode === "connect"
-      ? {
-          on: buyer.on,
-          hasCard: buyer.hasCard,
-          needsPhone: buyer.phone === null,
-          fee: buyer.fee,
-          capGoodsCents,
-          // Only "cancelled" comes back to the gift; the return route sends the rest to Settings.
-          cardReturn: back === "cancelled" ? back : null,
-          goodsFor: cardGoods(priced),
-          startCard: startCardAction.bind(null, { roundId: id, ideaIds: ids }),
-        }
-      : undefined;
+  const card: ConfirmCard = {
+    on: buyer.on,
+    hasCard: buyer.hasCard,
+    needsPhone: buyer.phone === null,
+    fee: buyer.fee,
+    capGoodsCents,
+    // Only "cancelled" comes back to the gift; the return route sends the rest to Settings.
+    cardReturn: back === "cancelled" ? back : null,
+    goodsFor: cardGoods(priced),
+    startCard: startCardAction.bind(null, { roundId: id, ideaIds: ids }),
+  };
 
   const name = view.round.personName ?? "them";
   return (
@@ -171,10 +149,8 @@ async function Loaded({ params, searchParams }: { params: Params; searchParams: 
         blocked={blockedText(view, picks)}
         budgetCents={view.round.budgetCents}
         overBudgetPct={pct}
-        feeCents={feeCents}
         neverMoreThanCents={neverMoreThanCents}
         giftMessageMax={giftMessageMax}
-        balanceCents={balance}
         recipient={choices.recipient}
         buyerAddress={choices.buyerAddress}
         buyerAddressUnread={choices.buyerAddressUnread}

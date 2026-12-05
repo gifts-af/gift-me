@@ -52,9 +52,8 @@ export function roundOutcome<O extends OrderState>(r: RoundDates, orders: O[], t
 }
 
 /** What a held gift waits on, and its words. */
-export type HoldState = { kind: "funds" | "setup" | "address" | "change_address" | "check_address" | "fix_address" | "waiting"; text: string };
+export type HoldState = { kind: "setup" | "address" | "change_address" | "check_address" | "fix_address" | "waiting"; text: string };
 const HOLDS: Record<HoldState["kind"], string> = {
-  funds: "Waiting on your Zinc balance",
   setup: "Waiting on payment setup",
   address: "Needs an address",
   change_address: "Needs an address",
@@ -91,7 +90,7 @@ function holdKind(reason: string | null, gate: HoldGate | null, address: Address
   // The daily look places one whose address is now shared, but an own address only on saving it.
   if (reason === "address" && address !== null && !address.shared) return "check_address";
   // paused, retry and not_allowed are ours, and setup is finished.
-  return reason === "funds" ? "funds" : "waiting";
+  return "waiting";
 }
 
 type HeldOrder = { status: string; failureType: string | null; ideaId: string; shipTo: string };

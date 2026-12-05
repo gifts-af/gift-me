@@ -6,10 +6,12 @@ import path from "node:path";
 import {
   addDays,
   canArriveInTime,
+  chargeCents,
   classifyTotal,
   estimatedTotalCents,
   taxCentsAt,
   type CalendarDate,
+  type FeeInputs,
   type OccasionKind,
   type ScheduleSettings,
   type TaxRate,
@@ -29,6 +31,9 @@ const CATEGORIES = ["interest", "dislike", "size", "brand", "owns", "wants", "st
 // order must be placed this many days from now (like a round's ship-by deadline).
 const OCCASION_IN_DAYS = 28;
 const ORDER_BY_IN_DAYS = 14;
+// The card fee defaults of 20261127120000_card_payments' app_settings rows (margin: fee_part_ai_cents
+// plus fee_part_running_cents). Change them here if the migration's change.
+const CARD_FEES: FeeInputs = { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
 // The shipping defaults of the migration's app_settings rows (20261117100000_idea_engine, 20261122160000_approval, 20261202120000_idea_list_keep_max, 20261204180000_idea_candidates_per_slot, 20261208100000_idea_topup and earlier),
 // since there is no database here. Change them here if the migration's change.
 const SETTINGS: IdeaSettings = {
@@ -44,7 +49,6 @@ const SETTINGS: IdeaSettings = {
   runMaxCents: 100,
   zincLookupCents: 1,
   zincRequestsPerSecond: 10,
-  orderFeeCents: 100,
   amazonFreeShippingFromCents: 3500,
   amazonShippingCents: 699,
   listLookupsMax: 10,
@@ -126,8 +130,7 @@ function inputsFor(p: Person, today: CalendarDate): IdeaInputs {
     baseBudgetCents: null,
     defaultBudgetCents: null,
     listGifts: [],
-    // The eval judges ideas as a wallet buyer would.
-    cardFees: null,
+    cardFees: CARD_FEES,
     taxRate: TAX_RATE,
   };
 }
@@ -149,10 +152,11 @@ function failures(i: SavedIdea, inputs: IdeaInputs): string[] {
     priceCents: i.priceCents,
     shippingCents: i.estShippingCents,
     taxCents: taxCentsAt(i.priceCents, inputs.taxRate.bps),
-    feeCents: SETTINGS.orderFeeCents,
+    feeCents: 0,
   });
   if (total !== i.estTotalCents) out.push(`AC-6: total ${i.estTotalCents} should be ${total}`);
-  const fit = classifyTotal(i.estTotalCents, round.budgetCents, inputs.overBudgetPct);
+  // Judged on the whole card charge, as the run judges it.
+  const fit = classifyTotal(chargeCents(i.estTotalCents, CARD_FEES), round.budgetCents, inputs.overBudgetPct);
   if (fit === "dropped" || (fit === "over") !== i.overBudget) out.push(`AC-6: budget class ${fit} but over_budget=${i.overBudget}`);
   if (isSensitive(i.title) || isSensitive(i.reason)) out.push("AC-6: sensitive topic in the idea");
   return out;

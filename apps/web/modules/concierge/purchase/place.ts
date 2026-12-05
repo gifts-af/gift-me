@@ -522,7 +522,7 @@ async function markPhoneRefused(deps: PurchaseDeps, roundId: string, orderIds: s
 
 /**
  * Tries the user's held rounds again (AC-21): claim, place, release, earliest deadline
- * first. Matches PlaceHeld once `deps` is bound. No held rounds means no Zinc call.
+ * first. No held rounds means no Zinc call.
  * Address holds are left out (PLACEABLE_HOLDS): only saving that person's address places
  * them (placeAddressHeld).
  */

@@ -68,8 +68,8 @@ export type QuoteDeps = DbDeps & { lookup: { http: ZincHttp; key: string }; reco
  * `zinc_off`: zinc_ordering_enabled isn't 1, so a re-buy would only be held (E7's off switch).
  */
 export type QuoteResult =
-  // `byCard`: the buyer pays by card, so the caller works out a cap ("never charge more than") (a wallet buyer has none).
-  | { oldCents: number; newCents: number; byCard: boolean }
+  // The caller works out the cap ("never charge more than") from newCents.
+  | { oldCents: number; newCents: number }
   | "not_allowed"
   /** A card buyer with no saved card: the page asks for one. */
   | "no_card"
@@ -295,10 +295,10 @@ export async function quoteFailedOrder(input: { userId: string; roundId: string;
   if ((await setting(deps, "zinc_ordering_enabled")) !== 1) return "zinc_off";
   // Once per gift for a price rise (S2); a card that couldn't be charged may be tried again.
   if (failed.failure_type === "price_up" && (await priceRiseFixed(deps, failed.idea_id, failed.id))) return "once";
-  const [payer, feeCents] = await Promise.all([readPayer(deps), setting(deps, "zinc_order_fee_cents")]);
-  // A gift the store couldn't take is tried again only by card, and only so often.
+  const payer = await readPayer(deps);
+  // A gift the store couldn't take is tried again only so often (an old wallet order never).
   if (failed.failure_type === "failed") {
-    if (payer.mode !== "connect" || failed.funding_mode !== "connect") return "not_allowed";
+    if (failed.funding_mode !== "connect") return "not_allowed";
     if (!(await storeRetryLeft(deps, { ideaId: failed.idea_id, failedOrderId: failed.id }))) return "retried";
   }
   const idea = (await readIdeas(deps, [failed.idea_id])).get(failed.idea_id);
@@ -307,23 +307,31 @@ export async function quoteFailedOrder(input: { userId: string; roundId: string;
   // no address left Buy can't go ahead, but the flat rate still gives the page a figure.
   const dest = await failedOrderDestination(deps, failed, round.person_id);
   const rate = await taxRateFor(deps, userId, dest ? destinationPlace(dest) : null);
-  const today = await requote(deps, idea, feeCents, rate, ids, { userId, orderId });
+  const today = await requote(deps, idea, keptFeeCents(idea), rate, ids, { userId, orderId });
   if (today === null) return "unavailable";
-  return { oldCents: ideaTotalCents(idea, payer), newCents: totalFor(today, payer), byCard: payer.mode === "connect" };
+  return { oldCents: ideaTotalCents(idea, payer), newCents: totalFor(today, payer) };
+}
+
+/**
+ * Whatever an idea's saved total holds beyond its goods: nothing for an idea saved since the
+ * wallet went (planning 72), Zinc's old wallet fee for one saved before. A re-quote keeps it, as
+ * reprice_person_ideas does, so replace_failed_order's check that the totals add up still holds.
+ */
+function keptFeeCents(idea: { est_total_cents: number; goods_cents: number | null }): number {
+  return idea.goods_cents === null ? 0 : Math.max(0, idea.est_total_cents - idea.goods_cents);
 }
 
 /**
  * A card buyer's cap ("never charge more than") for replacing a failed gift with one whose whole charge today is
  * `totalCents`, worked out as replaceFailedOrder will (the round's other live orders counted, the
  * over-budget allowance said yes to), so the fix page can show it and send it back as
- * `shownMaxCents`. Null for a wallet buyer, or when it's past the allowance. Only reads.
+ * `shownMaxCents`. Null when it's past the allowance. Only reads.
  */
 export async function replacementMaxCents(
   deps: DbDeps,
   input: { userId: string; roundId: string; failedOrderId: string; totalCents: number },
 ): Promise<number | null> {
   const payer = await readPayer(deps);
-  if (payer.mode !== "connect") return null;
   const [round, account, orders, failed, marginPct] = await Promise.all([
     readRound(deps, input.roundId),
     readAccount(deps, input.userId),
@@ -383,8 +391,8 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
     const cardNeeded = same && failed.failure_type === "card_needed";
     // What the gift costs this buyer: a card buyer's whole charge at today's fees (AC-5).
     const payer = await readPayer(deps);
-    // The store couldn't take a card order: the same gift may be tried again, so often.
-    const storeRetry = same && failed.failure_type === "failed" && failed.funding_mode === "connect" && payer.mode === "connect";
+    // The store couldn't take the order: the same gift may be tried again, so often (an old wallet order never).
+    const storeRetry = same && failed.failure_type === "failed" && failed.funding_mode === "connect";
     if (same ? !(priceUp || addressFailure || cardNeeded || storeRetry) : idea.status !== "proposed") return { ok: false, error: "replaced" };
     if (storeRetry && !(await storeRetryLeft(deps, { ideaId: idea.id, failedOrderId: failed.id }))) return { ok: false, error: "retried" };
 
@@ -407,14 +415,14 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
     // ...and only at a price looked up today (S1).
     if (priceUp) {
       if (!deps.lookup || !rate) return { ok: false, error: "unavailable" };
-      requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, rate, ids, { userId, orderId: failed.id });
+      requoted = await requote({ ...deps, lookup: deps.lookup }, idea, keptFeeCents(idea), rate, ids, { userId, orderId: failed.id });
       if (requoted === null) return { ok: false, error: "unavailable" };
       total = totalFor(requoted, payer);
     }
     // A card that couldn't be charged (any number of times), or a gift the store couldn't take. One
     // that can't be quoted today keeps its saved estimate, which is then what the page showed.
     if ((cardNeeded || storeRetry) && deps.lookup && rate) {
-      requoted = await requote({ ...deps, lookup: deps.lookup }, idea, deps.settings.feeCents, rate, ids, { userId, orderId: failed.id });
+      requoted = await requote({ ...deps, lookup: deps.lookup }, idea, keptFeeCents(idea), rate, ids, { userId, orderId: failed.id });
       if (requoted !== null) total = totalFor(requoted, payer);
     }
     if (atToday && input.shownTotalCents !== undefined) {
@@ -424,7 +432,7 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
       }
       // Never above what was shown, and capped from it (T81 rule 3, as list buy, T104).
       total = input.shownTotalCents;
-      shown = shownQuote(total, payer, deps.settings.feeCents);
+      shown = shownQuote(total, payer, keptFeeCents(idea));
       if (shown === null) return { ok: false, error: "price_changed" };
     }
 
@@ -435,7 +443,7 @@ async function replaceUnderLease(input: ReplaceInput, deps: PurchaseDeps & { loo
     several = live.some((o) => o.id !== failed.id);
     const fit = replacementCaps(round, failed, live, total, account, input.overBudgetConfirmed === true, payer, deps.settings.marginPct);
     if (typeof fit === "string") return { ok: false, error: fit };
-    const changed = shownTooLow(payer, fit.neverMoreThanCents, input.shownMaxCents);
+    const changed = shownTooLow(fit.neverMoreThanCents, input.shownMaxCents);
     if (changed) {
       // Here the figures are the caps: the one shown and the one worked out now.
       logEvent("order.replace_refused", { ...ids, reason: "price_changed", shown_cents: input.shownMaxCents ?? null, cents: fit.neverMoreThanCents });
@@ -497,24 +505,23 @@ function replacementCaps(
 }
 
 /**
- * The quote behind a total the page showed, as an idea saves it: the wallet total (goods plus
- * Zinc's fee) and the goods alone. A card total is a whole charge, so its goods are worked back
- * from today's fees. Null when a card total can't even cover its fees.
+ * The quote behind a total the page showed, as an idea saves it: the total (goods plus whatever
+ * the idea's total already kept, keptFeeCents) and the goods alone. The shown total is a whole
+ * charge, so its goods are worked back from today's fees. Null when it can't even cover its fees.
  */
-function shownQuote(totalCents: number, payer: Payer, feeCents: number): { totalCents: number; goodsCents: number } | null {
-  if (payer.mode === "zinc_wallet") return { totalCents, goodsCents: totalCents - feeCents };
+function shownQuote(totalCents: number, payer: Payer, keptCents: number): { totalCents: number; goodsCents: number } | null {
   try {
     const goodsCents = goodsCapCents(totalCents, payer.fees);
-    return { totalCents: goodsCents + feeCents, goodsCents };
+    return { totalCents: goodsCents + keptCents, goodsCents };
   } catch (e) {
     if (e instanceof RangeError) return null;
     throw e;
   }
 }
 
-/** What a re-quote costs this buyer: the wallet total, or the whole card charge at today's fees. */
-function totalFor(q: { totalCents: number; goodsCents: number }, payer: Payer): number {
-  return ideaTotalCents({ goods_cents: q.goodsCents, est_total_cents: q.totalCents }, payer);
+/** What a re-quote costs this buyer: the whole card charge at today's fees. */
+function totalFor(q: { goodsCents: number }, payer: Payer): number {
+  return ideaTotalCents({ goods_cents: q.goodsCents }, payer);
 }
 
 /** replace_failed_order's refusals; "no new total" is a programming error and throws. */

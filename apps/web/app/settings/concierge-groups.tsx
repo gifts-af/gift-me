@@ -4,14 +4,13 @@ import { SettingsRow } from "@/components/settings-row";
 import { errorFields, logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { zincWiring } from "@/lib/wiring";
-import { cardBuyer, cardVisitAllowed, getConciergeSettings, getPaymentSummary, hasPaidFeatures, type PaymentSummary } from "@/modules/concierge";
+import { cardBuyer, cardVisitAllowed, getConciergeSettings, hasPaidFeatures } from "@/modules/concierge";
 import { Group } from "./group";
 import { cardRowText, paymentRowText, type CardSummary } from "./rows";
 
-// The Zinc row is one word from the database. A failed load shows "Couldn't load" and leaves
-// the rest of Settings alone.
-async function loadPaymentSummary(): Promise<PaymentSummary | CardSummary | "error"> {
+// The card row, from the database alone (no Stripe call here). A failed load shows "Couldn't
+// load" and leaves the rest of Settings alone.
+async function loadPaymentSummary(): Promise<CardSummary | "not_allowed" | "error"> {
   let userId: string | null = null;
   try {
     const { data: auth, error } = await (await createClient()).auth.getClaims();
@@ -19,19 +18,15 @@ async function loadPaymentSummary(): Promise<PaymentSummary | CardSummary | "err
     userId = auth?.claims?.sub ?? null;
     if (!userId) return "error";
     const db = createAdminClient();
-    // A card buyer's row is about their card, from the database alone (no Stripe call here),
-    // whenever they could add one: the same rule startCardSession uses, so a row never offers an
-    // Add a card that would be refused.
+    // Only when they could add a card: the same rule startCardSession uses, so a row never
+    // offers an Add a card that would be refused.
+    if (!(await cardVisitAllowed({ db, now: new Date() }, userId))) return "not_allowed";
     const buyer = await cardBuyer({ db, now: new Date() }, userId);
-    if (buyer.mode === "connect" && (await cardVisitAllowed({ db, now: new Date() }, userId))) {
-      if (!buyer.on) return { card: "paused" };
-      if (buyer.hasCard) return { card: "saved" };
-      // Only an account without paid features is waiting on a card for ideas and reminders; one
-      // with the admin flag already has them.
-      return { card: "none", ideasWaiting: !(await hasPaidFeatures(db, userId)) };
-    }
-    const zincOn = (await zincWiring(db)) !== null;
-    return await getPaymentSummary(userId, db, zincOn, new Date());
+    if (!buyer.on) return { card: "paused" };
+    if (buyer.hasCard) return { card: "saved" };
+    // Only an account without paid features is waiting on a card for ideas and reminders; one
+    // with the admin flag already has them.
+    return { card: "none", ideasWaiting: !(await hasPaidFeatures(db, userId)) };
   } catch (error) {
     unstable_rethrow(error); // Next's end-of-prerender signal isn't a failure.
     logEvent("settings.payment_summary_failed", { user_id: userId, ...errorFields(error) });
@@ -66,11 +61,7 @@ export async function ConciergeGroups() {
       </Group>
       <div className="flex flex-col gap-1.5">
         <Group title="Paying for gifts">
-          {card ? (
-            <SettingsRow href="/settings/paying" label="Card" value={<CardRowValue s={card} />} />
-          ) : (
-            <SettingsRow href="/settings/paying" label="Zinc" value={paymentRowText(payment as PaymentSummary | "error")} />
-          )}
+          <SettingsRow href="/settings/paying" label="Card" value={card ? <CardRowValue s={card} /> : paymentRowText(payment as "not_allowed" | "error")} />
         </Group>
         {card?.card === "none" && card.ideasWaiting && <p className="text-[13px] text-muted-foreground">Gift ideas and reminders start once you add a card.</p>}
       </div>

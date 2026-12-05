@@ -218,7 +218,7 @@ export async function buyAction(roundId: string, form: FormData): Promise<BuyRes
   const { purchase } = await buyingWiring(new Date(), process.env, { user_id: user.userId });
   if (!purchase) return { ok: false, error: "zinc_off" };
   // Saved first, as Settings saves it: an order needs it (check_card_order), and it stays saved
-  // even if this buy is refused. Only a card buyer's is saved here.
+  // even if this buy is refused.
   if (phone.data !== undefined) {
     let saved: Awaited<ReturnType<typeof saveCardPhone>>;
     try {
@@ -301,15 +301,13 @@ export async function checkPriceAction(roundId: string, orderId: string): Promis
     { ...roundDbDeps(new Date()), lookup, recordCost: costRecorder(createAdminClient) },
   );
   if (typeof result === "string") return { ok: false, error: result };
-  // A card buyer's cap ("never charge more than") at today's price, which Buy again sends back (AC-4); a wallet buyer has none.
-  const maxCents = result.byCard
-    ? await replacementMaxCents(roundDbDeps(new Date()), {
-        userId: user.userId,
-        roundId: id.data,
-        failedOrderId: order.data,
-        totalCents: result.newCents,
-      })
-    : null;
+  // The cap ("never charge more than") at today's price, which Buy again sends back (AC-4).
+  const maxCents = await replacementMaxCents(roundDbDeps(new Date()), {
+    userId: user.userId,
+    roundId: id.data,
+    failedOrderId: order.data,
+    totalCents: result.newCents,
+  });
   return { ok: true, oldCents: result.oldCents, newCents: result.newCents, maxCents };
 }
 

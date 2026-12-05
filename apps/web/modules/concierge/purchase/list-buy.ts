@@ -93,7 +93,7 @@ export type ListBuyOccasionView = {
   /** No live gift on it yet: this gift counts as the occasion's gift and stops its reminders. */
   firstGift: boolean;
   /** Why Buy now can't be used for it right now (AC-6); null when it can. */
-  blocked: "busy" | "needs_you" | "generating" | "wallet" | null;
+  blocked: "busy" | "needs_you" | "generating" | null;
   /** The budget and what the round's other gifts already hold; null when there's no budget. */
   budget: { budgetCents: number; orderedCents: number } | null;
   /** How far this gift takes it over the budget; null when it doesn't. Buy now then needs Buy anyway. */
@@ -160,7 +160,6 @@ export type ListBuyError =
   | "generating"
   | "arrived"
   | "closed"
-  | "wallet"
   | "past_ship_by"
   | "replaced"
   | "not_shared"
@@ -541,7 +540,6 @@ const SQL_REFUSALS: Record<string, ListBuyError> = {
   arrived: "arrived",
   closed: "closed",
   generating: "generating",
-  wallet: "wallet",
   past_ship_by: "past_ship_by",
   replaced: "replaced",
   price_changed: "price_changed",
@@ -613,8 +611,6 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
     case "closed":
     case "past_ship_by":
       return `It's too late to add to ${gift}. Pick another occasion.`;
-    case "wallet":
-      return `${other} was paid another way. Pick another occasion.`;
     case "replaced":
       return "Pick another occasion.";
     case "not_shared":
@@ -642,7 +638,7 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
 
 // ─── the gate and what's read ───────────────────────────────────────────────
 
-type Gate = { payer: Extract<Payer, { mode: "connect" }>; fee: FeeSheet; phone: string | null };
+type Gate = { payer: Payer; fee: FeeSheet; phone: string | null };
 
 /**
  * Every switch on (a direct buy's own too, direct_buy_enabled), paid features, a card buyer with a
@@ -659,7 +655,6 @@ async function gate(deps: DbDeps, userId: string, direct = false): Promise<Gate 
   // As approve and replace answer it: asked to add a card while the concierge is open to them.
   if (!(await hasPaidFeatures(deps.db, userId))) return { ok: false, error: await notPaidError(deps) };
   const buyer = await cardBuyer(deps, userId);
-  if (buyer.mode !== "connect") return { ok: false, error: "not_allowed" };
   if (!buyer.hasCard) return { ok: false, error: "no_card" };
   // No phone yet is fine here: saving a card doesn't ask for one, so the Buy page does.
   return { payer: buyer.payer, fee: buyer.fee, phone: buyer.phone };
@@ -1182,8 +1177,6 @@ function blockedOf(ctx: Context, round: RoundRead | undefined): ListBuyOccasionV
   if (orders.some(needsBuyer)) return "needs_you";
   if (orders.some((o) => IN_FLIGHT.includes(o.status))) return "busy";
   if (round.locked_until !== null && Date.parse(round.locked_until) >= ctx.now.getTime()) return "busy";
-  // A live wallet order: a round never mixes how it's paid (order_is_given; liveOrders already leaves out the rest).
-  if (orders.some((o) => o.funding_mode !== "connect" && o.status !== "refunded")) return "wallet";
   return null;
 }
 
@@ -1191,13 +1184,13 @@ function blockedOf(ctx: Context, round: RoundRead | undefined): ListBuyOccasionV
 const IN_FLIGHT = ["held", "placing", "unconfirmed"];
 
 /**
- * Held for something only the buyer can fix (the holds they're emailed about: funds, setup, an
+ * Held for something only the buyer can fix (the holds they're emailed about: setup, an
  * address), so the page sends them to the round. A pause, a retry or a gift being placed is ours:
  * "busy, try again".
  */
 const needsBuyer = (o: OrderRow) => o.status === "held" && o.hold_reason !== null && BUYER_HOLDS.includes(o.hold_reason);
 /** The hold reasons the buyer is emailed about (orders.hold_reason allows no "unconfirmed"; that's a status). */
-const BUYER_HOLDS: readonly string[] = ["funds", "setup", "address"];
+const BUYER_HOLDS: readonly string[] = ["setup", "address"];
 
 async function waitsOnBuyer(deps: ListBuyDeps, roundId: string): Promise<boolean> {
   return (await liveOrders(deps, roundId)).some(needsBuyer);
@@ -1311,8 +1304,8 @@ function ideaFields(ctx: Context, q: Quote, deps: ListBuyDeps, overBudget: boole
     price_cents: q.priceCents,
     est_shipping_cents: q.shippingCents,
     est_tax_cents: q.taxCents,
-    // The wallet-style total (goods plus the order fee) every idea keeps; a card buyer's charge comes from goods_cents.
-    est_total_cents: q.goodsCents + deps.settings.feeCents,
+    // The goods alone: the charge is worked out from goods_cents with the fees.
+    est_total_cents: q.goodsCents,
     goods_cents: q.goodsCents,
     handling_days_max: q.handlingDaysMax,
     delivery_days_min: q.deliveryDaysMin,

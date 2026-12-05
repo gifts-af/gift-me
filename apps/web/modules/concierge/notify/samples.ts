@@ -18,7 +18,7 @@ function linksTo<T extends object>(links: T, link: string): T {
 export function sampleEmails(link: string): SampleEmail[] {
   const list: SampleEmail[] = [];
   const add = (name: string, kind: NotificationKind, data: unknown, links: object) =>
-    list.push({ name, email: (TEMPLATES[kind] as AnyTemplate)(withWallet(data, link), linksTo(links, link)) });
+    list.push({ name, email: (TEMPLATES[kind] as AnyTemplate)(withLinks(data, link), linksTo(links, link)) });
   for (const kind of Object.keys(SAMPLE_DATA) as NotificationKind[]) {
     const { data, links } = SAMPLE_DATA[kind];
     if (kind === "heads_up") {
@@ -26,8 +26,6 @@ export function sampleEmails(link: string): SampleEmail[] {
       const autoBuy = { ...base, mode: "auto_buy", autoBuyIdea: base.ideas[0].title, autoBuyDate: "Tuesday, March 10" };
       add("heads_up-reminder", kind, base, links);
       add("heads_up-auto_buy", kind, autoBuy, { ...links, skip: link });
-      const funding = { dueText: "$160", haveText: "$40", atLeast: false, windowText: "the next 3 weeks", walletUrl: link };
-      add("heads_up-funding", kind, { ...base, funding }, links);
       const overBudget = [...base.ideas.slice(0, 2), { title: "Espresso machine", price: "$95", overBudget: true, arriveBy: "Mar 6", store: "Amazon", reason: "Mentioned wanting good coffee." }];
       add("heads_up-over_budget", kind, { ...base, ideas: overBudget }, links);
       add("heads_up-restored", kind, { ...base, restored: "none" }, links);
@@ -75,9 +73,6 @@ export function sampleEmails(link: string): SampleEmail[] {
       add("no_ideas-again", kind, { ...SAMPLE_DATA.no_ideas.data, again: true }, links);
       add("no_ideas-spent", kind, { ...SAMPLE_DATA.no_ideas.data, spent: true }, links);
       add("no_ideas-too_late", kind, { ...SAMPLE_DATA.no_ideas.data, tooLate: true }, {});
-    }
-    if (kind === "hold_funds") {
-      add("hold_funds-still", kind, { ...SAMPLE_DATA.hold_funds.data, still: true, placedTitle: "Linen apron" }, links);
     }
   }
   list.push(...healthSamples(link));
@@ -146,11 +141,10 @@ function healthSamples(link: string): SampleEmail[] {
   ];
 }
 
-/** The Zinc wallet address, each failed gift's fix page and each news row's link, which some emails carry as data, point at `link` too. */
-function withWallet(data: unknown, link: string): unknown {
+/** Each failed gift's fix page and each news row's link, which some emails carry as data, point at `link` too. */
+function withLinks(data: unknown, link: string): unknown {
   if (!data || typeof data !== "object") return data;
   let out = data;
-  if ("walletUrl" in out) out = { ...out, walletUrl: link };
   if ("failed" in out && Array.isArray(out.failed)) {
     out = { ...out, failed: out.failed.map((f: object) => ("url" in f ? { ...f, url: link } : f)) };
   }

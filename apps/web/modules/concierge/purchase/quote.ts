@@ -33,10 +33,8 @@ export async function quoteRound(deps: DbDeps, input: { userId: string; roundId:
   const ideas = await readIdeas(deps, ideaIds);
   if (ideaIds.some((id) => ideas.get(id)?.round_id !== roundId)) return "bad_ideas";
 
-  // A wallet buyer buys at the saved estimate, so there's nothing to re-price. An account with
-  // no row has no card saved, so no card figures either.
+  // An account with no row has no card saved, so no card figures.
   const payer = await readPayer(deps);
-  if (payer.mode !== "connect") return "not_card";
   const account = await readAccount(deps, userId);
   if (!account) return "not_card";
 

@@ -222,19 +222,18 @@ export async function waitingCardGifts(db: DbDeps["db"], userId: string): Promis
  * What the Add a card prompts on Give, a person's page and Gift ideas show: "add" for a card buyer
  * with no card and no paid features, while a card visit would be allowed (cardVisitAllowed);
  * "paused" for the same buyer while card payments are paused (connect_enabled), when no Add a
- * card is offered anywhere; null otherwise, so the screens stay as they were (a wallet buyer, an
- * admin-flag account, one with a card, or the concierge not open to them).
+ * card is offered anywhere; null otherwise, so the screens stay as they were (an admin-flag
+ * account, one with a card, or the concierge not open to them).
  */
 export async function addCardState(d: DbDeps, userId: string): Promise<"add" | "paused" | null> {
   const [account, paid, open, connect] = await Promise.all([
-    d.db.schema("concierge").from("accounts").select("funding_mode, stripe_payment_method_id").eq("user_id", userId).maybeSingle(),
+    d.db.schema("concierge").from("accounts").select("stripe_payment_method_id").eq("user_id", userId).maybeSingle(),
     hasPaidFeatures(d.db, userId),
     settingInt(d, "concierge_open"),
     settingInt(d, "connect_enabled"),
   ]);
   if (account.error) fail("Reading the account failed", account.error);
-  // No account row pays by card, the column's default (as readPayer reads it).
-  if ((account.data?.funding_mode ?? "connect") !== "connect" || account.data?.stripe_payment_method_id) return null;
+  if (account.data?.stripe_payment_method_id) return null;
   // cardVisitAllowed (open, or paid features) for an account without paid features: open.
   if (paid || open !== 1) return null;
   return connect === 1 ? "add" : "paused";
@@ -484,14 +483,12 @@ export type FeeSheet = {
 };
 
 /**
- * How this buyer pays, for the buy, fix and Settings screens. A wallet buyer gets today's
- * screens. A card buyer (no account row included, as readPayer reads it): whether paying by card is on (connect_enabled),
- * whether a card and a phone are saved (never the card's details, which only Settings reads live
- * from Stripe), the fee inputs the budget math uses, and the (i) breakdown.
+ * How this buyer pays, for the buy, fix and Settings screens (an account with no row included):
+ * whether paying by card is on (connect_enabled), whether a card and a phone are saved (never the
+ * card's details, which only Settings reads live from Stripe), the fee inputs the budget math
+ * uses, and the (i) breakdown.
  */
-export type CardBuyer =
-  | { mode: "zinc_wallet" }
-  | { mode: "connect"; on: boolean; hasCard: boolean; phone: string | null; payer: Extract<Payer, { mode: "connect" }>; fee: FeeSheet };
+export type CardBuyer = { on: boolean; hasCard: boolean; phone: string | null; payer: Payer; fee: FeeSheet };
 
 async function settingText(d: DbDeps, key: string): Promise<string> {
   const { data, error } = await d.db.schema("concierge").from("app_settings").select("value").eq("key", key).maybeSingle();
@@ -503,7 +500,6 @@ async function settingText(d: DbDeps, key: string): Promise<string> {
 /** Reads with the service role: the card columns aren't readable by the buyer's own client. */
 export async function cardBuyer(d: DbDeps, userId: string): Promise<CardBuyer> {
   const payer = await readPayer(d);
-  if (payer.mode !== "connect") return { mode: "zinc_wallet" };
   const [account, on, aiCents, runningCents, label, pricingNote] = await Promise.all([
     readAccount(d, userId),
     settingInt(d, "connect_enabled"),
@@ -513,7 +509,6 @@ export async function cardBuyer(d: DbDeps, userId: string): Promise<CardBuyer> {
     settingText(d, "fee_pricing_note"),
   ]);
   return {
-    mode: "connect",
     on: on === 1,
     hasCard: account.stripe_payment_method_id !== null,
     phone: account.buyer_phone,
@@ -547,8 +542,7 @@ export function cardGoods(ideas: { id: string; goodsCents: number | null }[]): R
  * Settings > Your phone for a card buyer (Zinc needs one on every order). "bad_phone" unless it's
  * a 10-digit US number. It places nothing: held gifts go on the next tick.
  */
-export async function saveCardPhone(d: DbDeps, userId: string, raw: string): Promise<"ok" | "bad_phone" | "not_card"> {
-  if ((await readPayer(d)).mode !== "connect") return "not_card";
+export async function saveCardPhone(d: DbDeps, userId: string, raw: string): Promise<"ok" | "bad_phone"> {
   const phone = normalizePhone(raw);
   if (!phone) return "bad_phone";
   const { error } = await d.db.schema("concierge").from("accounts").update({ buyer_phone: phone }).eq("user_id", userId);

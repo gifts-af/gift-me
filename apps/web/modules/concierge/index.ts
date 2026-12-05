@@ -106,7 +106,7 @@ export { tellDelivered } from "./tracking/delivered";
 export { markGiftArrived, type ArrivedDeps } from "./tracking/arrived";
 export type { InboundCleanup } from "./inbound/cleanup";
 
-export type { DbDeps, PlaceAddressHeld, PlaceHeld, ZincDeps } from "./zinc/types";
+export type { DbDeps, PlaceAddressHeld, ZincDeps } from "./zinc/types";
 export { handleAppZincWebhook } from "./zinc/events";
 export { connectKey, type ConnectKey } from "./zinc/orders";
 export { readCappedBody } from "./zinc/guard";

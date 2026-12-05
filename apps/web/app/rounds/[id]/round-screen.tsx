@@ -222,7 +222,6 @@ const HOLD_ACTS: Partial<Record<NonNullable<RoundPageView["hold"]>["kind"], stri
   check_address: "Open the address",
   fix_address: "Fix the address",
   setup: "Finish setup",
-  funds: "Top up your Zinc balance",
 };
 
 function Dot({ tone }: { tone: "moving" | "done" }) {
@@ -651,7 +650,6 @@ export function RoundScreen({
   outlookAction,
   arrivedAction,
   reactionsOpen,
-  walletUrl = "/settings/paying",
   waysOut,
 }: {
   view: RoundPageView;
@@ -665,8 +663,6 @@ export function RoundScreen({
   arrivedAction: ArrivedAction | null;
   /** Whether a delivered gift asks how it went: the switch is on and the occasion has come. */
   reactionsOpen: boolean;
-  /** Where the Zinc balance is topped up: Zinc's own page, or Paying for gifts. */
-  walletUrl?: string;
   /** `pickAgainAction` and `skipRoundAction`, for a failed gift's ways out; without them they're hidden. */
   waysOut?: {
     pick: (roundId: string, orderId: string) => Promise<PickAgainResult>;
@@ -777,11 +773,9 @@ export function RoundScreen({
       ? personAddressHref(round.personId, `/rounds/${round.id}`)
       : kind === "fix_address"
         ? `/rounds/${round.id}/address`
-        : kind === "funds"
-          ? walletUrl
-          : kind === "setup"
-            ? "/settings/paying"
-            : null;
+        : kind === "setup"
+          ? "/settings/paying"
+          : null;
 
   const occasion = round.occasionKind ? OCCASION_NAMES[round.occasionKind as keyof typeof OCCASION_NAMES] : undefined;
   const subline = [

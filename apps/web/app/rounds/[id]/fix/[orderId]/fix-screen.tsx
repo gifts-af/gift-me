@@ -13,7 +13,6 @@ import { OverBudgetSheet } from "../../../over-budget-sheet";
 import type { RemoveOffer } from "../../../failed-gift-choices";
 import { firstName, WaysOut, type PickAgainResult, type SkipResult } from "../../../ways-out";
 import {
-  MoneyNotice,
   Outcome,
   UNKNOWN,
   outcomeWords,
@@ -42,7 +41,7 @@ import {
 
 export type FixResult = BuyResult;
 export type CheckResult =
-  /** `maxCents`: a card buyer's cap ("never charge more than") at today's price; null for a wallet buyer. */
+  /** `maxCents`: the cap ("never charge more than") at today's price; null past the allowance. */
   | { ok: true; oldCents: number; newCents: number; maxCents?: number | null }
   | {
       ok: false;
@@ -94,8 +93,6 @@ export type FixScreenProps = {
   overBudgetPct: number;
   /** What the round's other live orders already hold. */
   committedCents: number;
-  /** zinc_order_fee_cents, for the money notice. */
-  feeCents: number;
   /** priceCheckNotice(zinc_lookup_cents) */
   priceCheckNotice: string;
   recipient: RecipientAddress;
@@ -115,8 +112,7 @@ export type FixScreenProps = {
   canSkip: boolean;
   pickAgainAction: (roundId: string, orderId: string) => Promise<PickAgainResult>;
   skipRoundAction: (roundId: string, shownOrderIds: string[]) => Promise<SkipResult>;
-  /** Set for a card buyer; a wallet buyer sees the page as it was before cards. */
-  card?: FixCard;
+  card: FixCard;
   /** "Remove this gift" (removeOffer); null when it isn't offered. */
   remove?: RemoveOffer | null;
   /** "See Jennifer's list", for a failed list buy; null otherwise. */
@@ -217,6 +213,7 @@ type Target = {
 export function FixScreen(p: FixScreenProps) {
   const { roundId, order, idea, budgetCents, personName } = p;
   const failure = order.failureType ?? "failed";
+  // An old order paid from a Zinc wallet (planning 72) keeps its own words.
   const words = order.fundingMode === "connect" ? cardWords(failure, order.failureCode ?? null) : (WHAT_HAPPENED[failure] ?? FAILED_OTHER);
   const addressFailure = ADDRESS_FAILURES.has(failure);
 
@@ -233,7 +230,7 @@ export function FixScreen(p: FixScreenProps) {
   const [other, setOther] = useState(false);
   const [saveToPerson, setSaveToPerson] = useState(false);
   const [buying, startBuying] = useTransition();
-  const maxFor = (ideaId: string) => p.card?.maxFor[ideaId] ?? null;
+  const maxFor = (ideaId: string) => p.card.maxFor[ideaId] ?? null;
   // A card buyer's newer, higher cap ("never charge more than") per target, once the server said so (AC-4).
   const [maxNow, setMaxNow] = useState<Record<string, number>>({});
   const card = p.card;
@@ -241,7 +238,7 @@ export function FixScreen(p: FixScreenProps) {
   // A card buyer agrees to the cap a buy button sends, so it's always shown above that button.
   const capFor = (t: Target, gift: { productUrl: string | null; retailer: string | null }) => {
     const max = maxOf(t);
-    if (!card || max === null || max <= t.totalCents) return null;
+    if (max === null || max <= t.totalCents) return null;
     return (
       <ul aria-label="If the price changes" className="flex flex-col">
         <CapLine store={storeOf(gift)} maxCents={max} totalCents={t.totalCents} />
@@ -261,7 +258,7 @@ export function FixScreen(p: FixScreenProps) {
       form.set("shownTotalCents", String(t.shownTotalCents));
     if (over) form.set("over", "1");
     const max = maxOf(t);
-    if (card && max !== null) form.set("shownMaxCents", String(max));
+    if (max !== null) form.set("shownMaxCents", String(max));
     if (t.shipTo) putShipTo(form, t.shipTo);
     setError(null);
     setThrown(false);
@@ -279,7 +276,7 @@ export function FixScreen(p: FixScreenProps) {
         setPendingOver(t);
         return;
       }
-      if (!r.ok && r.error === "price_changed" && card && r.neverMoreThanCents !== undefined) {
+      if (!r.ok && r.error === "price_changed" && r.neverMoreThanCents !== undefined) {
         const higher = r.neverMoreThanCents;
         setMaxNow((m) => ({ ...m, [t.key]: higher }));
       } else if (!r.ok && r.error === "price_changed") setCheck(null);
@@ -422,12 +419,12 @@ export function FixScreen(p: FixScreenProps) {
   // after a price rise or a sell-out it's only removed or looked at on the list (T104). Its
   // address, card and store-retry fixes still buy it at the saved estimate.
   const fromListOnly = order.listBuy && !idea?.livePrice && (failure === "price_up" || failure === "out_of_stock");
-  // A card buyer buys here only with paying by card on and a card saved; otherwise the page
-  // offers Add a card, or says buying is paused (AC-12).
-  const canBuyHere = (!card || (card.on && card.hasCard)) && !fromListOnly;
+  // Bought here only with paying by card on and a card saved; otherwise the page offers Add a
+  // card, or says buying is paused (AC-12).
+  const canBuyHere = card.on && card.hasCard && !fromListOnly;
   const cardNeeded = failure === "card_needed";
   // A card gift the store couldn't take, while store_failure_retries_per_gift allows another try.
-  const storeRetry = failure === "failed" && order.canRetry === true && card !== undefined;
+  const storeRetry = failure === "failed" && order.canRetry === true;
   const sameAgain = cardNeeded || storeRetry;
   // A failed list buy with no same-gift fix (sold out, too late, a store refusal with no retry
   // left, or priced from the list) has nothing to choose by a day: only Remove and its list.
@@ -475,7 +472,7 @@ export function FixScreen(p: FixScreenProps) {
                   <span className="text-muted-foreground line-through">
                     {money(check.oldCents)}
                   </span>
-                  <span className="font-semibold">{card ? `Total ${money(check.newCents)}` : `Now ${money(check.newCents)}`}</span>
+                  <span className="font-semibold">{`Total ${money(check.newCents)}`}</span>
                 </span>
               ) : sameAgain && canBuyHere ? (
                 idea.arriveBy && <span className="text-[13px] text-muted-foreground">{`Arrives by ${shortDate(idea.arriveBy)}`}</span>
@@ -483,30 +480,26 @@ export function FixScreen(p: FixScreenProps) {
                 <span className="text-[13px] tabular-nums text-muted-foreground">{`You approved ${money(idea.totalCents)}`}</span>
               )}
             </span>
-            {card && sameAgain && canBuyHere && (
+            {sameAgain && canBuyHere && (
               <span className="ml-auto flex-none text-[15px] font-semibold tabular-nums">{money(sameGoods(card, idea))}</span>
             )}
           </div>
         )}
       </section>
 
-      {card ? (
-        canBuyHere && !sameAgain && <CardMoneyNotice feeLabel={card.fee.label} />
-      ) : (
-        !fromListOnly && <MoneyNotice feeCents={p.feeCents} />
-      )}
+      {canBuyHere && !sameAgain && <CardMoneyNotice feeLabel={card.fee.label} />}
 
-      {card && <CardReturnNotice status={card.cardReturn} />}
-      {card && !card.on && !fromListOnly && <BuyingPaused />}
-      {card?.on && !card.hasCard && !fromListOnly && (
+      <CardReturnNotice status={card.cardReturn} />
+      {!card.on && !fromListOnly && <BuyingPaused />}
+      {card.on && !card.hasCard && !fromListOnly && (
         <AddCard start={card.startCard}>
           <p className="text-center text-[13px] text-muted-foreground">
             Then you&apos;ll come back here and tap Buy again. <b>Adding a card doesn&apos;t buy anything.</b>
           </p>
         </AddCard>
       )}
-      {card && canBuyHere && cardNeeded && idea && sameAgainBuy(card, idea, "Buy again")}
-      {card && canBuyHere && storeRetry && idea && sameAgainBuy(card, idea, "Try this gift again")}
+      {canBuyHere && cardNeeded && idea && sameAgainBuy(card, idea, "Buy again")}
+      {canBuyHere && storeRetry && idea && sameAgainBuy(card, idea, "Try this gift again")}
 
       {canBuyHere && failure === "price_up" && idea && !idea.livePrice && (
         <p role="status" className="text-[15px]">
@@ -547,7 +540,7 @@ export function FixScreen(p: FixScreenProps) {
               return (
                 <>
                   {capFor(t, idea)}
-                  {buyButton(t, card ? `Buy at ${money(check.newCents)}` : `Buy at about ${money(check.newCents)}`)}
+                  {buyButton(t, `Buy at ${money(check.newCents)}`)}
                 </>
               );
             })()
@@ -575,7 +568,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "buyer" },
               },
-              `Ship it to me · buy for ${card ? "" : "about "}${money(idea.totalCents)}`,
+              `Ship it to me · buy for ${money(idea.totalCents)}`,
             )
           ) : (
             <Link href={myAddressHref(p.returnPath)} className={linkCls}>
@@ -599,7 +592,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "recipient" },
               },
-              `Ship to ${possessive(personName)} address in ${place(p.recipient)} · buy for ${card ? "" : "about "}${money(idea.totalCents)}`,
+              `Ship to ${possessive(personName)} address in ${place(p.recipient)} · buy for ${money(idea.totalCents)}`,
               "outline",
             )}
           {other ? (
@@ -609,7 +602,7 @@ export function FixScreen(p: FixScreenProps) {
               canSave={p.recipient.kind !== "shared"}
               saveToPerson={saveToPerson}
               onSaveToPerson={setSaveToPerson}
-              submitLabel={`Ship it here · buy for ${card ? "" : "about "}${money(idea.totalCents)}`}
+              submitLabel={`Ship it here · buy for ${money(idea.totalCents)}`}
               onUse={(address) =>
                 attempt({
                   key: "other",
@@ -689,7 +682,7 @@ export function FixScreen(p: FixScreenProps) {
           <span>
             {error.error === "no_address"
               ? "Check the address, or choose another."
-              : error.error === "price_changed" && card && error.neverMoreThanCents !== undefined
+              : error.error === "price_changed" && error.neverMoreThanCents !== undefined
                 ? `The most we'd charge is now ${money(error.neverMoreThanCents)}. Nothing was bought. Tap Buy again to agree to it.`
                 : outcomeWords(error).body}
           </span>

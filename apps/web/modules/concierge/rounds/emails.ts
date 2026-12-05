@@ -93,9 +93,6 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
   const cancelLink = { ...link, action: "cancel_held_gift" as const };
   const held = ctx.orders.filter(LIVE_HELD);
   const gifts = { ...occasion, giftTitles: held.map((o) => o.title) };
-  // Paid by card: the hold emails name the GiftsAF fee, never Zinc's (a round's held gifts share one way of paying).
-  const byCard = held.some((o) => o.fundingMode === "connect") ? { card: true } : {};
-  const feeText = async () => money(await deps.store.setting("zinc_order_fee_cents"));
   const reason: AttentionReason | null = round.attentionReason;
 
   const kind = emailStep(step);
@@ -106,7 +103,7 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
           ...base,
           kind: "heads_up",
           // With no address yet, the heads-up says it's asked for at the pick (T115).
-          data: { ...occasion, ...asks, mode: "reminder", ideas, allFromList: ctx.ideas.every((i) => i.fromList), late: round.late, ...(ctx.restored ? { restored: ctx.restored } : {}), ...(extra.funding ? { funding: extra.funding } : {}), ...(ctx.askAddress ? { askAddress: true } : {}) },
+          data: { ...occasion, ...asks, mode: "reminder", ideas, allFromList: ctx.ideas.every((i) => i.fromList), late: round.late, ...(ctx.restored ? { restored: ctx.restored } : {}), ...(ctx.askAddress ? { askAddress: true } : {}) },
           links: { ...approval, ...questionsLink },
         },
         notifyDeps,
@@ -163,7 +160,7 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
       return notify({ ...base, kind: "no_ideas", data: { personName: ctx.personName, again: false, tooLate: true }, links: {} }, notifyDeps);
     case "hold_trouble":
       return notify(
-        { ...base, kind: "hold_trouble", data: { ...gifts, ...byCard, feeText: await feeText() }, links: { open: link, cancel: cancelLink } },
+        { ...base, kind: "hold_trouble", data: gifts, links: { open: link, cancel: cancelLink } },
         notifyDeps,
       );
     case "hold_deadline":
@@ -194,34 +191,12 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
 
   async function sendHold(r: AttentionReason | null, still: boolean): Promise<NotifyResult> {
     switch (r) {
-      case "funds": {
-        const needed = held.reduce((sum, o) => sum + o.maxPriceCents + o.feeCents, 0);
-        const have = round.seenBalanceCents;
-        const placed = ctx.orders.find(ON_ITS_WAY);
-        return notify(
-          {
-            ...base,
-            kind: "hold_funds",
-            data: {
-              ...gifts,
-              neededText: money(needed),
-              ...(have !== null ? { haveText: money(have), shortText: money(Math.max(0, needed - have)) } : {}),
-              feeText: await feeText(),
-              walletUrl: deps.zinc?.walletUrl ?? `${notifyDeps.baseUrl}/settings/paying`,
-              ...(placed ? { placedTitle: placed.title } : {}),
-              ...(still ? { still: true } : {}),
-            },
-            links: { cancel: cancelLink },
-          },
-          notifyDeps,
-        );
-      }
       case "setup":
         return notify(
           {
             ...base,
             kind: "hold_setup",
-            data: { ...gifts, ...byCard, feeText: await feeText() },
+            data: gifts,
             links: { setup: { ...link, action: "open_settings" }, cancel: cancelLink },
           },
           notifyDeps,
@@ -231,7 +206,7 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
           {
             ...base,
             kind: "hold_address",
-            data: { ...gifts, ...byCard, feeText: await feeText() },
+            data: gifts,
             links: { addAddress: addressLink, cancel: cancelLink },
           },
           notifyDeps,

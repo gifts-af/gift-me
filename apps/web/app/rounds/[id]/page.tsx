@@ -10,7 +10,7 @@ import { APP_NAME } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/server";
 import { listBuyOpen, roundAccess, roundView } from "@/modules/concierge";
 import { buyGiftAction, checkGiftAction } from "@/app/_buy/actions";
-import { roundDbDeps, settingInt, zincWiring } from "@/lib/wiring";
+import { roundDbDeps, settingInt } from "@/lib/wiring";
 import { holdGateFor } from "@/lib/hold-gate";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { markArrived, pickAgainAction, rejectAction, rejectionOutlookAction, setBudgetAction, skipRoundAction } from "../actions";
@@ -63,16 +63,12 @@ async function Loaded({ params }: { params: Promise<{ id: string }> }) {
   // "Mark as arrived" shows only while order tracking is on (E7); markArrived checks again.
   const tracking = (await settingInt(createAdminClient(), "order_tracking_enabled")) === 1;
 
-  // The same page the emails send a short balance to; Paying for gifts where Zinc is off or unreadable.
-  const zinc = view.hold?.kind === "funds" ? await zincWiring(createAdminClient()).catch(() => null) : null;
-
   return (
     <RoundBuy view={view} checkAction={checkGiftAction} buyAction={buyGiftAction}>
       {name && <BackLink href={`/people/${view.round.personId}`} label={name} />}
       <PageTitle>{name ? `Gift for ${name}` : "Gift"}</PageTitle>
       <RoundScreen
         view={view}
-        walletUrl={zinc?.walletUrl}
         rejectAction={rejectAction}
         setBudgetAction={setBudgetAction}
         outlookAction={rejectionOutlookAction}
