@@ -997,7 +997,7 @@ Since T76 a busy morning is handled by many function calls instead of one. With 
 | `list_buy_checks_per_day` | 20 | Price checks (Zinc lookups, 1¢ each) one buyer can make in 24 hours, Buy's and Buy now's together, list and direct buys together |
 | `list_buy_checks_per_day_total` | 200 | The same, for everyone together |
 | `list_buy_check_minutes` | 30 | How long a price check stays usable for Buy now |
-| `list_buy_reshow_max_increase_pct` | 15 | How far, in percent, a Buy sheet quote for another ship-to may raise a check's "never more than" above the first one shown (ALL-215). Higher means a pricier ship-to needs a fresh Buy (a counted lookup) less often |
+| `list_buy_reshow_max_increase_pct` | 15 | How far, in percent, a Buy sheet quote for another ship-to may raise a check's "never more than" above the first one shown (ALL-215). A quote past it is treated as a server error ("try again", `list_buy.reshow_failed` alert), not a price change. **Keep it above the highest state rate in `sales_tax_rates` plus `tax_estimate_buffer_bps`** (today 10.13% + 1% = 11.13%): a sheet first priced at 0% (Oregon) and re-quoted for the dearest state raises the cap by about that much, so a lower bound turns real quotes into `too_high`. Raise it in the same change as any rate or buffer that would cross it (it was added by `20261206100000_list_buy_check_price.sql`, which is applied and isn't edited) |
 
 The buyer must also pass the paid-features gate: a saved card, `funding_mode` `connect`, `connect_enabled` and `zinc_ordering_enabled` both 1.
 

@@ -497,9 +497,8 @@ export async function quoteGift(input: ListBuyQuoteInput, deps: ListBuyDeps): Pr
 
   const priceCents = k.price_cents;
   const shippingCents = k.shipping_cents ?? 0;
-  const taxCents = taxCentsAt(priceCents, rate.bps);
-  const goodsCents = priceCents + shippingCents + taxCents;
-  const charge = chargeCents(goodsCents, g.payer.fees);
+  const { taxCents, goodsCents } = taxedAt(priceCents, shippingCents, rate.bps);
+  const charge = totalOf({ goodsCents }, g.payer);
   const fit = listBuyCapsForPayer(charge, g.payer, deps.settings.marginPct, null);
   if (typeof fit === "string") return refuse({ ok: false, error: "unsupported" });
 
@@ -1047,10 +1046,7 @@ async function priceGift(
     setting(deps, "amazon_shipping_estimate_cents"),
     setting(deps, "planning_delivery_days"),
   ]);
-  const build = (q: Omit<Quote, "taxCents" | "goodsCents" | "retailer">): Quote => {
-    const taxCents = taxCentsAt(q.priceCents, rateBps);
-    return { ...q, retailer, taxCents, goodsCents: q.priceCents + q.shippingCents + taxCents };
-  };
+  const build = (q: Omit<Quote, "taxCents" | "goodsCents" | "retailer">): Quote => ({ ...q, retailer, ...taxedAt(q.priceCents, q.shippingCents, rateBps) });
   const listed = (priceCents: number) =>
     build({ priced: "list", productId: null, offerId: null, sellerName: null, firstParty: false, priceCents, shippingCents: 0, handlingDaysMax: 0, deliveryDaysMin: planned, deliveryDaysMax: planned, imageUrl: item.imageUrl });
   if (o.recheck && listGiftRoute(item.url, item.asin).kind === "check") {
@@ -1131,7 +1127,13 @@ async function priceGift(
 }
 
 /** What the gift costs this buyer: the whole card charge. */
-const totalOf = (q: Quote, payer: Gate["payer"]) => chargeCents(q.goodsCents, payer.fees);
+const totalOf = (q: Pick<Quote, "goodsCents">, payer: Gate["payer"]) => chargeCents(q.goodsCents, payer.fees);
+
+/** A price taxed at a rate: Buy's lookup and the quote's re-pricing work it out the same way. */
+function taxedAt(priceCents: number, shippingCents: number, rateBps: number): { taxCents: number; goodsCents: number } {
+  const taxCents = taxCentsAt(priceCents, rateBps);
+  return { taxCents, goodsCents: priceCents + shippingCents + taxCents };
+}
 
 // ─── the view ───────────────────────────────────────────────────────────────
 

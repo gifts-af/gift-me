@@ -166,6 +166,22 @@ const BuyInput = z.object({
   phone: z.string().max(40).optional(),
 });
 
+/**
+ * A Buy page form read against its schema, with where it ships: null for a form the page never
+ * sends (a bad field, or address fields without `line1`), which is bad_form.
+ */
+function parseForm<S extends typeof QuoteInput | typeof BuyInput>(form: FormData, schema: S, keys: string[]): (z.infer<S> & { shipTo: ShipTo }) | null {
+  const get = (k: string) => {
+    const v = form.get(k);
+    return typeof v === "string" ? v : undefined;
+  };
+  const input = schema.safeParse(Object.fromEntries(keys.map((k) => [k, get(k)])));
+  if (!input.success) return null;
+  const shipTo = shipToOf(input.data);
+  return shipTo === null ? null : ({ ...input.data, shipTo } as z.infer<S> & { shipTo: ShipTo });
+}
+const BUY_KEYS = ["kind", "personId", "itemId", "entry", "path", "occasionId", "checkId", "over", "shownMaxCents", "shipTo", "saveToPerson", ...ADDRESS_FIELDS, "note", "phone"];
+
 const RELOAD = "Something changed. Reload the page.";
 const refused = (error: "session" | "bad_form"): BuyRefused => ({
   ok: false,
@@ -271,16 +287,9 @@ async function kindOf(userId: string, occasionId: string): Promise<OccasionKind 
  * action can't tell where it failed, and a purchase may have gone through.
  */
 export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefused> {
-  const get = (k: string) => {
-    const v = form.get(k);
-    return typeof v === "string" ? v : undefined;
-  };
-  const keys = ["kind", "personId", "itemId", "entry", "path", "occasionId", "checkId", "over", "shownMaxCents", "shipTo", "saveToPerson", ...ADDRESS_FIELDS, "note", "phone"];
-  const input = BuyInput.safeParse(Object.fromEntries(keys.map((k) => [k, get(k)])));
-  if (!input.success) return refused("bad_form");
-  const f = input.data;
-  const shipTo = shipToOf(f);
-  if (shipTo === null) return refused("bad_form");
+  const f = parseForm(form, BuyInput, BUY_KEYS);
+  if (f === null) return refused("bad_form");
+  const shipTo = f.shipTo;
   const target = targetOfFields(f.kind, f.personId, f.itemId);
   const userId = await sessionUser();
   if (!userId) return refused("session");
@@ -360,15 +369,9 @@ const QUOTE_FAILED = "We couldn't price it for that address just now. Try again.
  * any failure is "try again". A typed address is never logged (E6); the concierge logs the quote.
  */
 export async function quoteGiftAction(form: FormData): Promise<BuyQuoted | BuyRefused> {
-  const get = (k: string) => {
-    const v = form.get(k);
-    return typeof v === "string" ? v : undefined;
-  };
-  const input = QuoteInput.safeParse(Object.fromEntries(QUOTE_KEYS.map((k) => [k, get(k)])));
-  if (!input.success) return refused("bad_form");
-  const f = input.data;
-  const shipTo = shipToOf(f);
-  if (shipTo === null) return refused("bad_form");
+  const f = parseForm(form, QuoteInput, QUOTE_KEYS);
+  if (f === null) return refused("bad_form");
+  const shipTo = f.shipTo;
   const target = targetOfFields(f.kind, f.personId, f.itemId);
   const userId = await sessionUser();
   if (!userId) return refused("session");

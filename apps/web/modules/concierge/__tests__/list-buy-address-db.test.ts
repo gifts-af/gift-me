@@ -412,11 +412,14 @@ describe.skipIf(!stack)("an address typed on the Buy sheet (real local database,
     const buyer = await newUser();
     const j = await jordan(buyer);
     const v = await viewFor(buyer, j, list(j));
+    // Deliberate fault injection on the real database: only the people update fails, as an outage
+    // would; everything else, the purchase included, runs for real (E5).
     const real = db();
     const refused = { data: null, error: { code: "XX000", message: "down" } };
     const failedUpdate: Record<string, unknown> = {
       eq: () => failedUpdate,
       is: () => failedUpdate,
+      select: () => failedUpdate,
       then: (resolve: (r: typeof refused) => unknown) => Promise.resolve(refused).then(resolve),
     };
     const peopleWontSave = new Proxy(real, {
