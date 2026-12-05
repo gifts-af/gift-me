@@ -6,8 +6,10 @@ import { expect, test } from "@playwright/test";
 // `pnpm live-check e2e-live/all-173-fix-address.spec.ts`.
 
 test("a round that isn't there is not found, not an error", async ({ page }) => {
+  // The page streams, so a missing round answers 200 with Next's not-found page, as the round page does.
   const res = await page.goto("/rounds/00000000-0000-4000-8000-000000000173/address");
-  expect(res?.status()).toBe(404);
+  expect(res?.status()).toBeLessThan(500);
+  await expect(page.getByText("This page could not be found.")).toBeVisible();
 });
 
 test("one of the account's rounds with nothing to fix says so and goes back to the gift", async ({ page }) => {
