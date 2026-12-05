@@ -29,15 +29,25 @@ export async function repriceIdeas(deps: DbDeps, ids: { userId: string; personId
 
 const PAGE = 1000;
 
-/** Each buyer and person with a `proposed` idea, and those ideas' prices and saved tax. */
+// The rounds whose `proposed` ideas reprice_person_ideas re-prices: an idea in any other round
+// (delivered, skipped, ...) is left alone, so the dry run must not count it. Mirrors the SQL's
+// `r.status in (...)` (latest in 20261207100000_tax_off_switch_and_fee.sql); keep the two in step.
+const REPRICED_ROUND_STATUSES = new Set(["generating", "awaiting_approval", "needs_attention", "ordered"]);
+
+/** Each buyer and person with a `proposed` idea the re-price would touch, and those ideas' prices and saved tax. */
 async function openIdeasByPerson(deps: DbDeps, userIds?: string[]) {
   const byPair = new Map<string, { userId: string; personId: string; ideas: { price: number; tax: number }[] }>();
   for (let from = 0; ; from += PAGE) {
-    let q = concierge(deps).from("gift_ideas").select("id, user_id, person_id, price_cents, est_tax_cents").eq("status", "proposed").not("person_id", "is", null);
+    let q = concierge(deps)
+      .from("gift_ideas")
+      .select("id, user_id, person_id, price_cents, est_tax_cents, round_id, round:gift_rounds!gift_ideas_round_id_user_id_fkey(status)")
+      .eq("status", "proposed")
+      .not("person_id", "is", null);
     if (userIds) q = q.in("user_id", userIds);
     const { data, error } = await q.order("id").range(from, from + PAGE - 1);
     if (error) fail("Listing the open ideas failed", error);
     for (const i of data ?? []) {
+      if (i.round_id !== null && !REPRICED_ROUND_STATUSES.has(i.round?.status ?? "")) continue;
       const key = `${i.user_id}/${i.person_id}`;
       const pair = byPair.get(key) ?? { userId: i.user_id, personId: i.person_id!, ideas: [] };
       pair.ideas.push({ price: i.price_cents, tax: i.est_tax_cents });
