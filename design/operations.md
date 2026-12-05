@@ -651,7 +651,7 @@ Approved gifts are bought through Zinc, and every buyer pays by card (**Card pay
 | `zinc_timeout_ms` | 15000 | How long one Zinc call may take before it counts as timed out. |
 | `zinc_retry_attempts` | 3 | Quick retries of a Zinc call that failed with a network error or 5xx. |
 | `zinc_retry_base_ms` | 1000 | First retry delay; it doubles each time, with jitter. |
-| `zinc_place_budget_ms` | 45000 | Time one run (a daily tick, a webhook, a settings or address save) may spend starting Zinc orders, shared by every round it places; later ones wait for the next run. Keep it well under the 300 s `maxDuration` of the routes and pages that place (a request in flight can add `zinc_timeout_ms` × `zinc_retry_attempts`). |
+| `zinc_place_budget_ms` | 45000 | Time one run (a daily tick, a webhook or an address save) may spend starting Zinc orders, shared by every round it places; later ones wait for the next run. Keep it well under the 300 s `maxDuration` of the routes and pages that place (a request in flight can add `zinc_timeout_ms` × `zinc_retry_attempts`). |
 | `placing_stale_minutes` | 30 | Minutes an order may stay "placing" before the sweep looks it up at Zinc. |
 
 ### Zinc on each environment
