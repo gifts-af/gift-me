@@ -316,6 +316,8 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
       } catch (e) {
         if (e instanceof ZincError && e.kind === "unauthorized") t.unauthorized = true;
         if (!(e instanceof ZincError && e.status === TOO_MANY_REQUESTS) || retry >= s.zinc429Retries) throw e;
+        // No wait starts once the run, or the top-up's window, has ended.
+        if (req.signal.aborted || !still()) return "stop";
         t.retries429++;
         await deps.sleep(s.zinc429WaitMs * 2 ** retry);
       }

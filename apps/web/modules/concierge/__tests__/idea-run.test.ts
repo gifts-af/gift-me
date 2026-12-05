@@ -2058,6 +2058,17 @@ describe("runIdeas: a Zinc 429 on an idea lookup is tried again (T119)", () => {
     expect(zinc.calls.filter((c) => c.target === "thing 2")).toHaveLength(1);
   });
 
+  it("no retry waits once the run's signal has ended", async () => {
+    store.s = settings({ zinc429Retries: 2, zinc429WaitMs: 1000 });
+    world([2000], { zinc, gateway });
+    zinc.first.set("thing 1", [429]);
+    const controller = new AbortController();
+    zinc.onCall = () => controller.abort();
+    expect(await runIdeas(req({ signal: controller.signal }), deps())).toEqual({ status: "deadline" });
+    expect(zinc.calls).toHaveLength(1);
+    expect(event("ideas.run")).toMatchObject({ zinc_429_retries: 0 });
+  });
+
   it("idea_zinc_429_retries 0 is the off switch", async () => {
     store.s = settings({ zinc429Retries: 0 });
     world([2000, 2000, 2000], { zinc, gateway });
