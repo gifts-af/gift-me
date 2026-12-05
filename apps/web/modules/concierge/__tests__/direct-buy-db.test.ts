@@ -29,7 +29,7 @@ const ASIN = "B0DIRECT01";
 const OTHER_ASIN = "B0DIRECT02";
 const PASSWORD = "local-only-password";
 /** Ids an event may carry (E6): never a name, an address, a link or a title. */
-const ID_FIELDS = ["event", "at", "user_id", "person_id", "round_id", "idea_id", "order_id", "list_item_id", "occasion_id", "check_id", "source", "source_id", "reason", "alert", "lookups", "cents", "name", "kind", "code", "status"];
+const ID_FIELDS = ["event", "at", "user_id", "person_id", "round_id", "idea_id", "order_id", "list_item_id", "occasion_id", "check_id", "source", "source_id", "reason", "alert", "lookups", "cents", "name", "kind", "code", "status", "tax_source"];
 
 describe.skipIf(!stack)("buying an AI idea or a saved gift straight (real local database, fake Zinc)", () => {
   const s = stack?.supabase;

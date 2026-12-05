@@ -12,9 +12,15 @@
 // a direct buy, an AI idea or saved gift whose saved product isn't its link's) or a product
 // already given to the person takes no check at all.
 //
-// The cap M ("never charge more than") is saved on the check row when Buy shows it, and Buy now
-// reads it back from there, never from the page. A list-bought gift has its own cap: its
-// estimate plus the price margin, never above M, and no round budget (T104). Nothing is written
+// Tax is estimated for where the gift ships (T116): Buy at the person's address (the flat rate
+// when they have none), Buy now at the destination it's sent to, after its fresh lookup.
+//
+// The cap M ("never charge more than") is saved on the check row when Buy shows it, with the
+// price it was worked from, and Buy now reads it back from there, never from the page. The page
+// sends the M it shows only so a mismatch (quotes for two ship-tos answered out of order) is
+// refused with fresh figures rather than bought under an M the buyer didn't see. A list-bought
+// gift has its own cap: its estimate plus the price margin, never above M, and no round budget
+// (T104). Nothing is written
 // to rounds, ideas or orders before Buy now's checks pass; a refusal rolls it all back.
 //
 // Events carry ids, cents and reason codes only (E6): never the gift's name, link or address.
@@ -27,6 +33,7 @@ import {
   listBuyOccasions,
   pickOffer,
   roundStartDate,
+  taxCentsAt,
   type CalendarDate,
   type OccasionKind,
   type OccasionRule,
@@ -42,10 +49,11 @@ import { cardBuyer, type FeeSheet } from "../stripe/card";
 import { ZincError } from "../zinc/client";
 import type { DbDeps } from "../zinc/types";
 import { listGiftQuote, listGiftRoute, storeKey, type ListGiftRoute, type ZincStep } from "../zinc/products";
-import { destinationFor, moneyFields, notPaidError, orderOutcome, saveDestination, tellCustomer, type GiftOutcome, type ShipTo } from "./approve";
+import { destinationFor, moneyFields, notPaidError, orderOutcome, saveDestination, tellCustomer, type Destination, type GiftOutcome, type ShipTo } from "./approve";
 import { listBuyCapsForPayer, type Payer } from "./payer";
 import { asCommitted, placeRound } from "./place";
 import type { QuoteDeps } from "./replace";
+import { destinationPlace, taxRateFor } from "./tax-rate";
 import {
   buyerAddress,
   concierge,
@@ -240,12 +248,20 @@ export async function checkGift(
     .parse(data);
   if (!taken.ok) return refuse({ ok: false, error: taken.reason === "off" ? "off" : taken.reason === "user_limit" ? "limit_user" : "limit_total" });
 
-  const quote = await priceGift(deps, ctx, input.userId, taken.check_id);
+  // The page opens on the person as the ship-to, so Buy prices there: flat when they have no address yet.
+  const rate = await taxRateFor(deps, input.userId, ctx.recipient ? destinationPlace(ctx.recipient) : null);
+  const quote = await priceGift(deps, ctx, input.userId, taken.check_id, rate.bps);
   if ("ok" in quote) return refuse(quote);
   const view = await showView(deps, ctx, g, quote, taken.check_id, input.occasionId);
   if ("ok" in view) return refuse(view);
   // A direct gift on their list was checked as that list gift: the event names both.
-  logEvent("list_buy.checked", { ...ids, ...(sameSource(ctx.source, input.source) ? {} : sourceIds(ctx.source)), check_id: view.checkId, cents: view.neverMoreThanCents });
+  logEvent("list_buy.checked", {
+    ...ids,
+    ...(sameSource(ctx.source, input.source) ? {} : sourceIds(ctx.source)),
+    check_id: view.checkId,
+    cents: view.neverMoreThanCents,
+    tax_source: rate.source,
+  });
   return view;
 }
 
@@ -257,7 +273,11 @@ export function buyFromList(input: ListBuyInput, deps: ListBuyDeps): Promise<Buy
   return buyGift({ ...rest, source: { kind: "list", listItemId } }, deps);
 }
 
-export type BuyGiftInput = Omit<ListBuyInput, "listItemId"> & { source: GiftSource };
+export type BuyGiftInput = Omit<ListBuyInput, "listItemId"> & {
+  source: GiftSource;
+  /** The M the page shows; when sent and not the check's saved M, Buy now is refused price_changed with fresh figures. */
+  shownMaxCents?: number;
+};
 type BuyResult = { ok: true; roundId: string; outcome: GiftOutcome } | ListBuyRefusal;
 
 /**
@@ -289,6 +309,8 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
   if (await addressAppeared(deps, input.userId, input.personId, input.shipTo)) return refuse({ ok: false, error: "address_changed" });
   const dest = await destinationFor(deps, input.userId, input.personId, input.shipTo);
   if (!dest) return refuse({ ok: false, error: "no_address" });
+  // Priced where it ships, so the tax of an address just entered is the one its quote showed.
+  const rate = await taxRateFor(deps, input.userId, destinationPlace(dest));
 
   // The check, used before the lookup: a replayed, foreign or stale one costs nothing.
   const c = concierge(deps);
@@ -308,7 +330,7 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
   const shown = await checkRow(deps, input.checkId);
 
   // A store Zinc can only check isn't looked up again: its price is the list's (AC-15).
-  const quote = await priceGift(deps, ctx, input.userId, input.checkId, { recheck: true });
+  const quote = await priceGift(deps, ctx, input.userId, input.checkId, rate.bps, { recheck: true });
   if ("ok" in quote) return refuse(quote);
   const fresh = async (error: "changed" | "price_changed" | "needs_confirmation"): Promise<ListBuyRefusal> => {
     // The fees may have changed too (fees_changed): the fresh view is worked out at today's.
@@ -322,6 +344,9 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
   };
   // The gift's link now names another product than the one shown.
   if (!sameProduct(quote, ctx.item.url, shown)) return fresh("changed");
+  // The page shows another M than the check holds (two ship-to quotes answered out of order):
+  // never buy under an M the buyer didn't see; show today's figures for where it's going.
+  if (input.shownMaxCents !== undefined && input.shownMaxCents !== shownMaxCents) return fresh("price_changed");
 
   const occasion = offeredOccasions(ctx, quote).find((o) => o.occasionId === input.occasionId);
   if (!occasion) return refuse({ ok: false, error: "no_occasion", noOccasion: "too_late" });
@@ -393,7 +418,7 @@ export async function buyGift(input: BuyGiftInput, deps: ListBuyDeps): Promise<B
       } catch {
         // Only the event's idea id is missing; the gift is bought and still placed.
       }
-      logEvent("list_buy.bought", { ...roundIds, idea_id: ideaId, check_id: input.checkId, cents: fit.neverMoreThanCents });
+      logEvent("list_buy.bought", { ...roundIds, idea_id: ideaId, check_id: input.checkId, cents: fit.neverMoreThanCents, tax_source: rate.source });
       try {
         await saveDestination(deps, input.userId, input.personId, dest, roundIds);
       } catch (e) {
@@ -587,6 +612,8 @@ type Context = {
   newRoundBudgets: Map<string, number | null>;
   schedule: Awaited<ReturnType<typeof scheduleSettings>>;
   shipTo: ListBuyView["shipTo"];
+  /** The person's address as an order to them would ship (a list owner's shared one first); null when they have none. */
+  recipient: Destination | null;
   now: Date;
 };
 
@@ -648,6 +675,7 @@ async function readContext(deps: ListBuyDeps, input: Input): Promise<Context | L
     newRoundBudgets,
     schedule,
     shipTo,
+    recipient,
     now: deps.now,
   };
 }
@@ -909,29 +937,29 @@ type Quote = {
  * Today's price for the gift, as the idea run prices a list gift (T82's routes). The check
  * (`checkId`) already counted one lookup; a second paid call (a store's details refused, then
  * the store check) is counted against the same daily limits before it's made, and the cost of
- * every call made is recorded, whatever the outcome. `recheck`: Buy now, where a store Zinc can
- * only check isn't looked up again.
+ * every call made is recorded, whatever the outcome. `rateBps`: the tax rate for where it ships
+ * (taxRateFor). `recheck`: Buy now, where a store Zinc can only check isn't looked up again.
  */
 async function priceGift(
   deps: ListBuyDeps,
   ctx: Pick<Context, "item" | "source">,
   userId: string,
   checkId: string,
+  rateBps: number,
   o: { recheck?: boolean } = {},
 ): Promise<Quote | ListBuyRefusal> {
   const item = ctx.item;
   const no = (error: "unsupported" | "unavailable" | "limit_user" | "limit_total"): ListBuyRefusal => ({ ok: false, error });
   const retailer = storeName(item.url);
   if (retailer === null) return no("unsupported");
-  const [taxPct, lookupCents, amazonFreeShippingFromCents, amazonShippingCents, planned] = await Promise.all([
-    setting(deps, "idea_tax_estimate_pct"),
+  const [lookupCents, amazonFreeShippingFromCents, amazonShippingCents, planned] = await Promise.all([
     setting(deps, "zinc_lookup_cents"),
     setting(deps, "amazon_free_shipping_from_cents"),
     setting(deps, "amazon_shipping_estimate_cents"),
     setting(deps, "planning_delivery_days"),
   ]);
   const build = (q: Omit<Quote, "taxCents" | "goodsCents" | "retailer">): Quote => {
-    const taxCents = Math.round((q.priceCents * taxPct) / 100);
+    const taxCents = taxCentsAt(q.priceCents, rateBps);
     return { ...q, retailer, taxCents, goodsCents: q.priceCents + q.shippingCents + taxCents };
   };
   const listed = (priceCents: number) =>
@@ -1130,6 +1158,9 @@ async function showView(deps: ListBuyDeps, ctx: Context, g: Gate, q: Quote, chec
     // PostgREST takes null for a text argument; the generated type says string.
     p_retailer_product_id: q.productId as string,
     p_product_url: ctx.item.url,
+    // Kept so another ship-to can be priced from it without a new paid lookup (T80).
+    p_price_cents: q.priceCents,
+    p_shipping_cents: q.shippingCents,
   });
   if (error) fail("Saving the price shown failed", error);
   const occasions = offered.map((o): ListBuyOccasionView => {

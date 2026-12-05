@@ -31,7 +31,7 @@ const ASIN = "B0BISCOFF1";
 const OTHER_ASIN = "B0TESTER22";
 const PASSWORD = "local-only-password";
 /** Ids an event may carry (E6): never a name, an address or a link. */
-const ID_FIELDS = ["event", "at", "user_id", "person_id", "round_id", "idea_id", "order_id", "list_item_id", "occasion_id", "check_id", "reason", "alert", "lookups", "cents", "name", "kind", "code", "status"];
+const ID_FIELDS = ["event", "at", "user_id", "person_id", "round_id", "idea_id", "order_id", "list_item_id", "occasion_id", "check_id", "reason", "alert", "lookups", "cents", "name", "kind", "code", "status", "tax_source"];
 
 describe.skipIf(!stack)("buying straight from a list (real local database, fake Zinc)", () => {
   const s = stack?.supabase;
@@ -966,28 +966,29 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
 
   // ─── tax ──────────────────────────────────────────────────────────────────
 
-  // The Buy sheet stays at the flat rate until it prices at the chosen ship-to: priced at the
-  // person's address whatever the ship-to, a gift shipped somewhere dearer would be capped below
-  // its real price. Replace this case when the sheet prices at the ship-to.
-  it("AC-12: the Buy sheet's check and Buy now's re-check tax at the flat rate, not the person's state", async () => {
+  // The Buy sheet prices at where the gift ships: Buy at the person's address, Buy now at the
+  // destination it ships to, so a gift shipped somewhere dearer is never capped below its price.
+  it("AC-12: the Buy sheet's check and Buy now's re-check tax at the person's state, not the flat rate", async () => {
     const buyer = await newUser();
     const { listId, itemIds } = await jennifersList();
     const j = await jennifer(buyer, listId);
     await pg.query("update public.people set city = 'Nashville', state = 'TN', zip = '37203' where id = $1", [j.personId]);
     const flatBps = Number((await pg.query("select concierge.setting_int('idea_tax_estimate_pct') as v")).rows[0].v) * 100;
     const stateBps = (await pg.query("select rate_bps from concierge.tax_rate_bps($1, 'TN', '37203', null)", [buyer.id])).rows[0].rate_bps;
-    const flat = Math.floor((1148 * flatBps + 5000) / 10000);
+    // Tennessee's 961 plus the estimate buffer.
+    expect(stateBps).toBe(1061);
+    const state = Math.floor((1148 * stateBps + 5000) / 10000);
     // Otherwise this would prove nothing.
-    expect(Math.floor((1148 * stateBps + 5000) / 10000)).not.toBe(flat);
+    expect(Math.floor((1148 * flatBps + 5000) / 10000)).not.toBe(state);
 
     const v = await viewFor(buyer, j, itemIds[0]);
-    expect(v.quote.taxCents).toBe(flat);
+    expect(v.quote.taxCents).toBe(state);
     const result = await buyNow(buyer, j, itemIds[0], v);
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) return;
     const [o] = await orders(result.roundId);
     // The bought idea keeps Buy now's own re-check.
-    expect((await pg.query("select est_tax_cents from concierge.gift_ideas where id = $1", [o.idea_id])).rows[0].est_tax_cents).toBe(flat);
+    expect((await pg.query("select est_tax_cents from concierge.gift_ideas where id = $1", [o.idea_id])).rows[0].est_tax_cents).toBe(state);
   });
 
   // ─── helpers that need the engine or the buyer's own client ───────────────
