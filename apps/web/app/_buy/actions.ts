@@ -12,6 +12,7 @@ import {
   buyGift,
   checkGift,
   costRecorder,
+  quoteGift,
   listBuyRefusalText,
   saveCardPhone,
   type GiftOutcome,
@@ -23,7 +24,8 @@ import {
   type ShipTo,
 } from "@/modules/concierge";
 
-// Buy and Buy now, for every page that buys a gift straight (T104, T111). Every input is checked
+// Buy, the quote for another ship-to, and Buy now, for every page that buys a gift straight (T104,
+// T111). Every input is checked
 // here first (E4). The buyer is always the session's user. The page names the gift by a target: a
 // person and a gift on their list, an AI idea on their Gift ideas, or a saved gift. The person
 // must be one of the buyer's own (read here for the name, and again by the concierge's
@@ -57,6 +59,9 @@ export type BuyRefused = {
 };
 
 export type BuyDone = { ok: true; roundId: string; outcome: GiftOutcome; occasion: OccasionKind | null };
+
+/** The Buy page's figures at the ship-to just chosen; the check's "never more than" is re-saved for it. */
+export type BuyQuoted = { ok: true; quote: ListBuyView["quote"]; neverMoreThanCents: number };
 
 const Id = z.uuid();
 const Target = z.discriminatedUnion("kind", [
@@ -108,8 +113,28 @@ function shipToOf(f: { shipTo: "recipient" | "buyer" } & TypedFields): ShipTo | 
   };
 }
 
+/** The page's flattened target as a target. */
+function targetOfFields(kind: "list" | "idea" | "saved", personId: string, itemId: string): BuyTarget {
+  if (kind === "list") return { kind, personId, itemId };
+  return kind === "idea" ? { kind, personId, ideaId: itemId } : { kind, personId, savedGiftId: itemId };
+}
+
 // The Buy page sends back the target its figures are for (the list gift, when a direct gift was on
 // their list), flattened: `itemId` is the list gift's, the idea's or the saved gift's id, by kind.
+// The quote reads the same fields: the check and where it ships.
+const QuoteInput = z.object({
+  kind: z.enum(["list", "idea", "saved"]),
+  personId: Id,
+  itemId: Id,
+  checkId: Id,
+  // Only the person or the buyer here; another address isn't offered on this page.
+  shipTo: z.enum(["recipient", "buyer"]),
+  ...Typed,
+  // Only the round's "Another address" sends it, so here it's a forged form.
+  saveToPerson: z.undefined(),
+});
+const QUOTE_KEYS = ["kind", "personId", "itemId", "checkId", "shipTo", "saveToPerson", ...ADDRESS_FIELDS];
+
 const BuyInput = z.object({
   kind: z.enum(["list", "idea", "saved"]),
   personId: Id,
@@ -120,6 +145,13 @@ const BuyInput = z.object({
   occasionId: Id,
   checkId: Id,
   over: z.literal("1").optional(),
+  // The "never more than" the page shows (from its latest quote): when the check holds another,
+  // the page is behind, so Buy now shows today's figures instead of buying (T104).
+  shownMaxCents: z
+    .string()
+    .regex(/^[1-9][0-9]{0,8}$/)
+    .transform(Number)
+    .optional(),
   // Only the person or the buyer here; another address isn't offered on this page.
   shipTo: z.enum(["recipient", "buyer"]),
   // An address typed in the "Where should it go?" dialog; `line1` marks it typed. Bounded as the
@@ -243,18 +275,13 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
     const v = form.get(k);
     return typeof v === "string" ? v : undefined;
   };
-  const keys = ["kind", "personId", "itemId", "entry", "path", "occasionId", "checkId", "over", "shipTo", "saveToPerson", ...ADDRESS_FIELDS, "note", "phone"];
+  const keys = ["kind", "personId", "itemId", "entry", "path", "occasionId", "checkId", "over", "shownMaxCents", "shipTo", "saveToPerson", ...ADDRESS_FIELDS, "note", "phone"];
   const input = BuyInput.safeParse(Object.fromEntries(keys.map((k) => [k, get(k)])));
   if (!input.success) return refused("bad_form");
   const f = input.data;
   const shipTo = shipToOf(f);
   if (shipTo === null) return refused("bad_form");
-  const target: BuyTarget =
-    f.kind === "list"
-      ? { kind: "list", personId: f.personId, itemId: f.itemId }
-      : f.kind === "idea"
-        ? { kind: "idea", personId: f.personId, ideaId: f.itemId }
-        : { kind: "saved", personId: f.personId, savedGiftId: f.itemId };
+  const target = targetOfFields(f.kind, f.personId, f.itemId);
   const userId = await sessionUser();
   if (!userId) return refused("session");
   const ids = { user_id: userId, person_id: f.personId, ...targetIds(target), entry: f.entry };
@@ -307,6 +334,7 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
       checkId: f.checkId,
       // Only the page's own "Buy anyway" sends it (AC-13).
       overBudgetConfirmed: f.over === "1",
+      ...(f.shownMaxCents !== undefined ? { shownMaxCents: f.shownMaxCents } : {}),
       // A typed address is never logged (E6); the module refuses a bad one as no_address.
       shipTo,
       // Never logged (E6).
@@ -322,4 +350,40 @@ export async function buyGiftAction(form: FormData): Promise<BuyDone | BuyRefuse
   const path = addressReturnPath(f.path);
   if (path) revalidatePath(path.split(/[?#]/)[0]);
   return { ok: true, roundId: r.roundId, outcome: r.outcome, occasion };
+}
+
+const QUOTE_FAILED = "We couldn't price it for that address just now. Try again.";
+
+/**
+ * The Buy page's figures for the ship-to just chosen (T116): the price Buy showed, taxed where it
+ * now ships, with the check's "never more than" re-saved for it. No lookup and nothing bought, so
+ * any failure is "try again". A typed address is never logged (E6); the concierge logs the quote.
+ */
+export async function quoteGiftAction(form: FormData): Promise<BuyQuoted | BuyRefused> {
+  const get = (k: string) => {
+    const v = form.get(k);
+    return typeof v === "string" ? v : undefined;
+  };
+  const input = QuoteInput.safeParse(Object.fromEntries(QUOTE_KEYS.map((k) => [k, get(k)])));
+  if (!input.success) return refused("bad_form");
+  const f = input.data;
+  const shipTo = shipToOf(f);
+  if (shipTo === null) return refused("bad_form");
+  const target = targetOfFields(f.kind, f.personId, f.itemId);
+  const userId = await sessionUser();
+  if (!userId) return refused("session");
+  let name: string | null = null;
+  try {
+    name = await personName(userId, f.personId);
+    if (name === null) return notYours();
+    const d = await deps(userId);
+    if (typeof d === "string") return words({ ok: false, error: d }, name, null, target.kind !== "list");
+    const r = await quoteGift({ userId, personId: f.personId, source: sourceOf(target), checkId: f.checkId, shipTo }, d);
+    if (!r.ok) return words(r, name, null, target.kind !== "list");
+    return { ok: true, quote: r.quote, neverMoreThanCents: r.neverMoreThanCents };
+  } catch (error) {
+    // Nothing is bought by a quote. A re-show the database refused (too_high) is a bug, never a new price.
+    logEvent("list_buy.quote_failed", { user_id: userId, person_id: f.personId, ...targetIds(target), check_id: f.checkId, ...errorFields(error) });
+    return { ok: false, error: "unavailable", text: QUOTE_FAILED };
+  }
 }

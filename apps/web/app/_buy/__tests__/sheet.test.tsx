@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import type { ListBuyView } from "@/modules/concierge";
 import type { SharedGift, SharedListData } from "@/modules/lists";
-import type { BuyDone, BuyEntry, BuyOpened, BuyRefused, BuyTarget } from "../actions";
+import type { BuyDone, BuyEntry, BuyOpened, BuyQuoted, BuyRefused, BuyTarget } from "../actions";
 
 // The Buy sheet and Buy page (mock-ups ALL-196 parts 1 to 5), here over a shared list, the first
 // page to use it. The two server actions are faked: actions.test.ts checks them, list-buy-db.test.ts runs the module on the real
@@ -15,6 +15,10 @@ vi.mock("@/modules/lists/actions/claims", () => ({ claimGift: vi.fn(), unclaimGi
 vi.mock("server-only", () => ({}));
 const startCardAction = vi.fn(async (from: unknown) => (void from, { ok: false as const, error: "unavailable" as const }));
 vi.mock("@/app/rounds/actions", () => ({ startCardAction: (from: unknown) => startCardAction(from) }));
+// The quote for another ship-to: faked, as the sheet imports it directly. actions.test.ts checks the
+// action and list-buy-tax-db.test.ts runs quoteGift on the real database.
+const quoteGiftAction = vi.fn<(form: FormData) => Promise<BuyQuoted | BuyRefused>>();
+vi.mock("../actions", () => ({ quoteGiftAction: (form: FormData) => quoteGiftAction(form) }));
 const { BuySheet } = await import("../sheet");
 const { SharedList } = await import("@/modules/lists");
 
@@ -170,7 +174,13 @@ async function fillAddress(dialog: HTMLElement, a: Typed = PORTLAND) {
 }
 const sent = (buy: ReturnType<typeof setup>["buy"], call = 0) => Object.fromEntries(buy.mock.calls[call][0] as unknown as Iterable<[string, string]>);
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  // By default a quote comes back with the figures Buy showed, so the tests that only switch
+  // the ship-to read the same Total.
+  quoteGiftAction.mockReset();
+  quoteGiftAction.mockImplementation(async () => ({ ok: true, quote: view().quote, neverMoreThanCents: view().neverMoreThanCents }));
+});
 // The page's own words; the list keeps an empty live region for its announcements.
 const status = () => screen.getAllByRole("status").find((s) => s.textContent)!;
 
@@ -285,6 +295,7 @@ describe("For: which occasion (AC-4, AC-13)", () => {
       path: `/share/${TOKEN}`,
       occasionId: "occ-xmas",
       checkId: "check-1",
+      shownMaxCents: "1642",
       shipTo: "buyer",
       note: "Happy holidays",
     });
@@ -642,6 +653,192 @@ describe("Ships to: the row and Where should it go?", { timeout: 15_000 }, () =>
     await waitFor(() => expect(screen.getByRole("button", { name: /^Buy (now|at)/ })).toBeEnabled());
     await userEvent.click(screen.getByRole("button", { name: /^Buy (now|at)/ }));
     expect(sent(buy, 1)).toMatchObject({ shipTo: "recipient", line1: "1 Main St", city: "Portland" });
+  });
+});
+
+// Every ship-to change asks the server for the figures there, as the round's Buy page does (T116).
+describe("re-pricing at the ship-to", { timeout: 15_000 }, () => {
+  const NEW_YORK: Typed = { ...PORTLAND, city: "New York", state: "NY", zip: "10001" };
+  // $11.48 at New York: tax $1.10, so $12.58 and $15.34 with the fee.
+  const NY_QUOTE: BuyQuoted = { ok: true, quote: { priceCents: 1148, shippingCents: 0, taxCents: 110, goodsCents: 1258, feeCents: 276, totalCents: 1534 }, neverMoreThanCents: 1660 };
+  const ME_QUOTE: BuyQuoted = { ok: true, quote: { priceCents: 1148, shippingCents: 0, taxCents: 0, goodsCents: 1148, feeCents: 264, totalCents: 1412 }, neverMoreThanCents: 1530 };
+  const quoteSent = (call = 0) => Object.fromEntries(quoteGiftAction.mock.calls[call][0] as unknown as Iterable<[string, string]>);
+  const none = () => opened(view({ shipTo: { recipient: null, buyer: null } }));
+  /** A quote that answers only when told to. */
+  function held(r: BuyQuoted | BuyRefused) {
+    let answer = () => {};
+    quoteGiftAction.mockImplementationOnce(() => new Promise((ok) => (answer = () => ok(r))));
+    return () => answer();
+  }
+
+  it("Ship here quotes once and shows the new Total (AC-13)", async () => {
+    const answer = held(NY_QUOTE);
+    const { buy } = setup({ check: none() });
+    await openBuy();
+    await userEvent.click(shipsTo());
+    await fillAddress(await screen.findByRole("dialog"), NEW_YORK);
+    expect(quoteGiftAction).toHaveBeenCalledTimes(1);
+    expect(quoteSent()).toEqual({
+      kind: "list",
+      personId: "person-1",
+      itemId: "item-1",
+      checkId: "check-1",
+      shipTo: "recipient",
+      firstName: "Jennifer",
+      lastName: "Rivera",
+      line1: "1 Main St",
+      line2: "",
+      city: "New York",
+      state: "NY",
+      zip: "10001",
+    });
+    // Buy now waits for the figures for where it now goes.
+    expect(screen.getByRole("button", { name: /^Buy now/ })).toBeDisabled();
+    answer();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Buy now · $15.34" })).toBeEnabled());
+    const cost = screen.getByRole("list", { name: "What it costs" });
+    expect(cost).toHaveTextContent("Price, shipping and tax$12.58");
+    expect(cost).toHaveTextContent("Total$15.34");
+    expect(cost).toHaveTextContent("we'll never charge more than $16.60.");
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.34" }));
+    expect(sent(buy)).toMatchObject({ checkId: "check-1", shownMaxCents: "1660", shipTo: "recipient", city: "New York" });
+    expect(quoteGiftAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("switching to My address and back quotes each time (AC-13b)", async () => {
+    quoteGiftAction.mockResolvedValueOnce(ME_QUOTE).mockResolvedValueOnce(NY_QUOTE);
+    setup();
+    await openBuy();
+    await chooseMine();
+    expect(quoteSent(0)).toMatchObject({ shipTo: "buyer", checkId: "check-1" });
+    expect(quoteSent(0)).not.toHaveProperty("line1");
+    expect(await screen.findByRole("button", { name: "Buy now · $14.12" })).toBeVisible();
+    await userEvent.click(shipsTo());
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Jennifer's address" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(quoteSent(1)).toMatchObject({ shipTo: "recipient" });
+    expect(await screen.findByRole("button", { name: "Buy now · $15.34" })).toBeVisible();
+    expect(quoteGiftAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("only the latest quote's figures count", async () => {
+    const first = held(ME_QUOTE);
+    const second = held(NY_QUOTE);
+    setup();
+    await openBuy();
+    await chooseMine();
+    await userEvent.click(shipsTo());
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Jennifer's address" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    second();
+    await screen.findByRole("button", { name: "Buy now · $15.34" });
+    first();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByRole("button", { name: "Buy now · $15.34" })).toBeEnabled();
+  });
+
+  it("Buy now sends the M the page shows", async () => {
+    const { buy } = setup();
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(sent(buy)).toMatchObject({ shownMaxCents: "1642" });
+    expect(quoteGiftAction).not.toHaveBeenCalled();
+  });
+
+  it("a quote over the budget shows Buy anyway, for whichever occasion is picked (AC-15)", async () => {
+    // Christmas: $15.00 with nothing ordered, so $15.14 fits and $15.34 is 34¢ over. Birthday: as budgetLine works it out.
+    const v = view({
+      occasions: [
+        occasion({ budget: { budgetCents: 1500, orderedCents: 0 }, overBudgetCents: 14 }),
+        occasion({ occasionId: "occ-bday", kind: "birthday", occasionDate: "2026-12-31", roundId: "round-bday", firstGift: false, budget: { budgetCents: 3000, orderedCents: 2240 }, overBudgetCents: 754 }),
+      ],
+    });
+    quoteGiftAction.mockResolvedValueOnce(NY_QUOTE);
+    const { buy } = setup({ check: opened(v) });
+    await openBuy();
+    expect(screen.getByText("Your $15 Christmas budget for Jennifer · $0.14 over with this one")).toBeVisible();
+    await chooseMine();
+    expect(await screen.findByText("Your $15 Christmas budget for Jennifer · $0.34 over with this one")).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText("For"), "occ-bday");
+    expect(screen.getByText("Your $30 birthday budget for Jennifer · $22.40 already ordered · $7.74 over with this one")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Buy anyway · $15.34" }));
+    expect(sent(buy)).toMatchObject({ occasionId: "occ-bday", over: "1", shownMaxCents: "1660" });
+  });
+
+  it("a quote under the budget drops Buy anyway", async () => {
+    const v = view({ occasions: [occasion({ budget: { budgetCents: 1500, orderedCents: 0 }, overBudgetCents: 14 })] });
+    quoteGiftAction.mockResolvedValueOnce(ME_QUOTE);
+    const { buy } = setup({ check: opened(v) });
+    await openBuy();
+    await chooseMine();
+    await userEvent.click(await screen.findByRole("button", { name: "Buy now · $14.12" }));
+    expect(sent(buy)).not.toHaveProperty("over");
+  });
+
+  it("after price_changed, the quoted figures are cleared and the next quote uses the fresh check", async () => {
+    const fresh = view({ checkId: "check-2", quote: { priceCents: 1699, shippingCents: 0, taxCents: 136, goodsCents: 1835, feeCents: 292, totalCents: 2127 }, neverMoreThanCents: 2316 });
+    quoteGiftAction.mockResolvedValueOnce(ME_QUOTE);
+    const { buy } = setup({ buy: refused({ error: "price_changed", text: "The price changed. Here's today's.", opened: opened(fresh) }) });
+    await openBuy();
+    await chooseMine();
+    await userEvent.click(await screen.findByRole("button", { name: "Buy now · $14.12" }));
+    expect(sent(buy)).toMatchObject({ checkId: "check-1", shownMaxCents: "1530" });
+    // The fresh view's figures, not the quote's; Was is the Total the page showed.
+    const cost = screen.getByRole("list", { name: "What it costs" });
+    expect(cost).toHaveTextContent("Was$14.12");
+    expect(cost).toHaveTextContent("Now$21.27");
+    await userEvent.click(screen.getByRole("button", { name: "Buy at $21.27" }));
+    expect(sent(buy, 1)).toMatchObject({ checkId: "check-2", shownMaxCents: "2316" });
+    // A new ship-to quotes on the fresh check, and its figures replace "The price went up".
+    quoteGiftAction.mockResolvedValueOnce(NY_QUOTE);
+    await userEvent.click(shipsTo());
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Jennifer's address" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(quoteSent(1)).toMatchObject({ checkId: "check-2", shipTo: "recipient" });
+    expect(await screen.findByRole("button", { name: "Buy now · $15.34" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "The price went up" })).toBeNull();
+  });
+
+  it("after needs_confirmation, the next quote uses the fresh check and clears the over-budget words", async () => {
+    const fresh = view({ checkId: "check-2", quote: { priceCents: 1699, shippingCents: 0, taxCents: 136, goodsCents: 1835, feeCents: 292, totalCents: 2127 }, neverMoreThanCents: 2316 });
+    const { buy } = setup({ buy: refused({ error: "needs_confirmation", text: "This is over Jennifer's budget. Tap Buy anyway to buy it.", opened: opened(fresh) }) });
+    await openBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("This is over Jennifer's budget.");
+    // A new quote clears the over-budget words about the last place.
+    quoteGiftAction.mockResolvedValueOnce(ME_QUOTE);
+    await chooseMine();
+    expect(quoteSent(0)).toMatchObject({ checkId: "check-2" });
+    await screen.findByRole("button", { name: "Buy now · $14.12" });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Buy now · $14.12" }));
+    expect(sent(buy, 1)).toMatchObject({ checkId: "check-2", shownMaxCents: "1530" });
+  });
+
+  it("a refused quote shows its words and keeps the last figures", async () => {
+    quoteGiftAction.mockResolvedValueOnce(ME_QUOTE).mockResolvedValueOnce(refused({ error: "address_changed", text: "Something changed. Reload the page." }));
+    setup();
+    await openBuy();
+    await chooseMine();
+    await screen.findByRole("button", { name: "Buy now · $14.12" });
+    await userEvent.click(shipsTo());
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Jennifer's address" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something changed. Reload the page.");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Buy now · $14.12" })).toBeEnabled());
+  });
+
+  it("a quote that fails to come back says try again and keeps the last figures", async () => {
+    quoteGiftAction.mockRejectedValueOnce(new Error("network"));
+    setup();
+    await openBuy();
+    await chooseMine();
+    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't price it for that address just now. Try again.");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Buy now · $15.14" })).toBeEnabled());
   });
 });
 
