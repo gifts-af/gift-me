@@ -27,6 +27,7 @@ const VISE: ShownIdea = {
   priceCents: 4299,
   totalCents: 4754,
   arriveBy: "2026-12-04",
+  orderedOn: "2026-11-28",
   reason: "They want a new vise.",
   overBudget: false,
   source: "generated",
@@ -223,7 +224,8 @@ describe("IdeasScreen", () => {
     expect(item).toHaveTextContent("Rotary fly-tying vise");
     expect(item).toHaveTextContent("$42.99 · Amazon");
     expect(item).toHaveTextContent("About $47.54");
-    expect(item).toHaveTextContent("Arrives by Fri, Dec 4 if ordered today");
+    // The run's date, not "today": the idea can be days old (T120).
+    expect(item).toHaveTextContent("Arrives by Fri, Dec 4 if ordered Sat, Nov 28");
     expect(item).toHaveTextContent("They want a new vise.");
     expect(item).toHaveAttribute("data-retailer-product-id", "B0FAKEVISE");
     expect(item).not.toHaveTextContent("Over budget");

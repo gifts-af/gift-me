@@ -20,6 +20,7 @@ const idea = (id: string, o: Partial<ShownIdea> = {}): ShownIdea => ({
   priceCents: 1000,
   totalCents: 1200,
   arriveBy: null,
+  orderedOn: null,
   reason: null,
   overBudget: false,
   source: "list",
