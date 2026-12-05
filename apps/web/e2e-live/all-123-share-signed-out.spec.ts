@@ -2,9 +2,9 @@ import { possessive } from "@gifts-af/core";
 import { expect, test, type Page } from "@playwright/test";
 
 // On giftsaf.com: what a signed-out visitor and a link preview see for
-// the QA account's share link. Read only: it opens the link in a browser with
-// no session and fetches the preview, and never adds a person (Production test
-// account > Rules). Run with `pnpm live-check e2e-live/all-123-share-signed-out.spec.ts`.
+// the QA account's share link. It opens the link in a browser with no session
+// and fetches the preview; the preview check adds one gift by hand and removes
+// it, and nothing adds a person (Production test account > Rules). Run with `pnpm live-check e2e-live/all-123-share-signed-out.spec.ts`.
 
 // The QA account's display name on production (Settings > Name).
 const OWNER = "GiftsAF QA";
@@ -60,31 +60,55 @@ test("signed out: whose list it is, and sign-up or sign-in", async ({ page, brow
   }
 });
 
-test("the link preview: noindex, the owner's name, an image, and no gift details", async ({ page, request }) => {
-  const url = await qaShareUrl(page);
-  const path = new URL(url).pathname;
-  const response = await request.get(path, { headers: AS_BOT });
-  expect(response.status()).toBe(200);
-  const { meta } = await previewTags(page, await response.text());
-  const contents = (key: string) => meta.filter((tag) => tag.key === key).map((tag) => tag.content);
-  expect(contents("robots")).toContain("noindex, nofollow");
-  expect(contents("og:title")).toEqual([`${OWNER}'s wish list on GiftsAF`]);
-
-  const image = await request.get(`${path}/opengraph-image`, { headers: AS_BOT });
-  expect(image.status()).toBe(200);
-  expect(image.headers()["content-type"]).toBe("image/png");
-  await test.info().attach("preview.png", { body: await image.body(), contentType: "image/png" });
-
-  // The list's gift names never reach the preview tags. Wait for the gifts, or
-  // the loop would check nothing. Image addresses hold ids, so a short name
-  // could match one by chance.
+// The QA list is normally empty, so the gift-name check adds its own gift and
+// removes it afterwards (Production test account > Rules: leave it as found).
+// Waiting for Add by hand means the list has loaded, so the cleanup's count is real.
+async function openList(page: Page) {
   await page.goto("/lists");
-  const names = page.locator("article h3");
-  await expect(names.first()).toBeVisible();
-  const gifts = (await names.allTextContents()).map((name) => name.trim()).filter(Boolean);
-  expect(gifts.length).toBeGreaterThan(0);
-  const text = meta.filter((tag) => !tag.content.startsWith("https://")).map((tag) => tag.content).join("\n");
-  for (const gift of gifts) expect(text).not.toContain(gift);
+  await expect(page.getByRole("button", { name: "Add by hand" })).toBeEnabled();
+}
+
+test("the link preview: noindex, the owner's name, an image, and no gift details", async ({ page, request }) => {
+  const gift = `Live check preview ${Date.now()}`;
+  await openList(page);
+  await page.getByRole("button", { name: "Add by hand" }).click();
+  await page.getByLabel("Gift name").fill(gift);
+  await page.getByLabel("Price").fill("12");
+  await page.getByRole("button", { name: "Add to list" }).click();
+  await expect(page.getByRole("heading", { level: 3, name: gift, exact: true })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+
+  try {
+    const url = await qaShareUrl(page);
+    const path = new URL(url).pathname;
+    const response = await request.get(path, { headers: AS_BOT });
+    expect(response.status()).toBe(200);
+    const { meta } = await previewTags(page, await response.text());
+    const contents = (key: string) => meta.filter((tag) => tag.key === key).map((tag) => tag.content);
+    expect(contents("robots")).toContain("noindex, nofollow");
+    expect(contents("og:title")).toEqual([`${OWNER}'s wish list on GiftsAF`]);
+
+    const image = await request.get(`${path}/opengraph-image`, { headers: AS_BOT });
+    expect(image.status()).toBe(200);
+    expect(image.headers()["content-type"]).toBe("image/png");
+    await test.info().attach("preview.png", { body: await image.body(), contentType: "image/png" });
+
+    // The list's gift names never reach the preview tags. Image addresses hold
+    // ids, so leave those out: a short name could match one by chance.
+    const text = meta.filter((tag) => !tag.content.startsWith("https://")).map((tag) => tag.content).join("\n");
+    expect(text).not.toContain(gift);
+  } finally {
+    await openList(page);
+    const remove = page.getByRole("button", { name: `Remove ${gift} from your list` });
+    if ((await remove.count()) > 0) {
+      await remove.click();
+      await page.getByRole("heading", { level: 1, name: "My list" }).click();
+      await expect(page.getByText(`Removed ${gift}`, { exact: true })).toHaveCount(0, { timeout: 15_000 });
+      await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved");
+    }
+    await openList(page);
+    await expect(page.getByRole("heading", { level: 3, name: gift, exact: true })).toHaveCount(0);
+  }
 });
 
 test("an unknown link previews as plain GiftsAF, with no name", async ({ page, request }) => {
