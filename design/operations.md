@@ -912,7 +912,7 @@ A card order that stays `placing` or `unconfirmed` for days may outlive the bank
 
 ## Order tracking (ALL-33)
 
-**What it does:** Zinc's tracking webhooks fill in where each bought gift is. The daily tick sends one summary email per buyer for late, back-on-time and store-cancelled-after-ship-by news. The buyer can tap "Mark as arrived" on a shipped gift. Design: [technical design §6.6](technical-design.md), decision T89.
+**What it does:** Zinc's tracking webhooks fill in where each bought gift is. The daily tick sends one "your gift shipped" email per gift, with its tracking link (T121), and one summary email per buyer for late, back-on-time and store-cancelled-after-ship-by news. The buyer can tap "Mark as arrived" on a shipped gift. Design: [technical design §6.6](technical-design.md), decision T89.
 
 **Settings** (`concierge.app_settings`)
 
@@ -921,6 +921,7 @@ A card order that stays `placing` or `unconfirmed` for days may outlive the bank
 | `order_tracking_enabled` | 1 | Off switch for tracking, shipped, estimate and delivered events and the "Mark as arrived" button. Events are logged and ignored. Store cancels are always handled |
 | `zinc_tracking_fetch_enabled` | 1 | Off stops the one `GET /orders/{id}` per tracking event (it fetches the carrier estimate). Packages are still saved; the late check then uses the store's own range |
 | `late_check_enabled` | 1 | Off switch for the late check and its emails. Store cancels are still told |
+| `shipped_email_enabled` | 1 | Off switch for the "your gift shipped" email (T121), sent once per gift by the daily tick. The late, back-on-time and delivered emails go out as before |
 | `tracking_prune_days` | 30 | Days after an order is delivered (or failed, or its occasion passed without a delivery) before the daily tick clears its tracking numbers; 0 turns the clear-out off. A missing row fails the step loudly (`housekeeping.tracking_prune_failed`) |
 
 **Turn it off:** set the row to 0 with SQL on that environment's database, no deploy needed.
@@ -931,6 +932,7 @@ A card order that stays `placing` or `unconfirmed` for days may outlive the bank
 |---|---|
 | `tracking.event_ignored` | A tracking event was dropped: switched off, an old event, or an order that can't take it |
 | `tracking.news_run` | The daily news step finished (`sent` = emails sent) |
+| `tracking.shipped_run` | The daily shipped-email step finished (`sent` = emails sent). `tracking.shipped_sent` is one gift told; `tracking.shipped_failed` (alert) is a refused send whose key was given back, so the next tick tries again |
 | `housekeeping.tracking_pruned` | The daily clear-out finished (`cleared` = orders whose tracking numbers were cleared) |
 
 ### News isn't going out

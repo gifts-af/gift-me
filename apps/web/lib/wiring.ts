@@ -24,6 +24,7 @@ import {
   repriceIdeas,
   runIdeas,
   runReactions,
+  runShippedEmails,
   runTrackingNews,
   tellDelivered,
   sweepStalePlacing,
@@ -222,6 +223,8 @@ export async function buyingWiring(
     pruneActionLinks: () => pruneExpiredActionLinks(db),
     pruneTrackingNumbers: () => pruneTrackingNumbers(db),
     // The engine's day: the tick's UTC day.
+    shippedEmails: () =>
+      runShippedEmails({ store: engine.store, notify: engine.notify, today: now.toISOString().slice(0, 10), setting: (key) => settingInt(db, key) }),
     trackingNews: () =>
       runTrackingNews({ store: engine.store, notify: engine.notify, today: now.toISOString().slice(0, 10), setting: (key) => settingInt(db, key) }),
     reactions: () => runReactions({ store: engine.store, notify: engine.notify, now }),

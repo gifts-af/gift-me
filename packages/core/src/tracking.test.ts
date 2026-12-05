@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   arrivalState,
   calendarDay,
+  carrierName,
   expectedArrival,
   isLate,
   latestEstimate,
@@ -267,5 +268,21 @@ describe("trackingLink", () => {
       "https://www.ups.com/track?tracknum=1Z%20999",
     );
     expect(trackingLink(pkg({ trackingUrl: "javascript:alert(1)", carrier: "amazon" }))).toBeNull();
+  });
+});
+
+describe("carrierName", () => {
+  it("names the big carriers the way they write it", () => {
+    expect(carrierName("ups")).toBe("UPS");
+    expect(carrierName(" FedEx ")).toBe("FedEx");
+    expect(carrierName("usps")).toBe("USPS");
+    expect(carrierName("DHL")).toBe("DHL");
+  });
+  it("capitalizes any other carrier word by word", () => {
+    expect(carrierName("amazon logistics")).toBe("Amazon Logistics");
+    expect(carrierName("OnTrac")).toBe("OnTrac");
+  });
+  it("is null when there's no name", () => {
+    expect(carrierName("  ")).toBeNull();
   });
 });

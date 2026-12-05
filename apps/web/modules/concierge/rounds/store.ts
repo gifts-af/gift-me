@@ -8,9 +8,10 @@ import type {
   RoundStatus,
   ScheduleSettings,
   StepKey,
+  TrackedPackage,
 } from "@gifts-af/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isShippableAddress } from "@gifts-af/core";
+import { isShippableAddress, packagesFromZinc } from "@gifts-af/core";
 import { logEvent } from "@/lib/log";
 import { restoredFrom, type Restored } from "@/lib/restored-ideas";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -136,6 +137,8 @@ export type TrackingCandidate = {
   dateChanged: boolean;
   /** The round's keys for this order (`late:<id>`, `ontime:<id>`, ...). */
   sentSteps: Set<StepKey>;
+  /** The packages (whitelisted fields), read only for a shipped gift whose shipped email isn't recorded; undefined otherwise. */
+  packages?: TrackedPackage[];
 };
 
 /** What the round's emails say. Read with the service role; never logged. */
@@ -937,6 +940,14 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
           if ((o.gift_rounds as { occasion_year: number | null } | null)?.occasion_year === null) moved.add(o.id);
         }
       }
+      // The packages are said only in the shipped email, so only those still to be told are read.
+      const shipped = data.filter((r) => r.status === "shipped" && !(r.sent_steps ?? []).includes(`shipped:${r.order_id}`)).map((r) => r.order_id);
+      const packages = new Map<string, TrackedPackage[]>();
+      if (shipped.length) {
+        const { data: rows, error: pkgError } = await concierge.from("orders").select("id, packages").in("id", shipped);
+        if (pkgError) fail("Loading the shipped gifts' packages failed", pkgError);
+        for (const o of rows) packages.set(o.id, packagesFromZinc(o.packages));
+      }
       return data.map((r) => ({
         userId: r.user_id,
         roundId: r.round_id,
@@ -957,6 +968,7 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
         store: stores.get(r.order_id) ?? null,
         dateChanged: moved.has(r.order_id),
         sentSteps: new Set((r.sent_steps ?? []) as StepKey[]),
+        ...(packages.has(r.order_id) ? { packages: packages.get(r.order_id) } : {}),
       }));
     },
   };

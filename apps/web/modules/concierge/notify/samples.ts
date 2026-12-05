@@ -152,5 +152,7 @@ function withLinks(data: unknown, link: string): unknown {
   if ("items" in out && Array.isArray(out.items)) {
     out = { ...out, items: out.items.map((i: object) => ("url" in i ? { ...i, url: link } : i)) };
   }
+  // The shipped email's tracking page (ALL-218).
+  if ("trackUrl" in out) out = { ...out, trackUrl: link };
   return out;
 }

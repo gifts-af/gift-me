@@ -47,6 +47,8 @@ export type StepKey =
   // Once per change of an order's timing, the second as late:2:<id> and so on; and once that the
   // store cancelled it too late to ship another.
   | `${"late" | "ontime" | "cancel_late"}:${string}`
+  // Once per order, the first time it's seen shipped (the "your gift shipped" email).
+  | `shipped:${string}`
   // Once per round, after the occasion: how did the gifts go over?
   | "reaction_prompt"
   | RenamedStepKey;

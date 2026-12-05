@@ -27,6 +27,21 @@ const CARRIER_TRACKING = new Map<string, string>([
   ["dhl", "https://www.dhl.com/us-en/home/tracking.html?tracking-id="],
 ]);
 
+// How the big carriers write their own names; any other is capitalized word by word.
+const CARRIER_NAMES = new Map<string, string>([
+  ["ups", "UPS"],
+  ["fedex", "FedEx"],
+  ["usps", "USPS"],
+  ["dhl", "DHL"],
+]);
+
+/** A carrier's name for an email ("amazon logistics" reads "Amazon Logistics"); null when blank. */
+export function carrierName(carrier: string): string | null {
+  const c = carrier.trim();
+  if (!c) return null;
+  return CARRIER_NAMES.get(c.toLowerCase()) ?? c.replace(/(^|\s)(\S)/g, (_, sp: string, ch: string) => sp + ch.toUpperCase());
+}
+
 function text(v: unknown): string | null {
   return typeof v === "string" && v.trim() !== "" ? v : null;
 }

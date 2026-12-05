@@ -884,6 +884,36 @@ describe("gift_on_time (a late gift is back on time)", () => {
   });
 });
 
+describe("gift_shipped (a bought gift is on its way)", () => {
+  const s = () => SAMPLE_DATA.gift_shipped;
+
+  it("names the gift, who it's for, the carrier and the expected day, with a Track button", () => {
+    const mail = TEMPLATES.gift_shipped(s().data, s().links);
+    expect(mail.subject).toBe("Mom's gift has shipped");
+    expect(mail.text).toContain("The Cozy throw blanket for Mom's birthday on Saturday, March 14 has shipped with UPS.");
+    expect(mail.text).toContain("It's expected Thursday, March 12.");
+    expect(mail.html).toContain(`href="${s().data.trackUrl}"`);
+    expect(mail.text).toContain(`Track the package: ${s().data.trackUrl}`);
+    expect(mail.text).toContain(`See Mom's gift: ${s().links.open}`);
+    expect(mail.text).toContain("What happens next: we'll let you know if it may be late, and when it arrives.");
+    expect(mail.text).not.toMatch(/(she|her)/);
+  });
+
+  it("says when the store's range is all we have", () => {
+    const mail = TEMPLATES.gift_shipped({ ...s().data, expectedText: "Friday, March 13", usual: true }, s().links);
+    expect(mail.text).toContain("It usually arrives by Friday, March 13.");
+  });
+
+  it("without a tracking link, no button and says so; without a carrier or date, leaves them out", () => {
+    const { personName, occasion, dateText, giftTitle } = s().data;
+    const mail = TEMPLATES.gift_shipped({ personName, occasion, dateText, giftTitle }, s().links);
+    expect(mail.text).toContain("The Cozy throw blanket for Mom's birthday on Saturday, March 14 has shipped.");
+    expect(mail.text).toContain("There's no tracking link for it yet. You can see where it is on Mom's page.");
+    expect(mail.text).not.toContain("expected");
+    expect(emailBody(mail.html).match(/background:#0f766e/g) ?? []).toHaveLength(0);
+  });
+});
+
 describe("delivered (every gift of the occasion arrived)", () => {
   it("names each gift with its date, links to the round, and says what happens next without a gender", () => {
     const s = SAMPLE_DATA.delivered;

@@ -28,7 +28,7 @@ export function occasionWord(kind: OccasionKind): string {
 
 // A renamed key (heads_up@1) is only read, never sent. So are the address request and its
 // reminders: ideas no longer wait for an address (T115), and only old rounds' records have them.
-type TrackingStep = "delivered" | `${"late" | "ontime" | "cancel_late"}:${string}`;
+type TrackingStep = "delivered" | `${"late" | "ontime" | "cancel_late" | "shipped"}:${string}`;
 type OldAddressStep = "address_request" | "address_reminder_1" | "address_reminder_2" | "address_final_notice";
 type PlainStep = Exclude<
   StepKey,
@@ -52,7 +52,7 @@ function emailStep(step: StepKey): EmailStep {
   }
   if (step.startsWith("fail:")) return "fail";
   if (step.startsWith("ordered:") || step.startsWith("late_fail:")) return "ordered";
-  if (step === "delivered" || /^(late|ontime|cancel_late):/.test(step)) return "tracking";
+  if (step === "delivered" || /^(late|ontime|cancel_late|shipped):/.test(step)) return "tracking";
   if (step === "reaction_prompt") return "reaction";
   return step as PlainStep;
 }
@@ -177,7 +177,7 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
       // Sent by tellOrdered, which knows the order (ordered and late_fail); never a round step.
       throw new Error("The ordered and late failure emails are sent by tellOrdered");
     case "tracking":
-      // A bought gift's news (late, on time, store cancelled, delivered) claims its own key; never a round step.
+      // A bought gift's news (shipped, late, on time, store cancelled, delivered) claims its own key; never a round step.
       throw new Error("Tracking news is sent by its own step");
     case "reaction":
       // Sent by runReactions, which claims its key; never a round step.
