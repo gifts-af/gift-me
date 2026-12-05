@@ -193,7 +193,8 @@ describe("orders", () => {
   it.each([
     ["another field's validation_error", nestedErr(422, "validation_error", { errors: [{ field: "products", message: "At least one product is required" }] })],
     ["an address refusal", nestedErr(422, "invalid_shipping_address")],
-    ["a phone message under another code", { status: 400, body: { error: { code: "bad_request", message: "Invalid phone number" } } }],
+    ["a phone message under another code", { status: 400, body: { error: { code: "bad_request", message: "Invalid phone number: '5555550100'." } } }],
+    ["the words inside some other field's message", nestedErr(422, "validation_error", { errors: [{ field: "gift_message", message: "Too long: 'Invalid phone number: '1' haha'" }] })],
   ])("%s is not a phone refusal", async (_label, reply) => {
     const { h } = fake([reply]);
     await expect(createOrder(h, KEY, order)).rejects.toMatchObject({ kind: "rejected", phoneRefused: false });

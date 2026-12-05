@@ -147,13 +147,21 @@ export function BuySheet(p: BuySheetProps) {
       );
     } else {
       const w = outcomeWords({ ok: true, status: r.outcome.status, reason: r.outcome.reason });
-      // A phone the store refused is fixed in Settings, not on the gift's page.
+      // A phone the store refused is fixed in Settings first; buying again is on the gift's page.
       const phone = r.outcome.reason === "invalid_phone_number";
       setNotice(
         <p role="status" className="rounded-xl border border-border p-3 text-[15px]">
           {`${w.title}. ${w.body ?? ""} `}
-          <Link href={phone ? PHONE_SETTINGS : `/rounds/${r.roundId}`} className="text-primary underline underline-offset-[3px]">
-            {phone ? "Fix your phone in Settings" : "See the gift"}
+          {phone && (
+            <>
+              <Link href={PHONE_SETTINGS} className="text-primary underline underline-offset-[3px]">
+                Fix your phone in Settings
+              </Link>
+              {" · "}
+            </>
+          )}
+          <Link href={`/rounds/${r.roundId}`} className="text-primary underline underline-offset-[3px]">
+            See the gift
           </Link>
         </p>,
       );

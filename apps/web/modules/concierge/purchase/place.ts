@@ -498,6 +498,8 @@ export async function placeRound(
         // A synchronous 4xx on the first try: nothing was created at Zinc. After any ambiguous
         // try placeWithRetry only throws `unavailable`, so this never follows a timeout.
         rejected(e.code);
+        // The rest are still sent, unlike after a declined card: left unsent they'd be held to
+        // retry on the next tick with the same phone, so each gift fails now and is told once.
         if (e.phoneRefused) phoneRefused.push(o.id);
       } else if (e instanceof ZincError && e.kind === "unauthorized") {
         // The key was revoked: nothing was created. A buyer's own key needs them to set up again;
@@ -556,8 +558,9 @@ async function markPhoneRefused(deps: PurchaseDeps, roundId: string, orderIds: s
     .eq("status", "failed")
     .is("failure_code", null);
   if (error) logEvent("order.phone_code_unsaved", { ...ids, ...errorFields(error), alert: true });
-  // Our phone check let this number through: the owner looks (design/operations.md > Card failure codes).
-  for (const id of orderIds) logEvent("order.phone_rejected", { ...ids, order_id: id, alert: true });
+  // Our phone check let this number through: the owner looks, once per run however many gifts
+  // it failed (design/operations.md > Card failure codes).
+  logEvent("order.phone_rejected", { ...ids, order_id: orderIds[0], order_count: orderIds.length, alert: true });
 }
 
 /**

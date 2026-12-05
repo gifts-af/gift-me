@@ -31,7 +31,7 @@ So Zinc checks the area code against the ones in use (555, N11, 999, 370, 371 ar
 | AC-4 | A 422 `validation_error` about anything else, or a phone message under another code | The order is placed | Unchanged: `failed`, no `failure_code`, no event |
 | AC-5 | An order failed with `failure_code` `invalid_phone_number` | The buyer sees the result after Buy (confirm page, fix page's Buy, Buy sheet) | "Check your phone number in Settings", that nothing was bought, and a "Fix your phone in Settings" link to `/settings/paying` |
 | AC-6 | Same order (card) | The round screen line, the fix page and Settings > payments show it | "Check your phone number in Settings · nothing was charged" on the line; the fix page says the same with the Settings link; the payments list says "Phone number refused" |
-| AC-7 | Same order, round open | The tick tells the failure | The email says the store couldn't use their phone number, nothing was charged, and to check it in Settings and buy it again (one gift or the summary). The closing email says to check it before the next gift |
+| AC-7 | Same order, round open | The tick tells the failure | The email says the store couldn't use their phone number, nothing was charged, and to check it in Settings and buy it again (one gift or the summary). Its button opens the fix page, which has the Settings link and Try this gift again. The closing email says to check it before the next gift |
 
 ### Out of scope
 
@@ -44,7 +44,7 @@ So Zinc checks the area code against the ones in use (555, N11, 999, 370, 371 ar
 
 | Question | Answer | Why |
 |---|---|---|
-| What counts as valid? | 10 digits after dropping a leading 1; area code and exchange start 2-9; area code not 555 or N11; not 555-01xx | The brief's NANP shape plus the two area-code rules the sandbox showed. 555-01xx is the owner's rule; Zinc takes it, but a fictional number can't take a delivery call. No library (E1, principle 1). **[Claude's call]** |
+| What counts as valid? | 10 digits after dropping a leading 1; area code and exchange start 2-9; area code not 555 or N11; not 555-01xx | The owner's brief: NANP shape and no 555-01xx (Zinc takes 555-01xx, but a fictional number can't take a delivery call). Claude added the two area-code rules the sandbox showed. No library (E1, principle 1) |
 | Where is "it was the phone" kept? | `orders.failure_code` = `invalid_phone_number`, written by `placeRound` right after `record_outcomes`, only on those failed orders with no code yet; a failed write is logged (`order.phone_code_unsaved`, alert), never thrown | The column and its display tables (`CARD_CODE_TITLE`, `NOT_BOUGHT_CODE`) exist for this. It's a label on an already-ended order, not a money write. Teaching `record_outcomes` to take a code is a migration PR first (E7) for no gain in safety. Every email is sent after `placeRound` returns, under the round's lease. **[Claude's call]**; the reviewer preferred the migration |
 | How is a phone refusal recognised? | The Zinc client reads the 422's message for "Invalid phone number" and sets `ZincError.phoneRefused`; the message is then dropped | The field is `shipping_address`, so there's no field or code to go on. The client is the vendor boundary (E4); the message echoes the number, so it's never stored or logged (E6) |
 | Owner alert? | `order.phone_rejected`, `alert: true`, runbook row in operations.md > Card failure codes | After this fix it means our check let a bad number through (an unused area code), which the owner should see (E8) |
@@ -65,5 +65,8 @@ So Zinc checks the area code against the ones in use (555, N11, 999, 370, 371 ar
 4. **Words (AC-5–AC-7):** `outcomeOfGift` reports reason `invalid_phone_number`; `outcome.tsx`, `gift-status.ts`, fix page, Buy sheet, `payment-line.ts`, `money-path.ts`. Tests in `outcome.test.tsx`, `fix-screen-card.test.tsx`, `round-screen.test.tsx`, `sheet.test.tsx`, `payment-line.test.ts`, `card-money-path.test.ts`.
 
 ## Adversarial review (T55)
+
+PR review (fresh agent, #292): no blockers. Taken: one `order.phone_rejected` per run (with `order_count`), not one per gift; the Buy sheet keeps "See the gift" beside the Settings link; the message match is anchored on Zinc's format; T117 records that `failure_code` can hold our own code; a comment says why the other gifts are still sent after a phone refusal (left unsent, they'd be held to retry with the same phone).
+
 
 Spec review (fresh agent, 2026-12-05): its blocker was that the rule and matcher were guesses; the sandbox probe above replaced both. Should-fix taken: the TS write logs instead of throwing and filters on round, status and an empty code. Not taken: the migration (above). Its "one retry gets used up" point stays with the hold-and-resend owner question. Its wallet point: every account pays by card now (T61 lifted), and the email words don't depend on the way of paying.

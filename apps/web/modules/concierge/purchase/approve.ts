@@ -91,9 +91,11 @@ export type ApproveError =
 /**
  * One gift of several. `reason`: what it's held for or why it failed; for an ordered one, how
  * far it has got ("shipped", "delivered"), else null. One sent to Zinc that nothing has confirmed
- * yet is `held` with `unconfirmed`: it may or may not have been ordered.
+ * yet is `held` with `unconfirmed`: it may or may not have been ordered. A store failure the
+ * store refused for the phone reads `invalid_phone_number` (a failure code, not a failure type),
+ * so the pages can word it.
  */
-export type GiftOutcome = { orderId: string; title: string; status: "ordered" | "held" | "failed"; reason: string | null };
+export type GiftOutcome ={ orderId: string; title: string; status: "ordered" | "held" | "failed"; reason: string | null };
 
 /**
  * `held`: waiting (on funds, setup, an address, our switch, or a retry); `failed`: it needs

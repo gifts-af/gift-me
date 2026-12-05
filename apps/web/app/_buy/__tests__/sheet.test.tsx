@@ -951,5 +951,6 @@ describe("after Buy now (AC-14a)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
     expect(screen.getByText(/Check your phone number in Settings\. The store couldn't use your phone number, so nothing was bought\./)).toBeVisible();
     expect(screen.getByRole("link", { name: "Fix your phone in Settings" })).toHaveAttribute("href", "/settings/paying");
+    expect(screen.getByRole("link", { name: "See the gift" })).toHaveAttribute("href", "/rounds/round-xmas");
   });
 });

@@ -442,8 +442,8 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     const ctx = await createSupabaseRoundStore(db()).roundContext(r.roundId);
     expect(ctx.orders.map((o) => o.failureCode)).toEqual(["invalid_phone_number", "invalid_phone_number"]);
     const told = events("order.phone_rejected");
-    expect(told).toHaveLength(2);
-    expect(told[0]).toMatchObject({ round_id: r.roundId, user_id: u, alert: true });
+    // One alert for one cause, however many gifts it failed.
+    expect(told).toEqual([expect.objectContaining({ round_id: r.roundId, user_id: u, order_count: 2, alert: true })]);
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/5555550100|Invalid phone/);
   });
 

@@ -37,7 +37,8 @@ const validation = z.object({
   error: z.object({ code: z.literal("validation_error"), message: z.unknown().optional(), details: z.unknown().optional() }),
 });
 const fieldErrors = z.object({ errors: z.array(z.object({ message: z.unknown() })) });
-const PHONE = /invalid phone number/i;
+// Anchored on Zinc's own format ("Invalid phone number: '…'", at the start or after the field).
+const PHONE = /(^|: )Invalid phone number: '/;
 
 function phoneRefused(json: unknown): boolean {
   const v = validation.safeParse(json);

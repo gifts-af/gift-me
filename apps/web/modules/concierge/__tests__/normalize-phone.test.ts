@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { normalizePhone } from "../zinc/connect";
 
-// Zinc's sandbox (2026-12-05) took 2125551234, 2129111234, 8005551234 and 2125550100, and
-// refused 5555550100, 5555551234, 2115551234, 9115551234, 2121234567 and 0125551234.
+// Zinc's sandbox (2026-12-05) took 2125551234, 2129111234 and 8005551234, and refused 5555550100,
+// 5555551234, 2115551234, 9115551234, 2121234567 and 0125551234. It also took the fictional
+// 555-01xx numbers (2125550100), which we refuse anyway: nobody answers a delivery call on one.
 describe("normalizePhone: a US number Zinc can use", () => {
   it.each([
     ["(212) 555-1234", "2125551234"],
