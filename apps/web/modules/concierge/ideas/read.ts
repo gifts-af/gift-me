@@ -1,4 +1,4 @@
-import type { CalendarDate } from "@gifts-af/core";
+import { addDays, type CalendarDate } from "@gifts-af/core";
 import { hasPaidFeatures } from "../paid-features";
 import { ideaTotalCents, readPayer } from "../purchase/payer";
 import type { Db } from "../profile/profile";
@@ -20,6 +20,8 @@ export type ShownIdea = {
   /** What it costs this buyer: the item, shipping and estimated tax, plus the wallet's order fee or, by card, the GiftsAF fee. */
   totalCents: number;
   arriveBy: CalendarDate | null;
+  /** The run's day, which arriveBy assumes the order is placed on (T120); null without arriveBy. */
+  orderedOn: CalendarDate | null;
   reason: string | null;
   overBudget: boolean;
   /** Where the idea came from: "list" for a gift on the person's linked list, "generated" for an AI idea. */
@@ -33,7 +35,7 @@ export async function onDemandIdeas(db: Db, personId: string, today: CalendarDat
   const { data, error } = await db
     .schema("concierge")
     .from("gift_ideas")
-    .select("id, title, retailer, product_url, image_url, retailer_product_id, seller_name, price_cents, est_total_cents, goods_cents, arrive_by, reason, over_budget, source, list_item_id")
+    .select("id, title, retailer, product_url, image_url, retailer_product_id, seller_name, price_cents, est_total_cents, goods_cents, arrive_by, handling_days_max, delivery_days_max, reason, over_budget, source, list_item_id")
     .eq("person_id", personId)
     .is("round_id", null)
     .or(`arrive_by.is.null,arrive_by.gte.${today}`)
@@ -55,6 +57,11 @@ export async function onDemandIdeas(db: Db, personId: string, today: CalendarDat
     priceCents: i.price_cents,
     totalCents: ideaTotalCents(i, payer),
     arriveBy: i.arrive_by,
+    // arrive_by is the run's day plus the slowest handling and delivery (arriveBy in core).
+    orderedOn:
+      i.arrive_by !== null && i.handling_days_max !== null && i.delivery_days_max !== null
+        ? addDays(i.arrive_by, -(i.handling_days_max + i.delivery_days_max))
+        : null,
     reason: i.reason,
     overBudget: i.over_budget,
     source: i.source,

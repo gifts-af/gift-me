@@ -636,6 +636,8 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
       priceCents: 2000,
       totalCents: 2760,
       arriveBy: "2026-11-22",
+      // The run's day: arrive-by less the slowest handling and delivery (1 + 4).
+      orderedOn: "2026-11-17",
       reason: "He fishes every weekend",
       overBudget: false,
     });

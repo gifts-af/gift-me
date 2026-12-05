@@ -252,7 +252,7 @@ export function IdeasScreen({
                   </p>
                   <p className="text-[13px] text-muted-foreground">{`About ${money(idea.totalCents)} with shipping, tax and fee`}</p>
                   {idea.arriveBy && (
-                    <p className="text-[13px] text-muted-foreground">Arrives by {shortDate(idea.arriveBy)} if ordered today</p>
+                    <p className="text-[13px] text-muted-foreground">Arrives by {shortDate(idea.arriveBy)}{idea.orderedOn && ` if ordered ${shortDate(idea.orderedOn)}`}</p>
                   )}
                   {idea.reason && <p className="text-[15px]">{idea.reason}</p>}
                   </div>
