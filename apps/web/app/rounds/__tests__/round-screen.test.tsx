@@ -766,6 +766,14 @@ describe("RoundScreen: your gifts", () => {
     expect(document.body).not.toHaveTextContent(/Zinc|retailer_unavailable/);
   });
 
+  it("ALL-177 AC-6: a card gift whose phone the store refused says to check it in Settings", () => {
+    const { i, o } = ordered({ status: "failed", failureType: "failed", failureCode: "invalid_phone_number", fundingMode: "connect", canRetry: true });
+    setup(view({ ideas: [i], failedOrders: [o] }, { status: "needs_attention" }));
+    const fix = within(screen.getByRole("region", { name: "Needs a fix" }));
+    expect(fix.getByText("Check your phone number in Settings · nothing was charged")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/invalid_phone_number/);
+  });
+
   it("ALL-197 AC-7: an unknown Zinc code reads as the plain card failure", () => {
     const { i, o } = ordered({ status: "failed", failureType: "failed", failureCode: "something_new", fundingMode: "connect", canRetry: true });
     setup(view({ ideas: [i], failedOrders: [o] }, { status: "needs_attention" }));

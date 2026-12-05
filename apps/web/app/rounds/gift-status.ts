@@ -25,11 +25,16 @@ const CARD_FAILED: Record<string, string> = {
  * Zinc's failure codes we have words for, on a card order the store couldn't take (failure type
  * `failed`): the round screen's line and the fix page's title. Any other code reads as the plain
  * store failure. retailer_unavailable: Zinc isn't placing orders at that store for now, and never
- * tried this one (design/operations.md > Card failure codes).
+ * tried this one; invalid_phone_number: the store refused the buyer's phone, ours to name, since
+ * Zinc says only validation_error (design/operations.md > Card failure codes).
  */
 export const CARD_CODE_TITLE: Record<string, string> = {
   retailer_unavailable: "The store isn't taking orders through us right now",
+  invalid_phone_number: "Check your phone number in Settings",
 };
+
+/** Where the buyer fixes their phone: Settings > Paying for gifts. */
+export const PHONE_SETTINGS = "/settings/paying";
 
 /** A failed order's line on the round screen. A wallet order keeps its Zinc wording. */
 export function failedOrderText(order: {

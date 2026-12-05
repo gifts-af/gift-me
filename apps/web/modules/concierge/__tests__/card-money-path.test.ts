@@ -226,6 +226,25 @@ describe("failed while the round is open", () => {
     expect(t.said()).not.toMatch(ZINC);
   });
 
+  const PHONE = "Check your phone number in Settings, then buy it again.";
+
+  it("ALL-177 AC-7: a phone the store refused says so and what to do, not that the store failed", async () => {
+    const t = setup([order({ status: "failed", failureType: "failed", failureCode: "invalid_phone_number" })]);
+    await tellFailures(t.round, t.deps);
+    expect(t.said()).toContain(`the store couldn't use your phone number for the Mouse pad, and you haven't been charged for it. ${PHONE}`);
+    expect(t.said()).not.toMatch(/couldn't place the order|invalid_phone_number/);
+  });
+
+  it("ALL-177 AC-7: two gifts refused for the phone are both told so in the summary", async () => {
+    const t = setup([
+      order({ status: "failed", failureType: "failed", failureCode: "invalid_phone_number" }),
+      order({ id: "o2", ideaId: "i2", title: "Desk lamp", status: "failed", failureType: "failed", failureCode: "invalid_phone_number" }),
+    ]);
+    await tellFailures(t.round, t.deps);
+    expect(t.said()).toContain(`The store couldn't use your phone number. ${PHONE}`);
+    expect(t.said()).not.toMatch(/couldn't place the order/);
+  });
+
   it("a wallet failure is told as before", async () => {
     const t = setup([order({ status: "failed", failureType: "failed", fundingMode: "zinc_wallet", finalChargeCents: null })]);
     await tellFailures(t.round, t.deps);

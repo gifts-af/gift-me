@@ -8,7 +8,7 @@ import { chooseBy, shortDate } from "@/lib/occasion-format";
 import { Button } from "@/components/ui/button";
 import type { FeeSheet, RoundPageIdea, RoundPageOrder } from "@/modules/concierge";
 import { money } from "@/app/people/[id]/money";
-import { CARD_CODE_TITLE } from "../../../gift-status";
+import { CARD_CODE_TITLE, PHONE_SETTINGS } from "../../../gift-status";
 import { OverBudgetSheet } from "../../../over-budget-sheet";
 import type { RemoveOffer } from "../../../failed-gift-choices";
 import { firstName, WaysOut, type PickAgainResult, type SkipResult } from "../../../ways-out";
@@ -167,11 +167,14 @@ const FAILED_OTHER = {
  * refunded in full; any other failure charged nothing, though the bank may show a hold for a
  * while, as the failure emails say. A plain store failure whose Zinc code we know says why.
  */
+const phoneRefused = (failure: string, code: string | null) => failure === "failed" && code === "invalid_phone_number";
+
 function cardWords(failure: string, code: string | null): { title: string; body: string } {
   if (failure === "card_needed") return WHAT_HAPPENED.card_needed;
   if (failure === "store_cancelled") return { title: "The store cancelled it", body: "The whole charge is refunded to your card, fee included. Choose another gift." };
   const byCode = failure === "failed" ? CARD_CODE_TITLE[code ?? ""] : undefined;
-  const words = byCode ? { title: byCode, body: "We didn't buy it." } : (WHAT_HAPPENED[failure] ?? FAILED_OTHER);
+  const why = phoneRefused(failure, code) ? "The store couldn't use your phone number. Fix it in Settings, then try again." : "We didn't buy it.";
+  const words = byCode ? { title: byCode, body: why } : (WHAT_HAPPENED[failure] ?? FAILED_OTHER);
   return { title: words.title, body: `${words.body} Nothing was charged. If you see a pending hold on your card, it will drop off.` };
 }
 
@@ -453,6 +456,11 @@ export function FixScreen(p: FixScreenProps) {
               {words.title}
             </h2>
             <p className="text-[15px]">{body}</p>
+            {order.fundingMode === "connect" && phoneRefused(failure, order.failureCode ?? null) && (
+              <Button asChild variant="outline" className="self-start">
+                <Link href={PHONE_SETTINGS}>Fix your phone in Settings</Link>
+              </Button>
+            )}
           </>
         )}
         {idea && (

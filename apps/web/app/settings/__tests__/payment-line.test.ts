@@ -41,6 +41,7 @@ describe("paymentLine", () => {
     expect(line({ ...failed, failureType: "price_up" }).status).toBe("Not charged · Price went up");
     expect(line({ ...failed, failureType: "card_needed" }).status).toBe("Not charged · Card couldn't be charged");
     expect(line({ ...failed, failureType: "failed", failureCode: "retailer_unavailable" }).status).toBe("Not charged · Store not taking orders");
+    expect(line({ ...failed, failureType: "failed", failureCode: "invalid_phone_number" }).status).toBe("Not charged · Phone number refused");
     expect(line({ ...failed, failureType: "something_new" }).status).toBe("Not charged · Not ordered");
     expect(line({ status: "cancelled", chargedCents: null }).status).toBe("Not charged · Cancelled");
   });
