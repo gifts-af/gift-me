@@ -202,11 +202,11 @@ test.describe("paying for gifts, in order on one account", () => {
     await page.getByLabel("Your phone").fill("555 555 0100");
     await page.getByRole("button", { name: "Save phone" }).click();
     await expect(section(page).getByRole("alert")).toHaveText("Enter a valid 10-digit US phone number.");
-    await page.getByLabel("Your phone").fill("555 234 5678");
+    await page.getByLabel("Your phone").fill("212 555 1234");
     await page.getByRole("button", { name: "Save phone" }).click();
     await expect(section(page).getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
     await page.reload();
-    await expect(page.getByLabel("Your phone")).toHaveValue("(555) 234-5678");
+    await expect(page.getByLabel("Your phone")).toHaveValue("(212) 555-1234");
     await shoot(page, browser, "4-connected");
 
     // Disconnect, behind a confirm; the webhook is cleared at Zinc and the page says to revoke the key.

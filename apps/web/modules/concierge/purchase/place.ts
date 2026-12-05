@@ -28,7 +28,7 @@ import {
 import { errorFields, logEvent } from "@/lib/log";
 import { hasPaidFeatures } from "../paid-features";
 import { getWallet } from "../zinc/account";
-import { failureTypeFor, isAccountCode } from "../zinc/card-codes";
+import { failureTypeFor, isAccountCode, PHONE_REFUSED } from "../zinc/card-codes";
 import { ZincError } from "../zinc/client";
 import { alertIfOver, findOrderByReference, placedPrice, type ConnectKey } from "../zinc/orders";
 import { placeWithRetry } from "../zinc/retry";
@@ -446,6 +446,7 @@ export async function placeRound(
       ? { mode: "connect", paymentMethod: o.payment_method_id ?? "", customer: account.stripe_customer_id ?? "", marginCents: o.margin_cents ?? -1 }
       : null;
 
+  const phoneRefused: string[] = [];
   for (const o of placing) {
     if (rest === null && clock() >= deadline) {
       logEvent("order.place_budget_spent", ids);
@@ -497,6 +498,7 @@ export async function placeRound(
         // A synchronous 4xx on the first try: nothing was created at Zinc. After any ambiguous
         // try placeWithRetry only throws `unavailable`, so this never follows a timeout.
         rejected(e.code);
+        if (e.phoneRefused) phoneRefused.push(o.id);
       } else if (e instanceof ZincError && e.kind === "unauthorized") {
         // The key was revoked: nothing was created. A buyer's own key needs them to set up again;
         // the app's key is ours to fix.
@@ -514,6 +516,7 @@ export async function placeRound(
 
   // 8. Record what happened; only orders still placing are touched, so a faster webhook wins.
   let status = await roundRpc(deps, "record_outcomes", { p_round_id: roundId, p_results: results });
+  if (phoneRefused.length > 0) await markPhoneRefused(deps, roundId, phoneRefused, ids);
   for (const res of results) {
     logEvent("order.place_result", {
       ...ids,
@@ -535,6 +538,26 @@ export async function placeRound(
     status = await roundRpc(deps, "gate_held_orders", { p_round_id: roundId, p_reason: "setup" });
   }
   return outcomeOf(status);
+}
+
+/**
+ * Notes on orders Zinc refused for the buyer's phone that it was the phone (failure_code), so the
+ * buyer is told to check it in Settings. It's the one write here outside the money-path SQL:
+ * record_outcomes has already ended the orders, this only labels them, and it runs under the
+ * round's lease before anything tells the buyer. A failed write is logged, never thrown: the
+ * orders stay plain store failures, told in general words.
+ */
+async function markPhoneRefused(deps: PurchaseDeps, roundId: string, orderIds: string[], ids: { round_id: string; user_id: string }) {
+  const { error } = await concierge(deps)
+    .from("orders")
+    .update({ failure_code: PHONE_REFUSED })
+    .eq("round_id", roundId)
+    .in("id", orderIds)
+    .eq("status", "failed")
+    .is("failure_code", null);
+  if (error) logEvent("order.phone_code_unsaved", { ...ids, ...errorFields(error), alert: true });
+  // Our phone check let this number through: the owner looks (design/operations.md > Card failure codes).
+  for (const id of orderIds) logEvent("order.phone_rejected", { ...ids, order_id: id, alert: true });
 }
 
 /**

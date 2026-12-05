@@ -3,7 +3,7 @@
 
 // ─── fake Zinc ──────────────────────────────────────────────────────────────
 
-export type Behavior = "ok" | "402" | "timeout" | { status: number; code: string };
+export type Behavior = "ok" | "402" | "timeout" | { status: number; code: string; details?: unknown };
 type Post = { ref: string; idem: string; maxPrice: number; url: string; city: string; key: string; body: Record<string, unknown> };
 
 /** A lookup's answer. `offers` replaces the one default offer; `productId` and `handle` are what a details reply names. */
@@ -107,7 +107,7 @@ export class FakeZinc {
       if (b === "402") {
         return json(402, { error: { code: "insufficient_funds", details: { required: body.max_price + 100, available: this.balance } } });
       }
-      if (b !== "ok") return json(b.status, { error: { code: b.code } });
+      if (b !== "ok") return json(b.status, { error: { code: b.code, ...(b.details === undefined ? {} : { message: "Invalid request parameters", details: b.details }) } });
       const id = `zn_${this.orders.size + 1}_${ref.slice(0, 8)}`;
       this.orders.set(ref, { id, status: "processing" });
       return json(200, { id });

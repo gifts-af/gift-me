@@ -8,6 +8,7 @@ import { addMyAddressIfNone } from "@/lib/account-address";
 import { errorFields, logEvent } from "@/lib/log";
 import { repriceIdeas } from "../ideas/reprice";
 import { hasPaidFeatures } from "../paid-features";
+import { PHONE_REFUSED } from "../zinc/card-codes";
 import type { DbDeps } from "../zinc/types";
 import { capsForPayer, ideaTotalCents, pricePicksAt, readPayer, type Payer, type PricedPick } from "./payer";
 import { EMAILED_REASONS, FAILURE_REASONS, placeRound, sequentialCaps } from "./place";
@@ -495,17 +496,19 @@ export async function tellCustomer(deps: PurchaseDeps, roundId: string, ids: Rec
   const status = after?.status === "ordered" ? "ordered" : failed ? "failed" : "held";
   const round: Extract<ApproveResult, { ok: true }> = { ok: true, status, reason: status === "ordered" ? null : reason };
   if (several) return giftOutcomes(deps, roundId, round, ids);
-  // A card that couldn't be charged leaves the round's reason a plain "failed"; the gift's own
-  // reason says it was the card, so the page never blames the store.
+  // A card that couldn't be charged, or a phone Zinc refused, leaves the round's reason a plain
+  // "failed"; the gift's own reason says which, so the page never blames the store.
   if (status === "failed") {
     const one = await giftOutcomes(deps, roundId, round, ids);
-    if (one.ok && one.gifts === undefined && one.reason === "card_needed") return one;
+    if (one.ok && one.gifts === undefined && (one.reason === "card_needed" || one.reason === PHONE_REFUSED)) return one;
   }
   return round;
 }
 
 function outcomeOfGift(o: GiftRow): GiftOutcome {
   const gift = { orderId: o.id, title: o.title };
+  // A phone Zinc refused is a plain store failure with its own words (the reason is what the pages word).
+  if (o.status === "failed" && o.failure_type === "failed" && o.failure_code === PHONE_REFUSED) return { ...gift, status: "failed", reason: PHONE_REFUSED };
   if (o.status === "failed") return { ...gift, status: "failed", reason: o.failure_type };
   if (o.status === "held") return { ...gift, status: "held", reason: o.hold_reason };
   // Placing without Zinc's own id: the send timed out, so nobody knows yet.

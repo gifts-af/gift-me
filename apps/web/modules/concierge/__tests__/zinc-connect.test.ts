@@ -150,7 +150,7 @@ describe.skipIf(!dbUp)("Zinc connect (real local database, fake Zinc)", () => {
       await startConnect(userId, z.deps, placeHeld),
       await pollConnect(userId, z.deps, placeHeld),
       await cancelConnect(userId, z.deps),
-      await savePhone(userId, "5551234567", z.deps, placeHeld),
+      await savePhone(userId, "2125551234", z.deps, placeHeld),
     ];
     for (const r of results) expect(r).toEqual({ kind: "not_allowed" });
     expect(z.calls).toEqual([]);
@@ -356,14 +356,14 @@ describe.skipIf(!dbUp)("Zinc connect (real local database, fake Zinc)", () => {
     const z = await connected(userId);
     expect(await savePhone(userId, "123", z.deps, placeHeld)).toEqual({ error: expect.stringContaining("10") });
     expect(placeHeld).not.toHaveBeenCalled();
-    const status = await savePhone(userId, "+1 (555) 123-4567", z.deps, placeHeld);
-    expect(status).toMatchObject({ kind: "connected", phone: "5551234567" });
+    const status = await savePhone(userId, "+1 (212) 555-1234", z.deps, placeHeld);
+    expect(status).toMatchObject({ kind: "connected", phone: "2125551234" });
     const { rows } = await pg.query("select buyer_phone from concierge.accounts where user_id = $1", [userId]);
-    expect(rows[0].buyer_phone).toBe("5551234567");
+    expect(rows[0].buyer_phone).toBe("2125551234");
     expect(placeHeld).toHaveBeenCalledWith(userId);
     // Not connected: nowhere to keep it.
     const other = await newUser(true);
-    expect(await savePhone(other, "5551234567", z.deps, placeHeld)).toEqual({ error: expect.any(String) });
+    expect(await savePhone(other, "2125551234", z.deps, placeHeld)).toEqual({ error: expect.any(String) });
   });
 
   it("is refused to disconnect while an order is placing (AC-5)", async () => {
@@ -379,7 +379,7 @@ describe.skipIf(!dbUp)("Zinc connect (real local database, fake Zinc)", () => {
   it("disconnects: forgets the secrets first, then clears the webhook; held orders wait for setup (AC-5)", async () => {
     const userId = await newUser(true);
     await connected(userId);
-    await savePhone(userId, "5551234567", zinc().deps, placeHeld);
+    await savePhone(userId, "2125551234", zinc().deps, placeHeld);
     const orderId = await placeOrder(userId, "held");
     let secretsLeftWhenCleared: number | null = null;
     const z = zinc(async (c) => {
@@ -420,7 +420,7 @@ describe.skipIf(!dbUp)("Zinc connect (real local database, fake Zinc)", () => {
     results.push(await startConnect(userId, z.deps, placeHeld));
     results.push(await pollConnect(userId, z.deps, placeHeld));
     results.push(await getPaymentStatus(userId, z.deps));
-    results.push(await savePhone(userId, "5551234567", z.deps, placeHeld));
+    results.push(await savePhone(userId, "2125551234", z.deps, placeHeld));
     results.push(await savePhone(userId, "1", z.deps, placeHeld));
     const bad = zinc(() => json(503, { error: { code: "unavailable" } }));
     results.push(await getPaymentStatus(userId, bad.deps));
@@ -473,7 +473,7 @@ describe.skipIf(!dbUp)("Zinc connect (real local database, fake Zinc)", () => {
       const userId = await newUser(true);
       await connected(userId);
       expect(await summary(userId)).toBe("needs_phone");
-      await pg.query("update concierge.accounts set buyer_phone = '5551234567' where user_id = $1", [userId]);
+      await pg.query("update concierge.accounts set buyer_phone = '2125551234' where user_id = $1", [userId]);
       expect(await summary(userId)).toBe("connected");
     });
   });

@@ -173,6 +173,32 @@ describe("orders", () => {
     await expect(createOrder(h, KEY, order)).rejects.toMatchObject({ kind: "rejected", code: "invalid_address" });
   });
 
+  // Zinc's sandbox answer to phone_number "5555550100" (2026-12-05), with the address shortened.
+  const phone422 = {
+    error: {
+      code: "validation_error",
+      message: "shipping_address: Invalid phone number: '5555550100'. Provide a valid US or international phone number.",
+      details: { errors: [{ field: "shipping_address", message: "Invalid phone number: '5555550100'. Provide a valid US or international phone number.", type: "value_error" }] },
+    },
+    detail: [{ type: "value_error", loc: ["body", "shipping_address"], msg: "Value error, Invalid phone number: '5555550100'.", input: { phone_number: "5555550100" } }],
+  };
+
+  it("Zinc's 422 for a bad phone is a phone refusal, and its message and number are never kept", async () => {
+    const { h } = fake([{ status: 422, body: phone422 }]);
+    const err = await createOrder(h, KEY, order).catch((e: unknown) => e);
+    expect(err).toMatchObject({ kind: "rejected", code: "validation_error", phoneRefused: true });
+    expect(JSON.stringify(err) + String(err)).not.toMatch(/Invalid phone|5555550100/);
+  });
+
+  it.each([
+    ["another field's validation_error", nestedErr(422, "validation_error", { errors: [{ field: "products", message: "At least one product is required" }] })],
+    ["an address refusal", nestedErr(422, "invalid_shipping_address")],
+    ["a phone message under another code", { status: 400, body: { error: { code: "bad_request", message: "Invalid phone number" } } }],
+  ])("%s is not a phone refusal", async (_label, reply) => {
+    const { h } = fake([reply]);
+    await expect(createOrder(h, KEY, order)).rejects.toMatchObject({ kind: "rejected", phoneRefused: false });
+  });
+
   it("finds an order by reference and maps its state", async () => {
     const list = (o: unknown[]) => ({ status: 200, body: { orders: o, total: o.length, limit: 10, offset: 0 } });
     const { h, calls } = fake([
