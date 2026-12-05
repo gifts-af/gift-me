@@ -24,7 +24,7 @@ async function openAndComeBack(page: Page, row: RegExp, back: string) {
 
 test("back from Settings keeps your place", async ({ page }) => {
   await page.goto("/settings");
-  // The Paying for gifts row: "Card" for a card buyer (the QA account), "Zinc" for a wallet buyer.
+  // The Paying for gifts row: "Card" for everyone now (planning 72); "Zinc" until that deploy is live.
   await openAndComeBack(page, /^(Card|Zinc)\b/, "Settings");
 });
 

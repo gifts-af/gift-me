@@ -408,9 +408,7 @@ function lateDetail(o: RoundOrder, personName: string): string {
     case "address_rejected":
       return `The store couldn't use the address ${personName} saved.`;
     case "store_cancelled":
-      return isCard(o)
-        ? `The store cancelled it, and the whole charge${o.finalChargeCents !== null ? `, ${money(o.finalChargeCents)},` : ""} is refunded to your card, fee included.`
-        : "The store cancelled it, and the money is back in your Zinc wallet.";
+      return `The store cancelled it, and the whole charge${o.finalChargeCents !== null ? `, ${money(o.finalChargeCents)},` : ""} is refunded to your card, fee included.`;
     case "card_needed":
       return CARD_NEEDED;
     default:
@@ -426,7 +424,6 @@ function cancelledGift(o: RoundOrder): CancelledGift {
   return {
     title: o.title,
     ...(o.store ? { store: storeLabel(o.store)! } : {}),
-    ...(o.refundCents !== null && o.refundCents > 0 ? { amountText: money(o.refundCents) } : {}),
     // By card the whole charge comes back, fee included: what the card was charged, when known.
     ...(isCard(o) ? { card: o.finalChargeCents !== null ? { totalText: money(o.finalChargeCents) } : {} } : {}),
   };
@@ -668,9 +665,8 @@ async function sendOpenFailures(
       );
     case "store_cancelled": {
       const g = cancelledGift(o);
-      const reason = g.card
-        ? `${g.store ?? "the store"} cancelled the ${o.title}, and the whole charge${g.card.totalText ? `, ${g.card.totalText},` : ""} is refunded to your card, fee included.`
-        : `${g.store ?? "the store"} cancelled the ${o.title}, and the ${g.amountText ?? "money"} is back in your Zinc wallet.`;
+      const total = g.card?.totalText;
+      const reason = `${g.store ?? "the store"} cancelled the ${o.title}, and the whole charge${total ? `, ${total},` : ""} is refunded to your card, fee included.`;
       return notify({ ...base, kind: "needs_attention", data: { ...occasion, ...also, reason, orderByText }, links: fix(o) }, deps.notify);
     }
     default: {

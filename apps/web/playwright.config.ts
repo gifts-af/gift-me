@@ -74,10 +74,9 @@ export default defineConfig({
           // Neither applies in production; VERCEL_ENV is only set on Vercel, so `pnpm start` is fine here.
           EMAIL_OUTBOX: "log",
           CRON_SECRET: "e2e-cron-secret",
-          // paying-for-gifts.spec.ts (ALL-32): "live" so the Allow sign-in runs, against the fake Zinc.
+          // "live", against the fake Zinc.
           ZINC_ENV: "live",
           ZINC_API_BASE: FAKE_ZINC_URL,
-          ZINC_WALLET_URL: `${FAKE_ZINC_URL}/wallet`,
           // The idea engine (ALL-27), against the fake Gateway and the fake Zinc's product lookups:
           // no test reaches the real AI or Zinc, so none spends money.
           AI_GATEWAY_BASE: FAKE_GATEWAY_URL,

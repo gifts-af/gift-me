@@ -21,7 +21,7 @@ const costSchema = z.object({
   bills: z.array(z.object({ month: z.iso.date(), vendors: z.array(z.string()) })),
   billCents: cents,
   billGifts: count,
-  // The wallet's order fee setting, for the fixed part.
+  // Zinc's fee per order (zinc_fee_cents), for the fixed part.
   orderFeeCents: cents,
   // Card orders settled record what they paid Zinc and the card company per order (one row
   // each). An order settled with no total has no card fee row, so cardFeeOrders can be fewer.
@@ -75,7 +75,7 @@ export function costLines(c: CostPerGift): EmailRow[] {
         : { title: `Fixed part of the fee: ${dollars(base)}, or ${dollars(base + running)} with running the service`, detail: includes };
   }
 
-  // Counted from each card order's own rows, once each, and never as the wallet setting again.
+  // Counted from each card order's own rows, once each, and never as the setting again.
   // Settled, not completed: a store-cancelled card order keeps its rows.
   const zincEach = c.cardGifts > 0 ? `${dollars(c.zincFeeCents / c.cardGifts)} an order` : "no orders";
   const cardFeeEach =

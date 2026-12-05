@@ -81,13 +81,13 @@ type ByCard = { card?: boolean };
 type Failure = OneGift & OtherGifts & ByCard & { orderByText: string };
 /** A failed gift in a summary (ALL-116): what happened, and the link text for what to do now. */
 // `url` is that gift's own fix page (ALL-29).
-/** `refunded`: the store cancelled it after it was bought, and the money is back in the Zinc wallet (ALL-33). */
+/** `refunded`: the store cancelled it after it was bought, and the whole charge is refunded to the card (ALL-33). */
 export type FailedGift = { title: string; detail: string; action?: string; url: string; refunded?: boolean };
 /**
  * A gift the store cancelled after it was bought (ALL-33). `card`: paid by card, so the whole
  * charge comes back to the card, fee included; `totalText` is that charge, left out when unknown.
  */
-export type CancelledGift = { title: string; store?: string; amountText?: string; card?: { totalText?: string } };
+export type CancelledGift = { title: string; store?: string; card?: { totalText?: string } };
 
 /**
  * One gift's news in the daily summary (ALL-33). `expectedText`: when it's now expected;
@@ -96,7 +96,7 @@ export type CancelledGift = { title: string; store?: string; amountText?: string
  */
 export type NewsItem = Occasion & { title: string } & (
     | { kind: "late"; expectedText: string; daysLate: number; again?: boolean; url?: string }
-    | { kind: "cancelled"; amountText?: string; dateChanged?: boolean; card?: { totalText?: string } }
+    | { kind: "cancelled"; dateChanged?: boolean; card?: { totalText?: string } }
     | { kind: "on_time"; expectedText: string }
   );
 
@@ -166,7 +166,7 @@ export type TemplateData = {
   failed_several: Occasion & OtherGifts & ByCard & { tried: number; failed: FailedGift[]; orderByText: string; pendingHold?: boolean; ideasPaused?: boolean };
   /**
    * ALL-33: gifts the store cancelled after they were bought, too late to ship another. `store`
-   * and `amountText` (the refund) are left out when unknown, never guessed.
+   * and the card's total are left out when unknown, never guessed.
    */
   store_cancelled_late: Occasion & { gifts: CancelledGift[]; dateChanged?: boolean };
   /** ALL-33: one gift now expected after the occasion; `daysLate`, how many days after. */
@@ -298,9 +298,8 @@ const holdDrops = (d: ByCard) => (d.card ? [HOLD_DROPS] : []);
 const cardRefund = (totalText: string | undefined) =>
   `The whole charge${totalText ? `, ${totalText},` : ""} is refunded to your card, fee included. It can take 5 to 10 days to show.`;
 
-/** A cancelled gift's refund, by card or to the Zinc wallet. */
-const refundOf = (g: { amountText?: string; card?: { totalText?: string } }) =>
-  g.card ? cardRefund(g.card.totalText) : `The ${g.amountText ?? "money"} is back in your Zinc wallet.`;
+/** A cancelled gift's refund: every order is paid by card (planning 72). */
+const refundOf = (g: { card?: { totalText?: string } }) => cardRefund(g.card?.totalText);
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -889,11 +888,9 @@ export const TEMPLATES: {
           ` You haven't been charged for ${n === 2 ? "either" : "them"}.`
         : refunded === n
           ? `We're sorry. The store cancelled ${n} of the gifts we ordered for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}. ` +
-            (d.card ? "The whole charge for them is refunded to your card, fee included." : "The money for them is back in your Zinc wallet.")
+            "The whole charge for them is refunded to your card, fee included."
           : `We're sorry. Of the gifts we tried for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, the store cancelled ${refunded} and ${others} didn't go through. ` +
-            (d.card
-              ? `The whole charge for the cancelled ${refunded === 1 ? "gift" : "gifts"} is refunded to your card, fee included, and you haven't been charged for the ${others === 1 ? "other" : "others"}.`
-              : `The money for the cancelled ${refunded === 1 ? "gift" : "gifts"} is back in your Zinc wallet, and you haven't been charged for the ${others === 1 ? "other" : "others"}.`);
+            `The whole charge for the cancelled ${refunded === 1 ? "gift" : "gifts"} is refunded to your card, fee included, and you haven't been charged for the ${others === 1 ? "other" : "others"}.`;
     return {
       subject: title,
       ...renderEmail({
@@ -1096,14 +1093,14 @@ export const SAMPLE_DATA: {
     links: { open: "https://example.com/rounds/r1" },
   },
   store_cancelled_late: {
-    data: { ...OCC, gifts: [{ title: "Le Creuset mug set", store: "Walmart", amountText: "$42.18" }] },
+    data: { ...OCC, gifts: [{ title: "Le Creuset mug set", store: "Walmart", card: { totalText: "$42.18" } }] },
     links: {},
   },
   tracking_news: {
     data: {
       items: [
         { kind: "late", ...OCC, title: "Cozy throw blanket", expectedText: "Monday, March 16", daysLate: 2, url: "https://example.com/rounds/r1" },
-        { kind: "cancelled", ...OCC, title: "Reading lamp", amountText: "$34.50" },
+        { kind: "cancelled", ...OCC, title: "Reading lamp", card: { totalText: "$34.50" } },
         { kind: "on_time", personName: "Dad", occasion: "birthday", dateText: "Friday, March 20", title: "Tea sampler", expectedText: "Wednesday, March 18" },
       ],
     },
