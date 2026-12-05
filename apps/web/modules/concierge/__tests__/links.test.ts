@@ -251,6 +251,30 @@ describe("confirmActionLink", () => {
     });
   });
 
+  it("add_address: a gift going to the buyer or elsewhere opens that gift's address instead (ALL-173 AC-16)", async () => {
+    const store = await storeWithLink({ action: "add_address" });
+    store.links[0].roundId = "round-1";
+    store.roundPeople.set("round-1", "person-1");
+    store.addressElsewhere.add(`round-1:${OWNER}`);
+    expect(await readActionLink(TOKEN, OWNER, { store, now: NOW })).toMatchObject({
+      state: "confirm",
+      confirm: { title: "Fix the address", body: "Confirm to open the gift's address.", button: "Fix the address" },
+    });
+    expect(await confirmActionLink(TOKEN, OWNER, { store, now: NOW })).toEqual({
+      state: "done",
+      done: { title: "Done", body: "Open the gift to fix its address." },
+      next: "/rounds/round-1/address",
+    });
+  });
+
+  it("add_address: another user's round never reads as theirs", async () => {
+    const store = await storeWithLink({ action: "add_address" });
+    store.links[0].roundId = "round-1";
+    store.roundPeople.set("round-1", "person-1");
+    store.addressElsewhere.add("round-1:someone-else");
+    expect(await readActionLink(TOKEN, OWNER, { store, now: NOW })).toMatchObject({ confirm: ACTIONS.add_address.confirm });
+  });
+
   it("add_address: no round or person means a plain done page", async () => {
     const store = await storeWithLink({ action: "add_address" });
     expect(await confirmActionLink(TOKEN, OWNER, { store, now: NOW })).toEqual({

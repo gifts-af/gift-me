@@ -41,6 +41,12 @@ export interface NotifyStore {
    * when they were removed, so open_person goes home rather than to a missing page (ALL-116).
    */
   roundPersonId(roundId: string, opts?: { skipRemoved?: boolean }): Promise<string | null>;
+  /**
+   * Whether this user's round ever had a gift going to them or another address that the store
+   * rejected the address of: its address emails then open the gift's own fix page. Read from what
+   * happened, not what's held now, so an older email still opens the page that says how it ended.
+   */
+  roundAddressElsewhere(roundId: string, userId: string): Promise<boolean>;
   insertLinks(rows: NewLink[]): Promise<void>;
   insertNotification(row: {
     userId: string;
@@ -133,6 +139,20 @@ export function createSupabaseNotifyStore(db: SupabaseClient<Database> = createA
       const person = await db.from("people").select("deleted_at").eq("id", data.person_id).maybeSingle();
       if (person.error) fail("Loading the round's person failed", person.error);
       return person.data && person.data.deleted_at === null ? data.person_id : null;
+    },
+
+    async roundAddressElsewhere(roundId, userId) {
+      const { data, error } = await concierge
+        .from("orders")
+        .select("id")
+        .eq("round_id", roundId)
+        .eq("user_id", userId)
+        .eq("status", "failed")
+        .eq("failure_type", "invalid_shipping_address")
+        .neq("ship_to", "recipient")
+        .limit(1);
+      if (error) fail("Loading the round's rejected addresses failed", error);
+      return (data ?? []).length > 0;
     },
 
     async insertLinks(rows) {

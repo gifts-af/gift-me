@@ -52,14 +52,14 @@ export function roundOutcome<O extends OrderState>(r: RoundDates, orders: O[], t
 }
 
 /** What a held gift waits on, and its words. */
-export type HoldState = { kind: "funds" | "setup" | "address" | "change_address" | "check_address" | "cancel_only" | "waiting"; text: string };
+export type HoldState = { kind: "funds" | "setup" | "address" | "change_address" | "check_address" | "fix_address" | "waiting"; text: string };
 const HOLDS: Record<HoldState["kind"], string> = {
   funds: "Waiting on your Zinc balance",
   setup: "Waiting on payment setup",
   address: "Needs an address",
   change_address: "Needs an address",
   check_address: "Check the address",
-  cancel_only: "Needs an address",
+  fix_address: "Needs an address",
   waiting: "Waiting to order",
 };
 
@@ -67,7 +67,7 @@ const HOLDS: Record<HoldState["kind"], string> = {
  * Why an open round's held gifts wait, by the round's reason. That only moves when the round is next
  * looked at, so it goes by what placing checks (`gate`) and the address there is now; null when one
  * couldn't be read, which asks nothing of the buyer. `rejected`: the store couldn't use the person's
- * own address. `toPerson`: it ships to the person, the only place whose address can be changed here.
+ * own address. `toPerson`: it ships to the person; otherwise the buyer fixes the address they gave on the gift's own page.
  */
 export function holdState(reason: string | null, gate: HoldGate | null, address: AddressFacts | null): HoldState {
   const kind = holdKind(reason, gate, address);
@@ -82,7 +82,8 @@ function holdKind(reason: string | null, gate: HoldGate | null, address: Address
   if (gate === null || !gate.orderingOn || !gate.paid || reason === null || reason === "unconfirmed") return "waiting";
   if (reason === "address") {
     if (address === null) return "waiting";
-    if (!address.toPerson) return "cancel_only";
+    // Fixed on the gift's page, which places it at once, so only once placing could go ahead.
+    if (!address.toPerson) return gate.setUp ? "fix_address" : "setup";
     if (!address.shared && address.rejected) return "change_address";
     if (!address.shared && !address.own) return "address";
   }
@@ -103,7 +104,7 @@ const refusedOrders = <O extends HeldOrder>(orders: O[]): O[] =>
 export function aboutOrders<O extends HeldOrder & { id: string }>(hold: HoldState, orders: O[]): string[] {
   const held = orders.filter((o) => o.status === "held");
   const about =
-    hold.kind === "cancel_only"
+    hold.kind === "fix_address"
       ? refusedOrders(orders).filter((o) => o.shipTo !== "recipient")
       : hold.kind === "address" || hold.kind === "change_address" || hold.kind === "check_address"
         ? held.filter((o) => o.shipTo === "recipient")
@@ -113,8 +114,8 @@ export function aboutOrders<O extends HeldOrder & { id: string }>(hold: HoldStat
 
 /**
  * What the orders say about an address hold. The store refusing an address ends one order and holds
- * another for the same idea, with no address of its own; one going to the buyer or elsewhere then has
- * nowhere to be changed.
+ * another for the same idea, with no address of its own; one going to the buyer or elsewhere is then
+ * fixed on the gift's page, not the person's.
  */
 export function heldAddress(orders: HeldOrder[]): { rejected: boolean; toPerson: boolean } {
   const refused = refusedOrders(orders);

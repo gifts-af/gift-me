@@ -233,7 +233,16 @@ export async function placeRound(
   roundId: string,
   lock: Date | string,
   deps: PurchaseDeps,
-  opts: { deadlineMs?: number; address?: boolean } = {},
+  opts: {
+    deadlineMs?: number;
+    address?: boolean;
+    /**
+     * The address the buyer just corrected for these orders going to them or elsewhere: used only
+     * for one of them that has no saved snapshot (the replacement a rejected address leaves), never
+     * over a snapshot and never for any other order.
+     */
+    fixedAddress?: { orderIds: string[]; address: AddressSnapshot };
+  } = {},
 ): Promise<PlaceOutcome> {
   const lockIso = typeof lock === "string" ? lock : lock.toISOString();
   const today = dayOf(deps.now);
@@ -340,6 +349,7 @@ export async function placeRound(
   // 3. Where it ships: the recipient's address read now; anything else, the saved snapshot (D38).
   const addresses = new Map<string, AddressSnapshot>();
   const fresh = new Set<string>();
+  const fixed = new Set<string>();
   const saved = await savedSnapshots(deps, held.map((o) => o.id));
   const recipient = held.some((o) => o.ship_to === "recipient") ? await recipientAddress(deps, r.person_id) : null;
   // A gift approved for a list owner's shared address only ships to that same owner's.
@@ -360,6 +370,9 @@ export async function placeRound(
       fresh.add(o.id);
     } else if (o.ship_to !== "recipient" && saved.has(o.id)) {
       addresses.set(o.id, saved.get(o.id)!);
+    } else if (o.ship_to !== "recipient" && opts.fixedAddress?.orderIds.includes(o.id)) {
+      addresses.set(o.id, opts.fixedAddress.address);
+      fixed.add(o.id);
     } else {
       logEvent("order.address_missing", { ...ids, order_id: o.id });
       return outcomeOf(await roundRpc(deps, "hold_orders", { p_round_id: roundId, p_reason: "address" }));
@@ -406,7 +419,10 @@ export async function placeRound(
       max_price_cents: caps[i],
       ...(fresh.has(o.id)
         ? { address: addresses.get(o.id), address_source: recipient?.source, address_owner_id: recipient?.ownerId ?? null }
-        : {}),
+        : fixed.has(o.id)
+          ? // Saved as the order's snapshot by begin_placing, under the round lock (D38).
+            { address: addresses.get(o.id), address_source: "own", address_owner_id: null }
+          : {}),
     })),
   });
   if (begin.error) fail("Beginning to place failed", begin.error);

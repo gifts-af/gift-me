@@ -220,6 +220,7 @@ const HOLD_ACTS: Partial<Record<NonNullable<RoundPageView["hold"]>["kind"], stri
   address: "Add address",
   change_address: "Change address",
   check_address: "Open the address",
+  fix_address: "Fix the address",
   setup: "Finish setup",
   funds: "Top up your Zinc balance",
 };
@@ -253,9 +254,9 @@ function GiftStatus({
     return (
       <>
         <span className={hold.kind === "waiting" ? "text-[13px] font-semibold" : CHIP}>{hold.text}</span>
-        {hold.kind === "cancel_only" && (
+        {hold.kind === "fix_address" && (
           <span className="text-[13px] text-muted-foreground">
-            The store couldn&apos;t use the address it was going to. Our email about this gift has a link to cancel it.
+            The store couldn&apos;t ship to the address you chose. Fix it and we&apos;ll order it straight away. Nothing was charged.
           </span>
         )}
         {act && holdHref && (
@@ -774,11 +775,13 @@ export function RoundScreen({
   const holdHref =
     kind === "address" || kind === "change_address" || kind === "check_address"
       ? personAddressHref(round.personId, `/rounds/${round.id}`)
-      : kind === "funds"
-        ? walletUrl
-        : kind === "setup"
-          ? "/settings/paying"
-          : null;
+      : kind === "fix_address"
+        ? `/rounds/${round.id}/address`
+        : kind === "funds"
+          ? walletUrl
+          : kind === "setup"
+            ? "/settings/paying"
+            : null;
 
   const occasion = round.occasionKind ? OCCASION_NAMES[round.occasionKind as keyof typeof OCCASION_NAMES] : undefined;
   const subline = [
