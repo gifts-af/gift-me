@@ -6,7 +6,12 @@ import { APP_DESCRIPTION } from "@/lib/structured-data";
 // summary, short sections, links). The answers are the home page FAQ's, so the fee parts are
 // the same live settings and the two never disagree.
 export function llmsTxt(site: string, faq: Faq[]): string {
-  const answer = (q: string) => answerText(faq.find((f) => f.question === q)?.answer ?? []);
+  // A renamed question fails loudly (and in the tests) rather than leaving a blank section.
+  const answer = (q: string) => {
+    const found = faq.find((f) => f.question === q);
+    if (!found) throw new Error(`The FAQ has no question "${q}".`);
+    return answerText(found.answer);
+  };
   const makers = BUILDERS.map((b) => b.name).join(" & ");
   return `# ${APP_NAME}
 
