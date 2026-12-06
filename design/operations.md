@@ -172,6 +172,15 @@ So leftovers from a killed run, a switch a test left flipped, or another session
   No row back means the email is mistyped or the person has no account row, and nothing changed. The person can sign in as before, and can come back on later by running the turn-on statement.
 - `pg_cron` and `pg_net` are on in `dev` only and aren't used: Vercel Cron runs the round tick (T49).
 
+## Backups
+
+**Production is backed up every night** by the private repo [gifts-af/giftsaf-backups](https://github.com/gifts-af/giftsaf-backups) (since 2026-12-06), because Supabase's free plan keeps no backups. At 08:17 UTC a GitHub Action dumps `prod`'s database and copies its Storage files, encrypts both with a passphrase, and keeps them as run artifacts: the database for 35 days, the files for 8. Every Sunday a second job restores the latest backup into a throwaway Supabase and checks every table's row count and every file. It only reads `prod` and costs nothing.
+
+- **To restore:** follow that repo's README. It covers putting back a few deleted rows (the usual case) and rebuilding in a new project. Never restore over the live project.
+- **Passphrase:** the GitHub secret `BACKUP_PASSPHRASE` there, plus the owner's password manager ("GiftsAF backup passphrase"). Without it the backups can't be opened.
+- **Most you can lose:** a day of changes. Orders and payments after the backup's time are still in Stripe and Zinc.
+- **Upgrading to Supabase Pro** ($25/month) would add Supabase's own daily backups; this repo can then stay as an off-site copy or be switched off.
+
 ## Concierge access (ALL-179, ALL-193)
 
 **It's open (ALL-193, T103).** While `concierge_open` is 1, anyone who signs up has the concierge straight away: Give, their people, Gift ideas and the concierge settings, with nothing to request. That spends nothing by itself. What costs money (gift ideas, rounds, buying, price checks) also needs paid features, and **saving a card is what turns them on**: `concierge.has_paid_features` says yes to an account on card payments (`funding_mode` `connect`) with a saved card, or with the admin flag `paid_features` (the owner's, QA and Jim's). Removing the card, or a decline that clears it, turns them off at that moment; the next daily tick starts or stops rounds to match. Nothing is copied or kept in step with Stripe: both checks are worked out each time from the setting, the account's own `concierge_access` flag and its saved card.
@@ -609,7 +618,7 @@ It can't look inside pictures (photos, screenshots), and doesn't look at product
 | Vercel logs | Ids only (E6); expire on Vercel's schedule |
 | Supabase's platform logs | Sign-in events can hold the email and internet address, and the SQL above is logged with the ids and search words in it. **[Verify]** how long they're kept |
 | `auth.audit_log_entries` | Step 4 deletes this account's rows, as the local `postgres` role may. **[Verify]** on dev that the hosted role may too; nothing expires them otherwise |
-| Supabase backups | **[Verify]** whether the plan keeps any and for how long. Restoring one brings the data back: erase it again from `admin.deletion_log` |
+| Backups | Supabase's free plan keeps none. Our own nightly backups ([gifts-af/giftsaf-backups](https://github.com/gifts-af/giftsaf-backups)) keep the database for 35 days and files for 8, then GitHub deletes them. Restoring one brings the data back: erase it again from `admin.deletion_log` |
 | Zinc and the store | Keep orders they filled. The account holder asks them; a shared address may show in the buyer's own Zinc account (T61) |
 | AI Gateway and Anthropic, Cloudflare | Keep what their own terms say |
 | A list photo at its public address | Can stay in the network's cache for a while after the file is deleted. **[Verify]** for how long |
