@@ -476,8 +476,9 @@ function fromCached(q: CachedListQuote, listPriceCents: number | null): ListGift
  * run's `lookup`. Events carry the route and outcome only (E6): never the title or link.
  *
  * A quote looked up in the last list_quote_reuse_hours, by any run, is reused (T123): no Zinc call,
- * no charge, and it doesn't count toward idea_list_lookups_max, so with reuse on every gift is
- * tried. It is still judged by this run (dates, budget, exclusions). A failed lookup isn't kept.
+ * no charge, and it doesn't count toward idea_list_lookups_max, so past the max a gift with a kept
+ * quote is still tried. It is still judged by this run (dates, budget, exclusions). A failed lookup
+ * isn't kept. The kept quotes are read in one query before the pass.
  */
 async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: () => boolean; halt: () => void }): Promise<Kept[]> {
   const { req, deps, s, ctx, runId, t, lookup } = p;
@@ -489,8 +490,24 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
   const enough = () => qualified >= cap;
   const noExclusions: JudgeContext = { ...ctx, excluded: new Set() };
   const reuse = s.listQuoteReuseHours > 0;
+  // Each gift's reuse key, where it has a route Zinc can be asked about.
+  const keys = gifts.map((g) => {
+    const route = listGiftRoute(g.url, g.asin);
+    return reuse && route.kind !== "refused" && storeName(g.url) !== null ? quoteKey(route, g) : undefined;
+  });
+  let kept = new Map<string, CachedListQuote>();
+  const wanted = [...new Set(keys.filter((k) => k !== undefined))];
+  if (wanted.length > 0) {
+    try {
+      kept = await deps.store.listQuotes(wanted, new Date(deps.clock() - s.listQuoteReuseHours * HOUR_MS));
+    } catch (e) {
+      // Reuse only saves money: without it every gift is looked up as before.
+      logEvent("ideas.list_quote_read_failed", { run_id: runId, ...errorFields(e) });
+    }
+  }
+  const reused = { hits: 0, lookedUp: 0 };
 
-  const quoteOne = async (g: ListGift, entered: () => void): Promise<Kept | null> => {
+  const quoteOne = async (g: ListGift, reuseKey: string | undefined, entered: () => void): Promise<Kept | null> => {
     const route = listGiftRoute(g.url, g.asin);
     const routeName = route.kind === "check" ? "check" : route.kind === "refused" ? "amazon" : route.retailer;
     const note = (outcome: string, kind?: ZincErrorKind) =>
@@ -512,20 +529,11 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
       entered();
       return lookup(call, () => !enough());
     };
-    const reuseKey = reuse ? quoteKey(route, g) : undefined;
-    let cached: CachedListQuote | null = null;
-    if (reuseKey !== undefined) {
-      try {
-        cached = await deps.store.listQuote(reuseKey, new Date(deps.clock() - s.listQuoteReuseHours * HOUR_MS));
-      } catch (e) {
-        // Reuse only saves money: without it the gift is looked up as before.
-        logEvent("ideas.list_quote_read_failed", { run_id: runId, ...errorFields(e) });
-      }
-      logEvent("ideas.list_quote_reuse", { run_id: runId, route: routeName, hit: cached !== null });
-    }
+    const cached = reuseKey !== undefined ? kept.get(reuseKey) : undefined;
     try {
       let q: ListGiftQuote;
-      if (cached !== null) {
+      if (cached !== undefined) {
+        reused.hits++;
         q = fromCached(cached, g.listPriceCents);
       } else {
         // Counts the calls Zinc was really asked, so an answer given without one isn't kept.
@@ -536,6 +544,7 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
             return call();
           });
         q = await listGiftQuote(deps.zinc.http, deps.zinc.key, { url: g.url, asin: g.asin, listPriceCents: g.listPriceCents }, counted, s, req.signal);
+        if (reuseKey !== undefined && asked > 0) reused.lookedUp++;
         if (reuseKey !== undefined && asked > 0 && q.kind !== "stopped") {
           try {
             await deps.store.saveListQuote(reuseKey, toCached(q), new Date(deps.clock()));
@@ -623,8 +632,15 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
 
   const tasks: Promise<Kept | null>[] = [];
   let next = 0;
-  // With reuse on, a gift past idea_list_lookups_max may still have a kept quote; `step` stops the rest.
-  const more = () => next < gifts.length && (reuse || lookups < s.listLookupsMax) && !enough() && !p.stopped() && !req.signal.aborted;
+  const hit = (i: number) => {
+    const k = keys[i];
+    return k !== undefined && kept.has(k);
+  };
+  const more = () => {
+    // Past idea_list_lookups_max only a gift with a kept quote starts (T123); it costs nothing.
+    if (lookups >= s.listLookupsMax) while (next < gifts.length && !hit(next)) next++;
+    return next < gifts.length && !enough() && !p.stopped() && !req.signal.aborted;
+  };
   while (more()) {
     if (batched && deps.clock() >= windowEnds) break;
     const room = batched ? cap - qualified : Infinity;
@@ -632,7 +648,8 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
     while (batch.length < room && more()) {
       let release!: () => void;
       const entered = new Promise<void>((r) => (release = r));
-      const task = quoteOne(gifts[next++], release).finally(release);
+      const i = next++;
+      const task = quoteOne(gifts[i], keys[i], release).finally(release);
       // Awaited below with the rest; this only keeps an early failure from going unhandled meanwhile.
       task.catch(() => {});
       batch.push(task);
@@ -644,6 +661,8 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
   }
   // Settled, not Promise.all: every call that started is counted before the run moves on.
   const settled = await Promise.allSettled(tasks);
+  // One line a run (E6, E8): hits are Zinc charges saved; looked_up are gifts priced on Zinc.
+  if (reuse) logEvent("ideas.list_quote_reuse", { run_id: runId, hits: reused.hits, looked_up: reused.lookedUp });
   const failure = settled.find((r) => r.status === "rejected");
   if (failure) throw failure.reason;
   return settled

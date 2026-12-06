@@ -116,14 +116,25 @@ class FakeStore implements IdeaStore {
   }
   /** Reused list gift quotes by key, with when each was looked up. */
   quotes = new Map<string, { quote: CachedListQuote; at: number }>();
-  async listQuote(key: string, since: Date) {
-    const row = this.quotes.get(key);
-    return row && row.at >= since.getTime() ? row.quote : null;
+  /** The kept-quote calls that throw, as the database being down would. */
+  quotesFail = new Set<"read" | "save" | "photo">();
+  quoteReads = 0;
+  async listQuotes(keys: string[], since: Date) {
+    this.quoteReads++;
+    if (this.quotesFail.has("read")) throw new Error("db down");
+    const out = new Map<string, CachedListQuote>();
+    for (const key of keys) {
+      const row = this.quotes.get(key);
+      if (row && row.at >= since.getTime()) out.set(key, row.quote);
+    }
+    return out;
   }
   async saveListQuote(key: string, quote: CachedListQuote, at: Date) {
+    if (this.quotesFail.has("save")) throw new Error("db down");
     this.quotes.set(key, { quote, at: at.getTime() });
   }
   async setListQuotePhoto(key: string, imageUrl: string) {
+    if (this.quotesFail.has("photo")) throw new Error("db down");
     const row = this.quotes.get(key);
     if (row?.quote.kind === "offer") row.quote = { ...row.quote, imageUrl };
   }
@@ -2137,7 +2148,9 @@ describe("runIdeas: a list gift's quote is reused within list_quote_reuse_hours"
     expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
     // Three offers lookups and three photos.
     expect(zinc.calls).toHaveLength(6);
-    expect(reuse().map((e) => e.hit)).toEqual([false, false, false]);
+    expect(reuse()).toEqual([{ event: "ideas.list_quote_reuse", at: expect.any(String), run_id: "run-1", hits: 0, looked_up: 3 }]);
+    // One read for the whole list.
+    expect(store.quoteReads).toBe(1);
     const first = store.saved;
 
     again();
@@ -2148,11 +2161,7 @@ describe("runIdeas: a list gift's quote is reused within list_quote_reuse_hours"
     expect(store.finished).toEqual([{ outcome: "saved", cost: 0 }]);
     // The same prices, delivery and photos as the run that looked them up.
     expect(store.saved).toEqual(first);
-    expect(reuse()).toEqual([
-      { event: "ideas.list_quote_reuse", at: expect.any(String), run_id: "run-1", route: "amazon", hit: true },
-      { event: "ideas.list_quote_reuse", at: expect.any(String), run_id: "run-1", route: "amazon", hit: true },
-      { event: "ideas.list_quote_reuse", at: expect.any(String), run_id: "run-1", route: "amazon", hit: true },
-    ]);
+    expect(reuse()).toEqual([{ event: "ideas.list_quote_reuse", at: expect.any(String), run_id: "run-1", hits: 3, looked_up: 0 }]);
   });
 
   it("past the window it asks Zinc again and charges for it", async () => {
@@ -2164,7 +2173,7 @@ describe("runIdeas: a list gift's quote is reused within list_quote_reuse_hours"
     expect(zinc.count("offers")).toBe(2);
     expect(zinc.count("details")).toBe(2);
     expect(costs).toEqual([{ userId: "user-1", kind: "lookup_ideas", cents: 4, estimated: true, ideaRunId: "run-1" }]);
-    expect(reuse().map((e) => e.hit)).toEqual([false, false]);
+    expect(reuse()).toMatchObject([{ hits: 0, looked_up: 2 }]);
   });
 
   it("0 turns reuse off: every run asks Zinc, and nothing is kept", async () => {
@@ -2187,6 +2196,38 @@ describe("runIdeas: a list gift's quote is reused within list_quote_reuse_hours"
     t += HOUR;
     expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 4 });
     expect(zinc.calls.filter((c) => c.kind === "offers").map((c) => c.target)).toEqual([asinOf(3), asinOf(4)]);
+  });
+
+  it("past idea_list_lookups_max only gifts with a kept quote start, with the list cap on too", async () => {
+    // The cap on (T105): batches of 3 less those qualified. 12 gifts, the max at 10.
+    store.s = settings({ listQuoteReuseHours: 24, listLookupsMax: 10, listKeepMax: 3 });
+    const gifts = listWorld(12, zinc);
+    // Gifts 1-10 don't arrive in time; 11 and 12 were kept by an earlier run.
+    for (let i = 1; i <= 10; i++) zinc.offers.set(asinOf(i), [rawOffer({ offer_id: `late-${i}`, shipping_options: [{ price: 500, delivery_days: { min: 40, max: 50 } }] })]);
+    // An earlier run kept quotes for 11 and 12 only.
+    store.in = inputs({ facts: [], round: ROUND, listGifts: [gifts[10], gifts[11]] });
+    await runIdeas(roundReq(), deps());
+    expect(store.quotes.size).toBe(2);
+
+    again();
+    t += HOUR;
+    store.in = inputs({ facts: [], round: ROUND, listGifts: gifts });
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 2 });
+    expect(zinc.count("offers")).toBe(10);
+    expect(store.saved.map((i) => i.listItemId)).toEqual(["item-11", "item-12"]);
+    expect(reuse()).toMatchObject([{ hits: 2, looked_up: 10 }]);
+    // Past the max a gift with no kept quote isn't started, so it logs nothing.
+    expect(events().filter((e) => e.event === "ideas.list_gift" && e.outcome === "stopped")).toEqual([]);
+  });
+
+  it("the table being down never fails a run: gifts are looked up as before", async () => {
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(2, zinc) });
+    store.quotesFail = new Set(["read", "save", "photo"]);
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 2 });
+    expect(zinc.count("offers")).toBe(2);
+    expect(event("ideas.list_quote_read_failed")).toMatchObject({ run_id: "run-1" });
+    expect(events().filter((e) => e.event === "ideas.list_quote_save_failed")).toHaveLength(4);
+    expect(lines().join("\n")).not.toContain("amazon.com");
   });
 
   it("a gift with no offer is reused; a Zinc failure is not", async () => {

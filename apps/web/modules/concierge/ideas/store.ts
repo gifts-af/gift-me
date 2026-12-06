@@ -1,6 +1,7 @@
 import "server-only";
 import type { CalendarDate, FeeInputs, OccasionKind, OccasionRule, ScheduleSettings, TaxRate } from "@gifts-af/core";
 import { z } from "zod";
+import { logEvent } from "@/lib/log";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { hasPaidFeatures } from "../paid-features";
 import { activeFacts, type ActiveFact } from "../profile/profile";
@@ -163,6 +164,7 @@ export type CachedListQuote =
   | { kind: "unsupported" };
 
 // The shape read back from concierge.list_quotes (E4): a row that doesn't match counts as no row.
+// The offer is ZincOffer's fields: a field added there must be added here, or kept quotes drop it.
 const days = z.number().int().min(0);
 const cents = z.number().int().min(0);
 const cachedQuote: z.ZodType<CachedListQuote> = z.discriminatedUnion("kind", [
@@ -212,11 +214,11 @@ export interface IdeaStore {
   save(runId: string, ideas: SavedIdea[]): Promise<number>;
   /** Re-prices the person's open ideas at their current address's rate. Never throws. */
   reprice(userId: string, personId: string): Promise<void>;
-  /** A list gift's quote looked up at `since` or later (T123); null when there's none. */
-  listQuote(key: string, since: Date): Promise<CachedListQuote | null>;
+  /** The kept quotes of these keys looked up at `since` or later (T123), by key. */
+  listQuotes(keys: string[], since: Date): Promise<Map<string, CachedListQuote>>;
   /** Keeps a list gift's quote, looked up at `at`, for runs to reuse. */
   saveListQuote(key: string, quote: CachedListQuote, at: Date): Promise<void>;
-  /** Adds the photo a run fetched to a kept offer, leaving when it was looked up alone. */
+  /** Adds the photo a run fetched to a kept offer, leaving when it was looked up alone. A quote replaced meanwhile is left as it is. */
   setListQuotePhoto(key: string, imageUrl: string): Promise<void>;
 }
 
@@ -425,6 +427,7 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
   return {
     async settings() {
       const [s, schedule, reuseHours] = await Promise.all([readMap(SETTING_KEYS), readMap(SCHEDULE_KEYS), optionalSetting(LIST_QUOTE_REUSE_KEY)]);
+      if (reuseHours === null || reuseHours < 0) logEvent("ideas.setting_missing", { key: LIST_QUOTE_REUSE_KEY, reuse: "off" });
       return { ...s, enabled: s.enabled === 1, listQuoteReuseHours: Math.max(reuseHours ?? 0, 0), schedule };
     },
 
@@ -603,17 +606,19 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
       if (error) fail("Finishing the run failed", error);
     },
 
-    async listQuote(key, since) {
+    async listQuotes(keys, since) {
       const { data, error } = await concierge
         .from("list_quotes")
-        .select("quote")
-        .eq("key", key)
-        .gte("fetched_at", since.toISOString())
-        .maybeSingle();
-      if (error) fail("Reading a list gift's quote failed", error);
-      if (!data) return null;
-      const quote = cachedQuote.safeParse(data.quote);
-      return quote.success ? quote.data : null;
+        .select("key, quote")
+        .in("key", keys)
+        .gte("fetched_at", since.toISOString());
+      if (error) fail("Reading list gifts' quotes failed", error);
+      const out = new Map<string, CachedListQuote>();
+      for (const row of data) {
+        const quote = cachedQuote.safeParse(row.quote);
+        if (quote.success) out.set(row.key, quote.data);
+      }
+      return out;
     },
 
     async saveListQuote(key, quote, at) {
@@ -622,14 +627,17 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
     },
 
     async setListQuotePhoto(key, imageUrl) {
-      const { data, error } = await concierge.from("list_quotes").select("quote").eq("key", key).maybeSingle();
+      const { data, error } = await concierge.from("list_quotes").select("quote, fetched_at").eq("key", key).maybeSingle();
       if (error) fail("Reading a list gift's quote failed", error);
       const quote = data ? cachedQuote.safeParse(data.quote) : null;
-      if (!quote?.success || quote.data.kind !== "offer") return;
+      if (!data || !quote?.success || quote.data.kind !== "offer") return;
+      // Only the quote just read: if another run kept a newer one meanwhile, writing this one back
+      // would give an older price the newer time.
       const { error: saveError } = await concierge
         .from("list_quotes")
         .update({ quote: { ...quote.data, imageUrl } })
-        .eq("key", key);
+        .eq("key", key)
+        .eq("fetched_at", data.fetched_at);
       if (saveError) fail("Adding a list gift's photo failed", saveError);
     },
 

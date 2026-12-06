@@ -46,6 +46,7 @@ describe.skipIf(!stack)("kept list gift quotes (real local database)", () => {
     keys.push(k);
     return k;
   };
+  const one = async (k: string, since: Date) => (await store.listQuotes([k], since)).get(k) ?? null;
   const fetchedAt = async (k: string) =>
     (await pg.query("select fetched_at from concierge.list_quotes where key = $1", [k])).rows[0]?.fetched_at as Date | undefined;
 
@@ -82,9 +83,19 @@ describe.skipIf(!stack)("kept list gift quotes (real local database)", () => {
     const k = key();
     const now = Date.now();
     await store.saveListQuote(k, offer, new Date(now - 2 * HOUR));
-    expect(await store.listQuote(k, new Date(now - 24 * HOUR))).toEqual(offer);
-    expect(await store.listQuote(k, new Date(now - HOUR))).toBeNull();
-    expect(await store.listQuote(key(), new Date(0))).toBeNull();
+    expect(await one(k, new Date(now - 24 * HOUR))).toEqual(offer);
+    expect(await one(k, new Date(now - HOUR))).toBeNull();
+    expect(await one(key(), new Date(0))).toBeNull();
+  });
+
+  it("one read gives every kept quote of a list, leaving out old ones", async () => {
+    const [a, b, old] = [key(), key(), key()];
+    const now = Date.now();
+    await store.saveListQuote(a, offer, new Date(now - HOUR));
+    await store.saveListQuote(b, { kind: "listed" }, new Date(now - HOUR));
+    await store.saveListQuote(old, offer, new Date(now - 30 * HOUR));
+    const got = await store.listQuotes([a, b, old, key()], new Date(now - 24 * HOUR));
+    expect(got).toEqual(new Map<string, CachedListQuote>([[a, offer], [b, { kind: "listed" }]]));
   });
 
   it("a new lookup replaces the old one and its time", async () => {
@@ -92,7 +103,7 @@ describe.skipIf(!stack)("kept list gift quotes (real local database)", () => {
     const now = Date.now();
     await store.saveListQuote(k, offer, new Date(now - 30 * HOUR));
     await store.saveListQuote(k, { kind: "no_offer", retailer: "amazon" }, new Date(now));
-    expect(await store.listQuote(k, new Date(now - HOUR))).toEqual({ kind: "no_offer", retailer: "amazon" });
+    expect(await one(k, new Date(now - HOUR))).toEqual({ kind: "no_offer", retailer: "amazon" });
   });
 
   it("the photo a run fetched is added without moving when the quote was looked up", async () => {
@@ -100,16 +111,16 @@ describe.skipIf(!stack)("kept list gift quotes (real local database)", () => {
     const at = new Date(Date.now() - 5 * HOUR);
     await store.saveListQuote(k, offer, at);
     await store.setListQuotePhoto(k, "https://img.test/B0TEST0001.jpg");
-    expect(await store.listQuote(k, new Date(0))).toEqual({ ...offer, imageUrl: "https://img.test/B0TEST0001.jpg" });
+    expect(await one(k, new Date(0))).toEqual({ ...offer, imageUrl: "https://img.test/B0TEST0001.jpg" });
     expect((await fetchedAt(k))?.getTime()).toBe(at.getTime());
   });
 
   it("a row of the wrong shape counts as none", async () => {
     const k = key();
     await pg.query("insert into concierge.list_quotes (key, quote) values ($1, $2)", [k, JSON.stringify({ kind: "offer", offer: { priceCents: -5 } })]);
-    expect(await store.listQuote(k, new Date(0))).toBeNull();
+    expect(await one(k, new Date(0))).toBeNull();
     await pg.query("update concierge.list_quotes set quote = $2 where key = $1", [k, JSON.stringify({ ...offer, imageUrl: "http://plain.test/x.jpg" })]);
-    expect(await store.listQuote(k, new Date(0))).toBeNull();
+    expect(await one(k, new Date(0))).toBeNull();
   });
 
   it("the key must be a SHA-256 in hex: no link or handle can be kept as one", async () => {

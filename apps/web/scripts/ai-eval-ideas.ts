@@ -97,7 +97,7 @@ function memoryStore(p: Person, inputs: IdeaInputs) {
     },
     // No database here, so nothing saved to re-price, and no list quotes kept.
     reprice: async () => {},
-    listQuote: async () => null,
+    listQuotes: async () => new Map(),
     saveListQuote: async () => {},
     setListQuotePhoto: async () => {},
   };
