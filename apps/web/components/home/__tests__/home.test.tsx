@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const conciergeOpenNow = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/concierge-open", () => ({ conciergeOpenNow }));
 const feeExampleNow = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/fee-example", () => ({ COST_SCREEN: { goodsCents: 1064, feeCents: 269 }, feeExampleNow }));
+vi.mock("@/lib/fee-example", () => ({ COST_SCREEN: { goodsCents: 1064, feeCents: 269 }, FAQ_EXAMPLE_GOODS_CENTS: 4000, feeExampleNow }));
 
 import WelcomePage, { metadata } from "@/app/welcome/page";
 import { APP_NAME } from "@/lib/brand";
@@ -101,7 +101,7 @@ describe("home page", () => {
   it("the real screens come right after the hero, then the pricing, with no second list or concierge pitch (ALL-209)", async () => {
     const { container } = await show();
     expect(hero().nextElementSibling).toBe(screens());
-    expect(within(screens()).getAllByRole("figure")).toHaveLength(6);
+    expect(within(within(screens()).getByRole("list", { name: "App screens" })).getAllByRole("listitem")).toHaveLength(6);
     const pricing = screen.getByRole("heading", { name: "You pay the gift, plus what it costs us. That's it." }).closest("section")!;
     expect(screens().nextElementSibling).toBe(pricing.parentElement!.parentElement);
     expect(container).not.toHaveTextContent("Your wish list, one text away.");

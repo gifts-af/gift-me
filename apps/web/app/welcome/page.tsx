@@ -5,6 +5,7 @@ import { Feedback } from "@/components/home/feedback";
 import { HomeFooter } from "@/components/home/home-footer";
 import { HomeTopBar } from "@/components/home/home-top-bar";
 import { AppScreens } from "@/components/home/app-screens";
+import { GiftRibbon } from "@/components/home/gift-ribbon";
 import { Hook, Promises } from "@/components/home/hook";
 import { Pricing } from "@/components/home/pricing";
 import { StartLink } from "@/components/home/start-link";
@@ -37,14 +38,17 @@ export default async function WelcomePage() {
   const faq = homeFaq(faqFee && { goodsCents: FAQ_EXAMPLE_GOODS_CENTS, fee: faqFee });
   return (
     <div className="min-h-svh bg-background text-foreground">
+      <GiftRibbon />
       <HomeTopBar />
+      {/* The ribbon's gift wiggles as each section of main starts (and at the phone tour). */}
       <main>
         <Hook open={open} />
         <AppScreens fee={fee && { ...fee, thenCents: COST_SCREEN.feeCents }} promises={<Promises />} />
         <section className="border-t">
           <div className="mx-auto w-full max-w-3xl px-4 py-10 md:px-8 md:py-16">
             <Pricing>
-              <div className="pt-1">
+              {/* The ribbon's gift opens as this button comes into view. */}
+              <div className="pt-1" data-gift-open="">
                 <StartLink open={open} variant="secondary" />
               </div>
             </Pricing>
