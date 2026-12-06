@@ -1425,15 +1425,16 @@ iPhones don't let a website join the Share menu, so iPhone people get there with
 
 1. Open **Shortcuts**, tap **+** for a new Shortcut, and name it **Save to GiftsAF**.
 2. Open its details (the **ⓘ** button, or the settings at the top on a Mac) and turn on **Show in Share Sheet**. Under what it receives, keep only **URLs**, **Safari web pages** and **Text**. When there's no input, choose **Stop and Respond** (or leave the default).
-3. Add the action **URL Encode**, and set its input to **Shortcut Input**.
-4. Add the action **Open URLs**. In its box, type `https://giftsaf.com/lists?add=` and then, straight after the `=` with no space, insert the **URL Encoded Text** variable (from the variable bar or a long press).
-5. Set the icon (tap the icon at the top): a gift in a teal or yellow colour.
-6. Try it: in Safari, open any Amazon product, tap Share, then **Save to GiftsAF**. My list should open with the product being looked up. Try the Amazon app too, which shares "Check out this deal: … https://a.co/d/…".
-7. Share it: open the Shortcut's menu, **Share**, **Copy iCloud Link**. The link looks like `https://www.icloud.com/shortcuts/…`.
+3. Add the action **Combine Text**, set its input to **Shortcut Input** and the separator to **Space**. Some apps share a link and some words together; this makes them one piece of text, and GiftsAF finds the link inside it.
+4. Add the action **URL Encode**, and set its input to **Combined Text**.
+5. Add the action **Open URLs**. In its box, type `https://giftsaf.com/lists?add=` and then, straight after the `=` with no space, insert the **URL Encoded Text** variable (from the variable bar or a long press).
+6. Set the icon (tap the icon at the top): a gift in a teal or yellow colour.
+7. Try it: in Safari, open any Amazon product, tap Share, then **Save to GiftsAF**. My list should open with the product being looked up. Try the Amazon app too, which shares "Check out this deal: … https://a.co/d/…". If Safari sends only the page title, turn off **Safari web pages** in step 2 so it sends the link. The Shortcut always opens Safari, even for someone who added GiftsAF to their Home Screen, and the two keep separate sign-ins: sign in to giftsaf.com in Safari once, or the gift lands on a guest list.
+8. Share it: open the Shortcut's menu, **Share**, **Copy iCloud Link**. The link looks like `https://www.icloud.com/shortcuts/…`.
 
-**Why URL Encode is required:** the shared text goes after `?add=` in one web address. Store links are full of characters that mean something in a web address: Amazon's has `?` and `&` (`…/dp/B0XYZ?th=1&psc=1`), and some have `#`. Without encoding, `&psc=1` would be read as a separate parameter and everything after a `#` would never reach the server, so GiftsAF would get a cut-off link. URL Encode turns them into `%3F`, `%26` and `%23`, and the page gets the whole text back.
+**Why URL Encode is required:** the shared text goes after `?add=` in one web address. Store links are full of characters that mean something in a web address: Amazon's has `?` and `&` (`…/dp/B0XYZ?th=1&psc=1`), and some have `#`. Without encoding, `&psc=1` would be read as a separate parameter, everything after a `#` would become the page's fragment instead of part of `add`, and a `+` would turn into a space, so GiftsAF would get a cut-off or changed link. URL Encode turns them into `%3F`, `%26`, `%23` and `%2B`, and the page gets the whole text back.
 
-**Putting the link in the app:** in the Supabase SQL editor for production, signed in as the admin account, with the link from step 7:
+**Putting the link in the app:** only once `/lists?add=` is live on production (ALL-220's other PR, which fills the add box from it); before that, the Shortcut just opens My list. Then, in the Supabase SQL editor for production, signed in as the admin account, with the link from step 8:
 
 ```sql
 update concierge.app_settings
@@ -1441,7 +1442,7 @@ set value = to_jsonb('https://www.icloud.com/shortcuts/<the id>'::text)
 where key = 'iphone_shortcut_url';
 ```
 
-The next load of My list on an iPhone shows the link; no deploy. Only an `https://` link is shown; anything else reads as empty and logs `iphone_shortcut.not_a_link`.
+The next load of My list on an iPhone shows the link; no deploy. Only an `https://www.icloud.com/shortcuts/…` link is shown; anything else reads as empty and logs `iphone_shortcut.not_a_link`.
 
 **Off switch (E7):** `update concierge.app_settings set value = '""' where key = 'iphone_shortcut_url';` hides the link again. The Shortcut keeps working for anyone who already has it, because it only opens the page.
 

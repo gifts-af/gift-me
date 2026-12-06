@@ -5,12 +5,14 @@ import { errorFields, logEvent } from "@/lib/log";
 
 const KEY = "iphone_shortcut_url";
 
-/** The setting's value as a link to show, or null: empty, not text, or not an https URL. */
+/** The setting's value as a link to show, or null: empty, not text, or not an iCloud Shortcut link. */
 export function shortcutLink(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
   try {
     const url = new URL(value.trim());
-    return url.protocol === "https:" ? url.toString() : null;
+    return url.protocol === "https:" && url.hostname === "www.icloud.com" && url.pathname.startsWith("/shortcuts/")
+      ? url.toString()
+      : null;
   } catch {
     return null;
   }

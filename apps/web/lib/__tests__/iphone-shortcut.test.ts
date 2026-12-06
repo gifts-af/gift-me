@@ -15,6 +15,8 @@ describe("shortcutLink", () => {
     ["not a link", null],
     ["http://www.icloud.com/shortcuts/abc123", null],
     ["javascript:alert(1)", null],
+    ["https://evil.example/shortcuts/abc", null],
+    ["https://www.icloud.com/photos/abc", null],
   ])("reads %j as %j", (value, expected) => {
     expect(shortcutLink(value)).toBe(expected);
   });
