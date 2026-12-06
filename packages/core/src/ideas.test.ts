@@ -189,6 +189,11 @@ describe("matchHit: accessories and look-alikes", () => {
     expect(brandOnTitle("Lid for YETI Rambler", "YETI")).toBe("look_alike");
     expect(brandOnTitle("Anything", null)).toBe("named");
   });
+
+  it("reads a word that is also an object property name, like constructor, as a plain word", () => {
+    expect(brandOnTitle("Bridge Constructor LEGO Set", "LEGO")).toBe("named");
+    expect(brandOnTitle("Kids Constructor toString LEGO", "LEGO")).toBe("named");
+  });
 });
 
 describe("searchWithBrand", () => {

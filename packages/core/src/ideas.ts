@@ -126,11 +126,12 @@ const FILLERS = new Set(["the", "your", "all", "most", "a", "an"]);
 const WEAK_WORD = "for";
 const STRONG_WORDS = new Set(["fits", "fit", "compatible"]);
 // Two-word phrases before the brand, by their last word: "compatible with", "for use with", "similar to".
-const STRONG_PAIRS: Record<string, Set<string>> = {
-  with: new Set(["compatible", "works", "use", "affiliated"]),
-  to: new Set(["alternative", "similar"]),
-  by: new Set(["inspired"]),
-};
+// A Map, not an object, so a title word like "constructor" can't find an inherited property.
+const STRONG_PAIRS = new Map<string, Set<string>>([
+  ["with", new Set(["compatible", "works", "use", "affiliated"])],
+  ["to", new Set(["alternative", "similar"])],
+  ["by", new Set(["inspired"])],
+]);
 // A word right after the brand that makes it a knock-off: "LEGO Compatible Bricks", "Stanley Style Tumbler".
 const AFTER_WORDS = new Set(["compatible", "style"]);
 // Words a maker's own title may start with before its name: "Official Brita …", "2024 Brita …".
@@ -141,7 +142,7 @@ function phraseBefore(w: string[], i: number): "strong" | "weak" | null {
   let j = i - 1;
   while (j >= 0 && FILLERS.has(w[j]!)) j--;
   if (j < 0) return null;
-  if (STRONG_WORDS.has(w[j]!) || STRONG_PAIRS[w[j]!]?.has(w[j - 1] ?? "")) return "strong";
+  if (STRONG_WORDS.has(w[j]!) || STRONG_PAIRS.get(w[j]!)?.has(w[j - 1] ?? "")) return "strong";
   return w[j] === WEAK_WORD ? "weak" : null;
 }
 
