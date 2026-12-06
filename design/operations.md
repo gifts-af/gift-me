@@ -1419,7 +1419,7 @@ The extension adds the product on the open tab to My list through `POST /api/lis
 
 ## iPhone Save to GiftsAF Shortcut (ALL-220)
 
-iPhones don't let a website join the Share menu, so iPhone people get there with a Shortcut: tap Share in Safari, the Amazon app or any store app, tap **Save to GiftsAF**, and My list opens with the product already in the add box, looking itself up (`https://giftsaf.com/lists?add=<shared text>`). Someone with an iPhone, iPad or Mac builds the Shortcut once and shares its iCloud link. My list then shows "Add gifts from any app's Share button. **Get the Save to GiftsAF shortcut**" under the add box, to iPhone and iPad visitors only. Until the link is in settings, nothing shows.
+iPhones don't let a website join the Share menu, so iPhone people get there with a Shortcut: tap Share in Safari, the Amazon app or any store app, tap **Save to GiftsAF**, and My list opens with the product already in the add box, looking itself up (`https://giftsaf.com/lists?add=<shared text>`). Someone with an iPhone, iPad or Mac builds the Shortcut once and shares its iCloud link. My list then shows "Add gifts from any app's Share menu. **Install the iPhone shortcut**" under the add box, to iPhone and iPad visitors only. Until the link is in settings, nothing shows.
 
 **Building it** (Shortcuts app, iOS 17 or later, or macOS Sonoma or later):
 

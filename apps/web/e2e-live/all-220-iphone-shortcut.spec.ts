@@ -13,7 +13,7 @@ test("My list has no iPhone Shortcut link while the setting is empty", async ({ 
   await page.goto("/lists");
   await expect(page.getByLabel("Paste a link")).toBeEnabled({ timeout: 20_000 });
   expect(await page.evaluate(() => navigator.userAgent)).toContain("iPhone");
-  await expect(page.getByRole("link", { name: /Save to GiftsAF/ })).toHaveCount(0);
-  await expect(page.getByText(/Share button/)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /iPhone shortcut/ })).toHaveCount(0);
+  await expect(page.getByText(/Share menu/)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("my-list-no-shortcut.png") });
 });

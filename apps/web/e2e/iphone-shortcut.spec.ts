@@ -9,7 +9,7 @@ import { signIn } from "./sign-in";
 // component tests and the live check (e2e-live/all-220-iphone-shortcut.spec.ts).
 test.skip(!!process.env.E2E_BASE_URL, "needs the run's local setting");
 
-const LINK = { name: "Get the Save to GiftsAF shortcut" };
+const LINK = { name: "Install the iPhone shortcut", exact: true };
 
 test("My list links to the iPhone Shortcut on an iPhone only, on one line", { tag: "@layout" }, async ({ page }) => {
   await signIn(page, await createFreshUser());
