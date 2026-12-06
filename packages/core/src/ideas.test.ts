@@ -12,6 +12,7 @@ import {
   onDemandOccasion,
   pickOffer,
   redactNames,
+  searchWithBrand,
   type JudgeContext,
   type ZincOffer,
 } from "./ideas";
@@ -72,6 +73,76 @@ describe("matchHit", () => {
   it("takes the first hit when there's no brand", () => {
     expect(matchHit(hits, null)?.productId).toBe("a");
     expect(matchHit([], null)).toBeNull();
+  });
+
+  const one = (title: string) => [{ productId: "x", title, priceCents: 1 }];
+  const matches = (brand: string, title: string) => matchHit(one(title), brand) !== null;
+
+  it.each([
+    ["case and punctuation", "OXO", "Oxo Good Grips, Salad Spinner"],
+    ["extra whitespace", "Le  Creuset", "Le Creuset Signature Dutch Oven"],
+    ["a trademark sign in the title", "Owala", "Owala™ FreeSip Water Bottle"],
+    ["a registered sign in the brand", "LEGO®", "LEGO Icons Bonsai Tree"],
+    ["a copyright sign", "Crayola©", "Crayola Inspiration Art Case"],
+    ["& in the brand, and in the title", "Ben & Jerry's", "Ben and Jerry's Ice Cream Maker"],
+    ["and in the brand, & in the title", "Barnes and Noble", "Barnes & Noble Tote"],
+    ["diacritics", "Nestlé", "Nestle Toll House Cookie Kit"],
+    ["diacritics in the title", "Hario", "Hariö V60 Dripper"],
+    ["a corporate suffix", "Yeti Inc.", "YETI Rambler 20 oz Tumbler"],
+    ["Co", "The Honest Co.", "The Honest Company Baby Wipes"],
+    ["LLC", "Anker LLC", "Anker PowerCore 10000"],
+    ["Ltd", "Dyson Ltd", "Dyson V8 Cordless Vacuum"],
+    ["a leading The", "The North Face", "North Face Women's Fleece"],
+    ["a possessive in the brand", "Kiehl's", "Kiehls Ultra Facial Cream"],
+    ["a possessive in the title", "Levi", "Levi's 501 Original Jeans"],
+    ["a curly apostrophe", "Burt’s Bees", "Burt's Bees Lip Balm"],
+    ["a brand written as one word", "Le Creuset", "LeCreuset Stoneware Mug"],
+    ["a hyphenated title", "Le Creuset", "Le-Creuset Skillet"],
+    ["a & Co. suffix", "Levi Strauss & Co.", "Levi Strauss 501 Original Jeans"],
+    ["a plural title", "Croc", "Crocs Classic Clog"],
+    ["a brand after other words", "Lodge", "Cast Iron Skillet by Lodge, 10 inch"],
+  ])("matches despite %s", (_, brand, title) => {
+    expect(matches(brand, title)).toBe(true);
+  });
+
+  it.each([
+    ["a different brand", "Le Creuset", "Lodge Enameled Dutch Oven"],
+    ["a knock-off named like the brand", "Yeti", "Yetty Tumbler 20 oz"],
+    ["the brand inside another word", "Apple", "Pineapple Corer and Slicer"],
+    ["the brand across two words", "Oxo", "Box Organizer for Closets"],
+    ["only part of a multi-word brand", "Le Creuset", "Creuset Style Dutch Oven"],
+    ["the words of the brand apart", "North Face", "Face Mask for the North Pole"],
+    // A one-word brand split into ordinary words is how look-alikes are often listed.
+    ["a one-word brand split in two", "GreenPan", "CAROTE Nonstick Green Pan 10 inch"],
+    ["another one-word brand split in two", "PopSockets", "Phone Grip Pop Sockets for iPhone"],
+    ["a short brand spelled out in letters", "HP", "H P Style Laptop Sleeve"],
+    // Dropping "The" or a suffix must not leave one ordinary word to match anything.
+    ["a The-brand reduced to a common word", "The Ordinary", "Not Your Ordinary Mug"],
+    ["a The-and-Co brand reduced to a common word", "The Honest Co.", "Honest Abe Lincoln Poster"],
+  ])("rejects %s", (_, brand, title) => {
+    expect(matches(brand, title)).toBe(false);
+  });
+
+  it("treats a brand that is only a suffix or symbols as no brand", () => {
+    expect(matchHit(hits, "Inc.")?.productId).toBe("a");
+    expect(matchHit(hits, " ™ ")?.productId).toBe("a");
+  });
+});
+
+describe("searchWithBrand", () => {
+  it("keeps a search that already names the brand", () => {
+    expect(searchWithBrand("oxo good grips salad spinner", "OXO")).toBe("oxo good grips salad spinner");
+    expect(searchWithBrand("LeCreuset dutch oven", "Le Creuset")).toBe("LeCreuset dutch oven");
+  });
+  it("puts the brand first when the search leaves it out", () => {
+    expect(searchWithBrand("signature dutch oven 5.5 qt", "Le Creuset")).toBe("Le Creuset signature dutch oven 5.5 qt");
+  });
+  it("puts the brand in without its trademark signs", () => {
+    expect(searchWithBrand("bonsai tree", "LEGO®")).toBe("LEGO bonsai tree");
+  });
+  it("leaves the search alone with no brand", () => {
+    expect(searchWithBrand("fly fishing vise", null)).toBe("fly fishing vise");
+    expect(searchWithBrand("fly fishing vise", "Inc.")).toBe("fly fishing vise");
   });
 });
 
