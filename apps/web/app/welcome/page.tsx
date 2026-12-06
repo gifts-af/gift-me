@@ -11,7 +11,7 @@ import { StartLink } from "@/components/home/start-link";
 import { APP_NAME } from "@/lib/brand";
 import { conciergeOpenNow } from "@/lib/concierge-open";
 import { homeFaq } from "@/lib/faq";
-import { COST_SCREEN, feeExampleNow } from "@/lib/fee-example";
+import { COST_SCREEN, FAQ_EXAMPLE_GOODS_CENTS, feeExampleNow } from "@/lib/fee-example";
 import { siteUrl } from "@/lib/site-url";
 import { homeStructuredData, jsonLdHtml } from "@/lib/structured-data";
 
@@ -28,9 +28,13 @@ export const metadata: Metadata = {
 };
 
 export default async function WelcomePage() {
-  const [open, fee] = await Promise.all([conciergeOpenNow(), feeExampleNow(COST_SCREEN.goodsCents)]);
-  // The FAQ's cost answer uses the same live fee as the cost screen's caption (T23).
-  const faq = homeFaq(fee && { goodsCents: COST_SCREEN.goodsCents, fee });
+  const [open, fee, faqFee] = await Promise.all([
+    conciergeOpenNow(),
+    feeExampleNow(COST_SCREEN.goodsCents),
+    feeExampleNow(FAQ_EXAMPLE_GOODS_CENTS),
+  ]);
+  // The FAQ's cost answer works out the live fee (T23) on a round example price.
+  const faq = homeFaq(faqFee && { goodsCents: FAQ_EXAMPLE_GOODS_CENTS, fee: faqFee });
   return (
     <div className="min-h-svh bg-background text-foreground">
       <HomeTopBar />

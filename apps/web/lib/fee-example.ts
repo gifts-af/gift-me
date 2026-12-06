@@ -12,6 +12,11 @@ import shots from "@/scripts/home-shots.json";
 const costShot = shots.screens.find((s) => s.file === "s5-costs") as { goodsCents: number; feeCents: number };
 export const COST_SCREEN = { goodsCents: costShot.goodsCents, feeCents: costShot.feeCents };
 
+// The FAQ's and /llms.txt's worked example: a round, typical gift price (store price, shipping
+// and tax together) that reads naturally in a sentence. Only the wording uses it; the fee on it
+// comes from the settings like every other fee shown.
+export const FAQ_EXAMPLE_GOODS_CENTS = 4000;
+
 export type FeeExample = {
   totalCents: number;
   orderingCents: number;
