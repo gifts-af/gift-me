@@ -74,6 +74,8 @@ export function GiftRibbon() {
       const open = cta ? cta.getBoundingClientRect().top < h * 0.8 : false;
 
       el.style.setProperty("--p", String(p));
+      // At the very top the gift would sit on the logo, so it only shows once you scroll.
+      el.toggleAttribute("data-moving", window.scrollY > 24);
       if (passed >= 0 && now > passed && !still()) {
         svg.animate([{ rotate: "0deg" }, { rotate: "-8deg" }, { rotate: "8deg" }, { rotate: "0deg" }], { duration: 450, easing: "ease" });
       }
@@ -117,7 +119,7 @@ export function GiftRibbon() {
           just under the bar, which leaves its lid room to pop open on screen. */}
       <div ref={root} aria-hidden="true" data-testid="gift-ribbon" className="group pointer-events-none fixed inset-x-0 top-0 z-[60] h-9 overflow-hidden">
       <div className="h-1 w-full origin-left scale-x-[var(--p,0)] rounded-r-sm bg-primary" />
-      <div className="absolute left-0 top-1.5 w-[calc(100%-26px)] translate-x-[calc(var(--p,0)*100%)]">
+      <div className="absolute left-0 top-1.5 w-[calc(100%-26px)] translate-x-[calc(var(--p,0)*100%)] opacity-0 transition-opacity duration-300 group-data-[moving]:opacity-100">
         <svg ref={gift} viewBox="0 0 26 26" className="block h-[26px] w-[26px] origin-bottom drop-shadow-md">
           <g>
             <rect x="4" y="11" width="18" height="13" rx="2.5" fill="hsl(var(--primary))" />
