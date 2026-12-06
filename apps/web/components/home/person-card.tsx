@@ -24,13 +24,14 @@ export function PersonCard({ person }: { person: Card }) {
         {/* One line, even with "Add birthday", so every card is the same height. */}
         <p className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[13px] text-muted-foreground">
           {person.keepsList && <ListChecks className="size-3.5" aria-hidden="true" />}
-          {person.keepsList ? "Their own list" : "No list linked"}
+          <span>{person.keepsList ? "Their own list" : "No list linked"}</span>
           {!person.hasBirthday && (
             <>
               <span aria-hidden="true">·</span>
               <Link
                 href={`/people/${person.id}/about`}
-                className="relative z-10 font-semibold text-primary underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-[13px] before:content-[''] hover:underline"
+                // 44px tall to tap; the negative margin keeps the line its usual height.
+                className="relative z-10 -my-3 inline-flex min-h-11 items-center font-semibold text-primary underline-offset-2 hover:underline"
               >
                 Add birthday
               </Link>
