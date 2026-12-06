@@ -1428,7 +1428,7 @@ The extension adds the product on the open tab to My list through `POST /api/lis
 
 ## iPhone Save to GiftsAF Shortcut (ALL-220)
 
-iPhones don't let a website join the Share menu, so iPhone people get there with a Shortcut: tap Share in Safari, the Amazon app or any store app, tap **Save to GiftsAF**, and My list opens with the product already in the add box, looking itself up (`https://giftsaf.com/lists?add=<shared text>`). Someone with an iPhone, iPad or Mac builds the Shortcut once and shares its iCloud link. My list then shows "Add gifts from any app's Share menu. **Install the iPhone shortcut**" under the add box, to iPhone and iPad visitors only. Until the link is in settings, nothing shows.
+iPhones don't let a website join the Share menu, so iPhone people get there with a Shortcut: tap Share in Safari, the Amazon app or any store app, tap **Save to GiftsAF**, and My list opens with the product already in the add box, looking itself up (`https://giftsaf.com/lists?add=<shared text>`). Someone with an iPhone, iPad or Mac builds the Shortcut once and shares its iCloud link. My list then shows "Add gifts from any app's Share menu. **Install the iPhone shortcut**" under the add box, to iPhone and iPad visitors only. The Shortcut is live since 2026-12-06: `iphone_shortcut_url` is `https://www.icloud.com/shortcuts/787053dc599b4059b1ef2de633a9ae83`. With the setting empty, nothing shows.
 
 **Building it** (Shortcuts app, iOS 17 or later, or macOS Sonoma or later):
 
@@ -1457,7 +1457,7 @@ The next load of My list on an iPhone shows the link; no deploy. Only an `https:
 
 **Changing the Shortcut:** edit it, share it again, and put the new iCloud link in the setting. People who already have the old one keep it until they get it again.
 
-**Seeing it work on production (E9):** the link shows on My list in Safari on an iPhone, and a share through it opens My list with the product looking itself up. If the setting can't be read, the link stays hidden and `iphone_shortcut.unreadable` is logged. Live check while it's empty: `pnpm live-check e2e-live/all-220-iphone-shortcut.spec.ts`.
+**Seeing it work on production (E9):** the link shows on My list in Safari on an iPhone, and a share through it opens My list with the product looking itself up. If the setting can't be read, the link stays hidden and `iphone_shortcut.unreadable` is logged. Live check that the link shows on an iPhone, on one line, with that exact link, and stays hidden on Android and computers: `pnpm live-check e2e-live/all-220-iphone-shortcut.spec.ts`.
 
 ## Amazon paste lookups (ALL-141)
 
