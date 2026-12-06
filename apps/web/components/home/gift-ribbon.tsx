@@ -36,7 +36,11 @@ function spill(layer: HTMLElement, from: DOMRect) {
         ],
         { duration: 1700 + Math.random() * 1100, delay: Math.random() * 180, easing: "cubic-bezier(.25,.6,.45,1)", fill: "forwards" },
       )
-      .finished.finally(() => piece.remove());
+      // A cancelled animation rejects; either way the piece goes.
+      .finished.then(
+        () => piece.remove(),
+        () => piece.remove(),
+      );
   }
 }
 
@@ -118,25 +122,25 @@ export function GiftRibbon() {
       {/* Tall enough for the gift and clipped, so the gift never widens the page. The gift hangs
           just under the bar, which leaves its lid room to pop open on screen. */}
       <div ref={root} aria-hidden="true" data-testid="gift-ribbon" className="group pointer-events-none fixed inset-x-0 top-0 z-[60] h-9 overflow-hidden">
-      <div className="h-1 w-full origin-left scale-x-[var(--p,0)] rounded-r-sm bg-primary" />
-      <div className="absolute left-0 top-1.5 w-[calc(100%-26px)] translate-x-[calc(var(--p,0)*100%)] opacity-0 transition-opacity duration-300 group-data-[moving]:opacity-100">
-        <svg ref={gift} viewBox="0 0 26 26" className="block h-[26px] w-[26px] origin-bottom drop-shadow-md">
-          <g>
-            <rect x="4" y="11" width="18" height="13" rx="2.5" fill="hsl(var(--primary))" />
-            <rect x="11.5" y="11" width="3" height="13" fill="hsl(var(--sticker))" />
-          </g>
-          <g className="origin-[4px_11px] transition-transform duration-500 ease-[cubic-bezier(.2,1.6,.4,1)] group-data-[open]:[transform:translate(-3px,-5px)_rotate(-30deg)]">
-            <rect x="2.5" y="7" width="21" height="5" rx="2" fill="hsl(var(--primary))" />
-            <rect x="2.5" y="7" width="21" height="5" rx="2" fill="white" fillOpacity="0.18" />
-            <rect x="11.5" y="7" width="3" height="5" fill="hsl(var(--sticker))" />
-            <path d="M13 7 C9 2 5 4 8 7 Z M13 7 C17 2 21 4 18 7 Z" fill="hsl(var(--sticker))" />
-          </g>
-          {SPARKS.map((s, k) => (
-            <circle key={k} data-spark="" r="1.6" cx="13" cy="9" fill={s.fill} opacity="0" />
-          ))}
-        </svg>
+        <div className="h-1 w-full origin-left scale-x-[var(--p,0)] rounded-r-sm bg-primary" />
+        <div className="absolute left-0 top-1.5 w-[calc(100%-26px)] translate-x-[calc(var(--p,0)*100%)] opacity-0 transition-opacity duration-300 group-data-[moving]:opacity-100">
+          <svg ref={gift} viewBox="0 0 26 26" className="block h-[26px] w-[26px] origin-bottom drop-shadow-md">
+            <g>
+              <rect x="4" y="11" width="18" height="13" rx="2.5" fill="hsl(var(--primary))" />
+              <rect x="11.5" y="11" width="3" height="13" fill="hsl(var(--sticker))" />
+            </g>
+            <g className="origin-[4px_11px] transition-transform duration-500 ease-[cubic-bezier(.2,1.6,.4,1)] group-data-[open]:[transform:translate(-3px,-5px)_rotate(-30deg)]">
+              <rect x="2.5" y="7" width="21" height="5" rx="2" fill="hsl(var(--primary))" />
+              <rect x="2.5" y="7" width="21" height="5" rx="2" fill="white" fillOpacity="0.18" />
+              <rect x="11.5" y="7" width="3" height="5" fill="hsl(var(--sticker))" />
+              <path d="M13 7 C9 2 5 4 8 7 Z M13 7 C17 2 21 4 18 7 Z" fill="hsl(var(--sticker))" />
+            </g>
+            {SPARKS.map((s, k) => (
+              <circle key={k} data-spark="" r="1.6" cx="13" cy="9" fill={s.fill} opacity="0" />
+            ))}
+          </svg>
+        </div>
       </div>
-    </div>
     </>
   );
 }
