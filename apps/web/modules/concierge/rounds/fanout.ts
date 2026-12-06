@@ -8,8 +8,11 @@ import type { DueRound } from "./store";
 /** What one queue message asks for. `now` is set only on a test clock; `retry` is how many times the round was put off. */
 export type JobMessage =
   | { kind: "round"; roundId: string; retry?: number; now?: string }
-  | { kind: "buyer"; userId: string; roundIds: string[]; now?: string };
+  | { kind: "buyer"; userId: string; roundIds: string[]; now?: string }
+  // T122: a round's "ordered" email, held for a sibling still being placed, sent after the wait.
+  | { kind: "ordered"; roundId: string; now?: string };
 export type RoundMessage = Extract<JobMessage, { kind: "round" }>;
+export type OrderedMessage = Extract<JobMessage, { kind: "ordered" }>;
 export type BuyerMessage = Extract<JobMessage, { kind: "buyer" }>;
 
 /**

@@ -42,7 +42,23 @@ export function sampleEmails(link: string): SampleEmail[] {
     }
     // Paid by card (the card payments mock-ups, part 6).
     if (kind === "ordered") {
-      add("ordered-card", kind, { ...SAMPLE_DATA.ordered.data, charge: { goodsText: "$22.59", feeText: "$3.05", totalText: "$25.64" } }, links);
+      const charge = { goodsText: "$22.59", feeText: "$3.05", totalText: "$25.64" };
+      const [g] = SAMPLE_DATA.ordered.data.gifts;
+      add("ordered-card", kind, { ...SAMPLE_DATA.ordered.data, gifts: [{ ...g, charge }] }, links);
+      // ALL-219: two gifts of a round placed in one run.
+      const apron = { giftTitle: "Linen apron", cityText: "Dayton", charge: { goodsText: "$18.00", feeText: "$2.90", totalText: "$20.90" } };
+      add("ordered-several", kind, { ...SAMPLE_DATA.ordered.data, gifts: [{ ...g, charge }, apron] }, links);
+    }
+    // ALL-219: two gifts of a round shipped together, one of them split and one expected late.
+    if (kind === "gift_shipped") {
+      const [g] = SAMPLE_DATA.gift_shipped.data.gifts;
+      const lamp = {
+        giftTitle: "Reading lamp",
+        packages: [{ carrierText: "USPS", trackUrl: "https://tools.usps.com/x" }, { carrierText: "FedEx", trackUrl: "https://www.fedex.com/x" }],
+        expectedText: "Monday, March 16",
+        late: true,
+      };
+      add("gift_shipped-several", kind, { ...SAMPLE_DATA.gift_shipped.data, gifts: [g, lamp] }, links);
     }
     if (kind === "needs_attention") {
       add("needs_attention-card_needed", kind, { ...SAMPLE_DATA.needs_attention.data, cardNeeded: { saved: false, paused: true } }, links);
@@ -152,9 +168,11 @@ function withLinks(data: unknown, link: string): unknown {
   if ("items" in out && Array.isArray(out.items)) {
     out = { ...out, items: out.items.map((i: object) => ("url" in i ? { ...i, url: link } : i)) };
   }
-  // The shipped email's tracking page (ALL-218).
-  if ("packages" in out && Array.isArray(out.packages)) {
-    out = { ...out, packages: out.packages.map((p: object) => ("trackUrl" in p ? { ...p, trackUrl: link } : p)) };
+  // The shipped email's tracking pages (ALL-218), per gift (ALL-219).
+  if ("gifts" in out && Array.isArray(out.gifts)) {
+    const track = (g: object) =>
+      "packages" in g && Array.isArray(g.packages) ? { ...g, packages: g.packages.map((p: object) => ("trackUrl" in p ? { ...p, trackUrl: link } : p)) } : g;
+    out = { ...out, gifts: out.gifts.map(track) };
   }
   return out;
 }

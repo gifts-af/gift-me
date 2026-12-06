@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { errorFields, logEvent } from "@/lib/log";
 import { handleAppZincWebhook, readCappedBody } from "@/modules/concierge";
 import { connectWiring, settingInt, webhookTellers, zincWiring } from "@/lib/wiring";
+import { queueSendJobs } from "../../../rounds/queue";
 
 // The app's own Zinc account posts its orders' events here (Zinc Connect). The raw body is read
 // first because the signature is over exactly those bytes, checked with ZINC_CONNECT_WEBHOOK_SECRET.
@@ -21,7 +22,8 @@ export async function POST(request: Request) {
       secret: connect.webhookSecret,
       connectKey: connect.key,
       setting: (key) => settingInt(db, key),
-      ...webhookTellers(),
+      // The queue, for an "ordered" email held for a gift still being placed (T122).
+      ...webhookTellers(process.env.CRON_SECRET ? queueSendJobs(process.env.CRON_SECRET) : undefined),
     });
     return new Response(null, { status });
   } catch (error) {

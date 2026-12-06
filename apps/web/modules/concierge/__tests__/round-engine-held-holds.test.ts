@@ -5,7 +5,8 @@ import { createSupabaseNotifyStore } from "../notify/store";
 import { approveAndBuy } from "../purchase/approve";
 import { sweepStalePlacing } from "../purchase/place";
 import { advanceRound } from "../rounds/engine";
-import { retryOrderedEmails, tellOrdered } from "../rounds/money-path";
+import type { OrderedMessage, QueuedJob } from "../rounds/fanout";
+import { retryOrderedEmails, runOrderedMessage, tellOrdered } from "../rounds/money-path";
 import { heldRounds, type User } from "./round-engine-held";
 import { BASE, captureLog } from "./round-engine-fakes";
 
@@ -299,7 +300,7 @@ describe.skipIf(!stack)("held rounds: holds and the deadline (real local databas
     expect(inbox(u).at(-1)).toBe("Sorry, we couldn't buy Mary's gift in time@31");
   });
 
-  it("tells the buyer once per order when Zinc confirms it placed (the ordered email, city only)", async () => {
+  it("tells the buyer once per order when Zinc confirms it placed: gifts placed together share one email (ALL-219)", async () => {
     const u = await newUser();
     const r = await newRound(u, { totals: [4200, 3000] });
     await approve(u, r);
@@ -308,16 +309,132 @@ describe.skipIf(!stack)("held rounds: holds and the deadline (real local databas
     const deps = engine(dayAt(1));
     await tellOrdered(r.roundId, deps);
     await tellOrdered(r.roundId, deps);
-    expect(inbox(u)).toEqual(["Mary's gift is ordered@1", "Mary's gift is ordered@1"]);
-    const texts = mail.filter((m) => m.to === u.email).map((m) => m.text);
-    expect(texts.some((t) => t.includes("We ordered the Stoneware mug set for Mary's Christmas"))).toBe(true);
-    expect(texts.some((t) => t.includes("We ordered the Linen apron for Mary's Christmas"))).toBe(true);
-    for (const t of texts) {
-      expect(t).toContain("It's on its way to Dayton.");
-      expect(t).not.toContain("12 Oak St");
-      expect(t).toMatch(new RegExp(`^See Mary's gift: ${BASE}/rounds/${r.roundId}$`, "m"));
-    }
+    expect(inbox(u)).toEqual(["Mary's gifts are ordered@1"]);
+    const [text] = mail.filter((m) => m.to === u.email).map((m) => m.text);
+    expect(text).toContain("We ordered two gifts for Mary's Christmas");
+    expect(text).toContain("They're on their way to Dayton.");
+    expect(text).toContain("Stoneware mug set");
+    expect(text).toContain("Linen apron");
+    expect(text).not.toContain("12 Oak St");
+    expect(text).toMatch(new RegExp(`^See Mary's gifts: ${BASE}/rounds/${r.roundId}$`, "m"));
     expect((await sends(r.roundId)).filter((s: string) => s.startsWith("ordered:"))).toHaveLength(2);
+  });
+
+  /** A two-gift round approved today, both still placing (Zinc hasn't answered); its orders by rank. */
+  async function placingPair(u: User) {
+    const r = await newRound(u, { totals: [4200, 3000] });
+    for (const id of r.ideaIds) held.zinc.plan.set(`https://shop.test/p/${id}`, ["timeout"]);
+    await approve(u, r);
+    const [a, b] = (await held.pg.query("select o.id from concierge.orders o join concierge.gift_ideas i on i.id = o.idea_id where o.round_id = $1 order by i.rank", [r.roundId])).rows;
+    // The first send timed out, so the run held the second; as if both had gone, they're placing.
+    await held.pg.query("update concierge.orders set status = 'placing', hold_reason = null where round_id = $1", [r.roundId]);
+    return { r, a: a.id as string, b: b.id as string };
+  }
+  /** What Zinc's order.placed webhook does: settles the order placed, then tells (tellOrdered). */
+  async function placedEvent(u: User, roundId: string, orderId: string, n: number) {
+    await held.pg.query("select concierge.settle_order($1, $2, 'placed', null, '{}')", [u.userId, orderId]);
+    await tellOrdered(roundId, engine(dayAt(n)));
+  }
+  const ordered = (u: User) => inbox(u).filter((m) => m.includes("ordered"));
+
+  it("two order.placed events one after the other: the first waits for its sibling, the second sends one email naming both (T122)", async () => {
+    const u = await newUser();
+    const { r, a, b } = await placingPair(u);
+    await placedEvent(u, r.roundId, a, 0);
+    expect(ordered(u)).toEqual([]);
+    expect(await sends(r.roundId)).not.toContain(`ordered:${a}`);
+    await placedEvent(u, r.roundId, b, 0);
+    expect(ordered(u)).toEqual(["Mary's gifts are ordered@0"]);
+    const text = mail.filter((m) => m.to === u.email).at(-1)!.text;
+    expect(text).toContain("We ordered two gifts for Mary's Christmas");
+    expect(text).toContain("Stoneware mug set");
+    expect(text).toContain("Linen apron");
+  });
+
+  it("a sibling that fails: one 'ordered' email for the placed gift, and the failure its own email", async () => {
+    const u = await newUser();
+    const { r, a, b } = await placingPair(u);
+    await placedEvent(u, r.roundId, a, 0);
+    expect(ordered(u)).toEqual([]);
+    // Zinc's order.failed: settled failed, then the webhook tells the failure and the ordered news.
+    await held.pg.query("select concierge.settle_order($1, $2, 'failed', 'failed', '{}')", [u.userId, b]);
+    await advance(r.roundId, 0);
+    await tellOrdered(r.roundId, engine(dayAt(0)));
+    expect(ordered(u)).toEqual(["Mary's gift is ordered@0"]);
+    const texts = mail.filter((m) => m.to === u.email).map((m) => m.text);
+    expect(texts.find((t) => t.includes("We ordered the Stoneware mug set"))).toBeDefined();
+    expect(texts.filter((t) => t.includes("We ordered") && t.includes("Linen apron"))).toEqual([]);
+    expect(await sends(r.roundId)).toContain(`fail:${b}`);
+    expect(inbox(u).length).toBe(2);
+  });
+
+  it("a sibling stuck placing: the tick sends the placed gift once ordered_email_wait_minutes has passed", async () => {
+    const u = await newUser();
+    const { r, a } = await placingPair(u);
+    await placedEvent(u, r.roundId, a, 0);
+    await retryOrderedEmails(engine(dayAt(0)));
+    expect(ordered(u)).toEqual([]);
+    await retryOrderedEmails(engine(dayAt(1)));
+    expect(ordered(u)).toEqual(["Mary's gift is ordered@1"]);
+    expect(mail.filter((m) => m.to === u.email).at(-1)!.text).toContain("We ordered the Stoneware mug set");
+  });
+
+  it("3 gifts, 2 confirmed and 1 still placing: the delayed job sends one email for the 2; the third's confirmation sends its own; a replayed job sends nothing (T122)", async () => {
+    const u = await newUser();
+    const r = await newRound(u, { totals: [4200, 3000, 2500] });
+    for (const id of r.ideaIds) held.zinc.plan.set(`https://shop.test/p/${id}`, ["timeout"]);
+    await approve(u, r);
+    const [a, b, c] = (await held.pg.query("select o.id from concierge.orders o join concierge.gift_ideas i on i.id = o.idea_id where o.round_id = $1 order by i.rank", [r.roundId])).rows.map((x: { id: string }) => x.id);
+    await held.pg.query("update concierge.orders set status = 'placing', hold_reason = null where round_id = $1", [r.roundId]);
+    const queued: QueuedJob[] = [];
+    const withQueue = (n: number) => ({ ...engine(dayAt(n)), sendJobs: async (jobs: QueuedJob[]) => (queued.push(...jobs), { sent: jobs.length, failed: 0 }) });
+    for (const id of [a, b]) {
+      await held.pg.query("select concierge.settle_order($1, $2, 'placed', null, '{}')", [u.userId, id]);
+      await tellOrdered(r.roundId, withQueue(0));
+    }
+    expect(ordered(u)).toEqual([]);
+    // Each hold queued the round's job, delayed by ordered_email_wait_minutes.
+    expect(queued.map((j) => [j.message, j.delaySeconds])).toEqual([
+      [{ kind: "ordered", roundId: r.roundId }, 1800],
+      [{ kind: "ordered", roundId: r.roundId }, 1800],
+    ]);
+    expect(new Set(queued.map((j) => j.idempotencyKey)).size).toBe(2);
+    // The job runs after the wait, while the third is still placing.
+    for (const job of queued) await runOrderedMessage(job.message as OrderedMessage, engine(dayAt(0)));
+    expect(ordered(u)).toEqual(["Mary's gifts are ordered@0"]);
+    const both = mail.filter((m) => m.to === u.email).at(-1)!.text;
+    expect(both).toContain("We ordered two gifts");
+    // The third is confirmed later: its own email; a replayed job then sends nothing.
+    await placedEvent(u, r.roundId, c, 0);
+    await runOrderedMessage(queued[0].message as OrderedMessage, engine(dayAt(0)));
+    expect(ordered(u)).toEqual(["Mary's gifts are ordered@0", "Mary's gift is ordered@0"]);
+    expect((await sends(r.roundId)).filter((s: string) => s.startsWith("ordered:"))).toHaveLength(3);
+  });
+
+  it("the sweep settles a round's orders first, then tells once: one 'ordered' email for both", async () => {
+    const u = await newUser();
+    const { r, a, b } = await placingPair(u);
+    const placedAtZinc = { status: "order_placed", job_result: { success: true, price_components: { subtotal: 2100, shipping: 0, tax: 159, total: 2259 } } };
+    held.zinc.orders.set(a, { id: `zn_a_${a.slice(0, 8)}`, ...placedAtZinc });
+    held.zinc.orders.set(b, { id: `zn_b_${b.slice(0, 8)}`, ...placedAtZinc });
+    const w = wiring(new Date(Date.now() + 31 * 60_000));
+    // Bound as the app binds it (lib/wiring.ts): the sweep's teller is tellOrdered.
+    await sweepStalePlacing({ ...w.purchase, orderPlaced: (roundId) => tellOrdered(roundId, w.engine) });
+    expect((await orderRows(r.roundId)).map((o: { status: string }) => o.status)).toEqual(["placed", "placed"]);
+    expect(ordered(u)).toHaveLength(1);
+    expect(ordered(u)[0]).toMatch(/^Mary's gifts are ordered@/);
+  });
+
+  it("two 'ordered' runs at once: each gift is in exactly one email", async () => {
+    const u = await newUser();
+    const r = await newRound(u, { totals: [4200, 3000] });
+    await approve(u, r);
+    const placed = (await held.pg.query("select id from concierge.orders where round_id = $1", [r.roundId])).rows;
+    for (const o of placed) await held.pg.query("select concierge.settle_order($1, $2, 'placed', null, '{}')", [u.userId, o.id]);
+    await Promise.all([tellOrdered(r.roundId, engine(dayAt(1))), tellOrdered(r.roundId, engine(dayAt(1))), retryOrderedEmails(engine(dayAt(1)))]);
+    const texts = mail.filter((m) => m.to === u.email).map((m) => m.text);
+    expect(texts.filter((t) => t.includes("Stoneware mug set"))).toHaveLength(1);
+    expect(texts.filter((t) => t.includes("Linen apron"))).toHaveLength(1);
   });
 
   it("if the placing gift fails while the round closes, the late email tells it, not 'skipped' (ALL-116 AC-6)", async () => {
@@ -410,6 +527,20 @@ describe.skipIf(!stack)("held rounds: holds and the deadline (real local databas
     await retryOrderedEmails(engine(dayAt(31)));
     expect(inbox(u).at(-1)).toBe("We're sorry, we couldn't buy Mary's gift@31");
     expect(await sends(r.roundId)).toContain(`late_fail:${o.id}`);
+  });
+
+  it("a refused 'ordered' email gives back every key it claimed; the next tick sends one email with both", async () => {
+    const u = await newUser();
+    const r = await newRound(u, { totals: [4200, 3000] });
+    await approve(u, r);
+    const placed = (await held.pg.query("select id from concierge.orders where round_id = $1", [r.roundId])).rows;
+    for (const o of placed) await held.pg.query("select concierge.settle_order($1, $2, 'placed', null, '{}')", [u.userId, o.id]);
+    held.refuse = true;
+    await tellOrdered(r.roundId, engine(dayAt(1)));
+    held.refuse = false;
+    expect((await sends(r.roundId)).filter((s: string) => s.startsWith("ordered:"))).toEqual([]);
+    await retryOrderedEmails(engine(dayAt(2)));
+    expect(inbox(u).filter((m) => m.includes("ordered"))).toEqual(["Mary's gifts are ordered@2"]);
   });
 
   it("a refused 'ordered' email goes out on the next tick, and never twice", async () => {

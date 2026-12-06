@@ -2,7 +2,7 @@ import { addDays } from "@gifts-af/core";
 import { describe, expect, it, vi } from "vitest";
 import { localStack, ownStaleOrders } from "../../../test/local-db";
 import { createSupabaseRoundStore } from "../rounds/store";
-import { runShippedEmails, tellShippedOrder } from "../tracking/shipped";
+import { runShippedEmails } from "../tracking/shipped";
 import { heldRounds, type User } from "./round-engine-held";
 import { BASE, captureLog, named } from "./round-engine-fakes";
 
@@ -20,21 +20,29 @@ describe.skipIf(!stack)("the shipped email (real local database)", () => {
   const held = heldRounds(stack?.supabase ?? null);
   const { mail, dayAt, wiring, approve, newUser, newRound, sends, inbox } = held;
 
-  /** A Christmas round (occasion on day 40) with its gift bought and placed with Zinc. */
-  async function placedRound(u: User) {
-    const r = await newRound(u, { totals: [4200] });
-    await held.pg.query("update concierge.gift_ideas set retailer = 'walmart', title = 'Cozy throw blanket' where round_id = $1", [r.roundId]);
-    held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[0]}`, ["timeout"]);
-    await approve(u, { roundId: r.roundId, ideaIds: [r.ideaIds[0]] });
-    const orderId = (await held.pg.query("select id from concierge.orders where round_id = $1", [r.roundId])).rows[0].id as string;
-    await held.pg.query("update concierge.orders set status = 'placing', hold_reason = null where id = $1", [orderId]);
-    await held.pg.query("select concierge.settle_order($1, $2, 'placed', 'failed', $3::jsonb)", [
-      u.userId,
-      orderId,
-      JSON.stringify({ provider_order_id: crypto.randomUUID(), total_cents: 3450 }),
-    ]);
+  const TITLES = ["Cozy throw blanket", "Reading lamp"];
+
+  /** A Christmas round (occasion on day 40) with `n` gifts bought and placed with Zinc. */
+  async function placedRound(u: User, n = 1) {
+    const r = await newRound(u, { totals: [4200, 3000].slice(0, n) });
+    const orderIds: string[] = [];
+    for (const [i, ideaId] of r.ideaIds.slice(0, n).entries()) {
+      await held.pg.query("update concierge.gift_ideas set retailer = 'walmart', title = $2 where id = $1", [ideaId, TITLES[i]]);
+      held.zinc.plan.set(`https://shop.test/p/${ideaId}`, ["timeout"]);
+    }
+    await approve(u, { roundId: r.roundId, ideaIds: r.ideaIds.slice(0, n) });
+    const rows = (await held.pg.query("select o.id from concierge.orders o join concierge.gift_ideas i on i.id = o.idea_id where o.round_id = $1 order by i.rank", [r.roundId])).rows;
+    for (const { id } of rows) {
+      await held.pg.query("update concierge.orders set status = 'placing', hold_reason = null where id = $1", [id]);
+      await held.pg.query("select concierge.settle_order($1, $2, 'placed', 'failed', $3::jsonb)", [
+        u.userId,
+        id,
+        JSON.stringify({ provider_order_id: crypto.randomUUID(), total_cents: 3450 }),
+      ]);
+      orderIds.push(id);
+    }
     await held.pg.query("select concierge.reconcile_round($1)", [r.roundId]);
-    return { ...r, orderId };
+    return { ...r, orderId: orderIds[0], orderIds };
   }
 
   let eventAt = Date.now();
@@ -52,7 +60,7 @@ describe.skipIf(!stack)("the shipped email (real local database)", () => {
     ]);
   }
 
-  /** The shipped emails' deps on day `n`, scoped to `u`'s orders, wired as the tick and webhook do it. */
+  /** The shipped emails' deps on day `n`, scoped to `u`'s orders, wired as the tick does it. */
   function deps(u: User, n: number) {
     const { engine } = wiring(dayAt(n));
     return {
@@ -64,8 +72,6 @@ describe.skipIf(!stack)("the shipped email (real local database)", () => {
   }
   /** The tick's shipped step on day `n`. */
   const run = (u: User, n: number) => runShippedEmails(deps(u, n));
-  /** The webhook's teller on day `n`, once an event left the order shipped. */
-  const webhook = (u: User, orderId: string, n: number) => tellShippedOrder(orderId, deps(u, n));
 
   const lastText = (u: User) => mail.filter((m) => m.to === u.email).at(-1)!.text;
 
@@ -134,55 +140,90 @@ describe.skipIf(!stack)("the shipped email (real local database)", () => {
     expect(await sends(r.roundId)).not.toContain(`shipped:${r.orderId}`);
   });
 
-  // ─── The webhook path, with the tick as its retry ───
+  // ─── Whatever the occasion date (T121 D3; the morning tick only, T122) ───
 
-  it("the webhook tells a shipped gift at once; a replayed event and the next tick send nothing", async () => {
-    const u = await newUser();
-    const r = await placedRound(u);
-    await tracking(u, r.orderId, { shipped: true });
-    const before = inbox(u).length;
-    expect(await webhook(u, r.orderId, 0)).toBe(true);
-    expect(inbox(u).slice(before)).toEqual(["Mary's gift has shipped@0"]);
-    expect(await sends(r.roundId)).toContain(`shipped:${r.orderId}`);
-    await tracking(u, r.orderId, { shipped: true });
-    expect(await webhook(u, r.orderId, 0)).toBe(false);
-    expect(await run(u, 1)).toEqual({ sent: 0 });
-    expect(inbox(u).slice(before)).toHaveLength(1);
-  });
-
-  it("a webhook and a tick at the same time send one email", async () => {
-    const u = await newUser();
-    const r = await placedRound(u);
-    await tracking(u, r.orderId, { shipped: true });
-    const before = inbox(u).length;
-    const [hook, tick] = await Promise.all([webhook(u, r.orderId, 1), run(u, 1)]);
-    expect(Number(hook) + tick.sent).toBe(1);
-    expect(inbox(u).slice(before)).toEqual(["Mary's gift has shipped@1"]);
-  });
-
-  it("the webhook tells a gift that ships after its occasion, saying it arrives after the day; the tick doesn't", async () => {
+  it("the tick tells a gift that ships after its occasion, saying it arrives after the day", async () => {
     const u = await newUser();
     const r = await placedRound(u);
     await tracking(u, r.orderId, { shipped: true, n: 44 });
-    // The occasion is day 40: on day 41 the tick leaves it alone.
-    expect(await run(u, 41)).toEqual({ sent: 0 });
-    expect(await sends(r.roundId)).not.toContain(`shipped:${r.orderId}`);
+    // The occasion is day 40.
     const before = inbox(u).length;
-    expect(await webhook(u, r.orderId, 41)).toBe(true);
+    expect(await run(u, 41)).toEqual({ sent: 1 });
     expect(inbox(u).slice(before)).toEqual(["Mary's gift has shipped@41"]);
     expect(lastText(u)).toContain(", after Mary's Christmas.");
     expect(lastText(u)).toContain("Track the package: https://www.ups.com/track?tracknum=1Z999AA10123456784");
+    expect(await run(u, 42)).toEqual({ sent: 0 });
   });
 
-  it("the webhook never tells a store-cancelled or placed gift", async () => {
+  // ─── One email per round (ALL-219) ───
+
+  /** How many of `u`'s emails since `before` name each gift. */
+  const named2 = (u: User, before: number) => {
+    const texts = mail.filter((m) => m.to === u.email).slice(before).map((m) => m.text);
+    return TITLES.map((t) => texts.filter((x) => x.includes(t)).length);
+  };
+
+  it("two gifts of a round shipped together: one email lists both, each key recorded", async () => {
     const u = await newUser();
-    const placed = await placedRound(u);
-    await tracking(u, placed.orderId, { shipped: false });
-    expect(await webhook(u, placed.orderId, 1)).toBe(false);
-    const cancelled = await placedRound(u);
-    await tracking(u, cancelled.orderId, { shipped: true });
-    await held.pg.query("select concierge.store_cancel_order($1, $2, current_date + 30, 3450)", [u.userId, cancelled.orderId]);
-    expect(await webhook(u, cancelled.orderId, 31)).toBe(false);
-    expect(await sends(cancelled.roundId)).not.toContain(`shipped:${cancelled.orderId}`);
+    const r = await placedRound(u, 2);
+    for (const id of r.orderIds) await tracking(u, id, { shipped: true });
+    const before = inbox(u).length;
+    expect(await run(u, 1)).toEqual({ sent: 1 });
+    expect(inbox(u).slice(before)).toEqual(["Mary's gifts have shipped@1"]);
+    expect(lastText(u)).toContain("Your two gifts for Mary's Christmas on");
+    expect(named2(u, mail.filter((m) => m.to === u.email).length - 1)).toEqual([1, 1]);
+    for (const id of r.orderIds) expect(await sends(r.roundId)).toContain(`shipped:${id}`);
+    // A replayed shipped event, and the next morning: nothing more.
+    await tracking(u, r.orderIds[1], { shipped: true });
+    expect(await run(u, 2)).toEqual({ sent: 0 });
+    expect(inbox(u).slice(before)).toHaveLength(1);
   });
+
+  it("a gift that ships days later gets its own email the next morning", async () => {
+    const u = await newUser();
+    const r = await placedRound(u, 2);
+    await tracking(u, r.orderIds[0], { shipped: true });
+    const before = inbox(u).length;
+    expect(await run(u, 1)).toEqual({ sent: 1 });
+    await tracking(u, r.orderIds[1], { shipped: true });
+    expect(await run(u, 3)).toEqual({ sent: 1 });
+    expect(inbox(u).slice(before)).toEqual(["Mary's gift has shipped@1", "Mary's gift has shipped@3"]);
+    expect(lastText(u)).toContain("The Reading lamp for Mary's Christmas");
+  });
+
+  it("three runs at once over a two-gift round: each gift is in exactly one email", async () => {
+    const u = await newUser();
+    const r = await placedRound(u, 2);
+    for (const id of r.orderIds) await tracking(u, id, { shipped: true });
+    const before = mail.filter((m) => m.to === u.email).length;
+    await Promise.all([run(u, 1), run(u, 1), run(u, 1)]);
+    expect(named2(u, before)).toEqual([1, 1]);
+  });
+
+  it("one gift shipped and its sibling store-cancelled: the email names only the shipped gift", async () => {
+    const u = await newUser();
+    const r = await placedRound(u, 2);
+    for (const id of r.orderIds) await tracking(u, id, { shipped: true });
+    await held.pg.query("select concierge.store_cancel_order($1, $2, current_date + 1, 3450)", [u.userId, r.orderIds[1]]);
+    const before = inbox(u).length;
+    expect(await run(u, 1)).toEqual({ sent: 1 });
+    expect(inbox(u).slice(before)).toEqual(["Mary's gift has shipped@1"]);
+    expect(lastText(u)).toContain("The Cozy throw blanket for Mary's Christmas");
+    expect(lastText(u)).not.toContain("Reading lamp");
+    expect(await sends(r.roundId)).not.toContain(`shipped:${r.orderIds[1]}`);
+  });
+
+  it("a refused email gives both keys back, and the next run sends one email with both", async () => {
+    const u = await newUser();
+    const r = await placedRound(u, 2);
+    for (const id of r.orderIds) await tracking(u, id, { shipped: true });
+    held.refuse = true;
+    expect(await run(u, 1)).toEqual({ sent: 0 });
+    held.refuse = false;
+    for (const id of r.orderIds) expect(await sends(r.roundId)).not.toContain(`shipped:${id}`);
+    const before = inbox(u).length;
+    expect(await run(u, 2)).toEqual({ sent: 1 });
+    expect(inbox(u).slice(before)).toEqual(["Mary's gifts have shipped@2"]);
+  });
+
 });

@@ -1,6 +1,6 @@
 import { RATING_LABELS, RATINGS, type Rating, possessive } from "@gifts-af/core";
 import { APP_NAME } from "@/lib/brand";
-import { renderEmail } from "@/lib/email-layout";
+import { type EmailRow, renderEmail } from "@/lib/email-layout";
 import { FEE_AT_COST, FEE_PAYS_FOR } from "@/lib/fee-wording";
 import { RESTORED_LINE, type Restored } from "@/lib/restored-ideas";
 
@@ -68,6 +68,10 @@ type Asks = { questions?: number };
 type Gifts = Occasion & { giftTitles: string[] };
 /** One gift, by title. */
 type OneGift = Occasion & { giftTitle: string };
+/** One gift of an `ordered` email (ALL-219). */
+export type OrderedGift = { giftTitle: string; cityText?: string; charge?: { goodsText: string; feeText: string; totalText: string } };
+/** One gift of a `gift_shipped` email (ALL-219). */
+export type ShippedGift = { giftTitle: string; packages: ShippedPackage[]; expectedText?: string; usual?: boolean; late?: boolean };
 /**
  * A failed gift's siblings in its round, by title: `onItsWay`, placed or shipped; `ordering`, sent
  * to Zinc but not confirmed; `arrived`, delivered; `working`, held or unanswered, so it may or may
@@ -147,10 +151,11 @@ export type TemplateData = {
   too_late: Failure;
   missed_on_us: Gifts;
   /**
+   * ALL-219: the round's gifts placed in one run, in one email; one gift reads as it always has.
    * City only, never the full address. `charge`: paid by card, what the card was charged, each
    * part formatted; left out when Zinc's figures aren't known.
    */
-  ordered: OneGift & { cityText?: string; charge?: { goodsText: string; feeText: string; totalText: string } };
+  ordered: Occasion & { gifts: OrderedGift[] };
   /**
    * Gifts that failed once their round closed, or untold when it closed (too late to choose
    * again), with why when known; `onItsWay`: the round's other gifts placed.
@@ -179,12 +184,13 @@ export type TemplateData = {
   /** ALL-33: a gift told late is expected on or before the occasion again. */
   gift_on_time: OneGift & { expectedText: string };
   /**
-   * ALL-218: one gift has shipped. `packages`: each package's carrier (formatted) and tracking page,
-   * either left out when unknown; `expectedText`: when it's expected, `usual` when that's the
+   * ALL-218: gifts of one round that have shipped, untold; ALL-219: several go in one email, and one
+   * reads as it always has. Per gift: `packages`, each package's carrier (formatted) and tracking
+   * page, either left out when unknown; `expectedText`: when it's expected, `usual` when that's the
    * store's own range rather than the carrier's estimate; `late`: expected after the occasion (or
    * already told so), so it says so instead of promising to warn.
    */
-  gift_shipped: OneGift & { packages: ShippedPackage[]; expectedText?: string; usual?: boolean; late?: boolean };
+  gift_shipped: Occasion & { gifts: ShippedGift[] };
   /** ALL-33: two or more gifts' news, across the buyer's people and occasions, in the order told. */
   tracking_news: { items: NewsItem[] };
   /** ALL-33: every gift of the round arrived; `deliveredText` is each gift's delivered date, formatted, left out when unknown. */
@@ -320,6 +326,75 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 function giftList(titles: string[]): string {
   const named = titles.map((t) => `the ${t}`);
   return named.length <= 1 ? (named[0] ?? "the gift") : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+}
+
+/** ALL-219: several gifts of one round ordered in one run; a row each, with its charge when paid by card. */
+function orderedSeveral(d: TemplateData["ordered"], links: TemplateLinks["ordered"]): RenderedEmail {
+  const title = `${possessive(d.personName)} gifts are ordered`;
+  const cities = new Set(d.gifts.map((g) => g.cityText ?? ""));
+  const [city] = cities;
+  const oneCity = cities.size === 1 && city ? city : null;
+  const charged = (g: OrderedGift) =>
+    g.charge ? `${g.charge.goodsText} price, shipping and tax · ${APP_NAME} fee ${g.charge.feeText} · Charged to your card: ${g.charge.totalText}` : undefined;
+  const place = (g: OrderedGift) => (oneCity || !g.cityText ? undefined : `On its way to ${g.cityText}`);
+  return {
+    subject: title,
+    ...renderEmail({
+      heading: title,
+      paragraphs: [
+        `We ordered ${countWord(d.gifts.length)} gifts for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}.` +
+          (oneCity ? ` They're on their way to ${oneCity}.` : " They're on their way."),
+      ],
+      rows: d.gifts.map((g) => {
+        const detail = charged(g) ?? place(g);
+        const reason = charged(g) ? place(g) : undefined;
+        return { title: g.giftTitle, ...(detail ? { detail } : {}), ...(reason ? { reason } : {}) };
+      }),
+      button: { label: `See ${possessive(d.personName)} gifts`, url: links.open },
+      ...(d.gifts.some((g) => g.charge) ? { tip: `${FEE_AT_COST} ${FEE_PAYS_FOR}` } : {}),
+    }),
+  };
+}
+
+/**
+ * ALL-219: several gifts of one round shipped, in one email: a row each with its carrier, when it's
+ * expected (after the occasion said per gift) and its tracking links. Several links, so no button.
+ */
+function shippedSeveral(d: TemplateData["gift_shipped"], links: TemplateLinks["gift_shipped"]): RenderedEmail {
+  const title = `${possessive(d.personName)} gifts have shipped`;
+  const day = `${possessive(d.personName)} ${d.occasion}`;
+  const row = (g: ShippedGift): EmailRow => {
+    const tracked = g.packages.filter((p) => p.trackUrl);
+    const how = g.packages.length > 1 ? `In ${countWord(g.packages.length)} packages` : (g.packages[0]?.carrierText ?? null);
+    // Each package of a split shipment without a link says so, by number.
+    const untracked =
+      g.packages.length > 1 && tracked.length > 0
+        ? g.packages.flatMap((p, i) => (p.trackUrl ? [] : [`Package ${i + 1}: no tracking link`]))
+        : [];
+    const when = g.expectedText ? (g.usual ? `Usually arrives by ${g.expectedText}` : `Expected ${g.expectedText}`) : null;
+    const expected = g.late ? (when ? `${when}, after ${day}` : `Expected to arrive after ${day}`) : when;
+    const detail = [how, tracked.length === 0 ? "No tracking link" : null, ...untracked, expected].filter((x): x is string => !!x).join(" · ");
+    const linksOf =
+      g.packages.length > 1
+        ? { links: g.packages.flatMap((p, i) => (p.trackUrl ? [{ label: `Track package ${i + 1}`, url: p.trackUrl }] : [])) }
+        : tracked[0]
+          ? { link: { label: "Track it", url: tracked[0].trackUrl! } }
+          : {};
+    return { title: g.giftTitle, ...(detail ? { detail } : {}), ...linksOf };
+  };
+  return {
+    subject: title,
+    ...renderEmail({
+      heading: title,
+      paragraphs: [`Your ${countWord(d.gifts.length)} gifts for ${day} on ${d.dateText} have shipped.`],
+      rows: d.gifts.map(row),
+      link: { label: `See ${possessive(d.personName)} gifts`, url: links.open },
+      // A row already says it's late, so the footer doesn't promise to warn about lateness.
+      footer: d.gifts.some((g) => g.late)
+        ? "What happens next: we'll let you know when they arrive."
+        : "What happens next: we'll let you know if any may be late, and when they arrive.",
+    }),
+  };
 }
 
 /** "one", "two" ... "nine", then digits: how the late emails count days and gifts. */
@@ -723,28 +798,32 @@ export const TEMPLATES: {
     }),
   }),
 
-  ordered: (d, links) => ({
-    subject: `${possessive(d.personName)} gift is ordered`,
-    ...renderEmail({
-      heading: `${possessive(d.personName)} gift is ordered`,
-      paragraphs: [
-        `We ordered the ${d.giftTitle} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}.` +
-          (d.cityText ? ` It's on its way to ${d.cityText}.` : " It's on its way."),
-      ],
-      ...(d.charge
-        ? {
-            rows: [
-              { title: d.giftTitle, detail: `${d.charge.goodsText} · price, shipping and tax` },
-              { title: `${APP_NAME} fee`, detail: d.charge.feeText },
-              { title: `Charged to your card: ${d.charge.totalText}` },
-            ],
-          }
-        : {}),
-      button: { label: `See ${possessive(d.personName)} gift`, url: links.open },
-      // Only a card buyer pays our fee, so only they are told what it is.
-      ...(d.charge ? { tip: `${FEE_AT_COST} ${FEE_PAYS_FOR}` } : {}),
-    }),
-  }),
+  ordered: (d, links) => {
+    if (d.gifts.length > 1) return orderedSeveral(d, links);
+    const [g] = d.gifts;
+    return {
+      subject: `${possessive(d.personName)} gift is ordered`,
+      ...renderEmail({
+        heading: `${possessive(d.personName)} gift is ordered`,
+        paragraphs: [
+          `We ordered the ${g.giftTitle} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}.` +
+            (g.cityText ? ` It's on its way to ${g.cityText}.` : " It's on its way."),
+        ],
+        ...(g.charge
+          ? {
+              rows: [
+                { title: g.giftTitle, detail: `${g.charge.goodsText} · price, shipping and tax` },
+                { title: `${APP_NAME} fee`, detail: g.charge.feeText },
+                { title: `Charged to your card: ${g.charge.totalText}` },
+              ],
+            }
+          : {}),
+        button: { label: `See ${possessive(d.personName)} gift`, url: links.open },
+        // Only a card buyer pays our fee, so only they are told what it is.
+        ...(g.charge ? { tip: `${FEE_AT_COST} ${FEE_PAYS_FOR}` } : {}),
+      }),
+    };
+  },
 
   // A confirmed failure (Zinc said so, or the owner checked Zinc) after the deadline closed the round.
   failed_late: (d, links) => {
@@ -849,26 +928,28 @@ export const TEMPLATES: {
   },
 
   gift_shipped: (d, links) => {
+    if (d.gifts.length > 1) return shippedSeveral(d, links);
+    const [g] = d.gifts;
     const title = `${possessive(d.personName)} gift has shipped`;
     const day = `${possessive(d.personName)} ${d.occasion}`;
-    const [one, ...more] = d.packages;
+    const [one, ...more] = g.packages;
     const split = more.length > 0;
-    const how = split ? ` in ${d.packages.length} packages` : one?.carrierText ? ` with ${one.carrierText}` : "";
-    const when = d.expectedText ? (d.usual ? `It usually arrives by ${d.expectedText}` : `It's expected ${d.expectedText}`) : null;
-    const expected = d.late ? [when ? `${when}, after ${day}.` : `It's expected to arrive after ${day}.`] : when ? [`${when}.`] : [];
+    const how = split ? ` in ${g.packages.length} packages` : one?.carrierText ? ` with ${one.carrierText}` : "";
+    const when = g.expectedText ? (g.usual ? `It usually arrives by ${g.expectedText}` : `It's expected ${g.expectedText}`) : null;
+    const expected = g.late ? [when ? `${when}, after ${day}.` : `It's expected to arrive after ${day}.`] : when ? [`${when}.`] : [];
     const button = !split && one?.trackUrl ? { label: "Track the package", url: one.trackUrl } : null;
     return {
       subject: title,
       ...renderEmail({
         heading: title,
         paragraphs: [
-          `The ${d.giftTitle} for ${day} on ${d.dateText} has shipped${how}.`,
+          `The ${g.giftTitle} for ${day} on ${d.dateText} has shipped${how}.`,
           ...expected,
           ...(split || button ? [] : [`There's no tracking link for it. You can see where it is on ${possessive(d.personName)} page.`]),
         ],
         ...(split
           ? {
-              rows: d.packages.map((p, i) => ({
+              rows: g.packages.map((p, i) => ({
                 title: `Package ${i + 1}${p.carrierText ? ` · ${p.carrierText}` : ""}`,
                 ...(p.trackUrl ? { link: { label: `Track package ${i + 1}`, url: p.trackUrl } } : { detail: "No tracking link" }),
               })),
@@ -876,7 +957,7 @@ export const TEMPLATES: {
           : {}),
         ...(button ? { button } : {}),
         link: { label: `See ${possessive(d.personName)} gift`, url: links.open },
-        footer: d.late ? "What happens next: we'll let you know when it arrives." : "What happens next: we'll let you know if it may be late, and when it arrives.",
+        footer: g.late ? "What happens next: we'll let you know when it arrives." : "What happens next: we'll let you know if it may be late, and when it arrives.",
       }),
     };
   },
@@ -1110,7 +1191,7 @@ export const SAMPLE_DATA: {
   out_of_stock: { data: FAILURE, links: { open: "https://example.com/a/open-token" } },
   too_late: { data: FAILURE, links: { open: "https://example.com/a/open-token" } },
   missed_on_us: { data: GIFT, links: { open: "https://example.com/a/open-token" } },
-  ordered: { data: { ...ONE_GIFT, cityText: "Dayton" }, links: { open: "https://example.com/rounds/r1" } },
+  ordered: { data: { ...OCC, gifts: [{ giftTitle: "Le Creuset mug set", cityText: "Dayton" }] }, links: { open: "https://example.com/rounds/r1" } },
   failed_late: {
     data: { ...OCC, failed: [{ title: "Le Creuset mug set", detail: "The store ran out." }] },
     links: { open: "https://example.com/a/open-token" },
@@ -1167,9 +1248,13 @@ export const SAMPLE_DATA: {
   gift_shipped: {
     data: {
       ...OCC,
-      giftTitle: "Cozy throw blanket",
-      packages: [{ carrierText: "UPS", trackUrl: "https://www.ups.com/track?tracknum=1Z999AA10123456784" }],
-      expectedText: "Thursday, March 12",
+      gifts: [
+        {
+          giftTitle: "Cozy throw blanket",
+          packages: [{ carrierText: "UPS", trackUrl: "https://www.ups.com/track?tracknum=1Z999AA10123456784" }],
+          expectedText: "Thursday, March 12",
+        },
+      ],
     },
     links: { open: "https://example.com/rounds/r1" },
   },

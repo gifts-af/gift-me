@@ -245,6 +245,16 @@ export class FakeRoundStore implements RoundStore {
 
   async clearRejectedAddresses(): Promise<void> {}
 
+  async claimSends(roundId: string, userId: string, steps: StepKey[]) {
+    const claimed: StepKey[] = [];
+    for (const step of steps) if (await this.recordSend(roundId, userId, step)) claimed.push(step);
+    return claimed;
+  }
+
+  async forgetSends(roundId: string, steps: StepKey[]) {
+    for (const step of steps) await this.forgetSend(roundId, step);
+  }
+
   async forgetSend(roundId: string, step: StepKey) {
     this.writes.push(`forgetSend:${roundId}:${step}`);
     this.sends.get(roundId)?.delete(step);
@@ -329,8 +339,8 @@ export class FakeRoundStore implements RoundStore {
   async trackingCandidates() {
     return [];
   }
-  async shippedCandidate() {
-    return null;
+  async shippedUntold() {
+    return [];
   }
   async deliveredRoundsUntold() {
     return [];

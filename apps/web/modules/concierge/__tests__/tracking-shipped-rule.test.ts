@@ -7,7 +7,8 @@ import { FakeStore } from "./fake-store";
 import { captureLog, named } from "./round-engine-fakes";
 
 // Who gets the shipped email and when (ALL-218): once per shipped order, never for a placed,
-// failed or already-told one, and given back when the email is refused. The real query, claims and
+// failed or already-told one, and given back when the email is refused. ALL-219: one email per
+// round, listing every gift in it shipped and untold. The real query, claims and
 // email are covered by tracking-shipped.test.ts against the local database (E5).
 
 captureLog();
@@ -62,9 +63,9 @@ async function run(
   }
   const told = o.told ?? new Set<string>();
   const store = {
-    trackingCandidates: async () => candidates,
-    recordSend: async (_r: string, _u: string, step: StepKey) => !told.has(step) && Boolean(told.add(step)),
-    forgetSend: async (_r: string, step: StepKey) => void told.delete(step),
+    shippedUntold: async () => candidates,
+    claimSends: async (_r: string, _u: string, steps: StepKey[]) => steps.filter((step) => !told.has(step) && Boolean(told.add(step))),
+    forgetSends: async (_r: string, steps: StepKey[]) => void steps.forEach((step) => told.delete(step)),
   } as unknown as RoundStore;
   const result = await runShippedEmails({
     store,
@@ -174,10 +175,50 @@ describe("the shipped email's send-once rule", () => {
     expect(r.texts[0]).toContain("Track package 2: https://tools.usps.com/go/TrackConfirmAction?tLabels=9400");
   });
 
-  it("one email per gift, not a summary", async () => {
+  it("one email per round: gifts of different rounds each get their own", async () => {
     const r = await run([gift(1, { title: "Blanket" }), gift(2, { title: "Lamp" })]);
     expect(r.sent).toBe(2);
     expect(r.texts.map((t) => t.match(/The (\w+) for/)![1])).toEqual(["Blanket", "Lamp"]);
+  });
+
+  /** A second gift in gift(1)'s round. */
+  const sibling = (o: Partial<TrackingCandidate> = {}) => gift(1, { orderId: "00000000-0000-0000-0000-000000000299", title: "Lamp", ...o });
+  const keys = () => [`shipped:${gift(1).orderId}`, `shipped:${sibling().orderId}`];
+
+  it("two gifts of one round shipped and untold: one email listing both, both keys claimed (ALL-219)", async () => {
+    const r = await run([gift(1, { title: "Blanket" }), sibling({ estDeliveryDate: "2030-12-28" })]);
+    expect(r.sent).toBe(1);
+    expect(r.texts[0]).toContain("Your two gifts for Mary's Christmas on");
+    expect(r.texts[0]).toContain("Blanket");
+    expect(r.texts[0]).toMatch(/Lamp[^]*?after Mary's Christmas/);
+    expect(r.texts[0]).toContain("See Mary's gifts: https://giftsaf.test/rounds/");
+    expect([...r.told].sort()).toEqual(keys().sort());
+    expect(named("tracking.shipped_sent").slice(-2).map((e) => e.order_id)).toEqual([gift(1).orderId, sibling().orderId]);
+  });
+
+  it("one already told: the other gets a one-gift email", async () => {
+    const told = new Set<string>([`shipped:${gift(1).orderId}`]);
+    const r = await run([gift(1, { title: "Blanket" }), sibling()], { told });
+    expect(r.sent).toBe(1);
+    expect(r.texts[0]).toContain("The Lamp for Mary's Christmas");
+  });
+
+  it("a refused email gives back every key it claimed; a throw keeps them all", async () => {
+    const told = new Set<string>();
+    expect((await run([gift(1), sibling()], { told, refuse: true })).sent).toBe(0);
+    expect(told.size).toBe(0);
+    expect((await run([gift(1), sibling()], { told, throws: true })).texts).toHaveLength(1);
+    expect([...told].sort()).toEqual(keys().sort());
+    expect((await run([gift(1), sibling()], { told })).sent).toBe(0);
+  });
+
+  it("a gift with every package delivered keeps its key and is left out; the other is still told", async () => {
+    const delivered = { carrier: "ups", trackingNumber: "1Z1", status: "delivered", estimatedDeliveryDate: null, trackingUrl: null };
+    const r = await run([gift(1, { title: "Blanket", packages: [delivered] }), sibling()]);
+    expect(r.sent).toBe(1);
+    expect(r.texts[0]).toContain("The Lamp for Mary's Christmas");
+    expect(r.texts[0]).not.toContain("Blanket");
+    expect([...r.told].sort()).toEqual(keys().sort());
   });
 
   it("uses Zinc's https link, says the store's range when there's no estimate, and leaves out a day that's passed", async () => {

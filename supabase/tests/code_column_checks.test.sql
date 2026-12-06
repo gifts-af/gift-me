@@ -7,7 +7,7 @@ update concierge.app_settings s set value = v.value::jsonb
   from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
                ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
  where s.key = v.key;
-select plan(47);
+select plan(50);
 
 select tests.create_user('codes@example.com') as u \gset
 insert into public.people (user_id, name, relationship) values (:'u', 'P', 'friend') returning id as p \gset
@@ -53,6 +53,9 @@ select throws_ok(format($$insert into concierge.round_sends (round_id, user_id, 
 
 -- The shipped email's switch is seeded on (T121).
 select is((select value from concierge.app_settings where key = 'shipped_email_enabled'), '1', 'shipped_email_enabled is seeded on');
+select is((select value from concierge.app_settings where key = 'ordered_email_wait_minutes'), '30', 'ordered_email_wait_minutes is seeded at 30 (T122)');
+select has_function('concierge', 'untold_shipped_orders', 'the morning tick reads untold shipped orders (T122)');
+select hasnt_function('concierge', 'shipped_order', array['uuid'], 'the webhook send is gone, and its shipped_order with it (T122)');
 
 -- ─── rejections.reason_code ─────────────────────────────────────────────────
 

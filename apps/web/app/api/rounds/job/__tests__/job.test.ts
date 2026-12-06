@@ -26,6 +26,13 @@ describe("handleJob", () => {
     expect(run.mock.calls[1][0]).toEqual({ kind: "buyer", userId: U, roundIds: [U] });
   });
 
+  it("runs a signed held 'ordered' message (T122)", async () => {
+    const run = vi.fn().mockResolvedValue("advanced");
+    expect(await handleJob(sign({ kind: "ordered", roundId: U }), { deliveryCount: 1 }, ENV, run)).toBe("advanced");
+    expect(run.mock.calls[0][0]).toEqual({ kind: "ordered", roundId: U });
+    expect(await handleJob({ kind: "ordered", roundId: U }, { deliveryCount: 1 }, ENV, run)).toBe("invalid");
+  });
+
   it.each([
     ["a bad kind", { kind: "other", roundId: U }],
     ["a bad uuid", { kind: "round", roundId: "nope" }],

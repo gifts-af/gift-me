@@ -12,7 +12,7 @@ const said = (m: RenderedEmail) => `${m.subject}\n${m.text}`;
 
 describe("ordered by card (6a)", () => {
   const m = TEMPLATES.ordered(
-    { ...OCC, giftTitle: "Mouse pad", cityText: "Austin, TX", charge: { goodsText: "$22.59", feeText: "$3.05", totalText: "$25.64" } },
+    { ...OCC, gifts: [{ giftTitle: "Mouse pad", cityText: "Austin, TX", charge: { goodsText: "$22.59", feeText: "$3.05", totalText: "$25.64" } }] },
     { open: "https://giftsaf.test/r" },
   );
   it("AC-20: shows the gift, the GiftsAF fee and what the card was charged", () => {

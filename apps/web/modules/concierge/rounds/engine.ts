@@ -2,7 +2,7 @@ import { nextAction, roundToCreate, toldBefore, type ScheduleSettings } from "@g
 import { errorFields, logEvent } from "@/lib/log";
 import type { IdeaOutcome } from "../ideas/run";
 import type { NotifyDeps } from "../notify/notify";
-import { planJobs, retryJob, type BuyerMessage, type JobMessage, type RoundMessage, type SendJobs } from "./fanout";
+import { planJobs, retryJob, type BuyerMessage, type RoundMessage, type SendJobs } from "./fanout";
 import type { ClaimedRound, RoundStore } from "./store";
 import { retryDeliveredEmails } from "../tracking/delivered";
 import { runHeld, retryOrderedEmails, tellOwnerOfRejection, tellOwnersOfRejections } from "./money-path";
@@ -71,7 +71,7 @@ export type EngineDeps = {
   pruneActionLinks?: () => Promise<number>;
   /** Blanks tracking numbers on old orders and returns how many, bound by the caller (E3). */
   pruneTrackingNumbers?: () => Promise<number>;
-  /** The shipped emails: one per gift first seen shipped, bound by the caller (T121). */
+  /** The shipped emails: one per round listing every gift shipped and untold, bound by the caller (T121, T122). */
   shippedEmails?: () => Promise<{ sent: number }>;
   /** The daily tracking news (ALL-33): late, back-on-time and late store-cancel news, one email per buyer. */
   trackingNews?: () => Promise<{ sent: number }>;
@@ -332,7 +332,7 @@ export async function runBuyerMessage(message: BuyerMessage, deps: EngineDeps): 
  * comes back as "failed": the lease stands, and the next tick (and round_stuck) picks the round up.
  */
 async function runJob(
-  message: JobMessage,
+  message: RoundMessage | BuyerMessage,
   { store }: StepDeps,
   job: (progress: JobProgress) => Promise<JobOutcome>,
 ): Promise<JobOutcome> {

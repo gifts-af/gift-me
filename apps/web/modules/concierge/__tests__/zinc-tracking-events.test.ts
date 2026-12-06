@@ -26,7 +26,6 @@ describe.skipIf(!dbUp)("Zinc tracking events (real local database, fake Zinc)", 
   const advanceRound = vi.fn<(roundId: string) => Promise<unknown>>(async () => {});
   const orderPlaced = vi.fn<(roundId: string) => Promise<unknown>>(async () => {});
   const tellDelivered = vi.fn<(roundId: string) => Promise<unknown>>(async () => {});
-  const tellShipped = vi.fn<(orderId: string) => Promise<unknown>>(async () => {});
   const zincGets: string[] = [];
   /** Zinc's orders by Zinc's id; metadata.order_id is our reference. */
   const zincOrders: Record<string, Record<string, unknown>> = {};
@@ -43,7 +42,7 @@ describe.skipIf(!dbUp)("Zinc tracking events (real local database, fake Zinc)", 
   });
   beforeEach(() => {
     overrides = {};
-    for (const f of [advanceRound, orderPlaced, tellDelivered, tellShipped]) f.mockClear();
+    for (const f of [advanceRound, orderPlaced, tellDelivered]) f.mockClear();
   });
 
   // Zinc reads only with the app's key: Get Order by Zinc's id (tracking), and the lookup by our
@@ -81,7 +80,6 @@ describe.skipIf(!dbUp)("Zinc tracking events (real local database, fake Zinc)", 
     advanceRound,
     orderPlaced,
     tellDelivered,
-    tellShipped,
     setting,
     secret: APP_SECRET,
     connectKey: connectKey(APP_KEY),
@@ -209,28 +207,14 @@ describe.skipIf(!dbUp)("Zinc tracking events (real local database, fake Zinc)", 
     expect(await orderRow(other.orderId)).toMatchObject({ status: "placed", est: "2030-12-07" });
   });
 
-  it("a shipped event hands the order to the shipped email; tracking on a placed order doesn't (T121)", async () => {
+  it("a shipped event saves the status and sends no email: the morning tick tells it (T122)", async () => {
     const a = await newAccount();
     const zincId = randomUUID();
     const { orderId } = await newOrder(a, zincId);
     zincOrderWithEstimate(zincId);
-    await send(a, event("order.tracking_received", zincId, { tracking_numbers: [ups] }));
-    expect(tellShipped).not.toHaveBeenCalled();
-    await send(a, shippedBody(zincId));
-    expect(tellShipped).toHaveBeenCalledWith(orderId);
-    // A replay asks again; the email's own key sends it once (tracking-shipped.test.ts).
-    expect(await send(a, shippedBody(zincId))).toEqual({ status: 200 });
-    expect(tellShipped.mock.calls.every(([id]) => id === orderId)).toBe(true);
-  });
-
-  it("a shipped email that throws is deferred to the tick, and the event is still done", async () => {
-    const a = await newAccount();
-    const zincId = randomUUID();
-    const { orderId } = await newOrder(a, zincId);
-    zincOrderWithEstimate(zincId);
-    tellShipped.mockRejectedValueOnce(new Error("email down"));
     expect(await send(a, shippedBody(zincId))).toEqual({ status: 200 });
     expect(await orderRow(orderId)).toMatchObject({ status: "shipped" });
+    for (const f of [orderPlaced, advanceRound, tellDelivered]) expect(f).not.toHaveBeenCalled();
   });
 
   it("the same shipped event twice saves once", async () => {
