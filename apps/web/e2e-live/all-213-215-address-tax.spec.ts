@@ -12,9 +12,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 //   LIVE_STEP=check LIVE_PERSON_ID=… LIVE_ROUND_ID=… LIVE_IDEA_ID=…   the round buy screen, then deletes the person
 //   LIVE_STEP=sheet   adds the person again with one saved gift, checks its Buy sheet, then deletes the person
 //   LIVE_STEP=cleanup LIVE_PERSON_ID=…   deletes the person if a step stopped before its own cleanup
-// Each with LIVE_CHECK_PAID=1 pnpm live-check e2e-live/all-213-215-address-tax.spec.ts. Deleting the
-// person skips its round (skip_open_rounds); the Buy sheet's Buy is one counted 1¢ Zinc check.
-test.skip(process.env.LIVE_CHECK_PAID !== "1", "needs a round on production: set LIVE_CHECK_PAID=1 to run it");
+// Each with pnpm live-check e2e-live/all-213-215-address-tax.spec.ts (it runs only when named). Deleting
+// the person skips its round (skip_open_rounds); the Buy sheet's Buy is one counted 1¢ Zinc check.
+// @costly: a real round's ideas (AI and Zinc lookups) and a 1¢ Zinc check
 
 const STEP = process.env.LIVE_STEP;
 const SHOTS = process.env.LIVE_SHOTS ?? path.resolve("test-results", "live", "all-213-215");

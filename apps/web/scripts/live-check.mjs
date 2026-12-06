@@ -5,8 +5,11 @@
 // this gets a one-time login through the admin API instead. That needs the
 // Supabase CLI login everyone already has (T25). Keys stay in this process. The
 // session file lives outside the repo, and the session is ended after every run.
+//
+// A spec that spends money on every run (a Zinc lookup, an AI read, an idea run) has a
+// `// @costly: what it spends` line. It runs only when named, so the standing check stays free.
 import { execSync, spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -21,6 +24,7 @@ const FOLDER_PREFIX = "live-check-";
 const LEFTOVER_AFTER_MS = 60 * 60 * 1000;
 const COOKIE_WAIT_MS = 5000;
 const WEB_APP = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const LIVE_SPECS = path.join(WEB_APP, "e2e-live");
 
 function fail(message) {
   console.error(`live-check: ${message}`);
@@ -110,6 +114,27 @@ if (args.some((arg) => arg.startsWith("--trace") || arg === "--ui")) {
   fail("--trace and --ui aren't allowed here, because they would save the session's cookies. Use --headed to watch.");
 }
 
+// The specs marked `// @costly: …`, with what each spends.
+function costlySpecs() {
+  return readdirSync(LIVE_SPECS)
+    .filter((file) => file.endsWith(".spec.ts"))
+    .flatMap((file) => {
+      const spends = readFileSync(path.join(LIVE_SPECS, file), "utf8").match(/^\/\/ @costly: (.+)$/m)?.[1];
+      return spends ? [{ file, spends }] : [];
+    });
+}
+
+// Named: an argument is the start of the spec's file name, with or without its folder or a :line.
+function isNamed(file) {
+  return args.some((arg) => {
+    if (arg.startsWith("-")) return false;
+    const name = path.basename(arg).replace(/(:\d+)+$/, "");
+    return name !== "" && file.startsWith(name);
+  });
+}
+
+const skipped = costlySpecs().filter(({ file }) => !isNamed(file));
+
 removeLeftovers();
 const keys = prodKeys();
 const session = await testAccountSession(keys);
@@ -125,7 +150,12 @@ const playwright = createRequire(import.meta.url).resolve("@playwright/test/cli"
 const child = spawn(process.execPath, [playwright, "test", "--config", "playwright.live.config.ts", ...args], {
   cwd: WEB_APP,
   stdio: "inherit",
-  env: { ...process.env, LIVE_CHECK_STATE: state, LIVE_CHECK_BASE_URL: `https://${SITE_DOMAIN}` },
+  env: {
+    ...process.env,
+    LIVE_CHECK_STATE: state,
+    LIVE_CHECK_BASE_URL: `https://${SITE_DOMAIN}`,
+    LIVE_CHECK_IGNORE: JSON.stringify(skipped.map(({ file }) => file)),
+  },
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
 
@@ -143,4 +173,9 @@ const ended = await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, {
   headers: { apikey: keys.anon, Authorization: `Bearer ${session.access_token}` },
 });
 if (!ended.ok) console.error(`live-check: couldn't end the session (${ended.status}). It expires by itself.`);
+if (skipped.length > 0) {
+  console.log("\nlive-check: skipped these, because they spend money on every run:");
+  for (const { file, spends } of skipped) console.log(`  ${file}: ${spends}`);
+  console.log("Run one by naming it: pnpm live-check e2e-live/<file>");
+}
 process.exit(code);

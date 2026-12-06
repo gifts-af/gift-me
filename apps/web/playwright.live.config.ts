@@ -7,9 +7,12 @@ import { defineConfig, devices } from "@playwright/test";
 const storageState = process.env.LIVE_CHECK_STATE;
 const baseURL = process.env.LIVE_CHECK_BASE_URL;
 if (!storageState || !baseURL) throw new Error("Run this with `pnpm live-check`, which signs in first.");
+// The costly specs (`// @costly:` in the file) that weren't named, so they're left out.
+const ignored = JSON.parse(process.env.LIVE_CHECK_IGNORE ?? "[]") as string[];
 
 export default defineConfig({
   testDir: "./e2e-live",
+  testIgnore: ignored.map((file) => `**/${file}`),
   outputDir: "./test-results/live",
   workers: 1,
   reporter: "list",
