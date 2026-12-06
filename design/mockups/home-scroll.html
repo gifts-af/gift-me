@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up: home page scroll options</title>
+<style>
+  :root { --bg:#fff; --fg:#18181b; --muted:#71717a; --card:#fff; --border:#e4e4e7; --primary:#0f766e; --accent:#f0fdfa; --sticker:#facc15; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--fg); }
+  img { display:block; }
+
+  /* Option switcher (not part of the design) */
+  .switch { position:fixed; z-index:50; left:50%; bottom:16px; transform:translateX(-50%); display:flex; gap:6px; background:#18181b; padding:6px; border-radius:999px; box-shadow:0 8px 30px rgba(0,0,0,.25); }
+  .switch a { color:#fff; text-decoration:none; font-size:14px; font-weight:700; padding:9px 14px; border-radius:999px; white-space:nowrap; }
+  .switch a.on { background:var(--sticker); color:#18181b; }
+  .about { max-width:900px; margin:0 auto; padding:14px 18px 0; font-size:14px; color:#52525b; line-height:1.5; }
+  .about b { color:var(--fg); }
+
+  /* Page skeleton, close to the real home page */
+  .top { display:flex; align-items:center; gap:10px; padding:12px 20px; border-bottom:1px solid var(--border); font-weight:900; font-size:20px; position:sticky; top:0; background:rgba(255,255,255,.92); backdrop-filter:blur(8px); z-index:20; }
+  .top .tag { width:28px; height:28px; border-radius:8px; background:var(--sticker); display:grid; place-items:center; font-size:15px; }
+  .wrap { max-width:1000px; margin:0 auto; padding:0 20px; }
+  section { padding:56px 0; border-top:1px solid var(--border); }
+  section:first-of-type { border-top:0; }
+  .sticker { display:inline-block; transform:rotate(-2deg); background:var(--sticker); color:#18181b; font-weight:800; font-size:14px; padding:4px 10px; border-radius:8px; }
+  h1 { font-size:clamp(38px,6vw,60px); line-height:1.03; font-weight:900; letter-spacing:-.02em; margin:14px 0; }
+  h2 { font-size:clamp(26px,3.4vw,32px); font-weight:800; line-height:1.15; margin:0 0 14px; }
+  .lead { font-size:19px; color:var(--muted); max-width:620px; }
+  .btn { display:inline-block; background:var(--primary); color:#fff; font-weight:800; padding:14px 22px; border-radius:14px; text-decoration:none; margin-top:10px; }
+  .hero { display:grid; gap:28px; grid-template-columns:1.25fr .75fr; align-items:start; }
+  .list { border:1px solid var(--border); border-radius:18px; padding:16px; background:var(--card); }
+  .list .eyebrow { font-size:12px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--primary); }
+  .item { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); position:relative; }
+  .item:last-child { border-bottom:0; }
+  .thumb { width:44px; height:44px; border-radius:10px; background:var(--accent); flex:none; display:grid; place-items:center; font-size:22px; }
+  .claim { margin-left:auto; font-size:12px; font-weight:800; color:#18181b; background:var(--sticker); padding:3px 8px; border-radius:6px; transform:rotate(-4deg); }
+  .promises { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; }
+  .card { border:1px solid var(--border); border-radius:16px; padding:16px; background:var(--card); }
+  .card h3 { margin:0 0 6px; font-size:17px; display:flex; gap:8px; align-items:center; }
+  .num { width:24px; height:24px; border-radius:50%; background:var(--accent); color:var(--primary); display:grid; place-items:center; font-size:13px; }
+  .card p { margin:0; color:var(--muted); font-size:15px; }
+  .screens { display:grid; grid-template-columns:repeat(3,1fr); gap:28px 20px; }
+  figure { margin:0; }
+  .phone { max-width:250px; margin:0 auto; aspect-ratio:390/844; overflow:hidden; border-radius:30px; border:7px solid #18181b; box-shadow:0 20px 40px rgba(0,0,0,.18); background:#fff; }
+  .phone img { width:100%; height:100%; object-fit:cover; object-position:top; }
+  figcaption { text-align:center; margin-top:10px; }
+  figcaption b { display:block; font-size:16px; } figcaption span { color:var(--muted); font-size:14px; }
+  .price-lines { font-size:17px; } .price-lines li { margin:4px 0; }
+  .total { font-size:34px; font-weight:900; color:var(--primary); font-variant-numeric:tabular-nums; }
+  .faq details { border:1px solid var(--border); border-radius:14px; margin-bottom:8px; padding:14px 16px; font-weight:700; }
+  footer { padding:28px 20px 90px; color:var(--muted); font-size:13px; text-align:center; border-top:1px solid var(--border); }
+  @media (max-width:760px) {
+    .hero { grid-template-columns:1fr; }
+    .promises { grid-template-columns:1fr; }
+    .screens { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; gap:14px; padding-bottom:8px; }
+    .screens figure { flex:0 0 78%; scroll-snap-align:center; }
+  }
+
+  /* ───── Option A: Settle in ───── */
+  .opt-a .rise { opacity:0; transform:translateY(28px); transition:opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1); transition-delay:var(--d,0s); }
+  .opt-a .rise.in { opacity:1; transform:none; }
+  .opt-a .phone { transform:perspective(900px) rotateX(14deg) translateY(30px) scale(.94); opacity:.4; transition:transform .9s cubic-bezier(.2,.7,.2,1), opacity .9s; transition-delay:var(--d,0s); }
+  .opt-a figure.in .phone { transform:none; opacity:1; }
+
+  /* ───── Option B: Gift wrap ───── */
+  .ribbon { display:none; }
+  .opt-b .ribbon { display:block; position:fixed; top:0; left:0; height:6px; width:100%; z-index:40; background:transparent; }
+  .opt-b .ribbon i { display:block; height:100%; width:calc(var(--p,0) * 100%); background:linear-gradient(90deg,var(--primary),#14b8a6); position:relative; }
+  .opt-b .ribbon i::after { content:"🎀"; position:absolute; right:-14px; top:-9px; font-size:22px; filter:drop-shadow(0 2px 2px rgba(0,0,0,.2)); }
+  .opt-b .stamp { opacity:0; transform:rotate(-14deg) scale(2.2); }
+  .opt-b .stamp.in { animation:stamp .45s cubic-bezier(.2,1.4,.4,1) forwards; animation-delay:var(--d,0s); }
+  @keyframes stamp { 60% { opacity:1; transform:rotate(-2deg) scale(.92); } 100% { opacity:1; transform:rotate(var(--r,-2deg)) scale(1); } }
+  .opt-b .claim { --r:-4deg; }
+  .opt-b .pop { opacity:0; transform:scale(.9); transition:opacity .5s, transform .5s cubic-bezier(.2,1.4,.4,1); transition-delay:var(--d,0s); }
+  .opt-b .pop.in { opacity:1; transform:none; }
+  .opt-b .screens figure { transition:transform .6s cubic-bezier(.2,1.2,.4,1), opacity .6s; transition-delay:var(--d,0s); opacity:0; transform:translateY(40px) rotate(var(--fan,0deg)); }
+  .opt-b .screens figure.in { opacity:1; transform:none; }
+  .confetti { position:fixed; inset:0; pointer-events:none; z-index:45; overflow:hidden; }
+  .confetti b { position:absolute; top:-12px; width:9px; height:14px; border-radius:2px; animation:fall 1.6s ease-in forwards; }
+  @keyframes fall { to { transform:translateY(105vh) rotate(540deg); opacity:.9; } }
+
+  /* ───── Option C: Phone tour ───── */
+  .tour { display:none; }
+  .opt-c .tour { display:block; }
+  .opt-c .grid-screens { display:none; }
+  .tour-grid { display:grid; grid-template-columns:300px 1fr; gap:48px; }
+  .tour-phone { position:sticky; top:90px; height:calc(100vh - 120px); display:flex; align-items:center; justify-content:center; }
+  .tour-phone .phone { width:260px; max-width:none; position:relative; }
+  .tour-phone .phone img { position:absolute; inset:0; opacity:0; transition:opacity .45s ease, transform .45s ease; transform:scale(1.03); }
+  .tour-phone .phone img.on { opacity:1; transform:none; }
+  .steps .step { min-height:72vh; display:flex; flex-direction:column; justify-content:center; opacity:.28; transition:opacity .35s; }
+  .steps .step.on { opacity:1; }
+  .step .sticker { margin-bottom:10px; align-self:flex-start; }
+  .step h3 { font-size:30px; margin:0 0 8px; } .step p { font-size:18px; color:var(--muted); margin:0; max-width:420px; }
+  .dots { position:absolute; bottom:-26px; left:0; right:0; display:flex; gap:6px; justify-content:center; }
+  .dots i { width:7px; height:7px; border-radius:50%; background:var(--border); transition:all .3s; } .dots i.on { background:var(--primary); width:20px; border-radius:4px; }
+  @media (max-width:760px) {
+    .tour-grid { grid-template-columns:1fr; gap:0; }
+    .tour-phone { top:56px; height:auto; padding:10px 0; background:var(--bg); z-index:5; }
+    .tour-phone .phone { width:180px; }
+    .steps .step { min-height:60vh; text-align:center; align-items:center; }
+    .step .sticker { align-self:center; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation:none !important; transition:none !important; }
+    .opt-a .rise, .opt-a .phone, .opt-b .stamp, .opt-b .pop, .opt-b .screens figure { opacity:1 !important; transform:none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="ribbon"><i></i></div>
+<div class="confetti" id="confetti"></div>
+
+<nav class="switch" aria-label="Options">
+  <a href="?opt=a" data-o="a">A · Settle in</a>
+  <a href="?opt=b" data-o="b">B · Gift wrap</a>
+  <a href="?opt=c" data-o="c">C · Phone tour</a>
+</nav>
+
+<header class="top"><span class="tag">🏷️</span>GiftsAF</header>
+
+<p class="about" id="about"></p>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <span class="sticker stamp rise">Your gift agent</span>
+      <h1 class="rise" style="--d:.05s">An AI that shops for your people. Only with your yes.</h1>
+      <p class="lead rise" style="--d:.12s">GiftsAF brings agentic shopping to everyday people. It remembers everyone you buy for, finds the gift that fits, and buys it once you approve.</p>
+      <a class="btn rise" style="--d:.18s">Get started free</a>
+    </div>
+    <aside class="list rise pop" style="--d:.2s">
+      <div class="eyebrow">Gift lists · free</div>
+      <h2 style="font-size:19px;margin:6px 0 4px">Want gifts instead? Make your list.</h2>
+      <div class="item"><span class="thumb">🎧</span>Wireless earbuds<span class="claim stamp" style="--d:.5s">Claimed</span></div>
+      <div class="item"><span class="thumb">📚</span>Cookbook</div>
+      <div class="item"><span class="thumb">🧣</span>Wool scarf<span class="claim stamp" style="--d:.8s">Claimed</span></div>
+    </aside>
+  </section>
+
+  <section>
+    <span class="sticker stamp rise">See it at work</span>
+    <h2 class="rise" style="margin-top:12px">Four promises</h2>
+    <div class="promises">
+      <div class="card rise pop" style="--d:0s"><h3><span class="num">1</span>It does the work</h3><p>Remembers the dates, learns what they like, finds the gift.</p></div>
+      <div class="card rise pop" style="--d:.08s"><h3><span class="num">2</span>Safe by design</h3><p>You approve every purchase. Your card stays with Stripe.</p></div>
+      <div class="card rise pop" style="--d:.16s"><h3><span class="num">3</span>Real costs only</h3><p>Passed through at cost. No markup, no subscription.</p></div>
+      <div class="card rise pop" style="--d:.24s"><h3><span class="num">4</span>Honest, always</h3><p>You hear when it's ordered and when it's delivered.</p></div>
+    </div>
+  </section>
+
+  <!-- Options A and B: the screens as they are today -->
+  <section class="grid-screens">
+    <span class="sticker stamp rise">The real app</span>
+    <h2 class="rise" style="margin-top:12px">Six real screens</h2>
+    <div class="screens" id="screens"></div>
+  </section>
+
+  <!-- Option C: one phone stays put while you scroll the captions -->
+  <section class="tour">
+    <span class="sticker">The real app</span>
+    <div class="tour-grid">
+      <div class="tour-phone"><div class="phone" id="tourPhone"><div class="dots" id="dots"></div></div></div>
+      <div class="steps" id="steps"></div>
+    </div>
+  </section>
+
+  <section>
+    <span class="sticker stamp rise">Real costs only</span>
+    <h2 class="rise" style="margin-top:12px">You pay the gift, plus what it costs us. That's it.</h2>
+    <p class="rise">On a $40 gift, the GiftsAF fee is</p>
+    <div class="total rise" id="total" data-to="3.00">$3.00</div>
+    <ul class="price-lines rise"><li>$1.00 the store order</li><li>$0.25 AI suggestions</li><li>$0.20 hosting</li><li>$1.55 card fee</li></ul>
+  </section>
+
+  <section class="faq">
+    <span class="sticker stamp rise">Questions</span>
+    <h2 class="rise" style="margin-top:12px">What people ask about GiftsAF</h2>
+    <details class="rise"><summary>What is GiftsAF?</summary></details>
+    <details class="rise" style="--d:.05s"><summary>Is GiftsAF free?</summary></details>
+    <details class="rise" style="--d:.1s"><summary>How does the free gift list help at the holidays?</summary></details>
+  </section>
+</main>
+<footer>hello@giftsaf.com · Support · Feedback · Terms · Privacy</footer>
+
+<script>
+const IMG = "../../apps/web/public/home/screens/";
+const SCREENS = [
+  ["s1-give","It remembers your people","Every birthday and holiday, and who keeps their own list.","It does the work"],
+  ["s2-person","Everything about one person","Their list, their dates, and every gift.","It does the work"],
+  ["s3-know","It fills this in for you","It learns as you go. Snap a page or email a note.","It does the work"],
+  ["s4-list","Their list, with photos","Claim a gift so nobody doubles up, or buy it right here.","Free for everyone"],
+  ["s5-costs","Every cost, line by line","Price, shipping, tax and the GiftsAF fee, each on its own line.","Real costs only"],
+  ["s6-progress","Always know where it is","Ideas ready, ordered, delivered. You hear at every step.","Honest, always"],
+];
+const opt = new URLSearchParams(location.search).get("opt") || "a";
+document.body.classList.add("opt-" + opt);
+document.querySelectorAll(".switch a").forEach(a => a.classList.toggle("on", a.dataset.o === opt));
+document.getElementById("about").innerHTML = {
+  a: "<b>A · Settle in.</b> Calm and quick. Each section rises into place once as it comes on screen, cards one after another, and the phone screens tip up from a slight lean. Nothing moves while you're just reading. The lightest option and the closest to today's page.",
+  b: "<b>B · Gift wrap.</b> Playful and on-brand. A ribbon with a bow fills along the top as you scroll. The yellow stickers stamp on as each section arrives, \"Claimed\" tags stamp onto the list, the phone screens fan in like a dealt hand, and the cost section's total counts up with a small confetti pop once. More personality; it's the AF part of GiftsAF.",
+  c: "<b>C · Phone tour.</b> A guided show. One phone stays on screen while you scroll, and its screen changes to match each caption, the way Apple product pages do. It replaces the six-screen grid (and the sideways swipe on phones). The biggest change; best at making the app itself feel real.",
+}[opt];
+
+// Screens for A and B
+const box = document.getElementById("screens");
+SCREENS.forEach(([f,t,x],i) => {
+  const fig = document.createElement("figure");
+  fig.className = "rise";
+  fig.style.setProperty("--d", (i % 3) * 0.1 + "s");
+  fig.style.setProperty("--fan", (i % 3 - 1) * 6 + "deg");
+  fig.innerHTML = `<div class="phone"><img src="${IMG}${f}-light.webp" alt=""></div><figcaption><b>${t}</b><span>${x}</span></figcaption>`;
+  box.append(fig);
+});
+
+// Tour for C
+const phone = document.getElementById("tourPhone"), steps = document.getElementById("steps"), dots = document.getElementById("dots");
+SCREENS.forEach(([f,t,x,tag],i) => {
+  const img = document.createElement("img"); img.src = `${IMG}${f}-light.webp`; img.alt = ""; if (!i) img.className = "on"; phone.prepend(img);
+  const d = document.createElement("i"); if (!i) d.className = "on"; dots.append(d);
+  const s = document.createElement("div"); s.className = "step" + (i ? "" : " on"); s.dataset.i = i;
+  s.innerHTML = `<span class="sticker">${tag}</span><h3>${t}</h3><p>${x}</p>`; steps.append(s);
+});
+const imgs = [...phone.querySelectorAll("img")].reverse(), dotEls = [...dots.children], stepEls = [...steps.children];
+if (opt === "c") {
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    const i = +e.target.dataset.i;
+    stepEls.forEach((s,k) => s.classList.toggle("on", k === i));
+    imgs.forEach((m,k) => m.classList.toggle("on", k === i));
+    dotEls.forEach((d,k) => d.classList.toggle("on", k === i));
+  }), { rootMargin: "-45% 0px -45% 0px" });
+  stepEls.forEach(s => io.observe(s));
+}
+
+// Reveal once on entering (A and B)
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reveal = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  e.target.classList.add("in"); reveal.unobserve(e.target);
+  if (e.target.id === "total" && opt === "b" && !reduce) { countUp(e.target); confetti(); }
+}), { threshold: 0.2 });
+document.querySelectorAll(".rise, .stamp, .pop, .screens figure, #total").forEach(el => reveal.observe(el));
+
+function countUp(el) {
+  const to = parseFloat(el.dataset.to), t0 = performance.now();
+  const step = t => { const k = Math.min(1, (t - t0) / 900); el.textContent = "$" + (to * (1 - Math.pow(1 - k, 3))).toFixed(2); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function confetti() {
+  const c = document.getElementById("confetti"), colors = ["#facc15","#0f766e","#14b8a6","#f97316","#ec4899"];
+  for (let i = 0; i < 70; i++) {
+    const b = document.createElement("b");
+    b.style.left = Math.random() * 100 + "vw"; b.style.background = colors[i % colors.length];
+    b.style.animationDelay = Math.random() * .4 + "s"; b.style.animationDuration = 1.2 + Math.random() * .9 + "s";
+    c.append(b); setTimeout(() => b.remove(), 2600);
+  }
+}
+
+// Ribbon progress (B)
+if (opt === "b") {
+  const r = document.querySelector(".ribbon i");
+  const upd = () => r.style.setProperty("--p", Math.min(1, scrollY / (document.documentElement.scrollHeight - innerHeight)));
+  addEventListener("scroll", () => requestAnimationFrame(upd), { passive: true }); upd();
+}
+</script>
+</body>
+</html>
