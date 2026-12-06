@@ -61,6 +61,7 @@ ${faq.map((f) => `### ${f.question}\n\n${answerText(f.answer)}`).join("\n\n")}
 ## Links
 
 - [Home](${site}/): what ${APP_NAME} is, with the FAQ
+- [Tour](${site}/tour): try ${APP_NAME} with made-up people; nothing is saved or bought
 - [Terms](${site}/terms): the terms of service, including how the fee works
 - [Privacy](${site}/privacy): the privacy policy
 `;

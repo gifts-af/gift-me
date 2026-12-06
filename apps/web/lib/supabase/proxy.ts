@@ -17,6 +17,7 @@ export function isPublicPath(pathname: string) {
     // For search engines and AI crawlers, which are never signed in.
     pathname === "/sitemap.xml" ||
     pathname === "/llms.txt" ||
+    pathname === "/llms-full.txt" ||
     pathname.startsWith("/icon") ||
     pathname.startsWith("/apple-icon") ||
     pathname.startsWith("/pwa-icon/") ||
