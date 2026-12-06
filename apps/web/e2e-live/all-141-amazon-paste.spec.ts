@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 // `pnpm live-check e2e-live/all-141-amazon-paste.spec.ts`. It names one real
 // listing ("SOULWIT", ASIN B0G5Z36T3N): if Amazon renames or removes it, swap in
 // another product rather than reading the failure as a regression.
+// @costly: one Zinc product lookup (1¢) per device, two a run
 
 const card = (page: Page) => page.locator("article").filter({ hasText: /SOULWIT/ });
 

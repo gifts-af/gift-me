@@ -4,14 +4,14 @@ import { expect, test, type BrowserContext } from "@playwright/test";
 
 // ALL-205: a capture of a made-up profile grid (lib/ai/fixtures/screens/profile-grid-mock.png, no
 // real person) is read on production into Life and Into facts, and What we know shows a Life group.
-// It spends one AI read (about 1.5 cents), so it runs only when asked:
-//   LIVE_CHECK_PAID=1 pnpm live-check e2e-live/all-205-capture-reading.spec.ts
+// It spends one AI read (about 1.5 cents), so it runs only when named:
+//   pnpm live-check e2e-live/all-205-capture-reading.spec.ts
 // The read needs the account's paid features: turn them on just before (as allensforever711, SQL on
 // prod: update concierge.accounts set paid_features = true where user_id = <the QA account's id>)
 // and back off right after; with them off the read comes back "pending" and the check fails.
 // It adds one made-up person, with no occasion, so no round can start, and deletes them after
 // (a soft delete like every delete in the app, T27).
-test.skip(process.env.LIVE_CHECK_PAID !== "1", "spends an AI read: set LIVE_CHECK_PAID=1 to run it");
+// @costly: one AI read (about 1.5¢)
 
 const fixtures = path.join(__dirname, "../lib/ai/fixtures/screens");
 const screen = (JSON.parse(readFileSync(path.join(fixtures, "manifest.json"), "utf8")) as { file: string; title: string; url: string; text: string }[]).find(

@@ -2,13 +2,13 @@ import { expect, test } from "@playwright/test";
 
 // ALL-212 on production: tap Suggest ideas, leave straight away while the run goes on in the
 // background, come back, and the ideas are there. It spends one real idea run (AI and Zinc
-// lookups, within idea_run_max_cents), so it runs only when asked:
-//   LIVE_CHECK_PAID=1 pnpm live-check e2e-live/all-212-background-ideas.spec.ts
+// lookups, within idea_run_max_cents), so it runs only when named:
+//   pnpm live-check e2e-live/all-212-background-ideas.spec.ts
 // The run needs the account's paid features: turn them on just before (as allensforever711, SQL on
 // prod: update concierge.accounts set paid_features = true where user_id = <the QA account's id>)
 // and back off right after. It adds one made-up person with one interest and no occasion, so no
 // round can start, and deletes them after (a soft delete like every delete in the app, T27).
-test.skip(process.env.LIVE_CHECK_PAID !== "1", "spends a real idea run: set LIVE_CHECK_PAID=1 to run it");
+// @costly: one real idea run (AI plus about 13–17 Zinc lookups at 1¢)
 
 test("Suggest returns at once; leave, come back, and the ideas are there", async ({ page }) => {
   test.skip(test.info().project.name !== "android", "one run is enough: phone only");

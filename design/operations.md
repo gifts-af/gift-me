@@ -85,7 +85,7 @@ pnpm e2e               # the browser tests: build the app against the local data
 pnpm e2e:browsers      # install Playwright's Chromium and WebKit; e2e:browsers:deps installs only their Linux system packages (CI, when the browsers are cached)
 pnpm db:push:dev       # apply new migrations to dev (CI does this on every merge to main; by hand only to recover)
 pnpm db:push:prod      # apply new migrations to prod (same; add --dry-run to see what would run)
-pnpm live-check        # signed-in checks on giftsaf.com with the shared test account (needs `pnpm supabase login`; see Production test account)
+pnpm live-check        # signed-in checks on giftsaf.com with the shared test account (needs `pnpm supabase login`; costly specs only when named; see Production test account)
 pnpm home:shots        # recapture the home page's real app screens from the owner's account on giftsaf.com, read-only (needs `pnpm supabase login`; see Refreshing the home page screens)
 pnpm gallery          # screenshot the main screens (phone, phone dark, desktop) and every email into apps/web/gallery/index.html, for reviewing by eye. Needs `pnpm supabase start`; builds like the browser tests (E2E_PORT works too). One run at a time, after db:clean
 pnpm extension:package # build the prod extension and zip it for the Chrome Web Store (apps/extension/README.md > Release a new version)
@@ -1652,10 +1652,11 @@ To check a change on giftsaf.com while signed in, use **the QA account's address
 pnpm live-check                                 # the standing read-only check
 pnpm live-check e2e-live/my-ticket.spec.ts      # one spec
 pnpm live-check --headed                        # watch it in a browser
-LIVE_CHECK_PAID=1 pnpm live-check e2e-live/all-205-capture-reading.spec.ts   # a spec that spends money runs only with LIVE_CHECK_PAID=1
+pnpm live-check --list                          # what would run, without running it
+pnpm live-check e2e-live/all-141-amazon-paste.spec.ts   # a costly spec runs only when named
 ```
 
-A spec that spends money (an AI read, for example) skips itself unless `LIVE_CHECK_PAID=1` is set, so the standing check stays free. It runs on the phone only.
+**Costly specs run only when named.** A spec that spends money on every run (a Zinc lookup, an AI read, an idea run, a round, a Stripe charge or a Zinc order) has a `// @costly: what it spends` line near the top. Plain `pnpm live-check` leaves those out and lists them at the end, with what each spends; naming one by its whole file name (folder and `.spec.ts` optional, e.g. `all-141-amazon-paste`) runs it. A partial name like `all-141` doesn't count, so no short argument can start several paid specs. **When you add a spec that spends money, add that line**, so the next person's standing check stays free. Keep a costly spec to the phone only where one run proves it. Today: `all-141-amazon-paste`, `all-205-capture-reading`, `all-212-background-ideas`, `all-213-215-address-tax`.
 
 It signs in, runs the Playwright specs in `apps/web/e2e-live/` against giftsaf.com, then ends the session and deletes its file. Run one at a time, because everyone shares the account. For a ticket's own check, add a spec to that folder, with a line saying what it checks. CI doesn't run these.
 
