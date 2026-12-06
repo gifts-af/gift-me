@@ -10,7 +10,7 @@ describe("feeExample", () => {
 
   it("splits the fee on a gift the way the (i) sheet does, from today's settings", () => {
     // The home page's cost screen: $9.99, no shipping, $0.65 tax.
-    expect(feeExample(1064, settings)).toEqual({ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68 });
+    expect(feeExample(1064, settings)).toEqual({ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68, cardBps: 290, cardFixedCents: 30 });
   });
 
   it("follows the settings when they change", () => {
@@ -20,6 +20,8 @@ describe("feeExample", () => {
       aiCents: 65,
       hostingCents: 35,
       cardCents: 69,
+      cardBps: 290,
+      cardFixedCents: 30,
     });
   });
 
