@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Features } from "@/components/home/features";
+import { FaqSection } from "@/components/home/faq";
 import { Feedback } from "@/components/home/feedback";
 import { HomeFooter } from "@/components/home/home-footer";
 import { HomeTopBar } from "@/components/home/home-top-bar";
@@ -9,7 +10,10 @@ import { Pricing } from "@/components/home/pricing";
 import { StartLink } from "@/components/home/start-link";
 import { APP_NAME } from "@/lib/brand";
 import { conciergeOpenNow } from "@/lib/concierge-open";
+import { homeFaq } from "@/lib/faq";
 import { COST_SCREEN, feeExampleNow } from "@/lib/fee-example";
+import { siteUrl } from "@/lib/site-url";
+import { homeStructuredData, jsonLdHtml } from "@/lib/structured-data";
 
 // The public home page (ALL-46). Signed-out visitors to "/" see it (proxy.ts
 // rewrites there); signed-in users keep their app home. Light and dark follow
@@ -18,11 +22,15 @@ import { COST_SCREEN, feeExampleNow } from "@/lib/fee-example";
 export const metadata: Metadata = {
   title: APP_NAME,
   description:
-    "Gifting, handled AF. We remember the dates and find the gift. You tap yes; it's ordered and delivered.",
+    "Gifting, handled AF. A free shared gift list for family and friends, and an AI shopping agent that remembers the dates and finds the gift. You tap yes; it's ordered and delivered.",
+  // "/" shows this page to signed-out visitors, so "/" is its one address for search engines.
+  alternates: { canonical: "/" },
 };
 
 export default async function WelcomePage() {
   const [open, fee] = await Promise.all([conciergeOpenNow(), feeExampleNow(COST_SCREEN.goodsCents)]);
+  // The FAQ's cost answer uses the same live fee as the cost screen's caption (T23).
+  const faq = homeFaq(fee && { goodsCents: COST_SCREEN.goodsCents, fee });
   return (
     <div className="min-h-svh bg-background text-foreground">
       <HomeTopBar />
@@ -40,8 +48,16 @@ export default async function WelcomePage() {
         </section>
         <Features />
         <Feedback />
+        <FaqSection faq={faq} />
       </main>
       <HomeFooter />
+      {homeStructuredData(siteUrl(), faq).map((data) => (
+        <script
+          key={String(data["@type"])}
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdHtml(data) }}
+        />
+      ))}
     </div>
   );
 }

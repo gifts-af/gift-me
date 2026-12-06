@@ -12,7 +12,16 @@ import shots from "@/scripts/home-shots.json";
 const costShot = shots.screens.find((s) => s.file === "s5-costs") as { goodsCents: number; feeCents: number };
 export const COST_SCREEN = { goodsCents: costShot.goodsCents, feeCents: costShot.feeCents };
 
-export type FeeExample = { totalCents: number; orderingCents: number; aiCents: number; hostingCents: number; cardCents: number };
+export type FeeExample = {
+  totalCents: number;
+  orderingCents: number;
+  aiCents: number;
+  hostingCents: number;
+  cardCents: number;
+  // The card company's rate, for wording like "2.9% + 30¢" (the home page FAQ, /llms.txt).
+  cardBps: number;
+  cardFixedCents: number;
+};
 
 const KEYS = ["fee_part_ai_cents", "fee_part_running_cents", "zinc_fee_cents", "card_fee_bps", "card_fee_fixed_cents"] as const;
 
@@ -34,6 +43,8 @@ export function feeExample(goodsCents: number, settings: Record<string, unknown>
     aiCents: n.fee_part_ai_cents!,
     hostingCents: n.fee_part_running_cents!,
     cardCents: parts.cardFeeCents,
+    cardBps: n.card_fee_bps!,
+    cardFixedCents: n.card_fee_fixed_cents!,
   };
 }
 

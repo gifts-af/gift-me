@@ -46,7 +46,7 @@ describe("the real app screens", () => {
   });
 
   it("the cost screen's caption gives today's fee split, from the settings (ALL-209)", () => {
-    render(<AppScreens fee={{ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68, thenCents: 269 }} />);
+    render(<AppScreens fee={{ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68, cardBps: 290, cardFixedCents: 30, thenCents: 269 }} />);
     const costs = screen.getAllByRole("figure")[4];
     expect(costs).toHaveTextContent(
       "It was $2.69 then; today it's $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.",
