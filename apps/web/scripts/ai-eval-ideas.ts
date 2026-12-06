@@ -58,6 +58,8 @@ const SETTINGS: IdeaSettings = {
   topUpMinMs: 60000,
   zinc429Retries: 2,
   zinc429WaitMs: 1000,
+  // The eval has no list gifts and no database, so reuse is off (T123).
+  listQuoteReuseHours: 0,
   schedule: {
     planningDeliveryDays: 7,
     safetyBufferDays: 2,
@@ -93,8 +95,11 @@ function memoryStore(p: Person, inputs: IdeaInputs) {
       rec.saved = ideas;
       return ideas.length;
     },
-    // No database here, so nothing saved to re-price.
+    // No database here, so nothing saved to re-price, and no list quotes kept.
     reprice: async () => {},
+    listQuotes: async () => new Map(),
+    saveListQuote: async () => {},
+    setListQuotePhoto: async () => {},
   };
   return { store, rec };
 }

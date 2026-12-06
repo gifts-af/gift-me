@@ -829,6 +829,25 @@ export type Database = {
         };
         Relationships: [];
       };
+      list_quotes: {
+        Row: {
+          fetched_at: string;
+          key: string;
+          quote: NonNullable<Json>;
+        };
+        ComputedFields: never;
+        Insert: {
+          fetched_at?: string;
+          key: string;
+          quote: NonNullable<Json>;
+        };
+        Update: {
+          fetched_at?: string;
+          key?: string;
+          quote?: NonNullable<Json>;
+        };
+        Relationships: [];
+      };
       monthly_bills: {
         Row: {
           cents: number;

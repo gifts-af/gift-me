@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   appliedBudget,
   ideaRunWorstMs,
@@ -37,10 +38,12 @@ import {
   productDetails,
   productOffers,
   searchProducts,
+  type ListGiftQuote,
+  type ListGiftRoute,
   type ZincRetailer,
   type ZincStep,
 } from "../zinc/products";
-import type { IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, ListGift, RunEnd, SavedIdea } from "./store";
+import type { CachedListQuote, IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, ListGift, RunEnd, SavedIdea } from "./store";
 
 // One idea run (ALL-27): the person's own list gifts first (ALL-29), up to the list cap (T105),
 // then, with too few of them or room the cap leaves, brainstorm, look each candidate up on Zinc, judge it, rank, and save, each with Zinc's
@@ -85,6 +88,8 @@ export type IdeaDeps = {
 
 /** A true constant: the rate limit is per second. */
 const SECOND_MS = 1000;
+/** A true constant. */
+const HOUR_MS = 3_600_000;
 const AMAZON = "amazon";
 
 /** What the closing `ideas.run` event reports. */
@@ -384,6 +389,19 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
   const photos = await Promise.all(
     kept.map((k) => (k.idea.imageUrl !== null || k.photo === null ? k.idea.imageUrl : photo(k.photo.retailer, k.photo.productId))),
   );
+  // A list gift's photo is kept with its quote, so a run that reuses the quote needs no photo lookup either (T123).
+  await Promise.allSettled(
+    kept.map(async (k, i) => {
+      const url = photos[i];
+      // https only, as the kept quote is read back (a plain http photo would make the row unreadable).
+      if (k.quoteKey === undefined || k.photo === null || url === null || !HTTPS.test(url)) return;
+      try {
+        await store.setListQuotePhoto(k.quoteKey, url);
+      } catch (e) {
+        logEvent("ideas.list_quote_save_failed", { run_id: runId, ...errorFields(e) });
+      }
+    }),
+  );
   const count = await store.save(
     runId,
     kept.map((k, i) => ({ ...k.idea, imageUrl: photos[i], rank: i + 1 })),
@@ -406,7 +424,13 @@ type Lookup = <T>(call: () => Promise<T>, still?: () => boolean) => Promise<T | 
 type PassDeps = { req: IdeaRequest; deps: IdeaDeps; s: IdeaSettings; ctx: JudgeContext; runId: string; lookup: Lookup };
 
 /** An idea ready to save, but for its rank and a photo still to fetch (`photo`: where to ask). */
-type Kept = { idea: Omit<SavedIdea, "rank">; photo: { retailer: ZincRetailer; productId: string } | null; amazonId: string | null };
+type Kept = {
+  idea: Omit<SavedIdea, "rank">;
+  photo: { retailer: ZincRetailer; productId: string } | null;
+  amazonId: string | null;
+  /** A list gift's reuse key (T123), when its quote is kept: the photo fetched for it is kept too. */
+  quoteKey?: string;
+};
 
 const ON_THEIR_LIST = "On their list";
 /** Idea photos are https only, as gift_ideas' check reads it (T83); local dev's http storage counts as none. */
@@ -416,6 +440,34 @@ const HTTPS = /^https:\/\//;
 const listCap = (s: IdeaSettings) => Math.min(s.listKeepMax, s.keepMax);
 
 /**
+ * A list gift's reuse key (T123): a SHA-256 of the product's route, so what's kept is per product,
+ * shared by every run, and holds no link or handle. Whether the gift has a list price is part of
+ * it: without one a checked store is never asked, so that answer can't stand for a priced gift.
+ */
+function quoteKey(route: Exclude<ListGiftRoute, { kind: "refused" }>, g: ListGift): string {
+  const product =
+    route.kind === "check"
+      ? `check:${g.url}`
+      : route.kind === "details" && route.retailer === "shopify"
+        ? `details:shopify:${route.shop}:${route.productId}`
+        : `${route.kind}:${route.retailer}:${route.productId}`;
+  return createHash("sha256")
+    .update(`${product}|${g.listPriceCents === null ? "unpriced" : "priced"}`)
+    .digest("hex");
+}
+
+/** What's kept of a quote: never "stopped", and a checked store without the list's own price. */
+function toCached(q: Exclude<ListGiftQuote, { kind: "stopped" }>): CachedListQuote {
+  return q.kind === "listed" ? { kind: "listed" } : q;
+}
+
+/** A kept quote for this run: a checked store takes the list's price as it is now. */
+function fromCached(q: CachedListQuote, listPriceCents: number | null): ListGiftQuote {
+  if (q.kind !== "listed") return q;
+  return listPriceCents === null ? { kind: "unsupported" } : { kind: "listed", priceCents: listPriceCents };
+}
+
+/**
  * The list pass (AC-27): each gift, in list order, priced through listGiftQuote and judged.
  * Gifts start one after another as soon as the one before has taken its first lookup, so their
  * lookups run at the rate limit rather than one reply at a time. It stops at
@@ -423,6 +475,11 @@ const listCap = (s: IdeaSettings) => Math.min(s.listKeepMax, s.keepMax);
  * batches of the cap less those qualified, so no lookup is paid for past the cap, and no batch
  * starts after the start window ideaRunWorstMs allows for. Every lookup is charged through the
  * run's `lookup`. Events carry the route and outcome only (E6): never the title or link.
+ *
+ * A quote looked up in the last list_quote_reuse_hours, by any run, is reused (T123): no Zinc call,
+ * no charge, and it doesn't count toward idea_list_lookups_max, so past the max a gift with a kept
+ * quote is still tried. It is still judged by this run (dates, budget, exclusions). A failed lookup
+ * isn't kept. The kept quotes are read in one query before the pass.
  */
 async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: () => boolean; halt: () => void }): Promise<Kept[]> {
   const { req, deps, s, ctx, runId, t, lookup } = p;
@@ -433,8 +490,25 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
   const windowEnds = deps.clock() + listPassStartWindowMs(deps.zinc.http.timeoutMs, s.listLookupsMax, s.zincRequestsPerSecond);
   const enough = () => qualified >= cap;
   const noExclusions: JudgeContext = { ...ctx, excluded: new Set() };
+  const reuse = s.listQuoteReuseHours > 0;
+  // Each gift's reuse key, where it has a route Zinc can be asked about.
+  const keys = gifts.map((g) => {
+    const route = listGiftRoute(g.url, g.asin);
+    return reuse && route.kind !== "refused" && storeName(g.url) !== null ? quoteKey(route, g) : undefined;
+  });
+  let kept = new Map<string, CachedListQuote>();
+  const wanted = [...new Set(keys.filter((k) => k !== undefined))];
+  if (wanted.length > 0) {
+    try {
+      kept = await deps.store.listQuotes(wanted, new Date(deps.clock() - s.listQuoteReuseHours * HOUR_MS));
+    } catch (e) {
+      // Reuse only saves money: without it every gift is looked up as before.
+      logEvent("ideas.list_quote_read_failed", { run_id: runId, ...errorFields(e) });
+    }
+  }
+  const reused = { hits: 0, lookedUp: 0 };
 
-  const quoteOne = async (g: ListGift, entered: () => void): Promise<Kept | null> => {
+  const quoteOne = async (g: ListGift, reuseKey: string | undefined, entered: () => void): Promise<Kept | null> => {
     const route = listGiftRoute(g.url, g.asin);
     const routeName = route.kind === "check" ? "check" : route.kind === "refused" ? "amazon" : route.retailer;
     const note = (outcome: string, kind?: ZincErrorKind) =>
@@ -456,8 +530,30 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
       entered();
       return lookup(call, () => !enough());
     };
+    const cached = reuseKey !== undefined ? kept.get(reuseKey) : undefined;
     try {
-      const q = await listGiftQuote(deps.zinc.http, deps.zinc.key, { url: g.url, asin: g.asin, listPriceCents: g.listPriceCents }, step, s, req.signal);
+      let q: ListGiftQuote;
+      if (cached !== undefined) {
+        reused.hits++;
+        q = fromCached(cached, g.listPriceCents);
+      } else {
+        // Counts the calls Zinc was really asked, so an answer given without one isn't kept.
+        let asked = 0;
+        const counted: ZincStep = (call) =>
+          step(() => {
+            asked++;
+            return call();
+          });
+        q = await listGiftQuote(deps.zinc.http, deps.zinc.key, { url: g.url, asin: g.asin, listPriceCents: g.listPriceCents }, counted, s, req.signal);
+        if (reuseKey !== undefined && asked > 0) reused.lookedUp++;
+        if (reuseKey !== undefined && asked > 0 && q.kind !== "stopped") {
+          try {
+            await deps.store.saveListQuote(reuseKey, toCached(q), new Date(deps.clock()));
+          } catch (e) {
+            logEvent("ideas.list_quote_save_failed", { run_id: runId, ...errorFields(e) });
+          }
+        }
+      }
       if (q.kind === "stopped" || q.kind === "unsupported" || q.kind === "no_offer") {
         note(q.kind);
         return null;
@@ -493,6 +589,8 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
       qualified++;
       note("kept");
       const productId = q.kind === "offer" ? q.productId : null;
+      // The list's own photo first (T106): no lookup for it. Otherwise Zinc's, from a details reply or a kept quote.
+      const imageUrl = listPhoto ?? (q.kind === "offer" ? q.imageUrl : null);
       return {
         idea: {
           title: g.name,
@@ -512,14 +610,14 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
           arriveBy: v.arriveBy,
           reason: ON_THEIR_LIST,
           overBudget: v.fit === "over",
-          // The list's own photo first (T106): no lookup for it. Otherwise Zinc's, if a details reply carried one.
-          imageUrl: listPhoto ?? (q.kind === "offer" ? q.imageUrl : null),
+          imageUrl,
           source: "list",
           listItemId: g.itemId,
         },
-        // The offers lookup has no photo: ask the product's details, unless the list has one. A details reply already said.
-        photo: route.kind === "offers" && listPhoto === null ? { retailer: route.retailer, productId: route.productId } : null,
+        // The offers lookup has no photo: ask the product's details, unless the list or a kept quote has one. A details reply already said.
+        photo: route.kind === "offers" && imageUrl === null ? { retailer: route.retailer, productId: route.productId } : null,
         amazonId,
+        ...(reuseKey !== undefined ? { quoteKey: reuseKey } : {}),
       };
     } catch (e) {
       if (e instanceof ZincError) {
@@ -535,7 +633,15 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
 
   const tasks: Promise<Kept | null>[] = [];
   let next = 0;
-  const more = () => next < gifts.length && lookups < s.listLookupsMax && !enough() && !p.stopped() && !req.signal.aborted;
+  const hit = (i: number) => {
+    const k = keys[i];
+    return k !== undefined && kept.has(k);
+  };
+  const more = () => {
+    // Past idea_list_lookups_max only a gift with a kept quote starts (T123); it costs nothing.
+    if (lookups >= s.listLookupsMax) while (next < gifts.length && !hit(next)) next++;
+    return next < gifts.length && !enough() && !p.stopped() && !req.signal.aborted;
+  };
   while (more()) {
     if (batched && deps.clock() >= windowEnds) break;
     const room = batched ? cap - qualified : Infinity;
@@ -543,7 +649,8 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
     while (batch.length < room && more()) {
       let release!: () => void;
       const entered = new Promise<void>((r) => (release = r));
-      const task = quoteOne(gifts[next++], release).finally(release);
+      const i = next++;
+      const task = quoteOne(gifts[i], keys[i], release).finally(release);
       // Awaited below with the rest; this only keeps an early failure from going unhandled meanwhile.
       task.catch(() => {});
       batch.push(task);
@@ -555,6 +662,8 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
   }
   // Settled, not Promise.all: every call that started is counted before the run moves on.
   const settled = await Promise.allSettled(tasks);
+  // One line a run (E6, E8): hits are Zinc charges saved; looked_up are gifts priced on Zinc.
+  if (reuse) logEvent("ideas.list_quote_reuse", { run_id: runId, hits: reused.hits, looked_up: reused.lookedUp });
   const failure = settled.find((r) => r.status === "rejected");
   if (failure) throw failure.reason;
   return settled

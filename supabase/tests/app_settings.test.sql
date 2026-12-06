@@ -82,7 +82,8 @@ select set_eq(
     'list_buy_reshow_max_increase_pct',
     'store_failure_retries_per_gift',
     'tax_by_address_enabled', 'tax_learned_tolerance_bps', 'tax_estimate_buffer_bps',
-    'idea_topup_rounds_max', 'idea_topup_min_ms', 'idea_zinc_429_retries', 'idea_zinc_429_wait_ms'
+    'idea_topup_rounds_max', 'idea_topup_min_ms', 'idea_zinc_429_retries', 'idea_zinc_429_wait_ms',
+    'list_quote_reuse_hours'
   ],
   'every fee, limit, default and schedule setting is seeded'
 );

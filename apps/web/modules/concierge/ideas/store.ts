@@ -1,13 +1,14 @@
 import "server-only";
 import type { CalendarDate, FeeInputs, OccasionKind, OccasionRule, ScheduleSettings, TaxRate } from "@gifts-af/core";
 import { z } from "zod";
+import { logEvent } from "@/lib/log";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { hasPaidFeatures } from "../paid-features";
 import { activeFacts, type ActiveFact } from "../profile/profile";
 import { readPayer } from "../purchase/payer";
 import { personTaxPlace, taxRateFor } from "../purchase/tax-rate";
 import { repriceIdeas } from "./reprice";
-import { productKey } from "../zinc/products";
+import { productKey, type ListGiftQuote } from "../zinc/products";
 
 // Everything one idea run needs from the database (ALL-27). runIdeas works on
 // this interface, so its tests use an in-memory store; this file is thin glue
@@ -61,6 +62,8 @@ export type IdeaSettings = {
   zinc429Retries: number;
   /** The wait before the first such retry; it doubles each retry after. */
   zinc429WaitMs: number;
+  /** Hours a list gift's quote is reused instead of looked up again (T123); 0 is off. */
+  listQuoteReuseHours: number;
   schedule: ScheduleSettings;
 };
 
@@ -150,6 +153,46 @@ export type SavedIdea = {
   listItemId: string | null;
 };
 
+/**
+ * A list gift's quote as it is kept for reuse (T123): product data only. A checked store keeps
+ * only that it's orderable; the list's own price is read fresh each run.
+ */
+export type CachedListQuote =
+  | Extract<ListGiftQuote, { kind: "offer" }>
+  | Extract<ListGiftQuote, { kind: "no_offer" }>
+  | { kind: "listed" }
+  | { kind: "unsupported" };
+
+// The shape read back from concierge.list_quotes (E4): a row that doesn't match counts as no row.
+// The offer is ZincOffer's fields: a field added there must be added here, or kept quotes drop it.
+const days = z.number().int().min(0);
+const cents = z.number().int().min(0);
+const cachedQuote: z.ZodType<CachedListQuote> = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("offer"),
+    offer: z.object({
+      offerId: z.string().nullable(),
+      priceCents: cents,
+      shippingCents: cents,
+      available: z.boolean(),
+      condition: z.string(),
+      buyBox: z.boolean(),
+      firstParty: z.boolean(),
+      sellerName: z.string().nullable(),
+      handlingDaysMax: days,
+      deliveryDaysMin: days,
+      deliveryDaysMax: days,
+    }),
+    productId: z.string(),
+    imageUrl: z.string().regex(/^https:\/\//i).nullable(),
+    deliveryKnown: z.boolean(),
+    shippingKnown: z.boolean(),
+  }),
+  z.object({ kind: z.literal("no_offer"), retailer: z.enum(["amazon", "walmart"]) }),
+  z.object({ kind: z.literal("listed") }),
+  z.object({ kind: z.literal("unsupported") }),
+]);
+
 export type RunStage = "brainstormed" | "resolved" | "ranked";
 /** How a run ends: idea_runs.outcome's CHECK list. `no_credit` (the AI credit ran out) doesn't count as a run. */
 export const RUN_ENDS = ["saved", "none", "failed", "cost_cap", "deadline", "no_credit"] as const;
@@ -171,6 +214,12 @@ export interface IdeaStore {
   save(runId: string, ideas: SavedIdea[]): Promise<number>;
   /** Re-prices the person's open ideas at their current address's rate. Never throws. */
   reprice(userId: string, personId: string): Promise<void>;
+  /** The kept quotes of these keys looked up at `since` or later (T123), by key. */
+  listQuotes(keys: string[], since: Date): Promise<Map<string, CachedListQuote>>;
+  /** Keeps a list gift's quote, looked up at `at`, for runs to reuse. */
+  saveListQuote(key: string, quote: CachedListQuote, at: Date): Promise<void>;
+  /** Adds the photo a run fetched to a kept offer, leaving when it was looked up alone. A quote replaced meanwhile is left as it is. */
+  setListQuotePhoto(key: string, imageUrl: string): Promise<void>;
 }
 
 const SETTING_KEYS = {
@@ -196,6 +245,11 @@ const SETTING_KEYS = {
   zinc429Retries: "idea_zinc_429_retries",
   zinc429WaitMs: "idea_zinc_429_wait_ms",
 } as const;
+/**
+ * Read apart: a missing row means reuse is off, the old behaviour, so a deploy that lands before
+ * its migration (they ship together, E7) still runs ideas instead of failing them (T123).
+ */
+const LIST_QUOTE_REUSE_KEY = "list_quote_reuse_hours";
 
 const SCHEDULE_KEYS: Record<keyof ScheduleSettings, string> = {
   planningDeliveryDays: "planning_delivery_days",
@@ -358,6 +412,12 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
     return data;
   }
 
+  async function optionalSetting(key: string): Promise<number | null> {
+    const { data, error } = await concierge.rpc("setting_int", { p_key: key });
+    if (error) fail(`Reading setting ${key} failed`, error);
+    return typeof data === "number" ? data : null;
+  }
+
   async function readMap<K extends string>(keys: Record<K, string>): Promise<Record<K, number>> {
     const names = Object.keys(keys) as K[];
     const values = await Promise.all(names.map((k) => setting(keys[k])));
@@ -366,8 +426,9 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
 
   return {
     async settings() {
-      const [s, schedule] = await Promise.all([readMap(SETTING_KEYS), readMap(SCHEDULE_KEYS)]);
-      return { ...s, enabled: s.enabled === 1, schedule };
+      const [s, schedule, reuseHours] = await Promise.all([readMap(SETTING_KEYS), readMap(SCHEDULE_KEYS), optionalSetting(LIST_QUOTE_REUSE_KEY)]);
+      if (reuseHours === null || reuseHours < 0) logEvent("ideas.setting_missing", { key: LIST_QUOTE_REUSE_KEY, reuse: "off" });
+      return { ...s, enabled: s.enabled === 1, listQuoteReuseHours: Math.max(reuseHours ?? 0, 0), schedule };
     },
 
     hasPaidFeatures: (userId) => hasPaidFeatures(db, userId),
@@ -543,6 +604,41 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
         .update({ outcome, cost_cents: costCents, finished_at: new Date().toISOString() })
         .eq("id", runId);
       if (error) fail("Finishing the run failed", error);
+    },
+
+    async listQuotes(keys, since) {
+      const { data, error } = await concierge
+        .from("list_quotes")
+        .select("key, quote")
+        .in("key", keys)
+        .gte("fetched_at", since.toISOString());
+      if (error) fail("Reading list gifts' quotes failed", error);
+      const out = new Map<string, CachedListQuote>();
+      for (const row of data) {
+        const quote = cachedQuote.safeParse(row.quote);
+        if (quote.success) out.set(row.key, quote.data);
+      }
+      return out;
+    },
+
+    async saveListQuote(key, quote, at) {
+      const { error } = await concierge.from("list_quotes").upsert({ key, quote, fetched_at: at.toISOString() });
+      if (error) fail("Keeping a list gift's quote failed", error);
+    },
+
+    async setListQuotePhoto(key, imageUrl) {
+      const { data, error } = await concierge.from("list_quotes").select("quote, fetched_at").eq("key", key).maybeSingle();
+      if (error) fail("Reading a list gift's quote failed", error);
+      const quote = data ? cachedQuote.safeParse(data.quote) : null;
+      if (!data || !quote?.success || quote.data.kind !== "offer") return;
+      // Only the quote just read: if another run kept a newer one meanwhile, writing this one back
+      // would give an older price the newer time.
+      const { error: saveError } = await concierge
+        .from("list_quotes")
+        .update({ quote: { ...quote.data, imageUrl } })
+        .eq("key", key)
+        .eq("fetched_at", data.fetched_at);
+      if (saveError) fail("Adding a list gift's photo failed", saveError);
     },
 
     async save(runId, ideas) {
