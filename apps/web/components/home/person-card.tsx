@@ -30,7 +30,8 @@ export function PersonCard({ person }: { person: Card }) {
               <span aria-hidden="true">·</span>
               <Link
                 href={`/people/${person.id}/about`}
-                className="relative z-10 font-semibold text-primary underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-[13px] before:content-[''] hover:underline"
+                // 44 px tall to tap, with negative margins so the line keeps its height.
+                className="relative z-10 -my-3 inline-flex min-h-11 items-center font-semibold text-primary underline-offset-2 hover:underline"
               >
                 Add birthday
               </Link>

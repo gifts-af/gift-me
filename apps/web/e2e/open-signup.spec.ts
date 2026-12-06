@@ -156,7 +156,8 @@ test("without access, you can add people, from scratch or a shared list, and use
   await expect(page.getByRole("heading", { name: "Does Odalys have a GiftsAF list?" })).toHaveCount(0);
   await page.goto("/give");
   await expect(page.getByRole("link", { name: "Odalys", exact: true })).toBeVisible();
-  await expect(page.getByText("Their own list", { exact: true })).toBeVisible();
+  // "Add birthday" shares the line when there's no birthday.
+  await expect(page.getByText(/^Their own list/)).toBeVisible();
 });
 
 test("with access, a person's page has the concierge's parts (AC-9)", async ({ page }) => {
