@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// @costly: one Zinc product lookup per device (1¢ each)
+
 // ALL-220: a product shared from the Amazon app (its share text, emoji and all)
 // to giftsaf.com/lists?add=… opens on My list with its real name and price from
 // Zinc, and one tap on Add to list saves it (1¢ on the app's Zinc key). The gift is removed again, so
