@@ -309,7 +309,7 @@ export function FixScreen(p: FixScreenProps) {
       <Button
         type="button"
         variant={variant}
-        className="h-auto w-full whitespace-normal py-3"
+        className="w-full"
         disabled={buying}
         aria-busy={buying}
         onClick={() => attempt(t)}
@@ -568,7 +568,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "buyer" },
               },
-              `Ship it to me · buy for ${money(idea.totalCents)}`,
+              `Buy, ship to me · ${money(idea.totalCents)}`,
             )
           ) : (
             <Link href={myAddressHref(p.returnPath)} className={linkCls}>
@@ -583,6 +583,10 @@ export function FixScreen(p: FixScreenProps) {
               {`Add ${possessive(personName)} address`}
             </Link>
           )}
+          {p.recipient.kind === "own" && (
+            // Which address goes above the button, so the label fits on one line (design/ui.md).
+            <p className="text-[13px] text-muted-foreground">{`${possessive(personName)} address is in ${place(p.recipient)}.`}</p>
+          )}
           {p.recipient.kind === "own" &&
             buyButton(
               {
@@ -592,7 +596,7 @@ export function FixScreen(p: FixScreenProps) {
                 maxCents: maxFor(idea.id),
                 shipTo: { kind: "recipient" },
               },
-              `Ship to ${possessive(personName)} address in ${place(p.recipient)} · buy for ${money(idea.totalCents)}`,
+              `Buy, ship to them · ${money(idea.totalCents)}`,
               "outline",
             )}
           {other ? (
@@ -602,7 +606,7 @@ export function FixScreen(p: FixScreenProps) {
               canSave={p.recipient.kind !== "shared"}
               saveToPerson={saveToPerson}
               onSaveToPerson={setSaveToPerson}
-              submitLabel={`Ship it here · buy for ${money(idea.totalCents)}`}
+              submitLabel={`Buy, ship here · ${money(idea.totalCents)}`}
               onUse={(address) =>
                 attempt({
                   key: "other",

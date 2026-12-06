@@ -43,7 +43,7 @@ describe("ListCard signed out", () => {
   it("sends Add to sign-up and Sign in to the login page, both coming back to this list (AC-2)", () => {
     setup({ state: "signed-out" });
     const next = `next=${encodeURIComponent(`/share/${TOKEN}`)}`;
-    expect(screen.getByRole("link", { name: "Add Sam to your people" })).toHaveAttribute("href", `/auth/sign-up?${next}`);
+    expect(screen.getByRole("link", { name: "Add to your people" })).toHaveAttribute("href", `/auth/sign-up?${next}`);
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", `/auth/login?${next}`);
   });
 
@@ -56,7 +56,7 @@ describe("ListCard signed out", () => {
   it("leads with what the box is for, above the button (ALL-179)", () => {
     setup({ state: "signed-out" });
     const line = screen.getByText("Keep Sam's list, and make your own. Free.");
-    const button = screen.getByRole("link", { name: "Add Sam to your people" });
+    const button = screen.getByRole("link", { name: "Add to your people" });
     expect(line.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -65,9 +65,9 @@ describe("ListCard signed out", () => {
     expect(screen.getByText("Keep this list, and make your own. Free.")).toBeInTheDocument();
   });
 
-  it("says them when the owner has no name", () => {
+  it("the button says the same with no owner name", () => {
     setup({ state: "signed-out", displayName: null });
-    expect(screen.getByRole("link", { name: "Add them to your people" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add to your people" })).toBeInTheDocument();
   });
 });
 
@@ -76,7 +76,7 @@ describe("ListCard signed out, in season", () => {
     setup({ state: "signed-out", season: "Christmas" });
     const lead = screen.getByText("Make your Christmas list. Free.");
     const keep = screen.getByText("Keep Sam's list too.");
-    const button = screen.getByRole("link", { name: "Add Sam to your people" });
+    const button = screen.getByRole("link", { name: "Add to your people" });
     expect(lead.compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(keep.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText("Keep Sam's list, and make your own. Free.")).not.toBeInTheDocument();
@@ -95,7 +95,7 @@ describe("ListCard signed out, in season", () => {
   it("still sends sign-up and sign-in back to this list (AC-2)", () => {
     setup({ state: "signed-out", season: "Christmas" });
     const next = `next=${encodeURIComponent(`/share/${TOKEN}`)}`;
-    expect(screen.getByRole("link", { name: "Add Sam to your people" })).toHaveAttribute("href", `/auth/sign-up?${next}`);
+    expect(screen.getByRole("link", { name: "Add to your people" })).toHaveAttribute("href", `/auth/sign-up?${next}`);
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", `/auth/login?${next}`);
   });
 });
@@ -110,12 +110,12 @@ describe("ListCard signed in", () => {
 describe("ListCard add", () => {
   it("links to the person form with this list (AC-6)", () => {
     setup();
-    expect(screen.getByRole("link", { name: "Add Sam to your people" })).toHaveAttribute("href", `/people/new?list=${TOKEN}`);
+    expect(screen.getByRole("link", { name: "Add to your people" })).toHaveAttribute("href", `/people/new?list=${TOKEN}`);
   });
 
-  it("says them when the owner has no name", () => {
+  it("the button says the same with no owner name", () => {
     setup({ displayName: null });
-    expect(screen.getByRole("link", { name: "Add them to your people" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add to your people" })).toBeInTheDocument();
   });
 
   it("hides the picker when there's nobody to link (Review 4)", () => {
@@ -181,14 +181,14 @@ describe("ListCard add, with a first-name match", () => {
   it("leads with linking the match, and keeps adding as a new person a tap away", () => {
     setup({ displayName: "Sam Lee", candidates: [{ id: "p1", name: "Sam" }, { id: "p2", name: "Dad" }] });
     expect(screen.getByText("Is this your Sam?")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Link to Sam" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Yes, link them" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add Sam Lee to your people" })).toHaveAttribute("href", `/people/new?list=${TOKEN}`);
     expect(screen.getByText(NOTICE)).toBeInTheDocument();
   });
 
   it("links the match in one tap", async () => {
     const { linkAction } = setup({ displayName: "Sam Lee", candidates: [{ id: "p1", name: "Sam" }] });
-    await userEvent.click(screen.getByRole("button", { name: "Link to Sam" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yes, link them" }));
     expect(linkAction).toHaveBeenCalledWith(TOKEN, "p1");
   });
 

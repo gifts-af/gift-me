@@ -42,7 +42,7 @@ export default function ViewDialog({ gift, sizes = null, ownerName = null, claim
         {/* Pale red, not the usual teal: going ahead here means a second one. */}
         <Button
           asChild
-          className="w-full whitespace-normal bg-destructive/10 text-center text-destructive hover:bg-destructive/15"
+          className="w-full bg-destructive/10 text-center text-destructive hover:bg-destructive/15"
         >
           <a href={gift.productUrl ?? undefined} target="_blank" rel="noopener noreferrer" onClick={onClose}>
             Open on {store} anyway
@@ -83,9 +83,9 @@ export default function ViewDialog({ gift, sizes = null, ownerName = null, claim
           Buy
         </Button>
       )}
-      <Button asChild variant={buy ? "outline" : "default"} className="w-full whitespace-normal text-center">
+      <Button asChild variant={buy ? "outline" : "default"} className="w-full">
         <a href={gift.productUrl ?? undefined} target="_blank" rel="noopener noreferrer" onClick={onClose}>
-          Open on {store}, and I’ll claim it if I buy it
+          Open on {store}
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
       </Button>

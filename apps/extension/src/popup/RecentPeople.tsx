@@ -21,7 +21,8 @@ export function RecentPeople({
       <div className="flex flex-wrap gap-2">
         {people.map((person) => (
           <button key={person.id} type="button" className="chip" disabled={disabled} onClick={() => onPick(person)}>
-            {person.name}
+            {/* A long name ends in "…" rather than wrap or run off the popup. */}
+            <span className="truncate">{person.name}</span>
           </button>
         ))}
         <button type="button" className="chip chip-more" disabled={disabled} onClick={onSomeoneElse}>

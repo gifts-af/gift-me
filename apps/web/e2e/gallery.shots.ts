@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -10,6 +10,7 @@ import { FAKE_PRODUCTS } from "./fake-zinc";
 import { cardBuyer, dayFromNow, listBuyer, listFor, personFor, rest, seedFailedOrder, seedOrder, seedPastGifts, seedRound, type ListBuyer, type PastGiftsSeed } from "./rounds";
 import { addMother, addSavedGift, linkListWithPhotos, saveBudgets, saveOneGiftList, saveSharedShoeAndColor, saveSneakerList } from "./seed";
 import { signIn, session, type Credentials } from "./sign-in";
+import { wrappedButtons } from "./phone-layout";
 
 // Screenshots for the gallery (ALL-000, see playwright.gallery.config.ts).
 // Add a screen by adding a line to SIGNED_OUT or SIGNED_IN.
@@ -37,6 +38,12 @@ async function shoot(page: Page, name: string) {
     );
   } catch {
     // A control that is really disabled keeps the class; shoot anyway.
+  }
+  // Button labels stay on one line (design/ui.md); list any that don't, to fix.
+  for (const label of await wrappedButtons(page)) {
+    mkdirSync(GALLERY_DIR, { recursive: true });
+    appendFileSync(path.join(GALLERY_DIR, "wrapped-buttons.txt"), `${test.info().project.name}	${name}	${label}
+`);
   }
   const file = path.join(GALLERY_DIR, test.info().project.name, `${name}.png`);
   await page.screenshot({ path: file, fullPage: true, animations: "disabled" });
@@ -209,7 +216,7 @@ test.describe("signed in", () => {
   test("shared-list-name-match", async ({ page }) => {
     await signIn(page, seeded.samsFriend);
     await page.goto(seeded.friendSharePath);
-    await expect(page.getByRole("button", { name: "Link to Sam" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Yes, link them" })).toBeVisible();
     await shoot(page, "shared-list-name-match");
   });
 

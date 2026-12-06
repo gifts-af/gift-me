@@ -27,7 +27,8 @@ export const MIN_TAP_PX = 44;
  */
 export async function phoneLayoutProblems(page: Page): Promise<string[]> {
   requireLayoutTag();
-  return page.evaluate((minTap) => {
+  const wrapped = (await wrappedButtons(page)).map((label) => `"${label}" button label doesn't fit on one line`);
+  return wrapped.concat(await page.evaluate((minTap) => {
     const problems: string[] = [];
     const width = document.documentElement.clientWidth;
     const scrollWidth = document.documentElement.scrollWidth;
@@ -61,5 +62,42 @@ export async function phoneLayoutProblems(page: Page): Promise<string[]> {
       if (right > width + 0.5) problems.push(`"${el.textContent?.trim().slice(0, 40)}" runs past the edge`);
     }
     return problems;
-  }, MIN_TAP_PX);
+  }, MIN_TAP_PX));
+}
+
+/**
+ * The labels of visible buttons whose text wraps or spills out of the button
+ * (design/ui.md: button text stays on one line). A button is a <button> or anything drawn by `Button`
+ * (data-slot="button"). Only a single run of text spilling onto a second line
+ * counts, so a card-like button with stacked lines of its own is fine.
+ * Doesn't need the @layout tag: the gallery uses it to sweep every screen.
+ */
+export async function wrappedButtons(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const found: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>('button, [data-slot="button"]')) {
+      if (!el.checkVisibility({ checkVisibilityCSS: true })) continue;
+      const label = el.innerText.replace(/\s+/g, " ").trim().slice(0, 60);
+      const box = el.getBoundingClientRect();
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.trim()) continue;
+        // Screen-reader-only text is clipped to 1px, so it always "wraps".
+        if (node.parentElement?.closest(".sr-only")) continue;
+        // Content inside a button, such as a fact on What we know, may wrap.
+        if (node.parentElement?.closest("[data-wraps]")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+        const tops = new Set(rects.map((r) => Math.round(r.top)));
+        // `Button` never wraps, so a label too long for it spills out instead.
+        const spills = rects.some((r) => r.left < box.left - 1 || r.right > box.right + 1);
+        if (tops.size > 1 || spills) {
+          found.push(label);
+          break;
+        }
+      }
+    }
+    return found;
+  });
 }

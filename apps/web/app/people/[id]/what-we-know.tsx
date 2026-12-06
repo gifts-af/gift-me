@@ -275,7 +275,8 @@ function FactRow({ open, onToggle, ...props }: RowProps & { open: boolean; onTog
         onClick={onToggle}
         className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md pt-1.5 text-left"
       >
-        <span className="min-w-0 break-words text-[15px]">{fact.value}</span>
+        {/* The fact itself, not a label: it may wrap (design/ui.md). */}
+        <span data-wraps className="min-w-0 break-words text-[15px]">{fact.value}</span>
         <ChevronDown
           className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
           aria-hidden="true"

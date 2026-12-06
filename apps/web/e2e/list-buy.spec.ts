@@ -140,7 +140,7 @@ test("the box's Buy opens the Buy page; an unlinked list's Buy says to add them,
   const box = page.getByRole("dialog");
   await expect(box.getByRole("heading", { name: "Going to buy it?" })).toBeVisible();
   await expect(box.getByRole("button", { name: `Buy ${COOKIE_BUTTER.title}` })).toBeVisible();
-  await expect(box.getByRole("link", { name: /Open on Amazon, and I’ll claim it/ })).toBeVisible();
+  await expect(box.getByRole("link", { name: /^Open on Amazon\s*\(opens in a new tab\)$/ })).toBeVisible();
   await expect(box.getByText("Buy it through GiftsAF, or on Amazon and claim it here so nobody else buys it too.")).toBeVisible();
   // The box: no sideways scroll, and Buy as easy to tap as the store link. (The list's own small
   // links behind the box predate it and aren't checked here.)
@@ -168,7 +168,7 @@ test("the box's Buy opens the Buy page; an unlinked list's Buy says to add them,
   await pictures(page, "2-unlinked-explain", SHOTS_207);
 
   // Linking from that page brings the list back with Buy that buys for her.
-  await page.getByRole("button", { name: "Link to Jennifer" }).click();
+  await page.getByRole("button", { name: "Yes, link them" }).click();
   await expect(page.getByText("is in your people")).toBeVisible();
   await buyButton(page).click();
   await expect(page.getByRole("heading", { name: "Buy this for Jennifer?" })).toBeVisible();

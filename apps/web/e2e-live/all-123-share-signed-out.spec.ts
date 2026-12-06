@@ -49,7 +49,7 @@ test("signed out: whose list it is, and sign-up or sign-in", async ({ page, brow
     await expect(p.getByRole("heading", { level: 1, name: `${possessive(OWNER)} list`, exact: true })).toBeVisible();
     const card = p.getByRole("region", { name: "This list and your people" });
     await expect(card.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", /^\/auth\/login\?next=/);
-    await expect(card.getByRole("link", { name: `Add ${OWNER} to your people` })).toHaveAttribute("href", /^\/auth\/sign-up\?next=/);
+    await expect(card.getByRole("link", { name: "Add to your people" })).toHaveAttribute("href", /^\/auth\/sign-up\?next=/);
     await expect(card.getByRole("link", { name: "Request access" })).toHaveCount(0);
     await expect(p.locator("body")).not.toContainText(/invite only/i);
     // The Get and Give bar is for signed-in people.
