@@ -18,5 +18,13 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/pwa-icon/512", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: "/pwa-icon/512", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
+    // Puts GiftsAF in Android's Share menu once it's on the home screen: a
+    // product shared from a store app or browser opens My list with its link
+    // looked up (share-in.ts reads these and takes them out of the address).
+    share_target: {
+      action: "/lists",
+      method: "GET",
+      params: { title: "title", text: "text", url: "url" },
+    },
   };
 }

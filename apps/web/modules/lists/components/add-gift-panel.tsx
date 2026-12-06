@@ -1,6 +1,6 @@
 import { GiftTag } from "@/components/gift-tag";
 import { Button } from "@/components/ui/button";
-import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { lookupProductLink, storeName, type MissingField } from "@/modules/lists/lib/product-link";
 import { centsToInputValue, parsePriceToCents } from "@/modules/lists/lib/format";
 import type { PageProduct } from "@gifts-af/core/store-page";
@@ -11,6 +11,17 @@ import type { Gift } from "@/modules/lists/lib/lists";
 import LookupStatus, { type Lookup, type LookupProduct } from "./lookup-status";
 import { inputClass, labelClass } from "./ui";
 import { useHydrated } from "@/lib/use-hydrated";
+import { linkInText } from "@/modules/lists/lib/shared-link";
+import {
+  clipboardMode,
+  copiedProductLink,
+  linkLabel,
+  readCopied,
+  rememberDismissed,
+  takeSharedFromAddress,
+  wasDismissed,
+} from "./share-in";
+import { Banner } from "./ui";
 
 // The editable fields, held as typed: the price stays a string until submit.
 type Draft = { name: string; price: string; imageUrl: string };
@@ -33,7 +44,12 @@ export type AddGiftPanelProps = {
   lookUpAmazon?: (asin: string) => Promise<AmazonLookupResult>;
   /** Expands a US Amazon short link (a.co, amzn.to) to its amazon.com address on the server (T108). */
   expandShortLink?: (url: string) => Promise<{ ok: true; url: string } | { ok: false; reason: string }>;
+  /** The links already on the list, so a copied one that's there isn't offered again. */
+  onList?: (string | null)[];
 };
+
+// What's said when shared or copied text has no link in it. The text stays in the box.
+const NO_LINK = "We couldn't find a link in that. Paste the product link.";
 
 type ImagePreviewProps = { src: string };
 
@@ -159,7 +175,13 @@ function isAmazonSource(source: LookupProduct["source"] | null): boolean {
  * link is used. `expandShortLink(url)` turns an a.co or amzn.to link into its
  * full address first; when it can't, the short-link message stays as it is.
  */
-export default function AddGiftPanel({ onAdd, readStorePage, lookUpAmazon, expandShortLink }: AddGiftPanelProps) {
+export default function AddGiftPanel({
+  onAdd,
+  readStorePage,
+  lookUpAmazon,
+  expandShortLink,
+  onList = [],
+}: AddGiftPanelProps) {
   const hydrated = useHydrated();
   const [url, setUrl] = useState("");
   // Every field is seeded with '' and never undefined, so React never has to
@@ -173,6 +195,9 @@ export default function AddGiftPanel({ onAdd, readStorePage, lookUpAmazon, expan
   // 'closed' | 'details' (the editable fields)
   const [mode, setMode] = useState<Mode>("closed");
   const storeUrl = useExtensionStoreUrl();
+  // How copied links get in (share-in.ts): a Paste link button, or an offer on load.
+  const [pasteButton, setPasteButton] = useState(false);
+  const [copiedOffer, setCopiedOffer] = useState<{ link: string; label: string } | null>(null);
 
   // Discards out-of-order lookups: paste A, add, paste B, add -- A's response
   // must not land on top of B's.
@@ -199,14 +224,14 @@ export default function AddGiftPanel({ onAdd, readStorePage, lookUpAmazon, expan
     pendingFocus.current = null;
   });
 
-  async function handleAutofill() {
+  async function handleAutofill(link: string) {
     const myRequest = ++requestId.current;
     setPending(true);
     setAnnouncement({ text: "", tone: "done" });
 
     let result: Lookup;
     try {
-      result = await lookupProductLink(url);
+      result = await lookupProductLink(link);
       const shortLink = result.error?.shortLink;
       if (shortLink && expandShortLink) result = await expandedLookup(result, shortLink, expandShortLink);
     } catch {
@@ -270,15 +295,74 @@ export default function AddGiftPanel({ onAdd, readStorePage, lookUpAmazon, expan
     focusSoon(result.missing.includes("name") ? nameRef : priceRef);
   }
 
-  function lookUpLink() {
+  function lookUpLink(link = url) {
     // A half-finished gift from a link is never replaced by the next one; an
     // empty or typed "Add by hand" draft is (ALL-91).
     if (mode === "details" && meta.productUrl !== null) {
       setAnnouncement({ text: "Finish adding this one first, or tap Cancel.", tone: "hold" });
       return;
     }
-    handleAutofill();
+    handleAutofill(link);
   }
+
+  // A link from somewhere else (shared, copied) goes in the box and is looked
+  // up, as if pasted and Add tapped. Text with no link goes in the box as it
+  // came, so nothing is lost.
+  function takeIn(found: { link: string } | { link: null; text: string }) {
+    setCopiedOffer(null);
+    if (found.link !== null) {
+      setUrl(found.link);
+      lookUpLink(found.link);
+      return;
+    }
+    setUrl(found.text);
+    setAnnouncement({ text: NO_LINK, tone: "hold" });
+    urlRef.current?.focus();
+  }
+
+  async function pasteCopied() {
+    const copied = await readCopied();
+    if (copied === null) {
+      setAnnouncement({ text: "Couldn't read what you copied. Paste it into the box instead.", tone: "hold" });
+      return;
+    }
+    const text = copied.trim();
+    if (!text) {
+      setAnnouncement({ text: "Nothing is copied yet. Copy a product link first.", tone: "hold" });
+      return;
+    }
+    const link = linkInText(text);
+    takeIn(link ? { link } : { link: null, text });
+  }
+
+  // On load, once: a link shared to /lists (Android's Share menu, the iPhone
+  // Shortcut) is looked up straight away. Otherwise, where the browser already
+  // lets the page read copied text, a product link that isn't on the list is
+  // offered; where it needs a tap, the Paste link button asks. Nothing here
+  // can make the browser ask for permission.
+  const onListAtLoad = useRef(onList);
+  const takeInRef = useRef(takeIn);
+  takeInRef.current = takeIn;
+  useEffect(() => {
+    const shared = takeSharedFromAddress();
+    if (shared) takeInRef.current(shared);
+    let live = true;
+    void (async () => {
+      const how = await clipboardMode();
+      if (!live) return;
+      setPasteButton(how === "button");
+      if (how !== "auto" || shared) return;
+      const copied = await readCopied();
+      const link = copied && copiedProductLink(copied, onListAtLoad.current, window.location.hostname);
+      if (!live || !link || wasDismissed(link)) return;
+      const found = await lookupProductLink(link).catch(() => null);
+      const name = found && found.status !== "error" ? found.product.name : null;
+      if (live) setCopiedOffer({ link, label: name ?? linkLabel(link) });
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
 
   function add(name: string, priceCents: number, imageUrl: string, from: Meta) {
     onAdd({
@@ -356,10 +440,40 @@ export default function AddGiftPanel({ onAdd, readStorePage, lookUpAmazon, expan
           </div>
           {/* type="button" is essential: the default is submit, and being the
               first button in the form it would become the implicit Enter target. */}
-          <Button type="button" variant="secondary" onClick={lookUpLink} disabled={pending} aria-busy={pending}>
+          {pasteButton && (
+            // Small, so the link box keeps its room on a 320 px phone.
+            <Button type="button" variant="outline" size="sm" className="min-h-12 px-3" onClick={pasteCopied} disabled={pending}>
+              Paste link
+            </Button>
+          )}
+          <Button type="button" variant="secondary" onClick={() => lookUpLink()} disabled={pending} aria-busy={pending}>
             {pending ? "Looking…" : "Add"}
           </Button>
         </div>
+        {copiedOffer && (
+          <Banner tone="accent" role="group" aria-label="Copied link" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="min-w-0 flex-1 basis-40 text-[15px] [overflow-wrap:anywhere]">
+              Add <span className="font-semibold">{copiedOffer.label}</span>?
+            </p>
+            <div className="flex items-center gap-1">
+              <Button type="button" size="sm" onClick={() => takeIn({ link: copiedOffer.link })}>
+                Add
+              </Button>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="px-2"
+                onClick={() => {
+                  rememberDismissed(copiedOffer.link);
+                  setCopiedOffer(null);
+                }}
+              >
+                Not now
+              </Button>
+            </div>
+          </Banner>
+        )}
         <LookupStatus lookup={lookup} pending={pending} />
         {/* Visible, not only announced, so a sighted person sees a one-tap add landed. */}
         <p

@@ -201,6 +201,11 @@ My list saves as you go too, with no Save button and no "Unsaved changes" bar. W
 - **Gifts carried over from before signing in** save themselves when the list opens.
 - **Guests** are unchanged: there's nowhere to save to, a remove is immediate, and they're warned before leaving with gifts on the list.
 
+**Getting a product in from a phone (ALL-220).** No native app, three ways in:
+
+- **A shared link:** `/lists?add=<shared text>` (the iPhone Shortcut) or `/lists?url=…&text=…&title=…` (Android's Share menu, through the manifest's `share_target`, once GiftsAF is on the home screen) opens My list with the link in the box and looks it up, as if pasted and Add tapped. The link is found inside messy share text (`modules/lists/lib/shared-link.ts`): the first http(s) link, with quotes, brackets and punctuation stuck to its end trimmed; a store's product link wins over others (an app's share text can carry a link to the app); `add`, then `url`, `text`, `title`. Text with no link goes in the box with "We couldn't find a link in that. Paste the product link." The parameters leave the address once read, so a refresh adds nothing. Signed out, the same happens on the guest list.
+- **A copied link:** where the browser already lets the page read the clipboard (Android Chrome after a one-time Allow), a product link that isn't on the list is offered in a teal banner, "Add <name>?" with **Add** and **Not now**; Not now isn't asked again for that link on this device. Elsewhere (iPhone Safari) a **Paste link** button beside the box reads it on a tap. No button where the browser can't read the clipboard, and nothing on load ever makes the browser ask.
+
 ### Sizes and favorites (T99)
 
 This is a row under You for someone with a list: "Not added", "3 saved, 1 shared", "3 shared" or "Couldn't load". Its screen has eight boxes in a fixed order (Shirt or top, Pants, Dress, Bra, Shoe, Ring, Hat, Favorite color; Bra added in ALL-189), each with a Share switch that stays off until the box has something in it, then Save and Remove all. Under the title it says: "Optional. Shared ones are shown to anyone with your list link when they go to claim a gift."

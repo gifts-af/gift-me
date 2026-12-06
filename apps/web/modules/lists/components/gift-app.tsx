@@ -616,6 +616,7 @@ export default function GiftApp({
           readStorePage={isGuest ? undefined : readStorePage}
           lookUpAmazon={isGuest ? undefined : lookUpAmazon}
           expandShortLink={isGuest ? undefined : expandShortLink}
+          onList={gifts.map((gift) => gift.productUrl)}
         />
 
         {sizeAsk && askingSize && !isGuest && (

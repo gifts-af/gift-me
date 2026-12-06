@@ -8,11 +8,12 @@ export type BannerTone = "muted" | "accent" | "error" | "warn";
 export type BannerProps = {
   tone?: BannerTone;
   role?: HTMLAttributes<HTMLDivElement>["role"];
+  "aria-label"?: string;
   className?: string;
   children?: ReactNode;
 };
 
-export function Banner({ tone = "muted", role, className = "", children }: BannerProps) {
+export function Banner({ tone = "muted", role, "aria-label": label, className = "", children }: BannerProps) {
   const tones: Record<BannerTone, string> = {
     muted: "bg-muted text-foreground",
     accent: "bg-accent text-accent-foreground",
@@ -20,7 +21,7 @@ export function Banner({ tone = "muted", role, className = "", children }: Banne
     warn: "bg-warning-soft text-warning",
   };
   return (
-    <div role={role} className={`rounded-lg p-3 text-sm ${tones[tone]} ${className}`}>
+    <div role={role} aria-label={label} className={`rounded-lg p-3 text-sm ${tones[tone]} ${className}`}>
       {children}
     </div>
   );
