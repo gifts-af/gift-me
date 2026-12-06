@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up: home page FAQ</title>
+<style>
+  :root { --bg:#fffdf7; --fg:#1d1a14; --muted:#6b6457; --card:#fff; --border:#e8e1d2; --primary:#c2410c; --sticker:#facc15; --check:#fef3c7; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:#ece7dc; color:var(--fg); }
+  .note { max-width:1100px; margin:20px auto; padding:14px 18px; background:#fff; border-radius:12px; font-size:14px; line-height:1.5; }
+  .note b { color:var(--primary); }
+  .frames { display:flex; gap:28px; justify-content:center; align-items:flex-start; flex-wrap:wrap; padding:0 16px 40px; }
+  .label { font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#6b6457; margin:0 0 8px 4px; }
+  .phone { width:390px; } .desk { width:720px; }
+  .page { background:var(--bg); border-radius:18px; box-shadow:0 8px 30px rgba(0,0,0,.12); overflow:hidden; }
+  .faded { padding:18px 20px; color:var(--muted); font-size:13px; border-bottom:1px solid var(--border); background:repeating-linear-gradient(45deg,#faf6ec,#faf6ec 8px,#f5efe2 8px,#f5efe2 16px); }
+  section.faq { padding:32px 20px 36px; border-bottom:1px solid var(--border); }
+  .desk section.faq { padding:48px 48px 52px; }
+  .eyebrow { font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; color:var(--primary); margin:0 0 6px; }
+  h2 { font-size:26px; font-weight:800; line-height:1.15; letter-spacing:-.01em; margin:0 0 18px; }
+  .desk h2 { font-size:30px; }
+  details { border:1px solid var(--border); background:var(--card); border-radius:14px; margin-bottom:8px; }
+  summary { list-style:none; cursor:pointer; padding:14px 44px 14px 16px; font-size:16px; font-weight:700; position:relative; min-height:48px; }
+  summary::-webkit-details-marker { display:none; }
+  summary::after { content:"+"; position:absolute; right:14px; top:50%; transform:translateY(-50%); width:24px; height:24px; border-radius:50%; background:var(--check); display:grid; place-items:center; font-weight:800; font-size:16px; line-height:24px; text-align:center; }
+  details[open] summary::after { content:"–"; }
+  summary:hover { color:var(--primary); }
+  .a { padding:0 16px 16px; font-size:15px; line-height:1.55; color:#3b362c; }
+  .a p { margin:0 0 8px; } .a ul { margin:4px 0 8px 18px; padding:0; }
+  .live { background:#e0f2fe; border-radius:4px; padding:0 3px; }
+  .verify { background:#fee2e2; border-radius:4px; padding:0 3px; }
+  .more { font-size:14px; color:var(--muted); margin-top:14px; }
+  .more a { color:var(--fg); font-weight:600; }
+  footer { padding:16px 20px; font-size:13px; color:var(--muted); }
+  footer a { color:var(--fg); text-decoration:underline; margin-right:10px; }
+  .key { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; margin-top:6px; }
+</style>
+</head>
+<body>
+<div class="note">
+  <b>Mock-up: FAQ on the home page.</b> It sits after "What works today", just above the footer. Every question starts closed, so the page stays short. All the answers are still in the page's HTML, which search engines and AI read whether or not a question is open. "Is GiftsAF free?" is open here so you can see an answer.
+  <div class="key"><span><span class="live">blue</span> = filled in from live settings, never typed in</span></div>
+  <p style="margin:8px 0 0">Invisible extras that ship with it: a sitemap, a canonical address so <code>/</code> and <code>/welcome</code> count as one page, structured data (Organization, the app, and these FAQs), and <code>/llms.txt</code>, a plain summary for AI crawlers.</p>
+</div>
+
+<div class="frames">
+  <div class="phone">
+    <p class="label">Phone</p>
+    <div class="page">
+      <div class="faded">… pricing, What works today, Feedback …</div>
+      <section class="faq" id="faq-phone"></section>
+      <footer><a>hello@giftsaf.com</a><a>Support</a><a>Feedback</a><a>Terms</a><a>Privacy</a></footer>
+    </div>
+  </div>
+  <div class="desk">
+    <p class="label">Desktop</p>
+    <div class="page">
+      <div class="faded">… pricing, What works today, Feedback …</div>
+      <section class="faq" id="faq-desk"></section>
+      <footer><a>hello@giftsaf.com</a><a>Support</a><a>Feedback</a><a>Terms</a><a>Privacy</a></footer>
+    </div>
+  </div>
+</div>
+
+<template id="faq">
+  <p class="eyebrow">Questions</p>
+  <h2>What people ask about GiftsAF</h2>
+
+  <details><summary>What is GiftsAF?</summary><div class="a">
+    <p>GiftsAF does two things:</p>
+    <ul><li><b>A free gift list</b> you share with family and friends, so everyone knows what you'd like and nobody doubles up. No card needed.</li>
+    <li><b>A gift agent:</b> an AI that remembers everyone you buy for, finds a gift that fits, and buys it once you say yes.</li></ul>
+    <p>It's made by James Allen and Aaron Allen.</p>
+  </div></details>
+
+  <details open><summary>Is GiftsAF free?</summary><div class="a">
+    <p>Yes. Making your gift list, sharing it, and claiming gifts from other people's lists are all free, with no card and no trial. That's the part most families use at the holidays.</p>
+    <p>You only pay when the gift agent buys a gift for you, and then only that gift plus our real costs (see "What does the gift agent cost?").</p>
+  </div></details>
+
+  <details><summary>How does the free gift list help at the holidays?</summary><div class="a">
+    <p>Make one wish list, such as your Christmas list, and share one link with family and friends. When someone claims a gift, everyone else sees it's taken, but you don't, so the surprise is kept and nobody buys the same thing twice.</p>
+    <p>Add your sizes and favorites so they get it right, and keep everyone's shared gift lists in one place. It's free, with no card needed, before or after Christmas.</p>
+  </div></details>
+
+  <details><summary>Is GiftsAF an AI shopping agent?</summary><div class="a">
+    <p>Yes. GiftsAF is an AI shopping agent for gifts, part of what's called agentic commerce or agentic shopping: an AI that researches, compares and places the order for you. GiftsAF brings it to everyday people, with one rule: it never buys without your approval.</p>
+  </div></details>
+
+  <details><summary>How is GiftsAF different from AI gift finder apps?</summary><div class="a">
+    <p>Most AI gift finder apps suggest gift ideas and charge a subscription. GiftsAF remembers your people and their dates, suggests gifts that fit, and then actually orders and ships the one you approve. There's no subscription: you pay only for gifts it buys, plus our real costs. Your gift list is free either way.</p>
+  </div></details>
+
+  <details><summary>How does the gift agent work?</summary><div class="a">
+    <p>Add the people you buy for and their dates, or import them from Google Contacts. Before each birthday or holiday, GiftsAF suggests gifts that fit them and your budget. Tap yes and it's ordered and shipped to them. You hear when it's ordered and when it's delivered.</p>
+  </div></details>
+
+  <details><summary>Does it ever buy something without asking me?</summary><div class="a">
+    <p>No. Nothing is bought without your yes. Before you approve, you see the most you'll pay, and the charge can't go over it.</p>
+  </div></details>
+
+  <details><summary>What does the gift agent cost?</summary><div class="a">
+    <p>Nothing until it buys a gift: no subscription and no markup, and your list stays free either way. For each gift it buys, you pay the store price, shipping and tax, plus a small fee that passes our real costs straight through:</p>
+    <ul><li>the store order: <span class="live">$1.00</span></li><li>the AI that finds ideas: <span class="live">25¢</span></li><li>running the app: <span class="live">20¢</span></li><li>the card company's cut: <span class="live">2.9% + 30¢</span></li></ul>
+    <p>On a <span class="live">$40</span> gift the fee comes to <span class="live">$X.XX</span>, worked out by the same pricing code as the rest of the home page. Every gift shows its own breakdown.</p>
+  </div></details>
+
+  <details><summary>Is my card safe?</summary><div class="a">
+    <p>Your card is held by Stripe, the payment company, not by GiftsAF. We never see or store the full number. GiftsAF was built security-first.</p>
+  </div></details>
+
+  <details><summary>Which stores can it buy from?</summary><div class="a">
+    <p>Amazon, Walmart, Best Buy, Etsy, many Shopify shops, and other US stores our ordering service accepts. You can also buy any gift on a shared list that has a store link.</p>
+  </div></details>
+
+  <details><summary>Where can gifts be shipped?</summary><div class="a">
+    <p>To addresses in the United States, for now.</p>
+  </div></details>
+
+
+  <details><summary>Do I need to download an app?</summary><div class="a">
+    <p>No. GiftsAF works in any browser, and you can add it to your phone's home screen. A Chrome extension adds a gift to your list from any store page.</p>
+  </div></details>
+
+  <details><summary>What if something goes wrong with an order?</summary><div class="a">
+    <p>You hear about it right away, with what happens next, whether it's a price change, something out of stock or a delivery problem. Nothing happens silently.</p>
+  </div></details>
+
+  <details><summary>How do I get help?</summary><div class="a">
+    <p>Email support@giftsaf.com about an account, order or charge, or hello@giftsaf.com for anything else.</p>
+  </div></details>
+</template>
+
+<script>
+  const t = document.getElementById("faq");
+  for (const id of ["faq-phone", "faq-desk"]) document.getElementById(id).append(t.content.cloneNode(true));
+</script>
+</body>
+</html>
