@@ -1666,25 +1666,25 @@ Two things look like bugs and aren't: an answer is refused before the occasion d
 
 ## Refreshing the home page screens
 
-The signed-out home page shows six real screens from the owner's account (`components/home/app-screens.tsx`, owner, 2026-12-04, ALL-209). They are WebP files in `apps/web/public/home/screens/`, a light and a dark one per screen, captured at phone size (390 × 844, twice the pixels).
+The signed-out home page shows seven real screens from the owner's account (`components/home/app-screens.tsx`, owner, 2026-12-04, ALL-209): first the Get chapter (the owner's own gift list), then six for Give (the gift concierge), owner 2026-12-06. They are WebP files in `apps/web/public/home/screens/`, a light and a dark one per screen, captured at phone size (390 × 844, twice the pixels).
 
 **To refresh them** after the app's look changes:
 
 1. `pnpm supabase login` as the admin account, if you haven't (T25).
-2. `pnpm home:shots`. It signs in as the account in `apps/web/scripts/home-shots.json` the same way `pnpm live-check` does (keys in memory only, the session ended after), opens each page there, and overwrites the twelve pictures. It only opens pages. A screen may name one explainer's (i) button to open (`open`, a name starting "What's in the"); the script refuses any other button, so nothing is ever saved or bought. Signing in to the owner's own account is an exception to T60 (T113).
+2. `pnpm home:shots`. It signs in as the account in `apps/web/scripts/home-shots.json` the same way `pnpm live-check` does (keys in memory only, the session ended after), opens each page there, and overwrites the fourteen pictures. It only opens pages. A screen may name one explainer's (i) button to open (`open`, a name starting "What's in the"); the script refuses any other button, so nothing is ever saved or bought. Signing in to the owner's own account is an exception to T60 (T113).
 3. **Look at every picture before committing.** The script cuts each person's full name to their first name, but nothing else. No street address, phone number, card digits or order number may show. Each screen's `why` in `home-shots.json` says why it's safe; if a page changed and that's no longer true, pick a different page or scroll position.
 4. Commit the pictures in a normal PR.
 
 **To change which screens show:** edit `home-shots.json` (the page each picture comes from) and `SCREENS` in `app-screens.tsx` (the captions), together. A picture that's missing or fails to load shows a plain card with the screen's title instead of a broken image.
 
-**The launch video** above the screens is `apps/web/public/home/demo.mp4` with its poster `demo-poster.webp` (owner, 2026-12-04). It's kept small enough for `public/` (about 1.2 MB): 720 × 900, H.264, no sound track, ready to stream. To swap in a new cut, re-encode it the same way and keep it under about 2 MB:
+**The launch video** above the screens is `apps/web/public/home/demo.mp4` with its poster `demo-poster.webp` (owner, 2026-12-04). Since 2026-12-06 it's the holiday cut with "Jingle Bells" (`giftsaf-demo-instagram-final.mp4`), and it keeps its AAC sound track. It's kept small enough for `public/` (about 1.7 MB): 720 × 900, H.264 with 96 kbps AAC sound, ready to stream. To swap in a new cut, re-encode it the same way and keep it around 3 MB or less (raise the `-crf` if it's much bigger):
 
 ```
-ffmpeg -i new.mp4 -vf scale=720:900 -c:v libx264 -preset slow -crf 26 -pix_fmt yuv420p -movflags +faststart -an apps/web/public/home/demo.mp4
+ffmpeg -i new.mp4 -vf scale=720:900 -c:v libx264 -preset slow -crf 27 -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart apps/web/public/home/demo.mp4
 ffmpeg -i new-poster.jpg -vf scale=720:900 -c:v libwebp -quality 80 apps/web/public/home/demo-poster.webp
 ```
 
-The page loads nothing from it until someone taps play.
+The page loads nothing from it until someone taps play. The music is licensed CC BY 3.0, so the credit line under the video (`🎵 "Jingle Bells" by Kevin MacLeod (incompetech.com), CC BY 3.0`, in `app-screens.tsx`) must stay while that music plays; a cut with different music needs its own credit.
 
 ## Production test account
 

@@ -21,10 +21,10 @@ beforeEach(() => {
 });
 
 describe("home page", () => {
-  // The message leads (planning decision 71); the real screens are the proof, then the pricing.
+  // The message leads (planning decision 71); the real screens are the proof, then the finale.
   const hero = () => screen.getByRole("heading", { level: 1 }).closest("section")!;
   const promises = () => screen.getByRole("region", { name: "What we promise" });
-  const screens = () => screen.getByRole("region", { name: "See it at work." });
+  const screens = () => screen.getByRole("region", { name: "Get gifts. Give gifts." });
 
   it("leads with the message: an AI that shops for your people, with your yes (ALL-209)", async () => {
     await show();
@@ -98,12 +98,13 @@ describe("home page", () => {
     }
   });
 
-  it("the real screens come right after the hero, then the pricing, with no second list or concierge pitch (ALL-209)", async () => {
+  it("the real screens come right after the hero, then the finale, with no second list or concierge pitch (ALL-209)", async () => {
     const { container } = await show();
     expect(hero().nextElementSibling).toBe(screens());
-    expect(within(within(screens()).getByRole("list", { name: "App screens" })).getAllByRole("listitem")).toHaveLength(6);
-    const pricing = screen.getByRole("heading", { name: "You pay the gift, plus what it costs us. That's it." }).closest("section")!;
-    expect(screens().nextElementSibling).toBe(pricing.parentElement!.parentElement);
+    expect(within(within(screens()).getByRole("list", { name: "App screens" })).getAllByRole("listitem")).toHaveLength(7);
+    const finale = screen.getByRole("region", { name: "Gifting, handled AF." });
+    expect(screens().nextElementSibling).toBe(finale);
+    expect(container).not.toHaveTextContent("You pay the gift, plus what it costs us.");
     expect(container).not.toHaveTextContent("Your wish list, one text away.");
     expect(document.getElementById("concierge")).toBeNull();
     // How it works went too (owner, 2026-12-04): the hero and screens cover it.
@@ -111,12 +112,20 @@ describe("home page", () => {
     expect(container).not.toHaveTextContent("How it works");
   });
 
-  it("with the concierge closed, the buttons read Start a list free and the pricing stays (AC-13)", async () => {
+  it("the finale carries the tagline, the sign-up button and the builders' LinkedIn links (owner 2026-12-06)", async () => {
+    await show();
+    const f = within(screen.getByRole("region", { name: "Gifting, handled AF." }));
+    expect(f.getByRole("link", { name: "Get started free" })).toHaveAttribute("href", "/auth/sign-up?next=/give");
+    expect(f.getByRole("link", { name: "James" })).toHaveAttribute("href", "https://www.linkedin.com/in/ja-james-allen/");
+    expect(f.getByRole("link", { name: "Aaron Allen" })).toHaveAttribute("href", "https://www.linkedin.com/in/aarontallen/");
+  });
+
+  it("with the concierge closed, the buttons read Start a list free and the finale stays (AC-13)", async () => {
     conciergeOpenNow.mockResolvedValue(false);
     await show();
     expect(screen.queryByRole("link", { name: "Get started free" })).toBeNull();
     for (const link of screen.getAllByRole("link", { name: "Start a list free" })) expect(link).toHaveAttribute("href", "/auth/sign-up");
-    expect(screen.getByRole("heading", { name: "You pay the gift, plus what it costs us. That's it." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Gifting, handled AF." })).toBeInTheDocument();
   });
 
   it("the footer links Terms and Privacy, and Contact and Help mail hello@ and support@", async () => {

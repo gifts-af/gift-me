@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
-// How the fee is explained, in one wording wherever it appears: under the home
-// page's concierge section, on the tour's last screen and on the terms page.
+// How the fee is explained, in one wording wherever it appears: on the app
+// tour's last screen and on the terms page. (The home page's pricing section gave way
+// to the wrapped-present finale; its cost detail lives in the FAQ.)
 // The lines aren't called exact, because the running share is an estimate.
 export function Pricing({ children }: { children?: ReactNode }) {
   return (

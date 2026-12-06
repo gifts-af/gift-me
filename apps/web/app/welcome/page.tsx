@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import { Features } from "@/components/home/features";
 import { FaqSection } from "@/components/home/faq";
+import { Finale } from "@/components/home/finale";
 import { Feedback } from "@/components/home/feedback";
 import { HomeFooter } from "@/components/home/home-footer";
 import { HomeTopBar } from "@/components/home/home-top-bar";
 import { AppScreens } from "@/components/home/app-screens";
 import { GiftRibbon } from "@/components/home/gift-ribbon";
 import { Hook, Promises } from "@/components/home/hook";
-import { Pricing } from "@/components/home/pricing";
-import { StartLink } from "@/components/home/start-link";
 import { APP_NAME } from "@/lib/brand";
 import { conciergeOpenNow } from "@/lib/concierge-open";
 import { homeFaq } from "@/lib/faq";
@@ -19,7 +18,8 @@ import { homeStructuredData, jsonLdHtml } from "@/lib/structured-data";
 // The public home page (ALL-46). Signed-out visitors to "/" see it (proxy.ts
 // rewrites there); signed-in users keep their app home. Light and dark follow
 // the browser, like the rest of the app. It leads with the message and a real
-// shared list, then the launch video beside the promises and real app screens as proof.
+// shared list, then the launch video beside the promises and real app screens as proof,
+// and ends on the wrapped-present finale with the call to action.
 export const metadata: Metadata = {
   title: APP_NAME,
   description:
@@ -44,17 +44,7 @@ export default async function WelcomePage() {
       <main>
         <Hook open={open} />
         <AppScreens fee={fee && { ...fee, thenCents: COST_SCREEN.feeCents }} promises={<Promises />} />
-        <section className="border-t">
-          <div className="mx-auto w-full max-w-3xl px-4 py-10 md:px-8 md:py-16">
-            <Pricing>
-              {/* The page's call to action. The ribbon's gift opens as it comes into view, after
-                  the button gives a little rumble. */}
-              <div className="pt-1" data-gift-open="">
-                <StartLink open={open} variant="default" />
-              </div>
-            </Pricing>
-          </div>
-        </section>
+        <Finale open={open} />
         <Features />
         <Feedback />
         <FaqSection faq={faq} />
