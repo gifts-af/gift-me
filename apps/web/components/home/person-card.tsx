@@ -21,18 +21,22 @@ export function PersonCard({ person }: { person: Card }) {
             {OCCASION_NAMES[person.next.kind]} · {shortDate(person.next.date)}
           </p>
         )}
-        <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-muted-foreground">
+        {/* One line, even with "Add birthday", so every card is the same height. */}
+        <p className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[13px] text-muted-foreground">
           {person.keepsList && <ListChecks className="size-3.5" aria-hidden="true" />}
           {person.keepsList ? "Their own list" : "No list linked"}
+          {!person.hasBirthday && (
+            <>
+              <span aria-hidden="true">·</span>
+              <Link
+                href={`/people/${person.id}/about`}
+                className="relative z-10 font-semibold text-primary underline-offset-2 before:absolute before:-inset-x-1 before:-inset-y-[13px] before:content-[''] hover:underline"
+              >
+                Add birthday
+              </Link>
+            </>
+          )}
         </p>
-        {!person.hasBirthday && (
-          <Link
-            href={`/people/${person.id}/about`}
-            className="relative z-10 mt-1 inline-flex min-h-11 items-center text-[13px] font-semibold text-primary underline-offset-2 hover:underline"
-          >
-            Add birthday
-          </Link>
-        )}
       </div>
       <ChevronRight className="size-5 flex-none text-muted-foreground" aria-hidden="true" />
     </div>

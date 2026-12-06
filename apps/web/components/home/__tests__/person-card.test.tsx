@@ -39,6 +39,9 @@ describe("PersonCard", () => {
     expect(screen.queryByRole("link", { name: "Add birthday" })).toBeNull();
     rerender(<PersonCard person={{ ...base, hasBirthday: false }} />);
     // It opens About, where the birthday is set (ALL-127).
-    expect(screen.getByRole("link", { name: "Add birthday" })).toHaveAttribute("href", "/people/p1/about");
+    const add = screen.getByRole("link", { name: "Add birthday" });
+    expect(add).toHaveAttribute("href", "/people/p1/about");
+    // On the list line, not a line of its own, so the card keeps its height.
+    expect(add.closest("p")).toHaveTextContent("Their own list·Add birthday");
   });
 });
