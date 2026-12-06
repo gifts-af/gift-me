@@ -9,6 +9,7 @@ import { FEE_LONG_BODY, FEE_LONG_HEAD } from "@/lib/fee-wording";
 export const metadata: Metadata = {
   title: `Terms · ${APP_NAME}`,
   description: `The plain rules for using ${APP_NAME}: lists, buying gifts, the fee, and what we're responsible for.`,
+  alternates: { canonical: "/terms" },
 };
 
 const LINK = "font-semibold text-primary underline-offset-2 hover:underline";

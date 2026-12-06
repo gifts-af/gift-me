@@ -7,6 +7,7 @@ import { FeedbackForm } from "./feedback-form";
 export const metadata: Metadata = {
   title: `Feedback · ${APP_NAME}`,
   description: `Tell us what broke, ask a question, or ask ${APP_NAME} to erase your data.`,
+  alternates: { canonical: "/feedback" },
 };
 
 // Public: someone with no account must be able to ask us to erase what we hold.

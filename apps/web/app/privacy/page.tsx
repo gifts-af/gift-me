@@ -8,6 +8,7 @@ import { APP_NAME, SUPPORT_EMAIL } from "@/lib/brand";
 export const metadata: Metadata = {
   title: `Privacy · ${APP_NAME}`,
   description: `What ${APP_NAME} and its Chrome extension collect, where it's kept, and how to delete it.`,
+  alternates: { canonical: "/privacy" },
 };
 
 const LINK = "font-semibold text-primary underline-offset-2 hover:underline";

@@ -21,7 +21,8 @@ import { homeStructuredData, jsonLdHtml } from "@/lib/structured-data";
 // shared list, then the launch video beside the promises and real app screens as proof,
 // and ends on the wrapped-present finale with the call to action.
 export const metadata: Metadata = {
-  title: APP_NAME,
+  // Search results show this title, so it names what people search for.
+  title: `${APP_NAME} · Free shared gift list and AI gift agent`,
   description:
     "Gifting, handled AF. A free shared gift list for family and friends, and an AI shopping agent that remembers the dates and finds the gift. You tap yes; it's ordered and delivered.",
   // "/" shows this page to signed-out visitors, so "/" is its one address for search engines.
