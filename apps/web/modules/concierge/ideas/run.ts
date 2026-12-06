@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   appliedBudget,
   ideaRunWorstMs,
+  brandOnTitle,
   canAffordRank,
   judgeCandidate,
   keepIdeas,
@@ -133,8 +134,11 @@ type Tally = {
 };
 
 type Found = { c: IdeaCandidate; hit: ZincHit; offer: ZincOffer; totalCents: number; fit: "within" | "over"; arriveBy: CalendarDate | null };
-/** For not_found: how many hits Zinc gave, and whether it gave some but none named the brand. Counts only (E6). */
-type NotFound = { hits: number; brand_mismatch: boolean };
+/**
+ * For not_found: how many hits Zinc gave, whether it gave some but none was kept for the brand, and how
+ * many of those named the brand only as an accessory or dupe (brandOnTitle). Counts only (E6).
+ */
+type NotFound = { hits: number; brand_mismatch: boolean; look_alikes: number };
 type Drop = { drop: DropReason; error?: ZincError; notFound?: NotFound };
 type Resolved = { found: Found } | Drop | { stopped: true };
 
@@ -775,8 +779,12 @@ async function brainstormPass(
         const hits = await look(() => searchProducts(deps.zinc.http, deps.zinc.key, c.search, until));
         if (hits === "stop") return { stopped: true };
         const hit = matchHit(hits, c.brand);
-        // Counts only, to tell "Zinc found nothing" from "found things, none of the brand" (E6).
-        if (!hit) return { drop: "not_found", notFound: { hits: hits.length, brand_mismatch: hits.length > 0 } };
+        // Counts only, to tell "Zinc found nothing" from "found things, none of the brand" and from
+        // "found the brand, but only accessories or dupes" (E6).
+        if (!hit) {
+          const lookAlikes = hits.filter((h) => brandOnTitle(h.title, c.brand) === "look_alike").length;
+          return { drop: "not_found", notFound: { hits: hits.length, brand_mismatch: hits.length > 0, look_alikes: lookAlikes } };
+        }
         const offers = await look(() => productOffers(deps.zinc.http, deps.zinc.key, "amazon", hit.productId, s, until));
         if (offers === "stop") return { stopped: true };
         const offer = pickOffer(offers);

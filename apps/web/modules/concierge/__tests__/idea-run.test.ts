@@ -2120,13 +2120,21 @@ describe("runIdeas: why a candidate wasn't found (T119)", () => {
     world([2000, 2000, 2000], { zinc, gateway });
     zinc.search.set("Acme thing 1", []);
     zinc.search.set("Acme thing 2", [{ product_id: "P2", title: "Other maker thing 2", price: 2000 }]);
+    zinc.search.set("Acme thing 3", [
+      { product_id: "L1", title: "Replacement Lid for Acme thing 3", price: 2000 },
+      { product_id: "L2", title: "Acme thing 3 Dupe", price: 2000 },
+      { product_id: "L3", title: "Other maker thing 3", price: 2000 },
+    ]);
     await runIdeas(req(), deps());
     const notFound = events().filter((e) => e.event === "ideas.candidate_dropped" && e.reason === "not_found");
-    expect(notFound.map((e) => [e.hits, e.brand_mismatch]).sort()).toEqual([
-      [0, false],
-      [1, true],
+    expect(notFound.map((e) => [e.hits, e.brand_mismatch, e.look_alikes]).sort()).toEqual([
+      [0, false, 0],
+      [1, true, 0],
+      [3, true, 2],
     ]);
-    for (const e of notFound) expect(JSON.stringify(e)).not.toMatch(/thing|maker|Acme/i);
+    for (const e of notFound) expect(JSON.stringify(e)).not.toMatch(/thing|maker|Acme|lid|dupe/i);
+    // A look-alike is never priced: no offers lookup for L1 or L2.
+    expect(zinc.calls.filter((c) => c.kind === "offers").map((c) => c.target)).toEqual([]);
   });
 
   it("a search without the brand gets it in front, and a hit spelling the brand differently is kept", async () => {
