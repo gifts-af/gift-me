@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { saveMyAddressAction, setSharingAction } from "@/app/settings/address-actions";
@@ -11,8 +12,11 @@ import { getSharing, type Sharing } from "@/lib/account-address";
 import { birthdaySharingOn, getMyBirthday, type MyBirthday } from "@/lib/account-birthday";
 import { getMySizes, sizesSharingOn, type MySizes } from "@/lib/account-sizes";
 import { appSettingInt } from "@/lib/app-settings";
+import { installPlatform } from "@/lib/install-tip";
+import { iphoneShortcutUrl } from "@/lib/iphone-shortcut";
 import { errorFields, logEvent } from "@/lib/log";
 import type { SizeKind } from "@/lib/size-kinds";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { saveOneSizeAction } from "@/app/settings/sizes-actions";
 import { GiftApp, GiftAppSkeleton, getMyList } from "@/modules/lists";
@@ -29,15 +33,31 @@ async function maxFavorites(userId: string): Promise<number | null> {
   }
 }
 
+// The iPhone Shortcut link, if set. An iPhone's user agent says so, so the server
+// draws the link and nothing moves; an iPad that reports a Mac is caught after mount.
+// Anything failing here hides the link, never the list.
+async function shortcutFor(): Promise<{ url: string; onIos: boolean } | null> {
+  try {
+    const url = await iphoneShortcutUrl(createAdminClient());
+    if (!url) return null;
+    return { url, onIos: installPlatform((await headers()).get("user-agent") ?? "", 0) === "ios" };
+  } catch (error) {
+    unstable_rethrow(error);
+    logEvent("iphone_shortcut.unreadable", errorFields(error));
+    return null;
+  }
+}
+
 // Reads the session cookie, so it has to render inside <Suspense> under
 // cacheComponents. Works signed in or out; a guest's list isn't saved.
 async function ListLoader() {
+  // The cookie read comes first: the admin client can't be made while the page prerenders.
   const initial = await getMyList();
-  if (!initial) return <GiftApp initial={initial} />;
+  if (!initial) return <GiftApp initial={initial} shortcut={await shortcutFor()} />;
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
-  const [sharing, birthday, birthdayOn, profile, sizes, sizesOn, favoritesLimit] = await Promise.all([
+  const [sharing, birthday, birthdayOn, profile, sizes, sizesOn, favoritesLimit, shortcut] = await Promise.all([
     userId ? getSharing(supabase, userId) : Promise.resolve<Sharing>({ kind: "unavailable" }),
     userId ? getMyBirthday(supabase, userId) : Promise.resolve<MyBirthday>({ kind: "unavailable" }),
     userId ? birthdaySharingOn(appSettingInt) : false,
@@ -46,6 +66,7 @@ async function ListLoader() {
     userId ? getMySizes(supabase, userId) : Promise.resolve<MySizes>({ status: "unavailable" }),
     userId ? sizesSharingOn(appSettingInt) : false,
     userId ? maxFavorites(userId) : null,
+    shortcutFor(),
   ]);
   // Sizes not saved yet, which adding a gift may ask for. Unread sizes ask for none.
   const missingSizes =
@@ -62,6 +83,7 @@ async function ListLoader() {
       saveName={saveDisplayName}
       sizeAsk={missingSizes && userId ? { missing: missingSizes, save: saveOneSizeAction, userId } : null}
       maxFavorites={favoritesLimit}
+      shortcut={shortcut}
       shareHint={birthdayOn && birthday.kind === "none" ? <BirthdayHint /> : null}
       footer={<ShareAddressSwitch sharing={sharing} saveAction={saveMyAddressAction} setSharingAction={setSharingAction} />}
     />

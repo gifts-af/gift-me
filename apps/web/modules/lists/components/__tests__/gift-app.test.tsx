@@ -286,6 +286,59 @@ describe("GiftApp", () => {
     });
   });
 
+  describe("the iPhone Shortcut link under the add box", () => {
+    const URL = "https://www.icloud.com/shortcuts/abc123";
+    const IPHONE =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+    const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+    const link = () => screen.queryByRole("link", { name: "Install the iPhone shortcut" });
+    const onDevice = (ua: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
+
+    it("links to the Shortcut on an iPhone once the setting is set", async () => {
+      onDevice(IPHONE);
+      render(<GiftApp initial={member} shortcut={{ url: URL, onIos: false }} />);
+      expect(await screen.findByRole("link", { name: "Install the iPhone shortcut" })).toHaveAttribute("href", URL);
+      expect(link()).toHaveClass("whitespace-nowrap", "underline");
+    });
+
+    it("shows for a guest on an iPhone too", async () => {
+      onDevice(IPHONE);
+      await act(async () => render(<GiftApp initial={null} shortcut={{ url: URL, onIos: false }} />));
+      expect(link()).not.toBeNull();
+    });
+
+    it("is hidden while the setting is empty", async () => {
+      onDevice(IPHONE);
+      await act(async () => render(<GiftApp initial={member} shortcut={null} />));
+      expect(link()).toBeNull();
+      expect(screen.queryByText(/Share menu/)).toBeNull();
+    });
+
+    it("is there from the first render when the server saw an iPhone", () => {
+      onDevice(IPHONE);
+      render(<GiftApp initial={member} shortcut={{ url: URL, onIos: true }} />);
+      expect(link()).not.toBeNull();
+    });
+
+    it("shows on an iPad that reports itself as a Mac", async () => {
+      onDevice("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15");
+      // jsdom has no touch screen; an iPad has five touch points.
+      Object.defineProperty(navigator, "maxTouchPoints", { value: 5, configurable: true });
+      try {
+        await act(async () => render(<GiftApp initial={member} shortcut={{ url: URL, onIos: false }} />));
+        expect(link()).not.toBeNull();
+      } finally {
+        Reflect.deleteProperty(navigator, "maxTouchPoints");
+      }
+    });
+
+    it("is hidden on other phones and computers", async () => {
+      onDevice(ANDROID);
+      await act(async () => render(<GiftApp initial={member} shortcut={{ url: URL, onIos: false }} />));
+      expect(link()).toBeNull();
+    });
+  });
+
   describe("the note under Share (ALL-182 AC-13)", () => {
     const HINT = <p>No birthday saved</p>;
     const share = shareAndCopy;
