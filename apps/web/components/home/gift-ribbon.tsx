@@ -44,6 +44,22 @@ function spill(layer: HTMLElement, from: DOMRect) {
   }
 }
 
+// One shake and a ring of light round the sign-up button: it "sets off" the gift.
+function rumble(button: Element | null) {
+  if (!button) return;
+  button.animate(
+    [
+      { transform: "translateX(0) scale(1)", boxShadow: "0 0 0 0 hsl(var(--primary) / 0.55)" },
+      { transform: "translateX(-4px) rotate(-1.5deg) scale(1.04)", offset: 0.15 },
+      { transform: "translateX(4px) rotate(1.5deg) scale(1.04)", offset: 0.3 },
+      { transform: "translateX(-3px) rotate(-1deg) scale(1.03)", offset: 0.45 },
+      { transform: "translateX(2px) rotate(.5deg) scale(1.02)", offset: 0.6 },
+      { transform: "translateX(0) scale(1)", boxShadow: "0 0 0 14px hsl(var(--primary) / 0)" },
+    ],
+    { duration: 650, easing: "ease-out" },
+  );
+}
+
 // The home page's scroll progress (design/mockups/home-scroll-tour.html): a thin bar
 // along the top with a small gift riding its end. The gift wiggles as each section
 // starts, and its lid pops open when the pricing section's sign-up button
@@ -66,6 +82,7 @@ export function GiftRibbon() {
     let passed = -1;
     let opened = false;
     let frame = 0;
+    let pop = 0;
 
     const update = () => {
       frame = 0;
@@ -86,19 +103,28 @@ export function GiftRibbon() {
       passed = now;
       if (open !== opened) {
         opened = open;
-        el.toggleAttribute("data-open", open);
-        if (open && !still()) {
-          if (confetti.current) spill(confetti.current, svg.getBoundingClientRect());
-          for (const [k, s] of sparks.entries()) {
-            const { x, y } = SPARKS[k];
-            s.animate(
-              [
-                { opacity: 1, transform: "translate(0, 0)" },
-                { opacity: 0, transform: `translate(${x}px, ${y}px)` },
-              ],
-              { duration: 900, easing: "ease-out" },
-            );
-          }
+        window.clearTimeout(pop);
+        if (!open) el.removeAttribute("data-open");
+        else if (still()) el.setAttribute("data-open", "");
+        else {
+          // The button rumbles first and the gift pops a beat later, so the button reads as
+          // what set it off.
+          rumble(cta?.querySelector("a, button") ?? null);
+          pop = window.setTimeout(() => {
+            if (!opened) return;
+            el.setAttribute("data-open", "");
+            if (confetti.current) spill(confetti.current, svg.getBoundingClientRect());
+            for (const [k, s] of sparks.entries()) {
+              const { x, y } = SPARKS[k];
+              s.animate(
+                [
+                  { opacity: 1, transform: "translate(0, 0)" },
+                  { opacity: 0, transform: `translate(${x}px, ${y}px)` },
+                ],
+                { duration: 900, easing: "ease-out" },
+              );
+            }
+          }, 420);
         }
       }
     };
@@ -112,6 +138,7 @@ export function GiftRibbon() {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
       if (frame) cancelAnimationFrame(frame);
+      window.clearTimeout(pop);
     };
   }, []);
 

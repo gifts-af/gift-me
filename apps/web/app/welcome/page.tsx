@@ -47,9 +47,10 @@ export default async function WelcomePage() {
         <section className="border-t">
           <div className="mx-auto w-full max-w-3xl px-4 py-10 md:px-8 md:py-16">
             <Pricing>
-              {/* The ribbon's gift opens as this button comes into view. */}
+              {/* The page's call to action. The ribbon's gift opens as it comes into view, after
+                  the button gives a little rumble. */}
               <div className="pt-1" data-gift-open="">
-                <StartLink open={open} variant="secondary" />
+                <StartLink open={open} variant="default" />
               </div>
             </Pricing>
           </div>
