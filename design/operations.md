@@ -177,7 +177,7 @@ So leftovers from a killed run, a switch a test left flipped, or another session
 **Production is backed up every night** by the private repo [gifts-af/giftsaf-backups](https://github.com/gifts-af/giftsaf-backups) (since 2026-12-06), because Supabase's free plan keeps no backups. At 08:17 UTC a GitHub Action dumps `prod`'s database and copies its Storage files, encrypts both with a passphrase, and keeps them as run artifacts: the database for 35 days, the files for 8. Every Sunday a second job restores the latest backup into a throwaway Supabase and checks every table's row count and every file. It only reads `prod` and costs nothing.
 
 - **To restore:** follow that repo's README. It covers putting back a few deleted rows (the usual case) and rebuilding in a new project. Never restore over the live project.
-- **Passphrase:** the GitHub secret `BACKUP_PASSPHRASE` there, plus the owner's password manager ("GiftsAF backup passphrase"). Without it the backups can't be opened.
+- **Passphrase:** the GitHub secret `BACKUP_PASSPHRASE` there, plus the **Allens Forever Bitwarden** vault (item "GiftsAF backup passphrase"). Without it the backups can't be opened.
 - **Most you can lose:** a day of changes. Orders and payments after the backup's time are still in Stripe and Zinc.
 - **Upgrading to Supabase Pro** ($25/month) would add Supabase's own daily backups; this repo can then stay as an off-site copy or be switched off.
 
