@@ -56,11 +56,74 @@ export type DropReason =
   | "vendor_error"
   | "duplicate";
 
-/** The first hit whose title contains the brand (any case); with no brand, the first hit. */
+/**
+ * Words compared the way people read a brand: no case, accents, trademark signs or punctuation,
+ * "&" read as "and", and a possessive "'s" dropped ("Ben & Jerry's" is ben, and, jerry).
+ */
+function words(text: string): string[] {
+  return text
+    .replace(/[™®©℠]/g, " ")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/['’‘`]s(?![\p{L}\p{N}])/gu, "")
+    .replace(/['’‘`]/g, "")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length > 0);
+}
+
+/**
+ * Endings that name the company, not the brand: a title says "Yeti", not "Yeti Inc". A true
+ * constant, like the words themselves, not a business value.
+ */
+const COMPANY_SUFFIXES = new Set(["inc", "co", "llc", "ltd", "corp"]);
+
+/**
+ * The brand's words, without a company suffix ("Levi Strauss & Co." is levi, strauss). A leading
+ * "the" goes only when two words stay, so "The Ordinary" isn't left as one everyday word. Empty
+ * when nothing is left to look for.
+ */
+function brandWords(brand: string): string[] {
+  const w = words(brand);
+  while (w.length > 1 && COMPANY_SUFFIXES.has(w[w.length - 1]!)) {
+    w.pop();
+    if (w.length > 1 && w[w.length - 1] === "and") w.pop();
+  }
+  if (w.length === 1 && COMPANY_SUFFIXES.has(w[0]!)) w.pop();
+  if (w.length > 2 && w[0] === "the") w.shift();
+  return w;
+}
+
+/**
+ * Whether the text names the brand, as whole words: one word spelling all of it ("LeCreuset" for
+ * "Le Creuset"), or its words in a row. The last may end in "s" ("Levis", "Crocs"). Words are never
+ * glued together, so "GreenPan" doesn't match "Green Pan", "Apple" doesn't match "Pineapple", and
+ * "Oxo" doesn't match "Box Organizer": the brand check is what keeps a look-alike from being bought.
+ */
+function namesBrand(text: string, brand: string[]): boolean {
+  const w = words(text);
+  const joined = brand.join("");
+  const last = brand.length - 1;
+  const same = (word: string, want: string) => word === want || word === `${want}s`;
+  return w.some(
+    (word, i) => same(word, joined) || brand.every((b, k) => (k === last ? same(w[i + k] ?? "", b) : w[i + k] === b)),
+  );
+}
+
+/** The first hit whose title names the brand (namesBrand); with no brand, the first hit. */
 export function matchHit(hits: ZincHit[], brand: string | null): ZincHit | null {
-  if (brand === null) return hits[0] ?? null;
-  const wanted = brand.toLowerCase();
-  return hits.find((h) => h.title.toLowerCase().includes(wanted)) ?? null;
+  const want = brand === null ? [] : brandWords(brand);
+  if (want.length === 0) return hits[0] ?? null;
+  return hits.find((h) => namesBrand(h.title, want)) ?? null;
+}
+
+/** The search text with the brand in front when it doesn't already name it, so the hits it finds can pass matchHit. */
+export function searchWithBrand(search: string, brand: string | null): string {
+  if (brand === null) return search;
+  const want = brandWords(brand);
+  if (want.length === 0 || namesBrand(search, want)) return search;
+  return `${brand.replace(/[™®©℠]/g, "").trim()} ${search}`;
 }
 
 /** Available, new offers only; buy box first, then first party, then the fastest delivery. */

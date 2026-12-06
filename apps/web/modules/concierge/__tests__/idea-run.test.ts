@@ -225,9 +225,9 @@ class FakeZinc {
 
 /** n candidates c1..cn: search "thing i", product Pi titled "Acme thing i", priced as given. */
 function world(prices: number[], o: { zinc: FakeZinc; gateway: FakeGateway }) {
-  o.gateway.ideas = prices.map((_, i) => ({ title: `Idea ${i + 1}`, search: `thing ${i + 1}`, brand: "Acme", why: "fits" }));
+  o.gateway.ideas = prices.map((_, i) => ({ title: `Idea ${i + 1}`, search: `Acme thing ${i + 1}`, brand: "Acme", why: "fits" }));
   prices.forEach((price, i) => {
-    o.zinc.search.set(`thing ${i + 1}`, [
+    o.zinc.search.set(`Acme thing ${i + 1}`, [
       { product_id: `P${i + 1}`, title: `Acme thing ${i + 1}`, price, image: `https://img.test/P${i + 1}.jpg` },
     ]);
     o.zinc.offers.set(`P${i + 1}`, [rawOffer({ offer_id: `offer-${i + 1}`, price })]);
@@ -501,7 +501,7 @@ describe("runIdeas: results", () => {
 
   it("two searches that find the same product save it once", async () => {
     world([2000, 2000, 2000], { zinc, gateway });
-    zinc.search.set("thing 2", [{ product_id: "P1", title: "Acme thing 1", price: 2000 }]);
+    zinc.search.set("Acme thing 2", [{ product_id: "P1", title: "Acme thing 1", price: 2000 }]);
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
     expect(store.saved.map((i) => i.retailerProductId)).toEqual(["P1", "P3"]);
     expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "duplicate" });
@@ -529,7 +529,7 @@ describe("runIdeas: results", () => {
 describe("runIdeas: vendor trouble", () => {
   it("a 429 on one candidate drops only that one", async () => {
     world([2000, 2000, 2000], { zinc, gateway });
-    zinc.search.set("thing 2", 429);
+    zinc.search.set("Acme thing 2", 429);
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
     expect(store.saved.map((i) => i.retailerProductId)).toEqual(["P1", "P3"]);
     expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "vendor_error", kind: "unavailable" });
@@ -537,8 +537,8 @@ describe("runIdeas: vendor trouble", () => {
 
   it("all candidates unavailable ends failed, not none", async () => {
     world([2000, 2000], { zinc, gateway });
-    zinc.search.set("thing 1", 503);
-    zinc.search.set("thing 2", 503);
+    zinc.search.set("Acme thing 1", 503);
+    zinc.search.set("Acme thing 2", 503);
     expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
     expect(store.finished).toEqual([{ outcome: "failed", cost: expect.any(Number) }]);
     expect(event("ideas.zinc_unauthorized")).toBeUndefined();
@@ -547,7 +547,7 @@ describe("runIdeas: vendor trouble", () => {
 
   it("AC-14: with nothing kept, one brainstorm lookup that errored ends failed, not none", async () => {
     world([9000, 9000], { zinc, gateway });
-    zinc.search.set("thing 2", 503);
+    zinc.search.set("Acme thing 2", 503);
     expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
     expect(store.finished).toEqual([{ outcome: "failed", cost: expect.any(Number) }]);
     expect(event("ideas.run")).toMatchObject({ outcome: "failed", error: "ZincError", error_kind: "unavailable", error_status: 503 });
@@ -555,7 +555,7 @@ describe("runIdeas: vendor trouble", () => {
 
   it("AC-14: with nothing kept after the filter, a lookup that errored ends failed", async () => {
     world([2000, 2000], { zinc, gateway });
-    zinc.search.set("thing 2", 503);
+    zinc.search.set("Acme thing 2", 503);
     gateway.reasons.c1 = "Helps with their pregnancy";
     expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
   });
@@ -573,7 +573,7 @@ describe("runIdeas: vendor trouble", () => {
 
   it("a round that ended during the run ends none, not failed, whatever its lookups did", async () => {
     world([2000, 2000], { zinc, gateway });
-    zinc.search.set("thing 2", 503);
+    zinc.search.set("Acme thing 2", 503);
     vi.spyOn(store, "save").mockResolvedValue(-1);
     expect(await runIdeas(req({ roundId: "round-1" }), deps())).toEqual({ status: "none" });
     expect(store.finished).toEqual([{ outcome: "none", cost: expect.any(Number) }]);
@@ -587,8 +587,8 @@ describe("runIdeas: vendor trouble", () => {
 
   it("an unauthorized key ends failed and logs the alert", async () => {
     world([2000, 2000], { zinc, gateway });
-    zinc.search.set("thing 1", 401);
-    zinc.search.set("thing 2", 401);
+    zinc.search.set("Acme thing 1", 401);
+    zinc.search.set("Acme thing 2", 401);
     expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
     expect(event("ideas.zinc_unauthorized")).toMatchObject({ alert: true, run_id: "run-1" });
     expect(event("ideas.run")).toMatchObject({ error: "ZincError", error_kind: "unauthorized", error_status: 401 });
@@ -596,7 +596,7 @@ describe("runIdeas: vendor trouble", () => {
 
   it("one unauthorized lookup logs the alert, once, whatever the run came to", async () => {
     world([2000, 2000], { zinc, gateway });
-    zinc.search.set("thing 2", 401);
+    zinc.search.set("Acme thing 2", 401);
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
     expect(events().filter((e) => e.event === "ideas.zinc_unauthorized")).toEqual([expect.objectContaining({ alert: true, run_id: "run-1" })]);
   });
@@ -877,14 +877,14 @@ describe("runIdeas: privacy and safety", () => {
     world([2000, 2000], { zinc, gateway });
     gateway.ideas[1].search = "fishing rod for bob";
     await runIdeas(req(), deps());
-    expect(zinc.calls.map((c) => c.target)).toEqual(["thing 1", "P1"]);
+    expect(zinc.calls.map((c) => c.target)).toEqual(["Acme thing 1", "P1"]);
     expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "names" });
   });
 
   it("a sensitive title or reason is dropped", async () => {
     world([2000, 2000, 2000], { zinc, gateway });
     gateway.reasons.c1 = "Helps with his diabetes";
-    zinc.search.set("thing 3", [{ product_id: "P3", title: "Prayer journal", price: 2000 }]);
+    zinc.search.set("Acme thing 3", [{ product_id: "P3", title: "Prayer journal", price: 2000 }]);
     gateway.ideas[2].brand = null;
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
     expect(store.saved.map((i) => i.retailerProductId)).toEqual(["P2"]);
@@ -1205,7 +1205,7 @@ describe("runIdeas: list gifts first", () => {
 
   it("an AI idea for a product already kept from the list is dropped as a duplicate", async () => {
     world([2000, 2000], { zinc, gateway });
-    zinc.search.set("thing 1", [{ product_id: asinOf(1), title: "Acme thing 1", price: 2000, image: "https://img.test/x.jpg" }]);
+    zinc.search.set("Acme thing 1", [{ product_id: asinOf(1), title: "Acme thing 1", price: 2000, image: "https://img.test/x.jpg" }]);
     store.in = inputs({ round: ROUND, listGifts: listWorld(1, zinc) });
     await runIdeas(roundReq(), deps());
     expect(store.saved.map((i) => i.retailerProductId)).toEqual([asinOf(1), "P2"]);
@@ -1504,7 +1504,7 @@ describe("runIdeas: photos and the price ceiling", () => {
   it("a photo call never runs past the cost cap, and a failed one keeps the idea", async () => {
     // An AI hit without a photo gets one details call.
     world([2000, 2000], { zinc, gateway });
-    zinc.search.set("thing 1", [{ product_id: "P1", title: "Acme thing 1", price: 2000, image: null }]);
+    zinc.search.set("Acme thing 1", [{ product_id: "P1", title: "Acme thing 1", price: 2000, image: null }]);
     zinc.details.set("P1", { status: "completed", product_id: "P1", main_image: "https://img.test/details-P1.jpg" });
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
     expect(store.saved.map((i) => i.imageUrl)).toEqual(["https://img.test/details-P1.jpg", "https://img.test/P2.jpg"]);
@@ -1528,7 +1528,7 @@ describe("runIdeas: photos and the price ceiling", () => {
 
   it("an http photo is never kept", async () => {
     world([2000], { zinc, gateway });
-    zinc.search.set("thing 1", [{ product_id: "P1", title: "Acme thing 1", price: 2000, image: "http://img.test/P1.jpg" }]);
+    zinc.search.set("Acme thing 1", [{ product_id: "P1", title: "Acme thing 1", price: 2000, image: "http://img.test/P1.jpg" }]);
     zinc.details.set("P1", { status: "completed", product_id: "P1", main_image: "http://img.test/P1.jpg" });
     await runIdeas(req(), deps());
     expect(store.saved[0].imageUrl).toBeNull();
@@ -1847,9 +1847,9 @@ describe("runIdeas: tax at the person's rate", () => {
 function more(from: number, prices: number[]): Idea[] {
   return prices.map((price, i) => {
     const n = from + i;
-    zinc.search.set(`thing ${n}`, [{ product_id: `P${n}`, title: `Acme thing ${n}`, price, image: `https://img.test/P${n}.jpg` }]);
+    zinc.search.set(`Acme thing ${n}`, [{ product_id: `P${n}`, title: `Acme thing ${n}`, price, image: `https://img.test/P${n}.jpg` }]);
     zinc.offers.set(`P${n}`, [rawOffer({ offer_id: `offer-${n}`, price })]);
-    return { title: `Idea ${n}`, search: `thing ${n}`, brand: "Acme", why: "fits" };
+    return { title: `Idea ${n}`, search: `Acme thing ${n}`, brand: "Acme", why: "fits" };
   });
 }
 
@@ -1877,7 +1877,7 @@ describe("runIdeas: a short run tops up (T119)", () => {
   it("the top-up's avoid titles are redacted like the rest: names and contact details never reach the AI", async () => {
     store.s = topUp();
     gateway.brainstorms = [
-      [{ title: "Bob's fishing kit, call 614-867-5309", search: "thing 1", brand: "Acme", why: "fits" }],
+      [{ title: "Bob's fishing kit, call 614-867-5309", search: "Acme thing 1", brand: "Acme", why: "fits" }],
       more(2, [2000, 2000]),
     ];
     more(1, [2000]);
@@ -1921,7 +1921,7 @@ describe("runIdeas: a short run tops up (T119)", () => {
 
   it("a top-up that lands on a product already found keeps it once", async () => {
     store.s = topUp();
-    gateway.brainstorms = [more(1, [2000]), [{ title: "Same again", search: "thing 1", brand: "Acme", why: "fits" }, ...more(2, [2000])]];
+    gateway.brainstorms = [more(1, [2000]), [{ title: "Same again", search: "Acme thing 1", brand: "Acme", why: "fits" }, ...more(2, [2000])]];
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
     expect(store.saved.map((i) => i.retailerProductId)).toEqual(["P1", "P2"]);
   });
@@ -1970,7 +1970,7 @@ describe("runIdeas: a short run tops up (T119)", () => {
       };
       gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000])];
       expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
-      expect(zinc.calls.filter((c) => c.kind === "search").map((c) => c.target)).toEqual(["thing 1"]);
+      expect(zinc.calls.filter((c) => c.kind === "search").map((c) => c.target)).toEqual(["Acme thing 1"]);
       expect(gateway.rankCount).toBe(1);
     });
 
@@ -1982,7 +1982,7 @@ describe("runIdeas: a short run tops up (T119)", () => {
       };
       gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000])];
       expect(await runIdeas(req({ signal: controller.signal }), deps())).toEqual({ status: "deadline" });
-      expect(zinc.calls.filter((c) => c.kind === "search").map((c) => c.target)).toEqual(["thing 1"]);
+      expect(zinc.calls.filter((c) => c.kind === "search").map((c) => c.target)).toEqual(["Acme thing 1"]);
       expect(gateway.rankCount).toBe(0);
     });
 
@@ -1993,9 +1993,9 @@ describe("runIdeas: a short run tops up (T119)", () => {
         if (n === 1) t += 149_500;
       };
       gateway.brainstorms = [more(1, [9999]), more(2, [2000])];
-      zinc.hang.add("thing 2");
+      zinc.hang.add("Acme thing 2");
       expect(await runIdeas(req(), deps())).toEqual({ status: "none" });
-      expect(zinc.calls.filter((c) => c.target === "thing 2")).toHaveLength(1);
+      expect(zinc.calls.filter((c) => c.target === "Acme thing 2")).toHaveLength(1);
       expect(events().filter((e) => e.event === "ideas.candidate_dropped" && e.reason === "vendor_error")).toEqual([]);
       expect(event("ideas.run")).toMatchObject({ top_ups: 1, outcome: "none" });
     });
@@ -2028,9 +2028,9 @@ describe("runIdeas: a Zinc 429 on an idea lookup is tried again (T119)", () => {
   it("retried after idea_zinc_429_wait_ms, it succeeds, and the retry is charged and rate-limited like any lookup", async () => {
     store.s = settings({ zinc429Retries: 2, zinc429WaitMs: 1000 });
     world([2000, 2000, 2000], { zinc, gateway });
-    zinc.first.set("thing 2", [429]);
+    zinc.first.set("Acme thing 2", [429]);
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 3 });
-    const tries = zinc.calls.filter((c) => c.target === "thing 2");
+    const tries = zinc.calls.filter((c) => c.target === "Acme thing 2");
     expect(tries).toHaveLength(2);
     expect(tries[1].at - tries[0].at).toBeGreaterThanOrEqual(1000);
     // 3 searches, 1 retry and 3 offers.
@@ -2042,9 +2042,9 @@ describe("runIdeas: a Zinc 429 on an idea lookup is tried again (T119)", () => {
   it("gives up after idea_zinc_429_retries, the wait doubling, and drops the candidate as before", async () => {
     store.s = settings({ zinc429Retries: 2, zinc429WaitMs: 1000 });
     world([2000, 2000, 2000], { zinc, gateway });
-    zinc.first.set("thing 2", [429, 429, 429]);
+    zinc.first.set("Acme thing 2", [429, 429, 429]);
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
-    const tries = zinc.calls.filter((c) => c.target === "thing 2");
+    const tries = zinc.calls.filter((c) => c.target === "Acme thing 2");
     expect(tries).toHaveLength(3);
     expect(tries[2].at - tries[1].at).toBeGreaterThanOrEqual(2000);
     expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "vendor_error", kind: "unavailable" });
@@ -2053,15 +2053,15 @@ describe("runIdeas: a Zinc 429 on an idea lookup is tried again (T119)", () => {
   it("only a 429 is retried: a 500 drops the candidate on its first try", async () => {
     store.s = settings({ zinc429Retries: 2, zinc429WaitMs: 1000 });
     world([2000, 2000, 2000], { zinc, gateway });
-    zinc.first.set("thing 2", [500]);
+    zinc.first.set("Acme thing 2", [500]);
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
-    expect(zinc.calls.filter((c) => c.target === "thing 2")).toHaveLength(1);
+    expect(zinc.calls.filter((c) => c.target === "Acme thing 2")).toHaveLength(1);
   });
 
   it("no retry waits once the run's signal has ended", async () => {
     store.s = settings({ zinc429Retries: 2, zinc429WaitMs: 1000 });
     world([2000], { zinc, gateway });
-    zinc.first.set("thing 1", [429]);
+    zinc.first.set("Acme thing 1", [429]);
     const controller = new AbortController();
     zinc.onCall = () => controller.abort();
     expect(await runIdeas(req({ signal: controller.signal }), deps())).toEqual({ status: "deadline" });
@@ -2072,9 +2072,9 @@ describe("runIdeas: a Zinc 429 on an idea lookup is tried again (T119)", () => {
   it("idea_zinc_429_retries 0 is the off switch", async () => {
     store.s = settings({ zinc429Retries: 0 });
     world([2000, 2000, 2000], { zinc, gateway });
-    zinc.first.set("thing 2", [429]);
+    zinc.first.set("Acme thing 2", [429]);
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 2 });
-    expect(zinc.calls.filter((c) => c.target === "thing 2")).toHaveLength(1);
+    expect(zinc.calls.filter((c) => c.target === "Acme thing 2")).toHaveLength(1);
   });
 
   it("a retry never passes the cost cap", async () => {
@@ -2082,7 +2082,7 @@ describe("runIdeas: a Zinc 429 on an idea lookup is tried again (T119)", () => {
     store.s = settings({ zinc429Retries: 2 });
     world([2000], { zinc, gateway });
     gateway.brainstormUsage = { input_tokens: 0, output_tokens: 9550, server_tool_use: { web_search_requests: 3 } };
-    zinc.first.set("thing 1", [429]);
+    zinc.first.set("Acme thing 1", [429]);
     expect(await runIdeas(req(), deps())).toEqual({ status: "cost_cap" });
     expect(zinc.calls).toHaveLength(1);
     expect(store.finished).toEqual([{ outcome: "cost_cap", cost: 100 }]);
@@ -2092,8 +2092,8 @@ describe("runIdeas: a Zinc 429 on an idea lookup is tried again (T119)", () => {
 describe("runIdeas: why a candidate wasn't found (T119)", () => {
   it("ideas.candidate_dropped says how many hits Zinc gave and whether only the brand missed, never the text", async () => {
     world([2000, 2000, 2000], { zinc, gateway });
-    zinc.search.set("thing 1", []);
-    zinc.search.set("thing 2", [{ product_id: "P2", title: "Other maker thing 2", price: 2000 }]);
+    zinc.search.set("Acme thing 1", []);
+    zinc.search.set("Acme thing 2", [{ product_id: "P2", title: "Other maker thing 2", price: 2000 }]);
     await runIdeas(req(), deps());
     const notFound = events().filter((e) => e.event === "ideas.candidate_dropped" && e.reason === "not_found");
     expect(notFound.map((e) => [e.hits, e.brand_mismatch]).sort()).toEqual([
@@ -2101,5 +2101,17 @@ describe("runIdeas: why a candidate wasn't found (T119)", () => {
       [1, true],
     ]);
     for (const e of notFound) expect(JSON.stringify(e)).not.toMatch(/thing|maker|Acme/i);
+  });
+
+  it("a search without the brand gets it in front, and a hit spelling the brand differently is kept", async () => {
+    world([2000], { zinc, gateway });
+    gateway.ideas[0] = { title: "Idea 1", search: "dutch oven", brand: "Le Creuset", why: "fits" };
+    zinc.search.set("Le Creuset dutch oven", [
+      { product_id: "P0", title: "Lodge Enameled Dutch Oven", price: 2000 },
+      { product_id: "P1", title: "LeCreuset™ Signature Dutch Oven", price: 2000, image: "https://img.test/P1.jpg" },
+    ]);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(zinc.calls.filter((c) => c.kind === "search").map((c) => c.target)).toEqual(["Le Creuset dutch oven"]);
+    expect(zinc.calls.filter((c) => c.kind === "offers").map((c) => c.target)).toEqual(["P1"]);
   });
 });

@@ -64,10 +64,17 @@ describe("brainstorm", () => {
     const { h } = http(() => messagesReply("Here you go:\n```json\n" + JSON.stringify(reply) + "\n```"));
     const out = await brainstorm(h, input, bo);
     expect(out.candidates).toEqual([
-      { id: "c1", title: "A", search: "a thing", brand: "Acme", why: "because" },
+      // The search leaves out the brand, so it goes in front: Zinc's hits must name the brand to be kept.
+      { id: "c1", title: "A", search: "Acme a thing", brand: "Acme", why: "because" },
       { id: "c2", title: "B", search: "b thing", brand: null, why: "also" },
     ]);
     expect(out.costCents).toBeCloseTo(1000 * 0.001 + 200 * 0.005 + 3 * 1);
+  });
+
+  it("keeps a search that already names the brand, however it's written", async () => {
+    const reply = { ideas: [{ title: "Pot", search: "LeCreuset dutch oven", brand: "Le Creuset", why: "w" }] };
+    const { h } = http(() => messagesReply(JSON.stringify(reply)));
+    expect((await brainstorm(h, input, bo)).candidates[0].search).toBe("LeCreuset dutch oven");
   });
 
   it("strips <cite> tags from titles and why in a recorded reply", async () => {

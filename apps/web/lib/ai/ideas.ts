@@ -1,3 +1,4 @@
+import { searchWithBrand } from "@gifts-af/core";
 import { z } from "zod";
 import { AI_MODELS } from "./models";
 import { AiError, sendMessages, type GatewayHttp, type GatewayPrices } from "./messages";
@@ -138,11 +139,14 @@ export async function brainstorm(
     const search = stripCites(idea.data.search);
     // Nothing left to search for once the tags are gone.
     if (!search) continue;
+    const brand = idea.data.brand ? stripCites(idea.data.brand) || null : null;
     candidates.push({
       id: `c${candidates.length + 1}`,
       title: stripCites(idea.data.title),
-      search,
-      brand: idea.data.brand ? stripCites(idea.data.brand) || null : null,
+      // A hit is kept only if its title names the brand, so a search that leaves the brand out
+      // pays for hits that can't be kept.
+      search: searchWithBrand(search, brand),
+      brand,
       why: stripCites(idea.data.why),
     });
   }
