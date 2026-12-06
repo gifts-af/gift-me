@@ -60,6 +60,8 @@ function ScreenPicture({ s, on }: { s: (typeof SCREENS)[number]; on: boolean }) 
     <div
       data-testid="tour-picture"
       data-active={on || undefined}
+      // Only the screen being read about is announced; the captions carry the rest.
+      aria-hidden={!on || undefined}
       className={`absolute inset-0 transition-[opacity,transform] duration-500 ease-out ${on ? "scale-100 opacity-100" : "scale-[1.04] opacity-0"}`}
     >
       {missing ? (

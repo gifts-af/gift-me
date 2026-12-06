@@ -26,7 +26,7 @@ describe("the real app screens", () => {
       expect(item).toHaveTextContent(`${i + 1} / 6`);
       expect(item).toHaveTextContent(SCREENS[i].title);
       expect(item).toHaveTextContent(SCREENS[i].tag);
-      const imgs = within(pictures()[i]).getAllByRole("img");
+      const imgs = within(pictures()[i]).getAllByRole("img", { hidden: true });
       expect(imgs).toHaveLength(2);
       expect(imgs[0].getAttribute("src")).toContain(`${SCREENS[i].file}-light.webp`);
       expect(imgs[0]).toHaveClass("dark:hidden");
@@ -95,7 +95,7 @@ describe("the real app screens", () => {
 
   it("loads the pictures lazily", () => {
     render(<AppScreens />);
-    for (const img of screen.getAllByRole("img")) expect(img).toHaveAttribute("loading", "lazy");
+    for (const img of screen.getAllByRole("img", { hidden: true })) expect(img).toHaveAttribute("loading", "lazy");
   });
 
   it("a missing picture leaves a plain card with the caption, never a broken image", () => {
@@ -105,6 +105,6 @@ describe("the real app screens", () => {
     expect(within(first).queryByRole("img")).toBeNull();
     expect(within(first).getByTestId("screen-fallback")).toHaveTextContent("It remembers your people");
     // The others are untouched.
-    expect(within(pictures()[1]).getAllByRole("img")).toHaveLength(2);
+    expect(within(pictures()[1]).getAllByRole("img", { hidden: true })).toHaveLength(2);
   });
 });
