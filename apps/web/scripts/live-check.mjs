@@ -124,12 +124,13 @@ function costlySpecs() {
     });
 }
 
-// Named: an argument is the start of the spec's file name, with or without its folder or a :line.
+// Named: an argument is the spec's whole file name (folder, `.spec.ts` and a :line optional).
+// Not a prefix, so a short argument like `all-2` never starts several costly specs at once.
 function isNamed(file) {
   return args.some((arg) => {
     if (arg.startsWith("-")) return false;
     const name = path.basename(arg).replace(/(:\d+)+$/, "");
-    return name !== "" && file.startsWith(name);
+    return name === file || `${name}.spec.ts` === file;
   });
 }
 
