@@ -84,10 +84,10 @@ describe("home page", () => {
     expect(promises()).not.toHaveTextContent(/shipped/);
   });
 
-  it("credits James Allen, then Aaron Allen, each linked to LinkedIn (ALL-209)", async () => {
+  it("credits James, then Aaron Allen, each linked to LinkedIn (ALL-209)", async () => {
     await show();
     for (const where of [promises(), screen.getByRole("contentinfo")]) {
-      const james = within(where).getByRole("link", { name: "James Allen" });
+      const james = within(where).getByRole("link", { name: "James" });
       const aaron = within(where).getByRole("link", { name: "Aaron Allen" });
       expect(james).toHaveAttribute("href", "https://www.linkedin.com/in/ja-james-allen/");
       expect(aaron).toHaveAttribute("href", "https://www.linkedin.com/in/aarontallen/");
@@ -170,13 +170,13 @@ describe("home page", () => {
   it("asks for feedback and credits the builders", async () => {
     await show();
     expect(screen.getByRole("button", { name: "Send feedback" })).not.toHaveAttribute("href");
-    expect(screen.getByRole("contentinfo")).toHaveTextContent("GiftsAF · Made by James Allen & Aaron Allen");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("GiftsAF · Made by James & Aaron Allen");
   });
 
   it("sets a title and description for sharing, saying ordered and delivered rather than shipped", async () => {
-    expect(metadata.title).toBe(APP_NAME);
+    expect(metadata.title).toBe(`${APP_NAME} · Free shared gift list and AI gift agent`);
     expect(metadata.description).toBe(
-      "Gifting, handled AF. A free shared gift list for family and friends, and an AI shopping agent that remembers the dates and finds the gift. You tap yes; it's ordered and delivered.",
+      "A free shared gift list for family and friends, and an AI shopping agent that remembers the dates and finds the gift. You tap yes; it's ordered and delivered.",
     );
     // "/" shows this page signed out, so "/" is its canonical address.
     expect(metadata.alternates?.canonical).toBe("/");
