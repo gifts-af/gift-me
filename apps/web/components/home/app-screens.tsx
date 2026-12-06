@@ -7,10 +7,24 @@ import type { FeeExample } from "@/lib/fee-example";
 // Real screens from the owner's own account, the proof under the message
 // (planning decision 71). `pnpm home:shots` captures them again; see
 // design/operations.md > Refreshing the home page screens. Each has a light
-// and a dark picture, shown with the page's theme.
+// and a dark picture, shown with the page's theme. The tour runs Get (the free
+// gift list) and then Give (the gift concierge), owner 2026-12-06.
 export const SCREENS = [
-  { file: "s1-give", title: "It remembers your people", text: "Every birthday and holiday, and who keeps their own list.", tag: "It does the work" },
-  { file: "s2-person", title: "Everything about one person", text: "Their list, their dates, and every gift: delivered, ordered, or still to choose.", tag: "It does the work" },
+  {
+    file: "s0-mylist",
+    title: "Your list, from any store",
+    text: "Paste a link or save from any shop with the extension. Tap Share and send one link to family; they claim gifts so nobody doubles up.",
+    tag: "Free for everyone",
+    part: "get",
+  },
+  { file: "s1-give", title: "It remembers your people", text: "Every birthday and holiday, and who keeps their own list.", tag: "It does the work", part: "give" },
+  {
+    file: "s2-person",
+    title: "Everything about one person",
+    text: "Their list, their dates, and every gift: delivered, ordered, or still to choose.",
+    tag: "It does the work",
+    part: "give",
+  },
   // The picture is one kind's page, showing where each fact came from. Only sources it really has:
   // guided questions, reactions, skipped ideas, captures (the extension, or an emailed note) and your own notes.
   {
@@ -18,11 +32,38 @@ export const SCREENS = [
     title: "It fills this in for you",
     text: "It learns as you go. Snap a page or email a note, and add anything yourself.",
     tag: "It does the work",
+    part: "give",
   },
-  { file: "s4-list", title: "Their list, with photos", text: "Claim a gift so nobody doubles up, or buy it right here.", tag: "Free for everyone" },
-  { file: "s5-costs", title: "Every cost, line by line", text: "Price, shipping, tax and the GiftsAF fee, each on its own line.", tag: "Real costs only" },
-  { file: "s6-progress", title: "Always know where it is", text: "Ideas ready, ordered, delivered. You hear at every step.", tag: "Honest, always" },
+  { file: "s4-list", title: "Their list, with photos", text: "Claim a gift so nobody doubles up, or buy it right here.", tag: "It does the work", part: "give" },
+  { file: "s5-costs", title: "Every cost, line by line", text: "Price, shipping, tax and the GiftsAF fee, each on its own line.", tag: "Real costs only", part: "give" },
+  { file: "s6-progress", title: "Always know where it is", text: "Ideas ready, ordered, delivered. You hear at every step.", tag: "Honest, always", part: "give" },
 ] as const;
+
+type Part = (typeof SCREENS)[number]["part"];
+const GIVE_SCREENS = SCREENS.filter((s) => s.part === "give").map((s) => s.file as string);
+
+// "Gift list" for the Get screen; "Gift concierge · n of 6" for the Give ones.
+function stepCount(s: (typeof SCREENS)[number]): string {
+  return s.part === "get" ? "Gift list" : `Gift concierge · ${GIVE_SCREENS.indexOf(s.file) + 1} of ${GIVE_SCREENS.length}`;
+}
+
+// The chapter label above the pinned phone: a yellow Get chip or a teal Give chip.
+function Chapter({ part }: { part: Part }) {
+  const get = part === "get";
+  return (
+    <div
+      data-testid="tour-chapter"
+      className="mb-2.5 flex items-center gap-2 text-[16px] font-black duration-300 animate-in fade-in slide-in-from-bottom-1.5 motion-reduce:animate-none md:text-[20px]"
+    >
+      <span
+        className={`rounded-md px-2 py-[3px] text-[11px] font-black uppercase tracking-wider ${get ? "bg-sticker text-sticker-foreground" : "bg-primary text-primary-foreground"}`}
+      >
+        {get ? "Get" : "Give"}
+      </span>
+      {get ? "Gift list" : "Gift concierge"}
+    </div>
+  );
+}
 
 // The captures are 390 x 844 phone screens at twice the pixels.
 const WIDTH = 780;
@@ -135,7 +176,10 @@ function PhoneTour({ costLine }: { costLine?: string }) {
 
   return (
     <div data-scroll-mark="" className="relative grid md:grid-cols-[320px_1fr] md:gap-14">
-      <div className="sticky top-0 z-[5] flex flex-col items-center justify-center self-start bg-[linear-gradient(hsl(var(--background))_88%,transparent)] pb-2.5 pt-3 md:h-svh md:bg-none md:p-0">
+      <div className="sticky top-0 z-[5] flex flex-col items-center justify-center self-start bg-[linear-gradient(hsl(var(--background))_88%,transparent)] pb-2.5 pt-10 md:h-svh md:bg-none md:p-0">
+        {/* The top padding on a phone keeps the ribbon's gift clear of the chapter label. A new
+            key replays its fade when the chapter changes. */}
+        <Chapter key={SCREENS[active].part} part={SCREENS[active].part} />
         <div className="relative aspect-[390/844] w-[min(46vw,190px)] overflow-hidden rounded-[26px] border-[6px] border-zinc-900 bg-background shadow-2xl dark:border-zinc-700 md:w-[270px] md:rounded-[34px] md:border-8">
           {SCREENS.map((s, i) => (
             <ScreenPicture key={s.file} s={s} on={i === active} />
@@ -175,7 +219,7 @@ function PhoneTour({ costLine }: { costLine?: string }) {
                 className={`transition-[opacity,transform] duration-[400ms] motion-reduce:translate-y-0 motion-reduce:opacity-100 ${!live || on ? "translate-y-0 opacity-100" : "translate-y-2.5 opacity-25"}`}
               >
                 <span className="text-[12px] font-extrabold tracking-wider text-muted-foreground">
-                  {i + 1} / {SCREENS.length}
+                  {stepCount(s)}
                 </span>
                 <h3 className="mb-1.5 mt-2 text-[24px] font-black leading-[1.15] tracking-tight md:text-[34px]">{s.title}</h3>
                 <p className="m-0 max-w-[440px] text-[16px] text-muted-foreground md:text-[19px]">
@@ -192,15 +236,15 @@ function PhoneTour({ costLine }: { costLine?: string }) {
   );
 }
 
-// The 45-second launch video, re-encoded to 720 x 900 with no sound (it has
-// none to lose) so it's small enough for public/. It loads nothing until someone
-// taps play, so the home page costs no more for everyone else.
+// The 45-second launch video, the holiday cut with "Jingle Bells", re-encoded to
+// 720 x 900 with its sound so it's small enough for public/. It loads nothing until
+// someone taps play, so the home page costs no more for everyone else. The music's
+// licence (CC BY 3.0) needs the credit line under it.
 function DemoVideo() {
   return (
     <div className="flex flex-col gap-3 text-center">
       <video
         controls
-        muted
         playsInline
         preload="none"
         poster="/home/demo-poster.webp"
@@ -211,7 +255,8 @@ function DemoVideo() {
       </video>
       <div>
         <b className="block text-[18px] font-extrabold">GiftsAF in 45 seconds</b>
-        <span className="text-[15px] text-muted-foreground">A short walk through the real app. Tap to play; it starts muted.</span>
+        <span className="text-[15px] text-muted-foreground">A short walk through the real app, with a little holiday music. Tap to play.</span>
+        <span className="mt-1 block text-[12px] text-muted-foreground">🎵 &quot;Jingle Bells&quot; by Kevin MacLeod (incompetech.com), CC BY 3.0</span>
       </div>
     </div>
   );
@@ -225,9 +270,12 @@ export function AppScreens({ fee = null, promises }: { fee?: CostCaption | null;
       <div className="mx-auto w-full max-w-5xl px-4 py-10 md:px-8 md:py-14">
         <p className="mb-1.5 text-center text-[12px] font-extrabold uppercase tracking-wider text-primary">The real app, not a drawing</p>
         <h2 id="app-screens-heading" className="mb-2 text-center text-[28px] font-black leading-[1.1] tracking-tight md:text-[40px]">
-          See it at work.
+          Get gifts. Give gifts.
         </h2>
-        <p className="mb-6 text-center text-[16px] text-muted-foreground">These are screens from our own account, the way they look today.</p>
+        <p className="mx-auto mb-6 max-w-[46ch] text-center text-[16px] text-muted-foreground">
+          One app, two parts: a free <b className="text-foreground">gift list</b> for the gifts you want, and a{" "}
+          <b className="text-foreground">gift concierge</b> for the gifts you give. Real screens from our own account.
+        </p>
         {/* Side by side only from lg: at tablet width the promises would be squeezed. */}
         <div className="mb-10 grid gap-6 lg:grid-cols-[380px_1fr] lg:items-center lg:gap-7">
           <DemoVideo />

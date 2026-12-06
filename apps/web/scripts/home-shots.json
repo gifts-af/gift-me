@@ -1,6 +1,7 @@
 {
   "account": "aaron.aallen@gmail.com",
   "screens": [
+    { "file": "s0-mylist", "path": "/lists", "why": "The owner's own list with Share. Claims are hidden from the list owner (D39)." },
     { "file": "s1-give", "path": "/give", "why": "People and their next occasion. First names and photos only." },
     { "file": "s2-person", "path": "/people/03bf1edf-4fcf-4125-87cb-5f365e728927", "why": "Top of a person page. The shipping address is far below the first screen." },
     { "file": "s3-know", "path": "/people/03bf1edf-4fcf-4125-87cb-5f365e728927/know/interest", "why": "Their interests, each with where it came from. Approved by the owner, the cause row included." },

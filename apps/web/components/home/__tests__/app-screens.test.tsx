@@ -10,9 +10,10 @@ const pictures = () => screen.getAllByTestId("tour-picture");
 afterEach(() => vi.restoreAllMocks());
 
 describe("the real app screens", () => {
-  it("the phone tour has all six captions and pictures, the first one showing", () => {
+  it("the phone tour runs Get, then Give: all seven captions and pictures, the first one showing", () => {
     render(<AppScreens />);
     expect(SCREENS.map((s) => s.title)).toEqual([
+      "Your list, from any store",
       "It remembers your people",
       "Everything about one person",
       "It fills this in for you",
@@ -21,9 +22,9 @@ describe("the real app screens", () => {
       "Always know where it is",
     ]);
     const items = captions();
-    expect(items).toHaveLength(6);
+    expect(items).toHaveLength(7);
     for (const [i, item] of items.entries()) {
-      expect(item).toHaveTextContent(`${i + 1} / 6`);
+      expect(item).toHaveTextContent(i === 0 ? "Gift list" : `Gift concierge · ${i} of 6`);
       expect(item).toHaveTextContent(SCREENS[i].title);
       expect(item).toHaveTextContent(SCREENS[i].tag);
       const imgs = within(pictures()[i]).getAllByRole("img", { hidden: true });
@@ -37,6 +38,7 @@ describe("the real app screens", () => {
     expect(items[0]).toHaveAttribute("data-active");
     expect(pictures()[0]).toHaveAttribute("data-active");
     expect(pictures()[1]).not.toHaveAttribute("data-active");
+    expect(screen.getByTestId("tour-chapter")).toHaveTextContent("GetGift list");
   });
 
   it("each dot is labelled with its screen and scrolls to that caption", () => {
@@ -49,37 +51,38 @@ describe("the real app screens", () => {
     expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 
-  it("opens with the launch video: its poster until tapped, muted, and nothing loaded until then", () => {
+  it("opens with the holiday launch video: its poster until tapped, with sound and the music credit, nothing loaded until then", () => {
     render(<AppScreens />);
-    const section = screen.getByRole("region", { name: "See it at work." });
+    const section = screen.getByRole("region", { name: "Get gifts. Give gifts." });
     const video = within(section).getByLabelText("GiftsAF in 45 seconds") as HTMLVideoElement;
     expect(video.tagName).toBe("VIDEO");
     expect(video).toHaveAttribute("poster", "/home/demo-poster.webp");
     expect(video).toHaveAttribute("preload", "none");
     expect(video).toHaveAttribute("controls");
     expect(video).toHaveAttribute("playsinline");
-    expect(video.muted).toBe(true);
+    expect(video.muted).toBe(false);
+    expect(section).toHaveTextContent(`🎵 "Jingle Bells" by Kevin MacLeod (incompetech.com), CC BY 3.0`);
     expect(video.autoplay).toBe(false);
     expect(video.querySelector("source")).toHaveAttribute("src", "/home/demo.mp4");
-    // Above the six screens.
+    // Above the seven screens.
     expect(video.compareDocumentPosition(pictures()[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("the cost screen's caption gives today's fee split, from the settings (ALL-209)", () => {
     render(<AppScreens fee={{ totalCents: 213, orderingCents: 100, aiCents: 25, hostingCents: 20, cardCents: 68, cardBps: 290, cardFixedCents: 30, thenCents: 269 }} />);
-    expect(captions()[4]).toHaveTextContent(
+    expect(captions()[5]).toHaveTextContent(
       "It was $2.69 then; today it's $2.13: $1.00 ordering, $0.25 AI suggestions, $0.20 hosting, $0.68 card fee.",
     );
   });
 
   it("with the settings unreadable, the cost caption leaves today's split out", () => {
     render(<AppScreens fee={null} />);
-    expect(captions()[4]).not.toHaveTextContent(/today/);
+    expect(captions()[5]).not.toHaveTextContent(/today/);
   });
 
   it("What we know says it fills itself in, from the sources it really has (ALL-209)", () => {
     render(<AppScreens />);
-    expect(captions()[2]).toHaveTextContent("It learns as you go. Snap a page or email a note, and add anything yourself.");
+    expect(captions()[3]).toHaveTextContent("It learns as you go. Snap a page or email a note, and add anything yourself.");
   });
 
   it("every screen has its light and dark picture, and matches the capture list", () => {
@@ -103,7 +106,7 @@ describe("the real app screens", () => {
     const first = pictures()[0];
     fireEvent.error(within(first).getAllByRole("img")[0]);
     expect(within(first).queryByRole("img")).toBeNull();
-    expect(within(first).getByTestId("screen-fallback")).toHaveTextContent("It remembers your people");
+    expect(within(first).getByTestId("screen-fallback")).toHaveTextContent("Your list, from any store");
     // The others are untouched.
     expect(within(pictures()[1]).getAllByRole("img", { hidden: true })).toHaveLength(2);
   });

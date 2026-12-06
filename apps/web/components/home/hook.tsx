@@ -85,7 +85,7 @@ const promises = [
 
 export function Promises() {
   return (
-    // Two by two beside the launch video in "See it at work" (app-screens.tsx).
+    // Two by two beside the launch video in "Get gifts. Give gifts." (app-screens.tsx).
     <section aria-label="What we promise" className="grid gap-3 text-left sm:grid-cols-2">
       {promises.map((p, i) => (
         <article key={p.title} className="rounded-2xl border bg-card p-4 text-card-foreground">
