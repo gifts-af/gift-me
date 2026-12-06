@@ -1434,7 +1434,7 @@ iPhones don't let a website join the Share menu, so iPhone people get there with
 
 **Why URL Encode is required:** the shared text goes after `?add=` in one web address. Store links are full of characters that mean something in a web address: Amazon's has `?` and `&` (`…/dp/B0XYZ?th=1&psc=1`), and some have `#`. Without encoding, `&psc=1` would be read as a separate parameter, everything after a `#` would become the page's fragment instead of part of `add`, and a `+` would turn into a space, so GiftsAF would get a cut-off or changed link. URL Encode turns them into `%3F`, `%26`, `%23` and `%2B`, and the page gets the whole text back.
 
-**Putting the link in the app:** only once `/lists?add=` is live on production (ALL-220's other PR, which fills the add box from it); before that, the Shortcut just opens My list. Then, in the Supabase SQL editor for production, signed in as the admin account, with the link from step 8:
+**Putting the link in the app:** `/lists?add=` fills the add box from the shared text (#307, live since 2026-12-06), so the link can go in as soon as the Shortcut is tested. In the Supabase SQL editor for production, signed in as the admin account, with the link from step 8:
 
 ```sql
 update concierge.app_settings
