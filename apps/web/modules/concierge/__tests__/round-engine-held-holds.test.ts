@@ -299,7 +299,7 @@ describe.skipIf(!stack)("held rounds: holds and the deadline (real local databas
     expect(inbox(u).at(-1)).toBe("Sorry, we couldn't buy Mary's gift in time@31");
   });
 
-  it("tells the buyer once per order when Zinc confirms it placed (the ordered email, city only)", async () => {
+  it("tells the buyer once per order when Zinc confirms it placed: gifts placed together share one email (ALL-219)", async () => {
     const u = await newUser();
     const r = await newRound(u, { totals: [4200, 3000] });
     await approve(u, r);
@@ -308,16 +308,46 @@ describe.skipIf(!stack)("held rounds: holds and the deadline (real local databas
     const deps = engine(dayAt(1));
     await tellOrdered(r.roundId, deps);
     await tellOrdered(r.roundId, deps);
-    expect(inbox(u)).toEqual(["Mary's gift is ordered@1", "Mary's gift is ordered@1"]);
+    expect(inbox(u)).toEqual(["Mary's gifts are ordered@1"]);
+    const [text] = mail.filter((m) => m.to === u.email).map((m) => m.text);
+    expect(text).toContain("We ordered 2 gifts for Mary's Christmas");
+    expect(text).toContain("They're on their way to Dayton.");
+    expect(text).toContain("Stoneware mug set");
+    expect(text).toContain("Linen apron");
+    expect(text).not.toContain("12 Oak St");
+    expect(text).toMatch(new RegExp(`^See Mary's gifts: ${BASE}/rounds/${r.roundId}$`, "m"));
+    expect((await sends(r.roundId)).filter((s: string) => s.startsWith("ordered:"))).toHaveLength(2);
+  });
+
+  it("a gift Zinc confirms later gets its own 'ordered' email then (city only)", async () => {
+    const u = await newUser();
+    const r = await newRound(u, { totals: [4200, 3000] });
+    await approve(u, r);
+    const [a, b] = (await held.pg.query("select o.id from concierge.orders o join concierge.gift_ideas i on i.id = o.idea_id where o.round_id = $1 order by i.rank", [r.roundId])).rows;
+    await held.pg.query("select concierge.settle_order($1, $2, 'placed', null, '{}')", [u.userId, a.id]);
+    await tellOrdered(r.roundId, engine(dayAt(1)));
+    await held.pg.query("select concierge.settle_order($1, $2, 'placed', null, '{}')", [u.userId, b.id]);
+    await tellOrdered(r.roundId, engine(dayAt(2)));
+    expect(inbox(u)).toEqual(["Mary's gift is ordered@1", "Mary's gift is ordered@2"]);
     const texts = mail.filter((m) => m.to === u.email).map((m) => m.text);
-    expect(texts.some((t) => t.includes("We ordered the Stoneware mug set for Mary's Christmas"))).toBe(true);
-    expect(texts.some((t) => t.includes("We ordered the Linen apron for Mary's Christmas"))).toBe(true);
+    expect(texts[0]).toContain("We ordered the Stoneware mug set for Mary's Christmas");
+    expect(texts[1]).toContain("We ordered the Linen apron for Mary's Christmas");
     for (const t of texts) {
       expect(t).toContain("It's on its way to Dayton.");
-      expect(t).not.toContain("12 Oak St");
       expect(t).toMatch(new RegExp(`^See Mary's gift: ${BASE}/rounds/${r.roundId}$`, "m"));
     }
-    expect((await sends(r.roundId)).filter((s: string) => s.startsWith("ordered:"))).toHaveLength(2);
+  });
+
+  it("two 'ordered' runs at once: each gift is in exactly one email", async () => {
+    const u = await newUser();
+    const r = await newRound(u, { totals: [4200, 3000] });
+    await approve(u, r);
+    const placed = (await held.pg.query("select id from concierge.orders where round_id = $1", [r.roundId])).rows;
+    for (const o of placed) await held.pg.query("select concierge.settle_order($1, $2, 'placed', null, '{}')", [u.userId, o.id]);
+    await Promise.all([tellOrdered(r.roundId, engine(dayAt(1))), tellOrdered(r.roundId, engine(dayAt(1))), retryOrderedEmails(engine(dayAt(1)))]);
+    const texts = mail.filter((m) => m.to === u.email).map((m) => m.text);
+    expect(texts.filter((t) => t.includes("Stoneware mug set"))).toHaveLength(1);
+    expect(texts.filter((t) => t.includes("Linen apron"))).toHaveLength(1);
   });
 
   it("if the placing gift fails while the round closes, the late email tells it, not 'skipped' (ALL-116 AC-6)", async () => {
@@ -410,6 +440,20 @@ describe.skipIf(!stack)("held rounds: holds and the deadline (real local databas
     await retryOrderedEmails(engine(dayAt(31)));
     expect(inbox(u).at(-1)).toBe("We're sorry, we couldn't buy Mary's gift@31");
     expect(await sends(r.roundId)).toContain(`late_fail:${o.id}`);
+  });
+
+  it("a refused 'ordered' email gives back every key it claimed; the next tick sends one email with both", async () => {
+    const u = await newUser();
+    const r = await newRound(u, { totals: [4200, 3000] });
+    await approve(u, r);
+    const placed = (await held.pg.query("select id from concierge.orders where round_id = $1", [r.roundId])).rows;
+    for (const o of placed) await held.pg.query("select concierge.settle_order($1, $2, 'placed', null, '{}')", [u.userId, o.id]);
+    held.refuse = true;
+    await tellOrdered(r.roundId, engine(dayAt(1)));
+    held.refuse = false;
+    expect((await sends(r.roundId)).filter((s: string) => s.startsWith("ordered:"))).toEqual([]);
+    await retryOrderedEmails(engine(dayAt(2)));
+    expect(inbox(u).filter((m) => m.includes("ordered"))).toEqual(["Mary's gifts are ordered@2"]);
   });
 
   it("a refused 'ordered' email goes out on the next tick, and never twice", async () => {

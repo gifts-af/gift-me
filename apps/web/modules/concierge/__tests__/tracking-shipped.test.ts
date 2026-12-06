@@ -20,21 +20,29 @@ describe.skipIf(!stack)("the shipped email (real local database)", () => {
   const held = heldRounds(stack?.supabase ?? null);
   const { mail, dayAt, wiring, approve, newUser, newRound, sends, inbox } = held;
 
-  /** A Christmas round (occasion on day 40) with its gift bought and placed with Zinc. */
-  async function placedRound(u: User) {
-    const r = await newRound(u, { totals: [4200] });
-    await held.pg.query("update concierge.gift_ideas set retailer = 'walmart', title = 'Cozy throw blanket' where round_id = $1", [r.roundId]);
-    held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[0]}`, ["timeout"]);
-    await approve(u, { roundId: r.roundId, ideaIds: [r.ideaIds[0]] });
-    const orderId = (await held.pg.query("select id from concierge.orders where round_id = $1", [r.roundId])).rows[0].id as string;
-    await held.pg.query("update concierge.orders set status = 'placing', hold_reason = null where id = $1", [orderId]);
-    await held.pg.query("select concierge.settle_order($1, $2, 'placed', 'failed', $3::jsonb)", [
-      u.userId,
-      orderId,
-      JSON.stringify({ provider_order_id: crypto.randomUUID(), total_cents: 3450 }),
-    ]);
+  const TITLES = ["Cozy throw blanket", "Reading lamp"];
+
+  /** A Christmas round (occasion on day 40) with `n` gifts bought and placed with Zinc. */
+  async function placedRound(u: User, n = 1) {
+    const r = await newRound(u, { totals: [4200, 3000].slice(0, n) });
+    const orderIds: string[] = [];
+    for (const [i, ideaId] of r.ideaIds.slice(0, n).entries()) {
+      await held.pg.query("update concierge.gift_ideas set retailer = 'walmart', title = $2 where id = $1", [ideaId, TITLES[i]]);
+      held.zinc.plan.set(`https://shop.test/p/${ideaId}`, ["timeout"]);
+    }
+    await approve(u, { roundId: r.roundId, ideaIds: r.ideaIds.slice(0, n) });
+    const rows = (await held.pg.query("select o.id from concierge.orders o join concierge.gift_ideas i on i.id = o.idea_id where o.round_id = $1 order by i.rank", [r.roundId])).rows;
+    for (const { id } of rows) {
+      await held.pg.query("update concierge.orders set status = 'placing', hold_reason = null where id = $1", [id]);
+      await held.pg.query("select concierge.settle_order($1, $2, 'placed', 'failed', $3::jsonb)", [
+        u.userId,
+        id,
+        JSON.stringify({ provider_order_id: crypto.randomUUID(), total_cents: 3450 }),
+      ]);
+      orderIds.push(id);
+    }
     await held.pg.query("select concierge.reconcile_round($1)", [r.roundId]);
-    return { ...r, orderId };
+    return { ...r, orderId: orderIds[0], orderIds };
   }
 
   let eventAt = Date.now();
@@ -172,6 +180,64 @@ describe.skipIf(!stack)("the shipped email (real local database)", () => {
     expect(inbox(u).slice(before)).toEqual(["Mary's gift has shipped@41"]);
     expect(lastText(u)).toContain(", after Mary's Christmas.");
     expect(lastText(u)).toContain("Track the package: https://www.ups.com/track?tracknum=1Z999AA10123456784");
+  });
+
+  // ─── One email per round (ALL-219) ───
+
+  /** How many of `u`'s emails since `before` name each gift. */
+  const named2 = (u: User, before: number) => {
+    const texts = mail.filter((m) => m.to === u.email).slice(before).map((m) => m.text);
+    return TITLES.map((t) => texts.filter((x) => x.includes(t)).length);
+  };
+
+  it("two gifts of a round shipped together: one email lists both, each key recorded", async () => {
+    const u = await newUser();
+    const r = await placedRound(u, 2);
+    for (const id of r.orderIds) await tracking(u, id, { shipped: true });
+    const before = inbox(u).length;
+    expect(await webhook(u, r.orderIds[0], 1)).toBe(true);
+    expect(inbox(u).slice(before)).toEqual(["Mary's gifts have shipped@1"]);
+    expect(lastText(u)).toContain("2 gifts for Mary's Christmas on");
+    expect(named2(u, mail.filter((m) => m.to === u.email).length - 1)).toEqual([1, 1]);
+    for (const id of r.orderIds) expect(await sends(r.roundId)).toContain(`shipped:${id}`);
+    // The second gift's own event, and the tick: nothing more.
+    expect(await webhook(u, r.orderIds[1], 1)).toBe(false);
+    expect(await run(u, 2)).toEqual({ sent: 0 });
+    expect(inbox(u).slice(before)).toHaveLength(1);
+  });
+
+  it("a gift that ships days later gets its own email then", async () => {
+    const u = await newUser();
+    const r = await placedRound(u, 2);
+    await tracking(u, r.orderIds[0], { shipped: true });
+    const before = inbox(u).length;
+    expect(await webhook(u, r.orderIds[0], 1)).toBe(true);
+    await tracking(u, r.orderIds[1], { shipped: true });
+    expect(await webhook(u, r.orderIds[1], 3)).toBe(true);
+    expect(inbox(u).slice(before)).toEqual(["Mary's gift has shipped@1", "Mary's gift has shipped@3"]);
+    expect(lastText(u)).toContain("The Reading lamp for Mary's Christmas");
+  });
+
+  it("two webhooks for two gifts of a round and a tick at once: each gift is in exactly one email", async () => {
+    const u = await newUser();
+    const r = await placedRound(u, 2);
+    for (const id of r.orderIds) await tracking(u, id, { shipped: true });
+    const before = mail.filter((m) => m.to === u.email).length;
+    await Promise.all([webhook(u, r.orderIds[0], 1), webhook(u, r.orderIds[1], 1), run(u, 1)]);
+    expect(named2(u, before)).toEqual([1, 1]);
+  });
+
+  it("a refused email gives both keys back, and the next run sends one email with both", async () => {
+    const u = await newUser();
+    const r = await placedRound(u, 2);
+    for (const id of r.orderIds) await tracking(u, id, { shipped: true });
+    held.refuse = true;
+    expect(await run(u, 1)).toEqual({ sent: 0 });
+    held.refuse = false;
+    for (const id of r.orderIds) expect(await sends(r.roundId)).not.toContain(`shipped:${id}`);
+    const before = inbox(u).length;
+    expect(await run(u, 2)).toEqual({ sent: 1 });
+    expect(inbox(u).slice(before)).toEqual(["Mary's gifts have shipped@2"]);
   });
 
   it("the webhook never tells a store-cancelled or placed gift", async () => {

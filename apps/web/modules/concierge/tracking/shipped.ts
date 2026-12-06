@@ -2,18 +2,21 @@ import { arrivalState, carrierName, compareDates, expectedArrival, trackingLink,
 import { shortDate } from "@/lib/occasion-format";
 import { errorFields, logEvent } from "@/lib/log";
 import { NO_EMAIL, notify } from "../notify/notify";
-import type { ShippedPackage } from "../notify/templates";
+import type { ShippedGift, ShippedPackage } from "../notify/templates";
 import { occasionWord } from "../rounds/emails";
 import type { TrackingCandidate } from "../rounds/store";
 import { newest, type TrackingNewsDeps } from "./news";
 
 // The shipped email (T121): when a bought gift is first seen shipped, the buyer is told once, with
-// each package's carrier and tracking link and when it's expected. The webhook that moves the order
+// each package's carrier and tracking link and when it's expected. The webhook that moves an order
 // to shipped tells it at once (tellShippedOrder), like the delivered email; the daily run tells any
-// shipped gift still untold (runShippedEmails). Either claims `shipped:<order id>` in round_sends
-// before sending, so a replayed event, a webhook beside the tick, or two runs can't send it twice.
-// Only an order still `shipped` is told: a store cancel moves it to failed, and a delivered one is
-// told by the delivered email instead. Each gift gets its own email.
+// shipped gift still untold (runShippedEmails). Only an order still `shipped` is told: a store
+// cancel moves it to failed, and a delivered one is told by the delivered email instead.
+//
+// One email per round (ALL-219, T122): every gift of the round shipped and untold goes in one
+// email, its `shipped:<order id>` keys claimed together in one statement. A replayed event, a
+// webhook beside the tick, or two webhooks for two gifts at once split the keys between them, so
+// each gift is in exactly one email; a gift that ships days later gets its own email then.
 
 type ShippedDeps = TrackingNewsDeps;
 
@@ -29,73 +32,97 @@ async function enabled(deps: ShippedDeps): Promise<boolean> {
   }
 }
 
-/** The tick's step: every shipped gift whose occasion is today or later and whose email isn't recorded. */
+/** Untold gifts grouped by round, in the order given. */
+function byRound(candidates: TrackingCandidate[]): TrackingCandidate[][] {
+  const rounds = new Map<string, TrackingCandidate[]>();
+  for (const c of candidates) {
+    if (c.status !== "shipped" || c.sentSteps.has(shippedKey(c))) continue;
+    rounds.set(c.roundId, [...(rounds.get(c.roundId) ?? []), c]);
+  }
+  return [...rounds.values()];
+}
+
+/** The tick's step: every shipped gift whose occasion is today or later and whose email isn't recorded. `sent` counts emails. */
 export async function runShippedEmails(deps: ShippedDeps): Promise<{ sent: number }> {
-  const due = (await deps.store.trackingCandidates(deps.today)).filter((c) => c.status === "shipped" && !c.sentSteps.has(shippedKey(c)));
-  if (due.length === 0 || !(await enabled(deps))) return { sent: 0 };
+  const rounds = byRound(await deps.store.trackingCandidates(deps.today));
+  if (rounds.length === 0 || !(await enabled(deps))) return { sent: 0 };
   let sent = 0;
-  for (const c of due) {
-    if (await tellShipped(c, deps)) sent++;
+  for (const gifts of rounds) {
+    if (await tellShipped(gifts, deps)) sent++;
   }
   return { sent };
 }
 
 /**
- * The webhook's teller, once an event leaves the order shipped: tells it now, whatever its
- * occasion date, so a gift that ships after the day still gets its tracking link. True when sent.
+ * The webhook's teller, once an event leaves the order shipped: tells it now, with every other
+ * gift of its round shipped and untold, whatever the occasion date, so a gift that ships after the
+ * day still gets its tracking link. True when an email went out.
  */
 export async function tellShippedOrder(orderId: string, deps: ShippedDeps): Promise<boolean> {
-  const c = await deps.store.shippedCandidate(orderId);
-  if (!c || c.sentSteps.has(shippedKey(c)) || !(await enabled(deps))) return false;
-  return tellShipped(c, deps);
+  const [gifts] = byRound(await deps.store.shippedInRound(orderId));
+  if (!gifts || !(await enabled(deps))) return false;
+  return tellShipped(gifts, deps);
 }
 
 const isDelivered = (p: TrackedPackage) => p.status?.trim().toLowerCase() === "delivered";
 
 /**
- * Claims the gift's key and sends its email. A refused send gives the key back, so the next run
- * tries again. A send that throws keeps it: the email may have gone, and a lost email beats a
- * duplicate. With every package already delivered, or no email address, the key is kept and
- * nothing is sent. True when an email went out.
+ * Claims the round's gifts' keys together and sends one email naming those it got. A refused send
+ * gives every key back, so the next run tries again. A send that throws keeps them: the email may
+ * have gone, and a lost email beats a duplicate. A gift with every package already delivered, or a
+ * buyer with no email address, keeps its key and nothing is sent for it. True when an email went out.
  */
-async function tellShipped(c: TrackingCandidate, deps: ShippedDeps): Promise<boolean> {
-  const ids = { user_id: c.userId, round_id: c.roundId, order_id: c.orderId };
-  const step = shippedKey(c);
+async function tellShipped(gifts: TrackingCandidate[], deps: ShippedDeps): Promise<boolean> {
+  const [first] = gifts;
+  const round = { user_id: first.userId, round_id: first.roundId };
+  let claimed: StepKey[];
   try {
-    if (!(await deps.store.recordSend(c.roundId, c.userId, step))) return false;
+    claimed = await deps.store.claimSends(first.roundId, first.userId, gifts.map(shippedKey));
   } catch (err) {
-    logEvent("tracking.shipped_failed", { ...ids, ...errorFields(err), alert: true });
+    logEvent("tracking.shipped_failed", { ...round, ...errorFields(err), alert: true });
     return false;
   }
-  const packages = c.packages ?? [];
-  if (packages.length > 0 && packages.every(isDelivered)) {
-    logEvent("tracking.shipped_skipped", { ...ids, reason: "delivered" });
-    return false;
+  const ours = gifts.filter((c) => claimed.includes(shippedKey(c)));
+  const told: TrackingCandidate[] = [];
+  for (const c of ours) {
+    const packages = c.packages ?? [];
+    if (packages.length > 0 && packages.every(isDelivered)) logEvent("tracking.shipped_skipped", { ...round, order_id: c.orderId, reason: "delivered" });
+    else told.push(c);
   }
+  if (told.length === 0) return false;
+  const each = (event: string, extra: Record<string, unknown> = {}) => {
+    for (const c of told) logEvent(event, { ...round, order_id: c.orderId, ...extra });
+  };
   let result;
   try {
     result = await notify(
-      { userId: c.userId, roundId: c.roundId, kind: "gift_shipped", data: shippedData(c, deps.today), links: { open: { path: `/rounds/${c.roundId}` } } },
+      {
+        userId: first.userId,
+        roundId: first.roundId,
+        kind: "gift_shipped",
+        data: { ...occasion(first), gifts: told.map((c) => shippedGift(c, deps.today)) },
+        links: { open: { path: `/rounds/${first.roundId}` } },
+      },
       deps.notify,
     );
   } catch (err) {
-    logEvent("tracking.shipped_failed", { ...ids, ...errorFields(err), kept: true, alert: true });
+    each("tracking.shipped_failed", { ...errorFields(err), kept: true, alert: true });
     return false;
   }
   if (result.ok) {
-    logEvent("tracking.shipped_sent", ids);
+    each("tracking.shipped_sent", { gifts: told.length });
     return true;
   }
   if (result.error === NO_EMAIL) {
-    logEvent("tracking.shipped_skipped", { ...ids, reason: "no_email" });
+    each("tracking.shipped_skipped", { reason: "no_email" });
     return false;
   }
   try {
-    await deps.store.forgetSend(c.roundId, step);
+    await deps.store.forgetSends(first.roundId, told.map(shippedKey));
   } catch (err) {
-    logEvent("tracking.shipped_release_failed", { ...ids, ...errorFields(err), alert: true });
+    logEvent("tracking.shipped_release_failed", { ...round, ...errorFields(err), alert: true });
   }
-  logEvent("tracking.shipped_failed", { ...ids, alert: true });
+  each("tracking.shipped_failed", { alert: true });
   return false;
 }
 
@@ -114,19 +141,21 @@ function shippedPackages(packages: TrackedPackage[]): ShippedPackage[] {
   return out;
 }
 
+/** Whose occasion, shared by every gift of the round. */
+function occasion(c: TrackingCandidate) {
+  return { personName: c.personName, occasion: occasionWord(c.occasionKind), dateText: shortDate(c.occasionDate) };
+}
+
 /**
- * What the email says. A day already past is left out. Late (after the occasion, the occasion
- * already passed, or the buyer was last told it's late) says so plainly, rather than promising to
- * warn about lateness the late email has told or will tell.
+ * What the email says of one gift. A day already past is left out. Late (after the occasion, the
+ * occasion already passed, or the buyer was last told it's late) says so plainly, per gift, rather
+ * than promising to warn about lateness the late email has told or will tell.
  */
-function shippedData(c: TrackingCandidate, today: string) {
+function shippedGift(c: TrackingCandidate, today: string): ShippedGift {
   const expected = expectedArrival(c);
   const state = expected ? arrivalState(expected.date, c.occasionDate, today) : null;
   const late = state === "late" || compareDates(today, c.occasionDate) > 0 || newest(c, "late") > newest(c, "ontime");
   return {
-    personName: c.personName,
-    occasion: occasionWord(c.occasionKind),
-    dateText: shortDate(c.occasionDate),
     giftTitle: c.title,
     packages: shippedPackages(c.packages ?? []),
     ...(expected && state !== "past" ? { expectedText: shortDate(expected.date), ...(expected.source === "store_range" ? { usual: true } : {}) } : {}),

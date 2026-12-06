@@ -385,7 +385,7 @@ td:first-child { white-space: nowrap; }
       </div>
       <div class="box">
         <h3>Tracking news told once</h3>
-        <p>Each gift's shipped, late, back-on-time and late-cancel news has its own key (<code>shipped:</code>, <code>late:</code>, <code>ontime:</code>, <code>cancel_late:</code>). Late, back-on-time and late-cancel news is sent from the daily run only; the shipped email goes from the shipped webhook, with the daily run as its retry. A refused email gives its keys back (ALL-33, T121).</p>
+        <p>Each gift's shipped, late, back-on-time and late-cancel news has its own key (<code>shipped:</code>, <code>late:</code>, <code>ontime:</code>, <code>cancel_late:</code>). Late, back-on-time and late-cancel news is sent from the daily run only; the shipped email goes from the shipped webhook, with the daily run as its retry. Shipped and "ordered" news is one email per round: every gift of the round with that news and untold, its keys claimed together in one statement, so each gift is in exactly one email (T122). A refused email gives its keys back (ALL-33, T121).</p>
       </div>
       <div class="box">
         <h3>Ideas never delay a purchase</h3>

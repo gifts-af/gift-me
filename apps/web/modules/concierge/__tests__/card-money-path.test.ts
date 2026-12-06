@@ -68,6 +68,8 @@ function setup(orders: RoundOrder[], o: { hasCard?: boolean; ideasPaused?: boole
     sentSteps: async () => new Set(sends),
     recordSend: async (_r: string, _u: string, step: string) => (sends.has(step) ? false : (sends.add(step), true)),
     forgetSend: async (_r: string, step: string) => void sends.delete(step),
+    claimSends: async (_r: string, _u: string, steps: string[]) => steps.filter((step) => !sends.has(step) && Boolean(sends.add(step))),
+    forgetSends: async (_r: string, steps: string[]) => void steps.forEach((step) => sends.delete(step)),
     setting: async () => 100,
     claimFailureNotices: async () => orders.filter((x) => x.status === "failed" && !x.failedAfterClose).map((x) => x.id),
     releaseFailureNotices: async () => {},

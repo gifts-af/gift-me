@@ -310,23 +310,30 @@ export async function tellOrdered(roundId: string, deps: EngineDeps): Promise<vo
   };
   const open = { action: "open_person" as const, expiresAt: new Date(`${ctx.occasionDate}T23:59:00Z`) };
   const placed = ctx.orders.filter((x) => ["placed", "shipped", "delivered"].includes(x.status));
-  for (const o of placed) {
-    const step: StepKey = `ordered:${o.id}`;
-    if (sent.has(step)) continue;
-    if (!(await deps.store.recordSend(roundId, ctx.userId, step))) continue;
+  // One email for every gift placed and untold (ALL-219, T122): the keys are claimed together in
+  // one statement, so two runs at once split them and each gift is in exactly one email. A refusal
+  // gives every key back for the tick to retry; a throw keeps them (a lost email beats a duplicate).
+  const orderedKey = (o: RoundOrder): StepKey => `ordered:${o.id}`;
+  const untold = placed.filter((o) => !sent.has(orderedKey(o)));
+  const claimed = untold.length > 0 ? await deps.store.claimSends(roundId, ctx.userId, untold.map(orderedKey)) : [];
+  const told = untold.filter((o) => claimed.includes(orderedKey(o)));
+  if (told.length > 0) {
     const result = await notify(
       {
         userId: ctx.userId,
         roundId,
         kind: "ordered",
-        data: { ...occasion, giftTitle: o.title, ...(o.shipCity ? { cityText: o.shipCity } : {}), ...chargeOf(o) },
+        data: {
+          ...occasion,
+          gifts: told.map((o) => ({ giftTitle: o.title, ...(o.shipCity ? { cityText: o.shipCity } : {}), ...chargeOf(o) })),
+        },
         links: { open: { path: roundPath(roundId) } },
       },
       deps.notify,
     );
     if (!result.ok) {
-      await deps.store.forgetSend(roundId, step);
-      logEvent("order.ordered_email_failed", { round_id: roundId, user_id: ctx.userId, order_id: o.id, alert: true });
+      await deps.store.forgetSends(roundId, told.map(orderedKey));
+      for (const o of told) logEvent("order.ordered_email_failed", { round_id: roundId, user_id: ctx.userId, order_id: o.id, alert: true });
     }
   }
   // Every late failure not yet told goes in one email (ALL-116). Only the keys this call recorded
