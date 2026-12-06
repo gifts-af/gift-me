@@ -1,5 +1,5 @@
-import { cleanLink, isAmazonHost } from "@gifts-af/core/store-page/link";
-import { findSharedLink, linkInText, SHORT_LINK_HOSTS, type SharedLink } from "@/modules/lists/lib/shared-link";
+import { cleanLink, extractAsin, isAmazonHost } from "@gifts-af/core/store-page/link";
+import { findSharedLink, isStoreLink, linkInText, SHORT_LINK_HOSTS, type SharedLink } from "@/modules/lists/lib/shared-link";
 
 // Getting a product from a phone's other apps onto My list without a native
 // app: a shared link arriving in the address, and a copied link on the
@@ -52,29 +52,48 @@ export async function readCopied(): Promise<string | null> {
   }
 }
 
+// Two links to the same product: an Amazon product by its ASIN (its links
+// carry ref= and th= tags), anything else without its tracking tags.
+function productKey(link: string): string {
+  try {
+    const url = new URL(link);
+    const asin = isAmazonHost(url.hostname) ? extractAsin(url.pathname) : null;
+    if (asin) return `amazon:${asin}`;
+  } catch {
+    return link;
+  }
+  return cleanLink(link);
+}
+
+/** Whether a link is already on the list, tracking tags aside. */
+export function isOnList(link: string, onList: (string | null)[]): boolean {
+  const key = productKey(link);
+  return onList.some((url) => !!url && productKey(url) === key);
+}
+
 /**
- * A copied product link worth offering: one that isn't already on the list and
- * isn't a GiftsAF page (your own share link, say). Null otherwise.
+ * A copied store product link worth offering: one that isn't already on the
+ * list. Anything else (a sign-in link, a document, a GiftsAF page) is never
+ * offered or remembered. Null otherwise.
  */
 export function copiedProductLink(copied: string, onList: (string | null)[], ownHost: string): string | null {
   const link = linkInText(copied);
-  if (!link) return null;
+  if (!link || !isStoreLink(link)) return null;
   try {
     if (new URL(link).hostname.toLowerCase() === ownHost.toLowerCase()) return null;
   } catch {
     return null;
   }
-  const clean = cleanLink(link);
-  const known = onList.filter((url): url is string => !!url);
-  return known.some((url) => url === link || cleanLink(url) === clean) ? null : link;
+  return isOnList(link, onList) ? null : link;
 }
 
-// One link: offering a different one later is fine, the same one again isn't.
+// One link, without its tracking tags: offering a different one later is
+// fine, the same one again isn't.
 const DISMISSED_KEY = "giftsaf.copied-link-dismissed";
 
 export function wasDismissed(link: string): boolean {
   try {
-    return window.localStorage.getItem(DISMISSED_KEY) === link;
+    return window.localStorage.getItem(DISMISSED_KEY) === cleanLink(link);
   } catch {
     return false;
   }
@@ -82,7 +101,7 @@ export function wasDismissed(link: string): boolean {
 
 export function rememberDismissed(link: string): void {
   try {
-    window.localStorage.setItem(DISMISSED_KEY, link);
+    window.localStorage.setItem(DISMISSED_KEY, cleanLink(link));
   } catch {
     // Private browsing can refuse storage; the banner may come back, nothing worse.
   }

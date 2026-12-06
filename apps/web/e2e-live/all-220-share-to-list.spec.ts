@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // ALL-220: a product shared from the Amazon app (its share text, emoji and all)
-// to giftsaf.com/lists?add=… lands on My list with its real name, price and
-// photo from Zinc (1¢ on the app's Zinc key). The gift is removed again, so
+// to giftsaf.com/lists?add=… opens on My list with its real name and price from
+// Zinc, and one tap on Add to list saves it (1¢ on the app's Zinc key). The gift is removed again, so
 // the list is left as it was. Run with
 // `pnpm live-check e2e-live/all-220-share-to-list.spec.ts`. It names one real
 // listing (ASIN B0G5Z36T3N, as all-141 does): if Amazon renames or removes it,
@@ -29,7 +29,12 @@ test.afterEach(async ({ page }) => removeGift(page));
 
 test("the Amazon app's share text opens My list and adds the product", async ({ page }) => {
   await page.goto(`/lists?add=${encodeURIComponent(SHARE)}`);
-  await expect(page.getByText(/^Added SOULWIT.* to your list\.$/)).toBeVisible({ timeout: 20_000 });
+  // The real name and price arrive, and it waits for one tap on Add to list.
+  await expect(page.getByLabel("Gift name")).toHaveValue(/^SOULWIT/, { timeout: 20_000 });
+  await expect(page.getByLabel("Price")).not.toHaveValue("");
+  await page.screenshot({ path: test.info().outputPath("share-details.png") });
+  await page.getByRole("button", { name: "Add to list" }).click();
+  await expect(page.getByText(/^Added SOULWIT.* to your list\.$/)).toBeVisible();
   await expect(page).toHaveURL(/\/lists$/);
   await expect(card(page)).toHaveCount(1);
   await expect(page.getByRole("status", { name: "Save status" })).toHaveText("Saved", { timeout: 20_000 });

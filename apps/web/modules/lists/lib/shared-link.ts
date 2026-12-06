@@ -5,9 +5,10 @@ import { extractAsin, isAmazonHost } from "@gifts-af/core/store-page/link";
 // link, or Android's separate title, text and url. Pure, so it runs on the
 // page and in tests alike.
 
-// A link runs to the first space, quote, angle bracket or character outside
-// printable ASCII (emoji, curly quotes): store links are plain ASCII.
-const LINK_RE = /https?:\/\/[!#-&(-;=?-~]+/gi;
+// A link runs to the first space, double quote, angle bracket or character
+// outside printable ASCII (emoji, curly quotes): store links are plain ASCII.
+// An apostrophe can be inside one (Levi's); one at the end is trimmed.
+const LINK_RE = /https?:\/\/[!#-;=?-~]+/gi;
 // Sentence punctuation that ends a link in running text, never part of one.
 const TRAILING = /[.,;:!?'*]+$/;
 const BRACKETS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
@@ -35,8 +36,8 @@ function count(text: string, char: string): number {
   return text.split(char).length - 1;
 }
 
-// A store's product page, as far as the link alone can tell.
-function isStoreLink(link: string): boolean {
+/** A store's product page, as far as the link alone can tell. */
+export function isStoreLink(link: string): boolean {
   let url: URL;
   try {
     url = new URL(link);

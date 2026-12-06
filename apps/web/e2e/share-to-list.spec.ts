@@ -24,10 +24,15 @@ test.describe("sharing a product to My list", { tag: "@layout" }, () => {
     await signIn(page, await createFreshUser());
   });
 
-  test("the Amazon app's share text adds and saves the product, and the address forgets it", async ({ page }) => {
+  test("the Amazon app's share text opens the product, one tap saves it, and the address forgets it", async ({ page }) => {
     await page.goto(`/lists?add=${encodeURIComponent(AMAZON_SHARE)}`);
-    await expect(page.getByText(/^Added Echo Dot \(3rd Gen\).* to your list\.$/)).toBeVisible({ timeout: 20_000 });
+    // A link in the address can come from anyone, so it waits for one tap.
+    await expect(page.getByLabel("Gift name")).toHaveValue(ECHO, { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "Add to list" })).toBeFocused();
     await expect(page).toHaveURL(/\/lists$/);
+    await shot(page, "shared-amazon-details");
+    await page.getByRole("button", { name: "Add to list" }).click();
+    await expect(page.getByText(/^Added Echo Dot \(3rd Gen\).* to your list\.$/)).toBeVisible();
     await expect(saveStatus(page)).toHaveText("Saved");
     // No layout check here: the gift card's own "View on Amazon" link predates this and is
     // under 44 px. The Paste link and copied-link tests check this page's new parts.
@@ -35,7 +40,7 @@ test.describe("sharing a product to My list", { tag: "@layout" }, () => {
     // A refresh shows the saved gift once and adds nothing.
     await page.reload();
     await expect(page.getByRole("heading", { level: 3, name: ECHO })).toHaveCount(1);
-    await expect(page.getByText(/^Added /)).toHaveCount(0);
+    await expect(page.getByLabel("Gift name")).toHaveCount(0);
   });
 
   test("Paste link sits beside the add box, on one line, even at 320 px", async ({ page, isMobile }) => {
@@ -45,9 +50,12 @@ test.describe("sharing a product to My list", { tag: "@layout" }, () => {
     expect(await phoneLayoutProblems(page)).toEqual([]);
     await shot(page, "paste-button");
     if (isMobile) {
+      // Under 360 px it moves under the box, so the box keeps room for a link.
       await page.setViewportSize({ width: 320, height: 640 });
       await expect(paste).toBeVisible();
+      expect((await page.getByLabel("Paste a link").boundingBox())?.width).toBeGreaterThan(180);
       expect(await phoneLayoutProblems(page)).toEqual([]);
+      await shot(page, "paste-button-320");
     }
   });
 
@@ -63,6 +71,10 @@ test.describe("sharing a product to My list", { tag: "@layout" }, () => {
     await expect(page.getByRole("button", { name: "Paste link" })).toHaveCount(0);
     expect(await phoneLayoutProblems(page)).toEqual([]);
     await shot(page, "copied-banner");
+    if ((page.viewportSize()?.width ?? 0) < 640) {
+      await page.setViewportSize({ width: 320, height: 640 });
+      expect(await phoneLayoutProblems(page)).toEqual([]);
+    }
     await offer.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.getByRole("heading", { level: 3, name: ECHO })).toBeVisible();
     await expect(offer).toHaveCount(0);
@@ -88,5 +100,6 @@ test("shared text with no link stays in the box", async ({ page }) => {
   await page.goto(`/lists?add=${encodeURIComponent("Stanley tumbler in pink")}`);
   await expect(page.getByLabel("Paste a link")).toHaveValue("Stanley tumbler in pink");
   await expect(page.getByText("We couldn't find a link in that. Paste the product link.")).toBeVisible();
+  await expect(page.getByLabel("Paste a link")).toBeFocused();
 });
 

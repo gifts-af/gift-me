@@ -15,6 +15,7 @@ import { linkInText } from "@/modules/lists/lib/shared-link";
 import {
   clipboardMode,
   copiedProductLink,
+  isOnList,
   linkLabel,
   readCopied,
   rememberDismissed,
@@ -205,6 +206,7 @@ export default function AddGiftPanel({
   const urlRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const priceRef = useRef<HTMLInputElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
 
   function setField(field: keyof Draft, value: string) {
     setDraft((prev) => ({ ...prev, [field]: value }));
@@ -224,7 +226,10 @@ export default function AddGiftPanel({
     pendingFocus.current = null;
   });
 
-  async function handleAutofill(link: string) {
+  // `confirm`: a full match opens its details for one tap on "Add to list"
+  // instead of saving straight away. A link that arrives in the address can
+  // come from anyone, so it never saves a gift by itself.
+  async function handleAutofill(link: string, confirm = false) {
     const myRequest = ++requestId.current;
     setPending(true);
     setAnnouncement({ text: "", tone: "done" });
@@ -267,7 +272,7 @@ export default function AddGiftPanel({
     }
 
     const { product } = result;
-    if (result.status === "complete" && product.name && product.priceCents !== null) {
+    if (!confirm && result.status === "complete" && product.name && product.priceCents !== null) {
       // A full match is saved in one tap: a second confirm step read as already
       // saved, and the next paste replaced it.
       add(product.name, product.priceCents, product.imageUrl ?? "", {
@@ -290,34 +295,45 @@ export default function AddGiftPanel({
     setMeta({ productUrl: product.productUrl, asin: product.asin, source: product.source });
     setErrors({});
 
-    // Land the cursor on the first thing still needed.
+    // Land the cursor on the first thing still needed, or on Add to list when nothing is.
     setMode("details");
-    focusSoon(result.missing.includes("name") ? nameRef : priceRef);
+    focusSoon(result.missing.includes("name") ? nameRef : result.missing.includes("priceCents") ? priceRef : submitRef);
   }
 
-  function lookUpLink(link = url) {
-    // A half-finished gift from a link is never replaced by the next one; an
-    // empty or typed "Add by hand" draft is (ALL-91).
+  // A half-finished gift from a link is never replaced by the next one; an
+  // empty or typed "Add by hand" draft is (ALL-91).
+  function holdForDraft(): boolean {
     if (mode === "details" && meta.productUrl !== null) {
       setAnnouncement({ text: "Finish adding this one first, or tap Cancel.", tone: "hold" });
-      return;
+      return true;
     }
-    handleAutofill(link);
+    return false;
+  }
+
+  function lookUpLink(link = url, confirm = false) {
+    if (holdForDraft()) return;
+    handleAutofill(link, confirm);
   }
 
   // A link from somewhere else (shared, copied) goes in the box and is looked
-  // up, as if pasted and Add tapped. Text with no link goes in the box as it
-  // came, so nothing is lost.
-  function takeIn(found: { link: string } | { link: null; text: string }) {
+  // up, as if pasted and Add tapped; a shared one stops at its details (see
+  // handleAutofill). One already on the list isn't added again. Text with no
+  // link goes in the box as it came, so nothing is lost.
+  function takeIn(found: { link: string } | { link: null; text: string }, shared = false) {
+    if (holdForDraft()) return;
     setCopiedOffer(null);
-    if (found.link !== null) {
-      setUrl(found.link);
-      lookUpLink(found.link);
+    if (found.link === null) {
+      setUrl(found.text);
+      setAnnouncement({ text: NO_LINK, tone: "hold" });
+      focusSoon(urlRef);
       return;
     }
-    setUrl(found.text);
-    setAnnouncement({ text: NO_LINK, tone: "hold" });
-    urlRef.current?.focus();
+    if (isOnList(found.link, onListRef.current)) {
+      setAnnouncement({ text: "That's already on your list.", tone: "hold" });
+      return;
+    }
+    setUrl(found.link);
+    handleAutofill(found.link, shared);
   }
 
   async function pasteCopied() {
@@ -340,12 +356,17 @@ export default function AddGiftPanel({
   // lets the page read copied text, a product link that isn't on the list is
   // offered; where it needs a tap, the Paste link button asks. Nothing here
   // can make the browser ask for permission.
-  const onListAtLoad = useRef(onList);
+  // The latest list and handler, for the load effect below, which runs again
+  // when Next shows this page after keeping it hidden.
+  const onListRef = useRef(onList);
   const takeInRef = useRef(takeIn);
-  takeInRef.current = takeIn;
+  useLayoutEffect(() => {
+    onListRef.current = onList;
+    takeInRef.current = takeIn;
+  });
   useEffect(() => {
     const shared = takeSharedFromAddress();
-    if (shared) takeInRef.current(shared);
+    if (shared) takeInRef.current(shared, true);
     let live = true;
     void (async () => {
       const how = await clipboardMode();
@@ -353,7 +374,7 @@ export default function AddGiftPanel({
       setPasteButton(how === "button");
       if (how !== "auto" || shared) return;
       const copied = await readCopied();
-      const link = copied && copiedProductLink(copied, onListAtLoad.current, window.location.hostname);
+      const link = copied && copiedProductLink(copied, onListRef.current, window.location.hostname);
       if (!live || !link || wasDismissed(link)) return;
       const found = await lookupProductLink(link).catch(() => null);
       const name = found && found.status !== "error" ? found.product.name : null;
@@ -413,8 +434,12 @@ export default function AddGiftPanel({
   return (
     <section className="flex flex-col gap-3 lg:max-w-xl" aria-label="Add a gift">
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3">
-        <div className="flex items-end gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        {/* With Paste link, a phone under 360 px puts it on its own line under
+            the box, so the box keeps room for a link. */}
+        <div
+          className={`grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 ${pasteButton ? "min-[360px]:grid-cols-[minmax(0,1fr)_auto_auto]" : ""}`}
+        >
+          <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-1.5">
             <label htmlFor="product-url" className={labelClass}>
               Paste a link
             </label>
@@ -441,12 +466,25 @@ export default function AddGiftPanel({
           {/* type="button" is essential: the default is submit, and being the
               first button in the form it would become the implicit Enter target. */}
           {pasteButton && (
-            // Small, so the link box keeps its room on a 320 px phone.
-            <Button type="button" variant="outline" size="sm" className="min-h-12 px-3" onClick={pasteCopied} disabled={pending}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="col-start-1 row-start-2 min-h-12 justify-self-start px-3 min-[360px]:col-start-2 min-[360px]:row-start-1"
+              onClick={pasteCopied}
+              disabled={pending}
+            >
               Paste link
             </Button>
           )}
-          <Button type="button" variant="secondary" onClick={() => lookUpLink()} disabled={pending} aria-busy={pending}>
+          <Button
+            type="button"
+            variant="secondary"
+            className={`col-start-2 row-start-1 ${pasteButton ? "min-[360px]:col-start-3" : ""}`}
+            onClick={() => lookUpLink()}
+            disabled={pending}
+            aria-busy={pending}
+          >
             {pending ? "Looking…" : "Add"}
           </Button>
         </div>
@@ -456,7 +494,7 @@ export default function AddGiftPanel({
               Add <span className="font-semibold">{copiedOffer.label}</span>?
             </p>
             <div className="flex items-center gap-1">
-              <Button type="button" size="sm" onClick={() => takeIn({ link: copiedOffer.link })}>
+              <Button type="button" size="sm" onClick={() => takeIn({ link: copiedOffer.link })} disabled={pending}>
                 Add
               </Button>
               <Button
@@ -580,7 +618,7 @@ export default function AddGiftPanel({
             </div>
 
             <div className="flex items-center gap-3">
-              <Button type="submit" variant="secondary">
+              <Button ref={submitRef} type="submit" variant="secondary">
                 Add to list
               </Button>
               <Button

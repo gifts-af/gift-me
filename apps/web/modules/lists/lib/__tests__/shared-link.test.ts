@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findSharedLink, linkInText } from "../shared-link";
+import { findSharedLink, isStoreLink, linkInText } from "../shared-link";
 
 // Real share text, as phones' Share menus send it (owner's samples, 2026-12-06).
 describe("linkInText", () => {
@@ -63,6 +63,12 @@ describe("linkInText", () => {
     ]) {
       expect(linkInText(text), text).toBe(link);
     }
+  });
+
+  it("keeps an apostrophe inside a link", () => {
+    expect(linkInText("Levi's jeans https://www.walmart.com/ip/Levi's-Men-505-Jeans/123456?athcpid=1")).toBe(
+      "https://www.walmart.com/ip/Levi's-Men-505-Jeans/123456?athcpid=1",
+    );
   });
 
   it("keeps a closing bracket that belongs to the link", () => {
@@ -130,5 +136,31 @@ describe("findSharedLink", () => {
   it("is null when nothing was shared", () => {
     expect(findSharedLink({})).toBeNull();
     expect(findSharedLink({ add: " ", url: null, text: "" })).toBeNull();
+  });
+});
+
+describe("isStoreLink", () => {
+  it.each([
+    "https://a.co/d/0bBjp1Q",
+    "https://amzn.to/3xYz",
+    "https://www.amazon.com/Stanley-Quencher/dp/B0CRMZHDG8",
+    "https://www.target.com/p/stoneware-mug/-/A-87654321",
+    "https://www.walmart.com/ip/Ninja/123456789",
+    "https://www.etsy.com/listing/1234567890/wallet",
+    "https://www.ebay.com/itm/123456",
+    "https://www.bestbuy.com/site/sony-headphones/6505727.p?skuId=6505727",
+    "https://shop.example.com/products/mug",
+  ])("is true for a product page: %s", (link) => {
+    expect(isStoreLink(link)).toBe(true);
+  });
+
+  it.each([
+    "https://www.amazon.com/gp/cart/view.html",
+    "https://apps.apple.com/us/app/target/id297430070",
+    "https://docs.google.com/document/d/1abc/edit",
+    "https://abc.supabase.co/auth/v1/verify?token=x",
+    "not a link",
+  ])("is false otherwise: %s", (link) => {
+    expect(isStoreLink(link)).toBe(false);
   });
 });
