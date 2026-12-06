@@ -4,14 +4,15 @@ import { YouCard } from "../you-card";
 
 describe("YouCard", () => {
   it.each([
-    [12, "Treat yourself · 12 gifts on your list"],
-    [1, "Treat yourself · 1 gift on your list"],
-    [0, "Treat yourself · Start your wish list"],
+    [12, "12 gifts on your list"],
+    [1, "1 gift on your list"],
+    [0, "Start your wish list"],
   ])("with %s gifts says what's on the list", (count, line) => {
     render(<YouCard count={count} />);
     const card = screen.getByRole("link", { name: /^You/ });
     expect(card).toHaveAttribute("href", "/lists");
-    expect(card).toHaveTextContent(line);
+    expect(screen.getByText("Treat yourself")).toBeInTheDocument();
+    expect(screen.getByText(line)).toBeInTheDocument();
   });
 
   it("never invites someone to start a list when the count can't be read", () => {

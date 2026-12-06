@@ -18,15 +18,21 @@ export function YouCard({ count }: { count?: number | null }) {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-semibold">You</span>
-        {count !== undefined && <span className="mt-0.5 block text-[13px] text-muted-foreground">{line(count)}</span>}
+        {count !== undefined &&
+          lines(count).map((text) => (
+            <span key={text} className="mt-0.5 block truncate text-[13px] text-muted-foreground">
+              {text}
+            </span>
+          ))}
       </span>
       <ChevronRight className="size-5 flex-none text-muted-foreground" aria-hidden="true" />
     </Link>
   );
 }
 
-function line(count: number | null): string {
-  if (count === null) return "Your list";
-  if (count === 0) return "Treat yourself · Start your wish list";
-  return `Treat yourself · ${count === 1 ? "1 gift" : `${count} gifts`} on your list`;
+// Two short lines rather than one that wraps, so this card matches the people cards' height.
+function lines(count: number | null): string[] {
+  if (count === null) return ["Your list"];
+  if (count === 0) return ["Treat yourself", "Start your wish list"];
+  return ["Treat yourself", `${count === 1 ? "1 gift" : `${count} gifts`} on your list`];
 }
