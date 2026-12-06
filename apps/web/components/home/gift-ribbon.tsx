@@ -8,6 +8,38 @@ const SPARKS = Array.from({ length: 6 }, (_, k) => {
   return { x: Math.cos(a) * 12, y: Math.sin(a) * 12, fill: k % 2 ? "hsl(var(--primary))" : "hsl(var(--sticker))" };
 });
 
+// The confetti that spills out of the gift and drifts down the screen when it opens.
+const CONFETTI_COLORS = ["hsl(var(--primary))", "hsl(var(--sticker))", "#f97316", "#ec4899", "#38bdf8"];
+const CONFETTI_PIECES = 28;
+
+function spill(layer: HTMLElement, from: DOMRect) {
+  const x0 = from.left + from.width / 2;
+  const y0 = from.top + from.height / 3;
+  const fall = window.innerHeight - y0;
+  for (let k = 0; k < CONFETTI_PIECES; k++) {
+    const piece = document.createElement("span");
+    const w = 5 + Math.random() * 4;
+    piece.style.cssText = `position:absolute;left:${x0}px;top:${y0}px;width:${w}px;height:${w * 1.6}px;border-radius:1.5px;background:${CONFETTI_COLORS[k % CONFETTI_COLORS.length]};`;
+    layer.append(piece);
+    // A short pop up and out of the box, then a slow, drifting fall to the bottom of the screen.
+    const out = (Math.random() - 0.5) * 140;
+    const up = 20 + Math.random() * 40;
+    const drift = out * 1.6 + (Math.random() - 0.5) * 120;
+    const spin = (Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 540);
+    piece
+      .animate(
+        [
+          { transform: "translate(0, 0) rotate(0deg)", opacity: 1 },
+          { transform: `translate(${out}px, ${-up}px) rotate(${spin * 0.15}deg)`, opacity: 1, offset: 0.12 },
+          { transform: `translate(${drift}px, ${fall * 0.7}px) rotate(${spin * 0.75}deg)`, opacity: 1, offset: 0.75 },
+          { transform: `translate(${drift * 1.1}px, ${fall + 20}px) rotate(${spin}deg)`, opacity: 0 },
+        ],
+        { duration: 1700 + Math.random() * 1100, delay: Math.random() * 180, easing: "cubic-bezier(.25,.6,.45,1)", fill: "forwards" },
+      )
+      .finished.finally(() => piece.remove());
+  }
+}
+
 // The home page's scroll progress (design/mockups/home-scroll-tour.html): a thin bar
 // along the top with a small gift riding its end. The gift wiggles as each section
 // starts, and its lid pops open when the pricing section's sign-up button
@@ -17,6 +49,7 @@ const SPARKS = Array.from({ length: 6 }, (_, k) => {
 export function GiftRibbon() {
   const root = useRef<HTMLDivElement>(null);
   const gift = useRef<SVGSVGElement>(null);
+  const confetti = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = root.current;
@@ -49,6 +82,7 @@ export function GiftRibbon() {
         opened = open;
         el.toggleAttribute("data-open", open);
         if (open && !still()) {
+          if (confetti.current) spill(confetti.current, svg.getBoundingClientRect());
           for (const [k, s] of sparks.entries()) {
             const { x, y } = SPARKS[k];
             s.animate(
@@ -76,9 +110,12 @@ export function GiftRibbon() {
   }, []);
 
   return (
-    // Tall enough for the gift and clipped, so the gift never widens the page. The gift hangs
-    // just under the bar, which leaves its lid room to pop open on screen.
-    <div ref={root} aria-hidden="true" data-testid="gift-ribbon" className="group pointer-events-none fixed inset-x-0 top-0 z-[60] h-9 overflow-hidden">
+    <>
+      {/* Confetti falls over the whole screen, outside the clipped bar; it never takes a tap. */}
+      <div ref={confetti} aria-hidden="true" className="pointer-events-none fixed inset-0 z-[59] overflow-hidden" />
+      {/* Tall enough for the gift and clipped, so the gift never widens the page. The gift hangs
+          just under the bar, which leaves its lid room to pop open on screen. */}
+      <div ref={root} aria-hidden="true" data-testid="gift-ribbon" className="group pointer-events-none fixed inset-x-0 top-0 z-[60] h-9 overflow-hidden">
       <div className="h-1 w-full origin-left scale-x-[var(--p,0)] rounded-r-sm bg-primary" />
       <div className="absolute left-0 top-1.5 w-[calc(100%-26px)] translate-x-[calc(var(--p,0)*100%)]">
         <svg ref={gift} viewBox="0 0 26 26" className="block h-[26px] w-[26px] origin-bottom drop-shadow-md">
@@ -86,7 +123,7 @@ export function GiftRibbon() {
             <rect x="4" y="11" width="18" height="13" rx="2.5" fill="hsl(var(--primary))" />
             <rect x="11.5" y="11" width="3" height="13" fill="hsl(var(--sticker))" />
           </g>
-          <g className="origin-[4px_11px] transition-transform duration-500 ease-[cubic-bezier(.2,1.6,.4,1)] group-data-[open]:[transform:translate(-2px,-3px)_rotate(-20deg)]">
+          <g className="origin-[4px_11px] transition-transform duration-500 ease-[cubic-bezier(.2,1.6,.4,1)] group-data-[open]:[transform:translate(-3px,-5px)_rotate(-30deg)]">
             <rect x="2.5" y="7" width="21" height="5" rx="2" fill="hsl(var(--primary))" />
             <rect x="2.5" y="7" width="21" height="5" rx="2" fill="white" fillOpacity="0.18" />
             <rect x="11.5" y="7" width="3" height="5" fill="hsl(var(--sticker))" />
@@ -98,5 +135,6 @@ export function GiftRibbon() {
         </svg>
       </div>
     </div>
+    </>
   );
 }
