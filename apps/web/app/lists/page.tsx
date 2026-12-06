@@ -11,8 +11,10 @@ import { getSharing, type Sharing } from "@/lib/account-address";
 import { birthdaySharingOn, getMyBirthday, type MyBirthday } from "@/lib/account-birthday";
 import { getMySizes, sizesSharingOn, type MySizes } from "@/lib/account-sizes";
 import { appSettingInt } from "@/lib/app-settings";
+import { iphoneShortcutUrl } from "@/lib/iphone-shortcut";
 import { errorFields, logEvent } from "@/lib/log";
 import type { SizeKind } from "@/lib/size-kinds";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { saveOneSizeAction } from "@/app/settings/sizes-actions";
 import { GiftApp, GiftAppSkeleton, getMyList } from "@/modules/lists";
@@ -32,8 +34,8 @@ async function maxFavorites(userId: string): Promise<number | null> {
 // Reads the session cookie, so it has to render inside <Suspense> under
 // cacheComponents. Works signed in or out; a guest's list isn't saved.
 async function ListLoader() {
-  const initial = await getMyList();
-  if (!initial) return <GiftApp initial={initial} />;
+  const [initial, shortcutUrl] = await Promise.all([getMyList(), iphoneShortcutUrl(createAdminClient())]);
+  if (!initial) return <GiftApp initial={initial} shortcutUrl={shortcutUrl} />;
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
@@ -62,6 +64,7 @@ async function ListLoader() {
       saveName={saveDisplayName}
       sizeAsk={missingSizes && userId ? { missing: missingSizes, save: saveOneSizeAction, userId } : null}
       maxFavorites={favoritesLimit}
+      shortcutUrl={shortcutUrl}
       shareHint={birthdayOn && birthday.kind === "none" ? <BirthdayHint /> : null}
       footer={<ShareAddressSwitch sharing={sharing} saveAction={saveMyAddressAction} setSharingAction={setSharingAction} />}
     />

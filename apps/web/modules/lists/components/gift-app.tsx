@@ -18,6 +18,7 @@ import type { Gift, MyList } from "@/modules/lists/lib/lists";
 import { sizeKindsFor } from "@/modules/lists/lib/relevant-sizes";
 import type { SizeKind } from "@/lib/size-kinds";
 import AddGiftPanel, { type NewGift } from "./add-gift-panel";
+import { ShortcutLink } from "./shortcut-link";
 import EditGiftDialog from "./edit-gift-dialog";
 import GiftList from "./gift-list";
 import GiftSummary from "./gift-summary";
@@ -164,6 +165,7 @@ type GiftAppProps = {
   saveName?: SaveName | null;
   sizeAsk?: { missing: SizeKind[]; save: SaveSize; userId: string } | null;
   maxFavorites?: number | null;
+  shortcutUrl?: string | null;
 };
 
 /**
@@ -174,6 +176,7 @@ type GiftAppProps = {
  * that needs one is added: `missing` is every size not saved yet.
  * `maxFavorites` (list_max_favorites, signed in only) shows each gift's star;
  * without it, as for a guest whose list can't be shared yet, there's none.
+ * `shortcutUrl` (app_settings iphone_shortcut_url) shows a link to the iPhone Shortcut under the add box.
  * The list is built from `initial` once: a later render with new data (a
  * router refresh) doesn't replace what's on screen.
  */
@@ -185,6 +188,7 @@ export default function GiftApp({
   saveName = null,
   sizeAsk = null,
   maxFavorites = null,
+  shortcutUrl = null,
 }: GiftAppProps) {
   const isGuest = initial === null;
   const loadError = initial?.loadError ?? null;
@@ -618,6 +622,7 @@ export default function GiftApp({
           expandShortLink={isGuest ? undefined : expandShortLink}
           onList={gifts.map((gift) => gift.productUrl)}
         />
+        {shortcutUrl && <ShortcutLink url={shortcutUrl} />}
 
         {sizeAsk && askingSize && !isGuest && (
           <SizeAsk

@@ -32,8 +32,10 @@ export default async function globalSetup() {
 // - buying on, for approval.spec.ts's purchases, which go to the fake Zinc;
 // - Google import on, for contacts-import.spec.ts;
 // - room in the tick's idea pass, which is global: every spec's rounds want a turn, and every run
-//   of the day counts (ALL-125). The fakes answer at once, so a high limit stays well inside the tick.
-const RUN_SETTINGS: Record<string, number> = {
+//   of the day counts (ALL-125). The fakes answer at once, so a high limit stays well inside the tick;
+// - an iPhone Shortcut link, for iphone-shortcut.spec.ts (production ships it empty, so it's hidden).
+const RUN_SETTINGS: Record<string, unknown> = {
+  iphone_shortcut_url: "https://www.icloud.com/shortcuts/e2e-save-to-giftsaf",
   zinc_ordering_enabled: 1,
   google_import_enabled: 1,
   idea_rounds_per_tick: 100,

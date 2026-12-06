@@ -286,6 +286,41 @@ describe("GiftApp", () => {
     });
   });
 
+  describe("the iPhone Shortcut link under the add box", () => {
+    const URL = "https://www.icloud.com/shortcuts/abc123";
+    const IPHONE =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+    const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+    const link = () => screen.queryByRole("link", { name: "Get the Save to GiftsAF shortcut" });
+    const onDevice = (ua: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
+
+    it("links to the Shortcut on an iPhone once the setting is set", async () => {
+      onDevice(IPHONE);
+      render(<GiftApp initial={member} shortcutUrl={URL} />);
+      expect(await screen.findByRole("link", { name: "Get the Save to GiftsAF shortcut" })).toHaveAttribute("href", URL);
+      expect(link()).toHaveClass("whitespace-nowrap", "underline");
+    });
+
+    it("shows for a guest on an iPhone too", async () => {
+      onDevice(IPHONE);
+      await act(async () => render(<GiftApp initial={null} shortcutUrl={URL} />));
+      expect(link()).not.toBeNull();
+    });
+
+    it("is hidden while the setting is empty", async () => {
+      onDevice(IPHONE);
+      await act(async () => render(<GiftApp initial={member} shortcutUrl={null} />));
+      expect(link()).toBeNull();
+      expect(screen.queryByText(/Share button/)).toBeNull();
+    });
+
+    it("is hidden on other phones and computers", async () => {
+      onDevice(ANDROID);
+      await act(async () => render(<GiftApp initial={member} shortcutUrl={URL} />));
+      expect(link()).toBeNull();
+    });
+  });
+
   describe("the note under Share (ALL-182 AC-13)", () => {
     const HINT = <p>No birthday saved</p>;
     const share = shareAndCopy;

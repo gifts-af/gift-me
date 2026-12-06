@@ -5,7 +5,7 @@ import type { MyBirthday } from "@/lib/account-birthday";
 
 // Who gets the note under Share. What it looks like and when it
 // shows is in gift-app.test.tsx; the browser journey covers the real thing.
-const t = vi.hoisted(() => ({ birthday: { kind: "none" } as unknown, on: true, list: {} as unknown, sizes: { status: "unavailable" } as unknown, sizesOn: true }));
+const t = vi.hoisted(() => ({ birthday: { kind: "none" } as unknown, on: true, list: {} as unknown, sizes: { status: "unavailable" } as unknown, sizesOn: true, shortcut: null as string | null }));
 vi.mock("@/app/settings/address-actions", () => ({ saveMyAddressAction: vi.fn(), setSharingAction: vi.fn() }));
 vi.mock("@/app/settings/actions", () => ({ saveDisplayName: vi.fn() }));
 vi.mock("@/components/address/share-address-switch", () => ({ ShareAddressSwitch: () => null }));
@@ -16,6 +16,8 @@ vi.mock("@/lib/app-settings", () => ({ appSettingInt: vi.fn() }));
 vi.mock("@/lib/account-address", () => ({ getSharing: async () => ({ kind: "none" }) }));
 vi.mock("@/lib/account-birthday", () => ({ getMyBirthday: async () => t.birthday, birthdaySharingOn: async () => t.on }));
 vi.mock("@/lib/account-sizes", () => ({ getMySizes: async () => t.sizes, sizesSharingOn: async () => t.sizesOn }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/iphone-shortcut", () => ({ iphoneShortcutUrl: async () => t.shortcut }));
 vi.mock("@/app/settings/sizes-actions", () => ({ saveOneSizeAction: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -27,7 +29,7 @@ vi.mock("@/modules/lists", () => ({ GiftApp: () => null, GiftAppSkeleton: () => 
 
 const { default: ListsPage } = await import("../page");
 
-type AppProps = { shareHint?: ReactNode; sizeAsk?: { missing: string[]; userId: string } | null };
+type AppProps = { shortcutUrl?: string | null; shareHint?: ReactNode; sizeAsk?: { missing: string[]; userId: string } | null };
 
 async function appProps(): Promise<AppProps> {
   const stack: ReactNode[] = [ListsPage()];
@@ -93,5 +95,24 @@ describe("which sizes adding a gift may ask for (ALL-184)", () => {
     t.sizesOn = true;
     t.sizes = { status: "unavailable" };
     expect((await appProps()).sizeAsk).toBeNull();
+  });
+});
+
+describe("My list's iPhone Shortcut link", () => {
+  beforeEach(() => {
+    t.list = {};
+    t.shortcut = null;
+  });
+
+  it("gets the link from the setting, and none while it's empty", async () => {
+    expect((await appProps()).shortcutUrl).toBeNull();
+    t.shortcut = "https://www.icloud.com/shortcuts/abc";
+    expect((await appProps()).shortcutUrl).toBe("https://www.icloud.com/shortcuts/abc");
+  });
+
+  it("goes to a guest's list too", async () => {
+    t.list = null;
+    t.shortcut = "https://www.icloud.com/shortcuts/abc";
+    expect((await appProps()).shortcutUrl).toBe("https://www.icloud.com/shortcuts/abc");
   });
 });
