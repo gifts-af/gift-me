@@ -95,6 +95,18 @@ function brandWords(brand: string): string[] {
   return w;
 }
 
+/** Where the brand starts in the words, by the rules of namesBrand. */
+function brandAt(w: string[], brand: string[]): number[] {
+  const joined = brand.join("");
+  const last = brand.length - 1;
+  const same = (word: string, want: string) => word === want || word === `${want}s`;
+  const at: number[] = [];
+  w.forEach((word, i) => {
+    if (same(word, joined) || brand.every((b, k) => (k === last ? same(w[i + k] ?? "", b) : w[i + k] === b))) at.push(i);
+  });
+  return at;
+}
+
 /**
  * Whether the text names the brand, as whole words: one word spelling all of it ("LeCreuset" for
  * "Le Creuset"), or its words in a row. The last may end in "s" ("Levis", "Crocs"). Words are never
@@ -102,20 +114,70 @@ function brandWords(brand: string): string[] {
  * "Oxo" doesn't match "Box Organizer": the brand check is what keeps a look-alike from being bought.
  */
 function namesBrand(text: string, brand: string[]): boolean {
-  const w = words(text);
-  const joined = brand.join("");
-  const last = brand.length - 1;
-  const same = (word: string, want: string) => word === want || word === `${want}s`;
-  return w.some(
-    (word, i) => same(word, joined) || brand.every((b, k) => (k === last ? same(w[i + k] ?? "", b) : w[i + k] === b)),
-  );
+  return brandAt(words(text), brand).length > 0;
 }
 
-/** The first hit whose title names the brand (namesBrand); with no brand, the first hit. */
-export function matchHit(hits: ZincHit[], brand: string | null): ZincHit | null {
+// The word lists below are true constants: they're how store titles are written, not business values.
+// Words that sit between an accessory phrase and the brand ("fits most YETI", "for the Apple Watch").
+const FILLERS = new Set(["the", "your", "all", "most", "a", "an"]);
+// One word before the brand that makes the listing something for it, not by it. Plain "for" is
+// weak: a maker's own title can say "Case for iPhone, Made by OtterBox", so it counts only when
+// every mention follows it. The rest count at any mention, since accessory titles repeat the brand.
+const WEAK_WORD = "for";
+const STRONG_WORDS = new Set(["fits", "fit", "compatible"]);
+// Two-word phrases before the brand, by their last word: "compatible with", "for use with", "similar to".
+const STRONG_PAIRS: Record<string, Set<string>> = {
+  with: new Set(["compatible", "works", "use", "affiliated"]),
+  to: new Set(["alternative", "similar"]),
+  by: new Set(["inspired"]),
+};
+// A word right after the brand that makes it a knock-off: "LEGO Compatible Bricks", "Stanley Style Tumbler".
+const AFTER_WORDS = new Set(["compatible", "style"]);
+// Words a maker's own title may start with before its name: "Official Brita …", "2024 Brita …".
+const LEAD_WORDS = new Set(["official", "genuine", "original", "authentic", "new", "the"]);
+
+/** The phrase before the brand at word `i`: "strong", "weak" (plain "for") or none. */
+function phraseBefore(w: string[], i: number): "strong" | "weak" | null {
+  let j = i - 1;
+  while (j >= 0 && FILLERS.has(w[j]!)) j--;
+  if (j < 0) return null;
+  if (STRONG_WORDS.has(w[j]!) || STRONG_PAIRS[w[j]!]?.has(w[j - 1] ?? "")) return "strong";
+  return w[j] === WEAK_WORD ? "weak" : null;
+}
+
+/** Whether the title starts with the brand, after words like "Official" or a year. */
+function leadsWith(w: string[], at: number): boolean {
+  let j = 0;
+  while (j < at && (LEAD_WORDS.has(w[j]!) || /^(19|20)\d\d$/.test(w[j]!))) j++;
+  return j === at;
+}
+
+/**
+ * How a title stands to the brand. "look_alike": it names the brand to sell something else: a
+ * mention after "compatible with", "fits", "for use with" and the like, or every mention after
+ * "for" ("Replacement Lid for YETI"); the brand followed by "compatible" or "style"; a title that
+ * calls itself a dupe; or a replacement part that doesn't start with the brand. The maker's own
+ * listings start with their name ("Official Brita Replacement Filters"), so those are kept.
+ * With no brand to look for, every title counts as "named".
+ */
+export function brandOnTitle(title: string, brand: string | null): "named" | "absent" | "look_alike" {
   const want = brand === null ? [] : brandWords(brand);
-  if (want.length === 0) return hits[0] ?? null;
-  return hits.find((h) => namesBrand(h.title, want)) ?? null;
+  if (want.length === 0) return "named";
+  const w = words(title);
+  const at = brandAt(w, want);
+  if (at.length === 0) return "absent";
+  if (w.includes("dupe") || w.includes("dupes")) return "look_alike";
+  if (!leadsWith(w, at[0]!) && (w.includes("replacement") || w.includes("replacements"))) return "look_alike";
+  const before = at.map((i) => phraseBefore(w, i));
+  if (before.includes("strong") || before.every((p) => p === "weak")) return "look_alike";
+  // The word after a mention: one word spelling the brand, or its words in a row.
+  const after = at.map((i) => (w[i] === want.join("") || w[i] === `${want.join("")}s` ? w[i + 1] : w[i + want.length]));
+  return after.some((x) => x !== undefined && AFTER_WORDS.has(x)) ? "look_alike" : "named";
+}
+
+/** The first hit whose title names the brand and isn't a look-alike (brandOnTitle); with no brand, the first hit. */
+export function matchHit(hits: ZincHit[], brand: string | null): ZincHit | null {
+  return hits.find((h) => brandOnTitle(h.title, brand) === "named") ?? null;
 }
 
 /** The search text with the brand in front when it doesn't already name it, so the hits it finds can pass matchHit. */

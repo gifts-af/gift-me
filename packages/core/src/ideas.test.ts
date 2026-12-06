@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   appliedBudget,
+  brandOnTitle,
   canAffordRank,
   ideaArrivesInTime,
   ideaRunWorstMs,
@@ -126,6 +127,67 @@ describe("matchHit", () => {
   it("treats a brand that is only a suffix or symbols as no brand", () => {
     expect(matchHit(hits, "Inc.")?.productId).toBe("a");
     expect(matchHit(hits, " ™ ")?.productId).toBe("a");
+  });
+});
+
+describe("matchHit: accessories and look-alikes", () => {
+  const one = (title: string) => [{ productId: "x", title, priceCents: 1 }];
+  const matches = (brand: string, title: string) => matchHit(one(title), brand) !== null;
+
+  it.each([
+    ["after for", "YETI", "Straw Lid Replacement for YETI Rambler 20 oz"],
+    ["after fits", "YETI", "Magnetic Slider Lid Fits YETI Rambler Tumbler"],
+    ["after fit", "Owala", "Silicone Boot Sleeve Fit Owala FreeSip 24oz"],
+    ["after fits most", "YETI", "Handle Fits Most YETI Ramblers"],
+    ["after compatible with", "Stanley", "Straw Covers Compatible with Stanley Quencher 40 oz"],
+    ["after compatible with the", "Apple", "Charging Stand Compatible with the Apple Watch"],
+    ["after works with", "Nespresso", "Reusable Pods Works with Nespresso Vertuo"],
+    ["after alternative to", "Lululemon", "Belt Bag Alternative to Lululemon Everywhere"],
+    ["after inspired by", "Le Creuset", "Enameled Dutch Oven Inspired by Le Creuset"],
+    ["a dupe", "Stanley", "Stanley Cup Dupe 40 oz Tumbler with Handle"],
+    ["dupes", "Lululemon", "Lululemon Dupes Align Leggings for Women"],
+    ["a replacement that doesn't lead with the brand", "Brita", "Water Filter Replacement Brita Standard Pitchers"],
+    // Accessory titles repeat the brand for search: one mention after a strong phrase is enough.
+    ["after compatible with, though named first too", "Apple", "Apple Watch Band Compatible with Apple Watch Series 9"],
+    ["after compatible with, named twice", "Stanley", "Stanley Cup Accessories Straw Cover Compatible with Stanley"],
+    ["after for use with", "YETI", "Lid for use with YETI Rambler"],
+    ["after compatible without with", "Stanley", "Straw Cover Compatible Stanley Quencher"],
+    ["followed by compatible", "LEGO", "LEGO Compatible Building Bricks 1000 Pieces"],
+    ["followed by style", "Stanley", "Stanley Style Tumbler 40 oz with Handle"],
+    ["after similar to", "Owala", "Water Bottle Similar to Owala FreeSip"],
+    ["after not affiliated with", "YETI", "Tumbler Lid, Not Affiliated with YETI"],
+  ])("rejects the brand only %s", (_, brand, title) => {
+    expect(matches(brand, title)).toBe(false);
+  });
+
+  it.each([
+    ["the brand's own product with for later", "YETI", "YETI Rambler 20 oz Tumbler for Hot and Cold Drinks"],
+    ["a gift-for title naming the brand first", "LEGO", "LEGO Icons Bonsai Tree, Gift for Adults"],
+    ["the brand first with a replacement part included", "Le Creuset", "Le Creuset Dutch Oven, Replacement Knob Included"],
+    ["the maker's own replacement part", "Brita", "Brita Standard Replacement Water Filters, 6 Count"],
+    ["the brand named before an accessory phrase", "Apple", "Apple AirTag 4 Pack, Compatible with iPhone"],
+    ["the brand both before and after for", "OtterBox", "OtterBox Defender Case for iPhone 15, Made by OtterBox"],
+    ["an official replacement part", "Brita", "Official Brita Replacement Filters"],
+    ["a dated replacement part", "Brita", "2024 Brita Replacement Filters 6pk"],
+    ["a genuine replacement part", "Oral-B", "Genuine Oral-B Replacement Brush Heads"],
+    ["a replacement part from a The-brand", "The North Face", "The North Face Replacement Hood"],
+  ])("keeps %s", (_, brand, title) => {
+    expect(matches(brand, title)).toBe(true);
+  });
+
+  it("skips a look-alike for the real product further down", () => {
+    const hits = [
+      { productId: "lid", title: "Replacement Lid for YETI Rambler", priceCents: 1 },
+      { productId: "cup", title: "YETI Rambler 20 oz Tumbler", priceCents: 1 },
+    ];
+    expect(matchHit(hits, "YETI")?.productId).toBe("cup");
+  });
+
+  it("brandOnTitle tells a missing brand from a look-alike, for the drop log's counts", () => {
+    expect(brandOnTitle("YETI Rambler", "YETI")).toBe("named");
+    expect(brandOnTitle("Lodge Skillet", "YETI")).toBe("absent");
+    expect(brandOnTitle("Lid for YETI Rambler", "YETI")).toBe("look_alike");
+    expect(brandOnTitle("Anything", null)).toBe("named");
   });
 });
 
