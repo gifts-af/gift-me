@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AI_MODELS } from "@/lib/ai/models";
 import type { Cost } from "../costs/record";
 import type { IdeaDeps, IdeaRequest } from "../ideas/run";
-import type { IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, ListGift, RunEnd, RunStage, SavedIdea } from "../ideas/store";
+import type { CachedListQuote, IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, ListGift, RunEnd, RunStage, SavedIdea } from "../ideas/store";
 
 // The run names a list gift's store with the lists product's storeName (T19), whose index is server-only.
 vi.mock("server-only", () => ({}));
@@ -48,6 +48,8 @@ const settings = (o: Partial<IdeaSettings> = {}): IdeaSettings => ({
   topUpMinMs: 90000,
   zinc429Retries: 0,
   zinc429WaitMs: 1000,
+  // Off here, so each test above its own describe sees every list gift looked up.
+  listQuoteReuseHours: 0,
   schedule: SCHEDULE,
   ...o,
 });
@@ -111,6 +113,19 @@ class FakeStore implements IdeaStore {
   }
   async reprice(userId: string, personId: string) {
     this.repriced.push({ userId, personId });
+  }
+  /** Reused list gift quotes by key, with when each was looked up. */
+  quotes = new Map<string, { quote: CachedListQuote; at: number }>();
+  async listQuote(key: string, since: Date) {
+    const row = this.quotes.get(key);
+    return row && row.at >= since.getTime() ? row.quote : null;
+  }
+  async saveListQuote(key: string, quote: CachedListQuote, at: Date) {
+    this.quotes.set(key, { quote, at: at.getTime() });
+  }
+  async setListQuotePhoto(key: string, imageUrl: string) {
+    const row = this.quotes.get(key);
+    if (row?.quote.kind === "offer") row.quote = { ...row.quote, imageUrl };
   }
 }
 
@@ -2101,5 +2116,129 @@ describe("runIdeas: why a candidate wasn't found (T119)", () => {
       [1, true],
     ]);
     for (const e of notFound) expect(JSON.stringify(e)).not.toMatch(/thing|maker|Acme/i);
+  });
+});
+
+describe("runIdeas: a list gift's quote is reused within list_quote_reuse_hours", () => {
+  const HOUR = 3_600_000;
+  const reuse = () => events().filter((e) => e.event === "ideas.list_quote_reuse");
+  const again = () => {
+    zinc.calls = [];
+    costs = [];
+    store.finished = [];
+    log.mockClear();
+  };
+  beforeEach(() => {
+    store.s = settings({ listQuoteReuseHours: 24 });
+  });
+
+  it("a second run within the window asks Zinc nothing for the same gifts and charges nothing for them", async () => {
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(3, zinc) });
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
+    // Three offers lookups and three photos.
+    expect(zinc.calls).toHaveLength(6);
+    expect(reuse().map((e) => e.hit)).toEqual([false, false, false]);
+    const first = store.saved;
+
+    again();
+    t += 23 * HOUR;
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 3 });
+    expect(zinc.calls).toEqual([]);
+    expect(costs).toEqual([]);
+    expect(store.finished).toEqual([{ outcome: "saved", cost: 0 }]);
+    // The same prices, delivery and photos as the run that looked them up.
+    expect(store.saved).toEqual(first);
+    expect(reuse()).toEqual([
+      { event: "ideas.list_quote_reuse", at: expect.any(String), run_id: "run-1", route: "amazon", hit: true },
+      { event: "ideas.list_quote_reuse", at: expect.any(String), run_id: "run-1", route: "amazon", hit: true },
+      { event: "ideas.list_quote_reuse", at: expect.any(String), run_id: "run-1", route: "amazon", hit: true },
+    ]);
+  });
+
+  it("past the window it asks Zinc again and charges for it", async () => {
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(2, zinc) });
+    await runIdeas(roundReq(), deps());
+    again();
+    t += 24 * HOUR + 1;
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 2 });
+    expect(zinc.count("offers")).toBe(2);
+    expect(zinc.count("details")).toBe(2);
+    expect(costs).toEqual([{ userId: "user-1", kind: "lookup_ideas", cents: 4, estimated: true, ideaRunId: "run-1" }]);
+    expect(reuse().map((e) => e.hit)).toEqual([false, false]);
+  });
+
+  it("0 turns reuse off: every run asks Zinc, and nothing is kept", async () => {
+    store.s = settings({ listQuoteReuseHours: 0 });
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(2, zinc) });
+    await runIdeas(roundReq(), deps());
+    again();
+    t += HOUR;
+    await runIdeas(roundReq(), deps());
+    expect(zinc.count("offers")).toBe(2);
+    expect(store.quotes.size).toBe(0);
+    expect(reuse()).toEqual([]);
+  });
+
+  it("reused gifts don't count against idea_list_lookups_max, so later gifts get looked up", async () => {
+    store.s = settings({ listQuoteReuseHours: 24, listLookupsMax: 2 });
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(4, zinc) });
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 2 });
+    again();
+    t += HOUR;
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 4 });
+    expect(zinc.calls.filter((c) => c.kind === "offers").map((c) => c.target)).toEqual([asinOf(3), asinOf(4)]);
+  });
+
+  it("a gift with no offer is reused; a Zinc failure is not", async () => {
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(3, zinc) });
+    zinc.offers.set(asinOf(1), []);
+    zinc.offers.set(asinOf(2), 503);
+    await runIdeas(roundReq(), deps());
+    again();
+    t += HOUR;
+    await runIdeas(roundReq(), deps());
+    expect(zinc.calls.filter((c) => c.kind === "offers").map((c) => c.target)).toEqual([asinOf(2)]);
+    expect(events().filter((e) => e.event === "ideas.list_gift").map((e) => e.outcome).sort()).toEqual(["kept", "no_offer", "vendor_error"]);
+  });
+
+  it("a checked store's gift takes the list's price of today, and a gift that gained a price is looked up", async () => {
+    const checked = gift(1, { url: "https://shop.example/thing", asin: null, listPriceCents: 1500 });
+    const unpriced = gift(2, { url: "https://other.example/thing", asin: null, listPriceCents: null });
+    zinc.orderable.add(checked.url);
+    zinc.orderable.add(unpriced.url);
+    store.in = inputs({ facts: [], round: ROUND, listGifts: [checked, unpriced] });
+    await runIdeas(roundReq(), deps());
+    expect(zinc.count("check")).toBe(1);
+    expect(store.saved.map((i) => i.priceCents)).toEqual([1500]);
+
+    again();
+    t += HOUR;
+    store.in = inputs({ facts: [], round: ROUND, listGifts: [{ ...checked, listPriceCents: 1800 }, { ...unpriced, listPriceCents: 1200 }] });
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 2 });
+    expect(zinc.calls.map((c) => c.target)).toEqual([unpriced.url]);
+    expect(store.saved.map((i) => i.priceCents)).toEqual([1800, 1200]);
+  });
+
+  it("a reused quote is still judged by this run: a gift since given is left out", async () => {
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(2, zinc) });
+    await runIdeas(roundReq(), deps());
+    again();
+    t += HOUR;
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(2, zinc), excluded: [asinOf(1)] });
+    zinc.calls = [];
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(zinc.calls).toEqual([]);
+    expect(store.saved.map((i) => i.listItemId)).toEqual(["item-2"]);
+  });
+
+  it("what is kept is product data under a hashed key: no link, list price or name", async () => {
+    const checked = gift(1, { url: "https://shop.example/thing?ref=someone", asin: null, listPriceCents: 1500 });
+    zinc.orderable.add(checked.url);
+    store.in = inputs({ facts: [], round: ROUND, listGifts: [checked, ...listWorld(2, zinc).slice(1)] });
+    await runIdeas(roundReq(), deps());
+    expect(store.quotes.size).toBe(2);
+    expect([...store.quotes.keys()].every((k) => /^[0-9a-f]{64}$/.test(k))).toBe(true);
+    const kept = JSON.stringify([...store.quotes.values()]);
+    for (const text of ["shop.example", "someone", "List gift", "1500"]) expect(kept).not.toContain(text);
   });
 });

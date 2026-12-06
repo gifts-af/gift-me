@@ -1067,6 +1067,7 @@ Spec and plan: [design/plans/ALL-29-approval.md](plans/ALL-29-approval.md). Deci
 | `round.ideas_restored` | A search after "None of these" brought nothing and none is left, so the rejected ideas came back: `count`, and how the search ended in `outcome` (`none`, `failed`, `cost_cap` or `deadline`). Nothing to do, unless `outcome` is often `failed`: then look at `ideas.run` for that round to see which vendor failed |
 | `round_restored_unreadable` | The round screen couldn't read whether its ideas came back, so it left out the line above them. Nothing else changes. Check the database if it repeats |
 | `round.budget_set` | A budget typed on an open round with none (cents) |
+| `ideas.list_quote_reuse` | With `list_quote_reuse_hours` on, whether a list gift's quote was reused (`hit: true`, no Zinc call) or looked up (`hit: false`), with its store route. Hits are Zinc charges saved (T123). `ideas.list_quote_read_failed` / `ideas.list_quote_save_failed`: the table couldn't be read or written, so the gift was looked up as before |
 | `ideas.list_gift` | One list gift looked up in an idea run: store route and outcome (qualified, unsupported, over budget, stopped, `link_mismatch` for an Amazon link whose ASIN is unreadable or isn't the saved one, `other_marketplace` for an Amazon link outside amazon.com, ...) |
 
 None of these is an alert. Rejected-then-regenerated rounds show up as `ideas.run_started` on the next tick.
@@ -1125,6 +1126,7 @@ The engine finds gift ideas for a round and on demand (a person's Gift ideas scr
 | `amazon_shipping_estimate_cents` | 699 | What's counted instead; shows as `gift_ideas.est_shipping_cents` on new ideas |
 | `idea_run_estimate_cents` | 50 | The usual cost shown in the money notice, a short run's top-up included (T120) |
 | `idea_list_lookups_max` | 10 | The most Zinc lookups of a person's list gifts in one run (ALL-29, T82). The list pass also stops once `idea_list_keep_max` qualify |
+| `list_quote_reuse_hours` | 24 | Hours an idea run reuses a list gift's Zinc quote and photo instead of paying for a new lookup (T123). Reuse is free and doesn't count toward `idea_list_lookups_max`. Buying always checks the price live. 0 turns reuse off |
 | `idea_list_keep_max` | 3 | The most list gifts one run keeps; AI ideas fill the rest of `idea_keep_max`, and no list lookup is made past it (ALL-194, T105). Set it to `idea_keep_max` (5) to turn the cap off, which brings back T82's rule (the brainstorm still asks only for the slots left open, T112). Below 1 keeps no list gifts |
 | `idea_list_min` | 3 | With the cap off only: with this many list gifts qualifying the AI brainstorm doesn't run; fewer and it adds ideas up to `idea_keep_max` (ALL-29, T82) |
 | `idea_run_max_cents` | 100 | The most one run may spend (AI plus Zinc), shown in the notice. A run stops resolving at this figure and skips ranking if its worst case wouldn't fit (`stopped: cost_cap`) |
