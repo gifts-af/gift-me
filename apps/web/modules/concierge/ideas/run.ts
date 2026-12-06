@@ -393,7 +393,8 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
   await Promise.allSettled(
     kept.map(async (k, i) => {
       const url = photos[i];
-      if (k.quoteKey === undefined || k.photo === null || url === null) return;
+      // https only, as the kept quote is read back (a plain http photo would make the row unreadable).
+      if (k.quoteKey === undefined || k.photo === null || url === null || !HTTPS.test(url)) return;
       try {
         await store.setListQuotePhoto(k.quoteKey, url);
       } catch (e) {
