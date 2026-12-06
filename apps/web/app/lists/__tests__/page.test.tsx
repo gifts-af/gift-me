@@ -5,7 +5,7 @@ import type { MyBirthday } from "@/lib/account-birthday";
 
 // Who gets the note under Share. What it looks like and when it
 // shows is in gift-app.test.tsx; the browser journey covers the real thing.
-const t = vi.hoisted(() => ({ birthday: { kind: "none" } as unknown, on: true, list: {} as unknown, sizes: { status: "unavailable" } as unknown, sizesOn: true, shortcut: null as string | null, ua: "" }));
+const t = vi.hoisted(() => ({ birthday: { kind: "none" } as unknown, on: true, list: {} as unknown, sizes: { status: "unavailable" } as unknown, sizesOn: true, shortcut: null as string | null, ua: "", adminThrows: false }));
 vi.mock("@/app/settings/address-actions", () => ({ saveMyAddressAction: vi.fn(), setSharingAction: vi.fn() }));
 vi.mock("@/app/settings/actions", () => ({ saveDisplayName: vi.fn() }));
 vi.mock("@/components/address/share-address-switch", () => ({ ShareAddressSwitch: () => null }));
@@ -17,7 +17,12 @@ vi.mock("@/lib/account-address", () => ({ getSharing: async () => ({ kind: "none
 vi.mock("@/lib/account-birthday", () => ({ getMyBirthday: async () => t.birthday, birthdaySharingOn: async () => t.on }));
 vi.mock("@/lib/account-sizes", () => ({ getMySizes: async () => t.sizes, sizesSharingOn: async () => t.sizesOn }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": t.ua }) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => {
+    if (t.adminThrows) throw new Error("SUPABASE_SECRET_KEY is not set");
+    return {};
+  },
+}));
 vi.mock("@/lib/iphone-shortcut", () => ({ iphoneShortcutUrl: async () => t.shortcut }));
 vi.mock("@/app/settings/sizes-actions", () => ({ saveOneSizeAction: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -118,6 +123,18 @@ describe("My list's iPhone Shortcut link", () => {
     t.shortcut = LINK;
     t.ua = IPHONE;
     expect((await appProps()).shortcut).toEqual({ url: LINK, onIos: true });
+  });
+
+  it("is left out, and the list still shows, when the settings can't be read", async () => {
+    t.shortcut = LINK;
+    t.adminThrows = true;
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect((await appProps()).shortcut).toBeNull();
+    } finally {
+      t.adminThrows = false;
+      vi.restoreAllMocks();
+    }
   });
 
   it("goes to a guest's list too", async () => {

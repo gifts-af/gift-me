@@ -35,10 +35,17 @@ async function maxFavorites(userId: string): Promise<number | null> {
 
 // The iPhone Shortcut link, if set. An iPhone's user agent says so, so the server
 // draws the link and nothing moves; an iPad that reports a Mac is caught after mount.
+// Anything failing here hides the link, never the list.
 async function shortcutFor(): Promise<{ url: string; onIos: boolean } | null> {
-  const url = await iphoneShortcutUrl(createAdminClient());
-  if (!url) return null;
-  return { url, onIos: installPlatform((await headers()).get("user-agent") ?? "", 0) === "ios" };
+  try {
+    const url = await iphoneShortcutUrl(createAdminClient());
+    if (!url) return null;
+    return { url, onIos: installPlatform((await headers()).get("user-agent") ?? "", 0) === "ios" };
+  } catch (error) {
+    unstable_rethrow(error);
+    logEvent("iphone_shortcut.unreadable", errorFields(error));
+    return null;
+  }
 }
 
 // Reads the session cookie, so it has to render inside <Suspense> under
