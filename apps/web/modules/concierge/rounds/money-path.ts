@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { EMAILED_HOLDS, nextAction, type ScheduleSettings, type StepKey } from "@gifts-af/core";
 import { chooseBy, shortDate } from "@/lib/occasion-format";
 import { storeLabel } from "@/lib/store-label";
@@ -7,7 +8,8 @@ import { CARD_NEEDED, endedAddressReason, type CancelledGift, type FailedGift, t
 import { PHONE_REFUSED } from "../zinc/card-codes";
 import type { ClaimedRound, RoundContext, RoundOrder } from "./store";
 import { fixPath, money, occasionWord, roundPath, LIVE_HELD } from "./emails";
-import type { EngineDeps } from "./engine";
+import type { EngineDeps, JobResult } from "./engine";
+import type { OrderedMessage } from "./fanout";
 import { LeaseLost } from "./lease-lost";
 import { dayOf, view, type Extra, sendStep, trySend } from "./steps";
 
@@ -218,6 +220,59 @@ async function closeAtDeadline(
 }
 
 /**
+ * Another gift of the round still being placed (placing or unconfirmed) for less than
+ * ordered_email_wait_minutes: the "ordered" email waits for it (T122), and this returns the wait
+ * in minutes; null sends now. One whose time is unknown counts as waited; an unreadable setting
+ * sends at once, so the buyer is always told.
+ */
+async function stillPlacing(orders: RoundOrder[], deps: EngineDeps): Promise<number | null> {
+  const waiting = orders.filter((o) => o.status === "placing" || o.status === "unconfirmed");
+  if (waiting.length === 0) return null;
+  let minutes: number;
+  try {
+    minutes = await deps.store.setting("ordered_email_wait_minutes");
+  } catch (err) {
+    logEvent("order.ordered_wait_unreadable", { ...errorFields(err) });
+    return null;
+  }
+  const since = deps.now.getTime() - minutes * 60_000;
+  return waiting.some((o) => o.updatedAt !== undefined && new Date(o.updatedAt).getTime() > since) ? minutes : null;
+}
+
+/**
+ * The held email's own run (T122): a delayed `ordered` job on the round-jobs queue, `minutes`
+ * from now, sends every placed, untold gift of the round whatever its siblings are doing, so
+ * confirmed gifts never wait for a slow one past the wait. Its key names the gifts held, so a
+ * repeat of the same hold queues once; a duplicate delivery finds the keys claimed and sends
+ * nothing. Without a queue (an approval in the app), or if the queue refuses, the tick's
+ * retryOrderedEmails is the backstop.
+ */
+async function queueOrdered(roundId: string, userId: string, held: RoundOrder[], minutes: number, deps: EngineDeps): Promise<void> {
+  const ids = { round_id: roundId, user_id: userId, order_ids: held.map((o) => o.id).join(",") };
+  if (!deps.sendJobs) {
+    logEvent("order.ordered_waiting", { ...ids, queued: false });
+    return;
+  }
+  const hash = createHash("sha256").update(held.map((o) => o.id).sort().join(",")).digest("hex").slice(0, 12);
+  const stamp = deps.testClock ? { now: new Date(deps.now.getTime() + minutes * 60_000).toISOString() } : {};
+  try {
+    const { failed } = await deps.sendJobs([
+      { message: { kind: "ordered", roundId, ...stamp }, idempotencyKey: `ordered:${roundId}:${hash}`, delaySeconds: minutes * 60 },
+    ]);
+    if (failed > 0) logEvent("order.ordered_wait_queue_failed", { ...ids, alert: true });
+    else logEvent("order.ordered_waiting", { ...ids, queued: true, delay_minutes: minutes });
+  } catch (err) {
+    logEvent("order.ordered_wait_queue_failed", { ...ids, ...errorFields(err), alert: true });
+  }
+}
+
+/** Runs one `ordered` queue message: the round's held "ordered" email, sent now (T122). */
+export async function runOrderedMessage(message: OrderedMessage, deps: EngineDeps): Promise<JobResult> {
+  await tellOrdered(message.roundId, deps, { waited: true });
+  return "advanced";
+}
+
+/**
  * The rounds with an order Zinc placed whose "ordered" email hasn't gone (a refused send is
  * forgotten): the tick sends them again, so the buyer is always told (owner).
  */
@@ -300,7 +355,7 @@ export async function tellOwnersOfRejections(deps: EngineDeps): Promise<void> {
  * Called after a webhook or the sweep settles an order, and by the tick for any not yet sent.
  * A refusal is forgotten and logged for the owner.
  */
-export async function tellOrdered(roundId: string, deps: EngineDeps): Promise<void> {
+export async function tellOrdered(roundId: string, deps: EngineDeps, opts: { waited?: boolean } = {}): Promise<void> {
   const ctx = await deps.store.roundContext(roundId);
   const sent = await deps.store.sentSteps(roundId);
   const occasion = {
@@ -310,30 +365,44 @@ export async function tellOrdered(roundId: string, deps: EngineDeps): Promise<vo
   };
   const open = { action: "open_person" as const, expiresAt: new Date(`${ctx.occasionDate}T23:59:00Z`) };
   const placed = ctx.orders.filter((x) => ["placed", "shipped", "delivered"].includes(x.status));
-  // One email for every gift placed and untold (ALL-219, T122): the keys are claimed together in
-  // one statement, so two runs at once split them and each gift is in exactly one email. A refusal
-  // gives every key back for the tick to retry; a throw keeps them (a lost email beats a duplicate).
+  // One email for every gift placed and untold (ALL-219, T122). It waits while another gift of the
+  // round is still being placed, so gifts approved together are told together: the last to settle,
+  // placed or failed, sends it. Once those have waited longer than ordered_email_wait_minutes the
+  // tick sends it anyway. The keys are claimed together in one statement, so two runs at once
+  // split them and each gift is in exactly one email. A refusal gives every key back for the tick
+  // to retry; a throw keeps them (a lost email beats a duplicate).
   const orderedKey = (o: RoundOrder): StepKey => `ordered:${o.id}`;
   const untold = placed.filter((o) => !sent.has(orderedKey(o)));
-  const claimed = untold.length > 0 ? await deps.store.claimSends(roundId, ctx.userId, untold.map(orderedKey)) : [];
-  const told = untold.filter((o) => claimed.includes(orderedKey(o)));
-  if (told.length > 0) {
-    const result = await notify(
-      {
-        userId: ctx.userId,
-        roundId,
-        kind: "ordered",
-        data: {
-          ...occasion,
-          gifts: told.map((o) => ({ giftTitle: o.title, ...(o.shipCity ? { cityText: o.shipCity } : {}), ...chargeOf(o) })),
+  const wait = untold.length > 0 && !opts.waited ? await stillPlacing(ctx.orders, deps) : null;
+  if (wait) await queueOrdered(roundId, ctx.userId, untold, wait, deps);
+  if (untold.length > 0 && !wait) {
+    const claimed = await deps.store.claimSends(roundId, ctx.userId, untold.map(orderedKey));
+    const told = untold.filter((o) => claimed.includes(orderedKey(o)));
+    if (told.length > 0) {
+      const result = await notify(
+        {
+          userId: ctx.userId,
+          roundId,
+          kind: "ordered",
+          data: {
+            ...occasion,
+            gifts: told.map((o) => ({ giftTitle: o.title, ...(o.shipCity ? { cityText: o.shipCity } : {}), ...chargeOf(o) })),
+          },
+          links: { open: { path: roundPath(roundId) } },
         },
-        links: { open: { path: roundPath(roundId) } },
-      },
-      deps.notify,
-    );
-    if (!result.ok) {
-      await deps.store.forgetSends(roundId, told.map(orderedKey));
-      for (const o of told) logEvent("order.ordered_email_failed", { round_id: roundId, user_id: ctx.userId, order_id: o.id, alert: true });
+        deps.notify,
+      );
+      if (result.ok) logEvent("order.ordered_told", { round_id: roundId, user_id: ctx.userId, order_ids: told.map((o) => o.id).join(",") });
+      else {
+        let released = true;
+        try {
+          await deps.store.forgetSends(roundId, told.map(orderedKey));
+        } catch (err) {
+          released = false;
+          logEvent("order.ordered_email_failed", { round_id: roundId, user_id: ctx.userId, order_ids: told.map((o) => o.id).join(","), ...errorFields(err), kept: true, alert: true });
+        }
+        if (released) for (const o of told) logEvent("order.ordered_email_failed", { round_id: roundId, user_id: ctx.userId, order_id: o.id, alert: true });
+      }
     }
   }
   // Every late failure not yet told goes in one email (ALL-116). Only the keys this call recorded

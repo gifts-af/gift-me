@@ -98,7 +98,9 @@ describe.skipIf(!stack)("fan-out jobs (real local database, fake Zinc; ALL-125)"
   const runJob = (message: JobMessage, deps: EngineDeps) =>
     message.kind === "round"
       ? runRoundMessage(message, { ...deps, sendJobs: async (jobs) => ({ sent: jobs.length, failed: 0 }) })
-      : runBuyerMessage(message, deps);
+      : message.kind === "buyer"
+        ? runBuyerMessage(message, deps)
+        : Promise.reject(new Error("no ordered messages here"));
 
   async function newUser(): Promise<string> {
     const userId = randomUUID();

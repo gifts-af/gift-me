@@ -18,8 +18,6 @@ export type TrackingDeps = ZincDeps & {
   orderPlaced?: (roundId: string) => Promise<unknown>;
   /** The delivered email, once the round is delivered. */
   tellDelivered?: (roundId: string) => Promise<unknown>;
-  /** The shipped email, once an event leaves the order shipped; it claims its own key, so a repeat sends nothing (T121). */
-  tellShipped?: (orderId: string) => Promise<unknown>;
 };
 
 export const TRACKING_EVENTS = new Set([
@@ -141,15 +139,8 @@ export async function handleTrackingEvent(scope: WebhookScope, event: ZincEvent,
     logEvent("tracking.event_ignored", { ...ids, status: status ?? null });
     return;
   }
+  // The shipped email goes from the morning tick, never from here (owner, 2026-12-05, T122).
   logEvent("tracking.order_updated", { ...ids, status });
-  if (status === "shipped" && deps.tellShipped) {
-    try {
-      await deps.tellShipped(order.id);
-    } catch (e) {
-      // The daily run tells it; Zinc mustn't retry an event that's done.
-      logEvent("tracking.tell_deferred", { user_id: userId, order_id: order.id, ...errorFields(e) });
-    }
-  }
 }
 
 /**

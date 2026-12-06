@@ -126,7 +126,7 @@ There's no tracking link in the payload. We build one from the carrier's public 
 
 - **Answered:** does `GET /orders/{id}` cost money? Zinc's Get Order docs list no charge; only `/agent/*` calls are priced (checked 2026-11-23), and ALL-32's webhook already calls it. It's called once per tracking event, behind its own switch `zinc_tracking_fetch_enabled`, in case Zinc's bill says otherwise.
 - **[Claude's call]** Late risk doesn't move the round to `needs_attention`, though design §5 and §6.6 say it should. A late gift is already bought and nothing more can be done in-app. `needs_attention` brings the deadline close-out and the held/failed reasons, which would act on a round that has a bought gift. The late state lives in `round_sends` and on the round screen instead. Recorded as T89, revising §5 and §6.6.
-- **[Claude's call]** One delivered email per round, not one per gift; no shipped email (status shows on the round screen). **Revised by T121 (owner, 2026-12-05, ALL-218):** each gift now gets one shipped email with its tracking link; by T122 (ALL-219) the gifts of a round that ship together share one email.
+- **[Claude's call]** One delivered email per round, not one per gift; no shipped email (status shows on the round screen). **Revised by T121 (owner, 2026-12-05, ALL-218):** each gift now gets one shipped email with its tracking link; by T122 (ALL-219, owner) it goes from the morning tick, one email per round listing every gift shipped since.
 
 ## What was decided, and why
 

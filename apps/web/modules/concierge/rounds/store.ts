@@ -105,6 +105,8 @@ export type RoundOrder = {
   fundingMode: string;
   /** What the card was charged, gift and GiftsAF fee together, once a card order settles; null otherwise. */
   finalChargeCents: number | null;
+  /** When the order last changed (ISO): for one still placing or unconfirmed, how long it has waited (T122). */
+  updatedAt?: string;
 };
 
 /**
@@ -335,10 +337,10 @@ export interface RoundStore {
   /** The gifts the daily tracking news looks at on `today` (ALL-33). */
   trackingCandidates(today: CalendarDate): Promise<TrackingCandidate[]>;
   /**
-   * shipped_order for each order of `orderId`'s round still shipped, whatever its occasion date,
-   * with its packages (ALL-219: the webhook tells the round's shipped gifts in one email).
+   * untold_shipped_orders: every order still shipped whose `shipped:<id>` email isn't recorded,
+   * whatever its occasion date, with its packages, by round (T121, T122: the morning tick tells them).
    */
-  shippedInRound(orderId: string): Promise<TrackingCandidate[]>;
+  shippedUntold(): Promise<TrackingCandidate[]>;
   /** Delivered rounds whose `delivered` email isn't recorded (ALL-33): the tick tells them again. */
   deliveredRoundsUntold(): Promise<{ roundId: string; userId: string }[]>;
 
@@ -715,7 +717,7 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
           .order("rank"),
         concierge
           .from("orders")
-          .select("id, idea_id, status, provider_order_id, hold_reason, failure_type, failure_code, resolved, failed_at, failed_after_close, max_price_cents, fee_cents, total_cents, refund_cents, ship_city, delivered_at, created_at, funding_mode, final_charge_cents, gift_ideas(title, retailer)")
+          .select("id, idea_id, status, provider_order_id, hold_reason, failure_type, failure_code, resolved, failed_at, failed_after_close, max_price_cents, fee_cents, total_cents, refund_cents, ship_city, delivered_at, created_at, updated_at, funding_mode, final_charge_cents, gift_ideas(title, retailer)")
           .eq("round_id", roundId)
           .order("created_at")
           .order("id"),
@@ -819,6 +821,7 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
           deliveredAt: o.delivered_at,
           fundingMode: o.funding_mode,
           finalChargeCents: o.final_charge_cents,
+          updatedAt: o.updated_at,
         })),
         hasCard,
         ideasPaused,
@@ -961,29 +964,14 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
       return candidatesFrom(data);
     },
 
-    async shippedInRound(orderId) {
-      const { data: order, error: orderError } = await concierge.from("orders").select("round_id").eq("id", orderId).maybeSingle();
-      if (orderError) fail("Loading the shipped order failed", orderError);
-      if (!order) return [];
-      const { data: siblings, error: siblingsError } = await concierge
-        .from("orders")
-        .select("id")
-        .eq("round_id", order.round_id)
-        .eq("status", "shipped")
-        .order("created_at")
-        .order("id");
-      if (siblingsError) fail("Loading the round's shipped orders failed", siblingsError);
-      const rows: CandidateRow[] = [];
-      for (const o of siblings) {
-        const { data, error } = await concierge.rpc("shipped_order", { p_order_id: o.id });
-        if (error) fail("Loading the shipped order failed", error);
-        rows.push(...data);
-      }
-      return candidatesFrom(rows);
+    async shippedUntold() {
+      const { data, error } = await concierge.rpc("untold_shipped_orders");
+      if (error) fail("Loading the untold shipped orders failed", error);
+      return candidatesFrom(data);
     },
   };
 
-  /** tracking_candidates' rows (and shipped_order's, the same shape) with what only some emails say. */
+  /** tracking_candidates' rows (and untold_shipped_orders', the same shape) with what only some emails say. */
   async function candidatesFrom(data: CandidateRow[]): Promise<TrackingCandidate[]> {
       // The store's name is said only in a store-cancelled email.
     const cancelled = data.filter((r) => r.status === "failed").map((r) => r.order_id);

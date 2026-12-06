@@ -711,7 +711,11 @@ A card order settled as `failed` gets **Try this gift again** on its fix page (b
 | `round_deadline_email_held_open` | The same, and the deadline has already passed, so the round stays open to keep retrying. | Fix the email problem (Resend status, key). It closes itself once the email goes. |
 | `round_store_cancelled_email_failed` | At a round's deadline, the email saying the store cancelled a gift (and the money is back) was refused or threw. The keys are given back and the round stays open, so the next look tries again; a refusal while the round was already closing leaves it to the daily news run instead. | Check Resend (status, key, a bounced address). Nothing else if it clears on the next look. If the deadline has passed and it repeats, it also raises `round_deadline_email_held_open`: follow that row. |
 | `round_failure_email_failed` | The email telling the buyer that a gift (or several) couldn't be bought was refused (ALL-116). Nothing is lost: the failures go back to untold, the round's other work (placing a held gift) still runs, and the next look sends it. If the round closes first, the "we couldn't buy it" email tells them instead. | Nothing if it clears on the next look. If it repeats for the same `round_id`, check Resend (status, key, a bounced address). |
-| `order.ordered_email_failed` | The "your gift is ordered" email failed, one line per gift it named (one email per round, T122). | Check Resend. It is retried on the next tick. |
+| `order.ordered_email_failed` | The "your gift is ordered" email failed, one line per gift it named (one email per round, T122). With `kept: true` and `order_ids`, the refused email's keys couldn't be given back, so those gifts won't be retried. | Check Resend. It is retried on the next tick. With `kept: true`, delete those `ordered:<order id>` rows in `round_sends` to retry. |
+| `order.ordered_told` | One "ordered" email went out; `order_ids` are the gifts it named (T122). | Nothing. |
+| `order.ordered_waiting` | A placed gift's "ordered" email is held for the round's gifts still being placed (T122); `queued` says whether the delayed job went on the queue (`delay_minutes`). Without it the tick sends it once the wait is over. | Nothing. |
+| `order.ordered_wait_queue_failed` | (alert) The held email's delayed job couldn't be queued, so the confirmed gifts wait for their sibling or the next morning's tick. | Check the queue. To send now, run the tick's retry or wait for the sibling to settle. |
+| `order.ordered_wait_unreadable` | `ordered_email_wait_minutes` couldn't be read, so the "ordered" email went at once without waiting for gifts still being placed. | Check the row exists. |
 | `order.failed_late_email_failed` | The "we couldn't buy it" email failed. It tells every failure the buyer hasn't heard about once a round has closed, in one email: a gift still placing at the deadline that failed, an unconfirmed one settled as failed, or a failure untold when the round closed (the deadline, the cancel link, the person removed or the occasion turned off). | Check Resend. It is retried on the next tick until it goes. |
 | `ideas.not_configured` | A round's idea run couldn't start because the AI Gateway or Zinc isn't set up on this environment. No run is counted and nothing is spent, so without this the round would wait silently until it skips at its deadline. The event carries `round_id`, `user_id` and `person_id`. | Ideas can't run on this environment: set `AI_GATEWAY_BASE`, `AI_GATEWAY_API_KEY`, `ZINC_API_KEY` and `ZINC_API_BASE` on it (Vercel environment variables, then redeploy), or turn `idea_engine_enabled` off (**Gift idea engine** below). |
 | `ideas.zinc_unauthorized` | Zinc refused the app's own key on at least one product lookup in an idea run. A run that kept nothing because of it ends `failed`. Buyers get fewer ideas, or none, until it's fixed. | Check `ZINC_API_KEY` on that environment (it must be the app's key, T17, not a user's) and the app account's balance in Zinc's dashboard. The round tries again on a later tick. |
@@ -912,7 +916,7 @@ A card order that stays `placing` or `unconfirmed` for days may outlive the bank
 
 ## Order tracking (ALL-33)
 
-**What it does:** Zinc's tracking webhooks fill in where each bought gift is. When a gift ships, the buyer gets one "your gift shipped" email with its tracking links, sent by the webhook with the daily tick as the retry (T121). The daily tick also sends one summary email per buyer for late, back-on-time and store-cancelled-after-ship-by news. The buyer can tap "Mark as arrived" on a shipped gift. Design: [technical design §6.6](technical-design.md), decision T89.
+**What it does:** Zinc's tracking webhooks fill in where each bought gift is. When a gift ships, the buyer gets a "your gift shipped" email with its tracking links from the next morning tick, one per round listing every gift shipped since (T121, T122); the webhook only saves the status. The daily tick also sends one summary email per buyer for late, back-on-time and store-cancelled-after-ship-by news. The buyer can tap "Mark as arrived" on a shipped gift. Design: [technical design §6.6](technical-design.md), decision T89.
 
 **Settings** (`concierge.app_settings`)
 
@@ -921,12 +925,13 @@ A card order that stays `placing` or `unconfirmed` for days may outlive the bank
 | `order_tracking_enabled` | 1 | Off switch for tracking, shipped, estimate and delivered events and the "Mark as arrived" button. Events are logged and ignored. Store cancels are always handled |
 | `zinc_tracking_fetch_enabled` | 1 | Off stops the one `GET /orders/{id}` per tracking event (it fetches the carrier estimate). Packages are still saved; the late check then uses the store's own range |
 | `late_check_enabled` | 1 | Off switch for the late check and its emails. Store cancels are still told |
-| `shipped_email_enabled` | 1 | Off switch for the "your gift shipped" email (T121), sent once per gift by the shipped webhook, or the daily tick as its retry. The late, back-on-time and delivered emails go out as before |
+| `shipped_email_enabled` | 1 | Off switch for the "your gift shipped" email (T121), each gift told once, in one email per round per morning tick (T122). The late, back-on-time and delivered emails go out as before |
+| `ordered_email_wait_minutes` | 30 | How long a placed gift's "ordered" email waits for the round's other gifts still placing or unconfirmed, so they go in one email (T122). A delayed `ordered` job on the round-jobs queue sends the confirmed gifts after this, whatever the others are doing; the tick is the backstop. 0 sends at once |
 | `tracking_prune_days` | 30 | Days after an order is delivered (or failed, or its occasion passed without a delivery) before the daily tick clears its tracking numbers; 0 turns the clear-out off. A missing row fails the step loudly (`housekeeping.tracking_prune_failed`) |
 
-**Turn it off:** set the row to 0 with SQL on that environment's database, no deploy needed. Switching `shipped_email_enabled` back on sends every untold shipped order (occasion today or later) on the next tick, at once.
+**Turn it off:** set the row to 0 with SQL on that environment's database, no deploy needed. Switching `shipped_email_enabled` back on sends every untold shipped order, whatever its occasion date, on the next tick, one email per round.
 
-**Send untold shipped emails now** (without the day's rounds): `curl -H "Authorization: Bearer $CRON_SECRET" "https://giftsaf.com/api/rounds/tick?only=shipped_emails"`. It runs only the tick's shipped-email retry, which claims each gift's key first, so nothing already told goes again. Don't use `vercel crons run`: it runs the whole tick.
+**Send untold shipped emails now** (without the day's rounds): `curl -H "Authorization: Bearer $CRON_SECRET" "https://giftsaf.com/api/rounds/tick?only=shipped_emails"`. It runs only the tick's shipped-email step, which claims each gift's key first, so nothing already told goes again. Don't use `vercel crons run`: it runs the whole tick.
 
 **Events** (ids only, E6)
 
@@ -934,7 +939,7 @@ A card order that stays `placing` or `unconfirmed` for days may outlive the bank
 |---|---|
 | `tracking.event_ignored` | A tracking event was dropped: switched off, an old event, or an order that can't take it |
 | `tracking.news_run` | The daily news step finished (`sent` = emails sent) |
-| `tracking.shipped_run` | The tick's shipped-email retry finished (`sent` = emails sent). `tracking.shipped_run_failed` (alert): the step threw; the rest of the tick still ran |
+| `tracking.shipped_run` | The tick's shipped-email step finished (`sent` = emails sent). `tracking.shipped_run_failed` (alert): the step threw; the rest of the tick still ran |
 | `tracking.shipped_sent` | A gift's shipped email went out, one line per gift; `gifts` is how many the email named (one email per round, T122) |
 | `tracking.shipped_skipped` | One gift wasn't emailed and won't be: `reason` `delivered` (every package already delivered) or `no_email` (the buyer has no address) |
 | `tracking.shipped_failed` | (alert) A shipped email failed. Refused: the key was given back and the next tick tries again. With `kept: true` it threw, so the key stays and it isn't retried (it may have gone); check the `notifications` row and Resend before resending by hand |

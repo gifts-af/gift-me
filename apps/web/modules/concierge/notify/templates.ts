@@ -328,7 +328,6 @@ function giftList(titles: string[]): string {
   return named.length <= 1 ? (named[0] ?? "the gift") : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
 }
 
-/** "one", "two" ... "nine", then digits: how the late emails count days and gifts. */
 /** ALL-219: several gifts of one round ordered in one run; a row each, with its charge when paid by card. */
 function orderedSeveral(d: TemplateData["ordered"], links: TemplateLinks["ordered"]): RenderedEmail {
   const title = `${possessive(d.personName)} gifts are ordered`;
@@ -343,7 +342,7 @@ function orderedSeveral(d: TemplateData["ordered"], links: TemplateLinks["ordere
     ...renderEmail({
       heading: title,
       paragraphs: [
-        `We ordered ${d.gifts.length} gifts for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}.` +
+        `We ordered ${countWord(d.gifts.length)} gifts for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}.` +
           (oneCity ? ` They're on their way to ${oneCity}.` : " They're on their way."),
       ],
       rows: d.gifts.map((g) => {
@@ -366,10 +365,15 @@ function shippedSeveral(d: TemplateData["gift_shipped"], links: TemplateLinks["g
   const day = `${possessive(d.personName)} ${d.occasion}`;
   const row = (g: ShippedGift): EmailRow => {
     const tracked = g.packages.filter((p) => p.trackUrl);
-    const how = g.packages.length > 1 ? `${g.packages.length} packages` : (g.packages[0]?.carrierText ?? null);
+    const how = g.packages.length > 1 ? `In ${countWord(g.packages.length)} packages` : (g.packages[0]?.carrierText ?? null);
+    // Each package of a split shipment without a link says so, by number.
+    const untracked =
+      g.packages.length > 1 && tracked.length > 0
+        ? g.packages.flatMap((p, i) => (p.trackUrl ? [] : [`Package ${i + 1}: no tracking link`]))
+        : [];
     const when = g.expectedText ? (g.usual ? `Usually arrives by ${g.expectedText}` : `Expected ${g.expectedText}`) : null;
     const expected = g.late ? (when ? `${when}, after ${day}` : `Expected to arrive after ${day}`) : when;
-    const detail = [how, tracked.length === 0 ? "No tracking link" : null, expected].filter((x): x is string => !!x).join(" · ");
+    const detail = [how, tracked.length === 0 ? "No tracking link" : null, ...untracked, expected].filter((x): x is string => !!x).join(" · ");
     const linksOf =
       g.packages.length > 1
         ? { links: g.packages.flatMap((p, i) => (p.trackUrl ? [{ label: `Track package ${i + 1}`, url: p.trackUrl }] : [])) }
@@ -382,16 +386,18 @@ function shippedSeveral(d: TemplateData["gift_shipped"], links: TemplateLinks["g
     subject: title,
     ...renderEmail({
       heading: title,
-      paragraphs: [`${d.gifts.length} gifts for ${day} on ${d.dateText} have shipped.`],
+      paragraphs: [`Your ${countWord(d.gifts.length)} gifts for ${day} on ${d.dateText} have shipped.`],
       rows: d.gifts.map(row),
       link: { label: `See ${possessive(d.personName)} gifts`, url: links.open },
-      footer: d.gifts.every((g) => g.late)
+      // A row already says it's late, so the footer doesn't promise to warn about lateness.
+      footer: d.gifts.some((g) => g.late)
         ? "What happens next: we'll let you know when they arrive."
         : "What happens next: we'll let you know if any may be late, and when they arrive.",
     }),
   };
 }
 
+/** "one", "two" ... "nine", then digits: how the late emails count days and gifts. */
 function countWord(n: number): string {
   return ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][n] ?? String(n);
 }

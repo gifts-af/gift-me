@@ -25,7 +25,6 @@ import {
   runIdeas,
   runReactions,
   runShippedEmails,
-  tellShippedOrder,
   runTrackingNews,
   tellDelivered,
   sweepStalePlacing,
@@ -257,22 +256,16 @@ export async function buyingWiring(
  * needs them through advanceRound with justPlaced, so the engine only emails and never places
  * inside Zinc's request; an order Zinc placed through tellOrdered.
  */
-export function webhookTellers(): {
+export function webhookTellers(sendJobs?: SendJobs): {
   advanceRound: (roundId: string) => Promise<unknown>;
   orderPlaced: (roundId: string) => Promise<unknown>;
   tellDelivered: (roundId: string) => Promise<unknown>;
-  tellShipped: (orderId: string) => Promise<unknown>;
 } {
   return {
-    tellShipped: async (orderId) => {
-      const now = new Date();
-      const { engine } = await buyingWiring(now);
-      // The day it's told: today in UTC, as on the tick.
-      return tellShippedOrder(orderId, { store: engine.store, notify: engine.notify, today: now.toISOString().slice(0, 10), setting: (key) => engine.store.setting(key) });
-    },
     tellDelivered: async (roundId) => tellDelivered(roundId, (await buyingWiring(new Date())).engine),
     advanceRound: async (roundId) => advanceRound(roundId, (await buyingWiring(new Date())).engine, { justPlaced: true }),
-    orderPlaced: async (roundId) => tellOrdered(roundId, (await buyingWiring(new Date())).engine),
+    // With the queue, an "ordered" email held for a sibling still placing gets its delayed job (T122).
+    orderPlaced: async (roundId) => tellOrdered(roundId, (await buyingWiring(new Date(), process.env, {}, sendJobs ? { sendJobs } : {})).engine),
   };
 }
 

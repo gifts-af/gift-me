@@ -63,7 +63,7 @@ async function run(
   }
   const told = o.told ?? new Set<string>();
   const store = {
-    trackingCandidates: async () => candidates,
+    shippedUntold: async () => candidates,
     claimSends: async (_r: string, _u: string, steps: StepKey[]) => steps.filter((step) => !told.has(step) && Boolean(told.add(step))),
     forgetSends: async (_r: string, steps: StepKey[]) => void steps.forEach((step) => told.delete(step)),
   } as unknown as RoundStore;
@@ -188,7 +188,7 @@ describe("the shipped email's send-once rule", () => {
   it("two gifts of one round shipped and untold: one email listing both, both keys claimed (ALL-219)", async () => {
     const r = await run([gift(1, { title: "Blanket" }), sibling({ estDeliveryDate: "2030-12-28" })]);
     expect(r.sent).toBe(1);
-    expect(r.texts[0]).toContain("2 gifts for Mary's Christmas on");
+    expect(r.texts[0]).toContain("Your two gifts for Mary's Christmas on");
     expect(r.texts[0]).toContain("Blanket");
     expect(r.texts[0]).toMatch(/Lamp[^]*?after Mary's Christmas/);
     expect(r.texts[0]).toContain("See Mary's gifts: https://giftsaf.test/rounds/");

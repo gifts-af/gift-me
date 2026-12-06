@@ -518,7 +518,7 @@ describe("ordered (PRD A-8, owner)", () => {
       s.links,
     );
     expect(mail.subject).toBe("Mom's gifts are ordered");
-    expect(mail.text).toContain("We ordered 2 gifts for Mom's birthday on Saturday, March 14. They're on their way to Dayton.");
+    expect(mail.text).toContain("We ordered two gifts for Mom's birthday on Saturday, March 14. They're on their way to Dayton.");
     expect(mail.text).toContain("Le Creuset mug set");
     expect(mail.text).toContain("$22.59 price, shipping and tax · GiftsAF fee $3.05 · Charged to your card: $25.64");
     expect(mail.text).toContain("$18.00 price, shipping and tax · GiftsAF fee $2.90 · Charged to your card: $20.90");
@@ -530,7 +530,7 @@ describe("ordered (PRD A-8, owner)", () => {
   it("several gifts to different places name each place; without charges, no fee tip", () => {
     const s = SAMPLE_DATA.ordered;
     const mail = TEMPLATES.ordered({ ...s.data, gifts: [{ giftTitle: "Mug", cityText: "Dayton" }, { giftTitle: "Apron", cityText: "Austin" }, { giftTitle: "Vase" }] }, s.links);
-    expect(mail.text).toContain("We ordered 3 gifts for Mom's birthday on Saturday, March 14. They're on their way.");
+    expect(mail.text).toContain("We ordered three gifts for Mom's birthday on Saturday, March 14. They're on their way.");
     expect(mail.text).toContain("On its way to Dayton");
     expect(mail.text).toContain("On its way to Austin");
     expect(mail.text).not.toContain("At cost");
@@ -987,11 +987,11 @@ describe("gift_shipped (a bought gift is on its way)", () => {
       s().links,
     );
     expect(mail.subject).toBe("Mom's gifts have shipped");
-    expect(mail.text).toContain("2 gifts for Mom's birthday on Saturday, March 14 have shipped.");
+    expect(mail.text).toContain("Your two gifts for Mom's birthday on Saturday, March 14 have shipped.");
     expect(mail.text).toContain("Cozy throw blanket");
     expect(mail.text).toContain("UPS · Expected Thursday, March 12");
     expect(mail.text).toContain(`Track it: ${UPS}`);
-    expect(mail.text).toContain("2 packages · Usually arrives by Friday, March 13");
+    expect(mail.text).toContain("In two packages · Package 2: no tracking link · Usually arrives by Friday, March 13");
     expect(mail.text).toContain("Track package 1: https://tools.usps.com/x");
     expect(mail.text).not.toContain("Track package 2");
     expect(mail.text).toContain(`See Mom's gifts: ${s().links.open}`);
@@ -1012,6 +1012,21 @@ describe("gift_shipped (a bought gift is on its way)", () => {
     );
     expect(mail.text).toContain("UPS · Expected Monday, March 16, after Mom's birthday");
     expect(mail.text).toContain("No tracking link · Expected to arrive after Mom's birthday");
+    expect(mail.text).toContain("What happens next: we'll let you know when they arrive.");
+    expect(mail.text).not.toContain("may be late");
+  });
+
+  it("several gifts, one late and one on time: the footer doesn't promise a lateness warning", () => {
+    const mail = TEMPLATES.gift_shipped(
+      {
+        ...s().data,
+        gifts: [
+          { giftTitle: "Cozy throw blanket", packages: [{ carrierText: "UPS", trackUrl: UPS }], expectedText: "Thursday, March 12" },
+          { giftTitle: "Reading lamp", packages: [{ carrierText: "UPS", trackUrl: UPS }], expectedText: "Monday, March 16", late: true },
+        ],
+      },
+      s().links,
+    );
     expect(mail.text).toContain("What happens next: we'll let you know when they arrive.");
     expect(mail.text).not.toContain("may be late");
   });

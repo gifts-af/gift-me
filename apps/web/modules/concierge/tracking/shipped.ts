@@ -7,16 +7,14 @@ import { occasionWord } from "../rounds/emails";
 import type { TrackingCandidate } from "../rounds/store";
 import { newest, type TrackingNewsDeps } from "./news";
 
-// The shipped email (T121): when a bought gift is first seen shipped, the buyer is told once, with
-// each package's carrier and tracking link and when it's expected. The webhook that moves an order
-// to shipped tells it at once (tellShippedOrder), like the delivered email; the daily run tells any
-// shipped gift still untold (runShippedEmails). Only an order still `shipped` is told: a store
-// cancel moves it to failed, and a delivered one is told by the delivered email instead.
-//
-// One email per round (ALL-219, T122): every gift of the round shipped and untold goes in one
-// email, its `shipped:<order id>` keys claimed together in one statement. A replayed event, a
-// webhook beside the tick, or two webhooks for two gifts at once split the keys between them, so
-// each gift is in exactly one email; a gift that ships days later gets its own email then.
+// The shipped email (T121): a bought gift seen shipped is told once, with each package's carrier
+// and tracking link and when it's expected. It goes from the morning tick only (owner,
+// 2026-12-05, T122): one email per round listing every gift shipped and not yet told, whatever its
+// occasion date, so a gift that ships after its day is still told. The webhook only saves the
+// status and tracking. Only an order still `shipped` is told: a store cancel moves it to failed,
+// and a delivered one is told by the delivered email instead. The round's `shipped:<order id>`
+// keys are claimed together in one statement, so two runs at once split them and each gift is
+// in exactly one email.
 
 type ShippedDeps = TrackingNewsDeps;
 
@@ -42,26 +40,15 @@ function byRound(candidates: TrackingCandidate[]): TrackingCandidate[][] {
   return [...rounds.values()];
 }
 
-/** The tick's step: every shipped gift whose occasion is today or later and whose email isn't recorded. `sent` counts emails. */
+/** The tick's step: every shipped gift whose email isn't recorded, one email per round. `sent` counts emails. */
 export async function runShippedEmails(deps: ShippedDeps): Promise<{ sent: number }> {
-  const rounds = byRound(await deps.store.trackingCandidates(deps.today));
+  const rounds = byRound(await deps.store.shippedUntold());
   if (rounds.length === 0 || !(await enabled(deps))) return { sent: 0 };
   let sent = 0;
   for (const gifts of rounds) {
     if (await tellShipped(gifts, deps)) sent++;
   }
   return { sent };
-}
-
-/**
- * The webhook's teller, once an event leaves the order shipped: tells it now, with every other
- * gift of its round shipped and untold, whatever the occasion date, so a gift that ships after the
- * day still gets its tracking link. True when an email went out.
- */
-export async function tellShippedOrder(orderId: string, deps: ShippedDeps): Promise<boolean> {
-  const [gifts] = byRound(await deps.store.shippedInRound(orderId));
-  if (!gifts || !(await enabled(deps))) return false;
-  return tellShipped(gifts, deps);
 }
 
 const isDelivered = (p: TrackedPackage) => p.status?.trim().toLowerCase() === "delivered";
@@ -79,7 +66,7 @@ async function tellShipped(gifts: TrackingCandidate[], deps: ShippedDeps): Promi
   try {
     claimed = await deps.store.claimSends(first.roundId, first.userId, gifts.map(shippedKey));
   } catch (err) {
-    logEvent("tracking.shipped_failed", { ...round, ...errorFields(err), alert: true });
+    logEvent("tracking.shipped_failed", { ...round, order_ids: gifts.map((c) => c.orderId).join(","), ...errorFields(err), alert: true });
     return false;
   }
   const ours = gifts.filter((c) => claimed.includes(shippedKey(c)));
@@ -120,7 +107,7 @@ async function tellShipped(gifts: TrackingCandidate[], deps: ShippedDeps): Promi
   try {
     await deps.store.forgetSends(first.roundId, told.map(shippedKey));
   } catch (err) {
-    logEvent("tracking.shipped_release_failed", { ...round, ...errorFields(err), alert: true });
+    logEvent("tracking.shipped_release_failed", { ...round, order_ids: told.map((c) => c.orderId).join(","), ...errorFields(err), alert: true });
   }
   each("tracking.shipped_failed", { alert: true });
   return false;

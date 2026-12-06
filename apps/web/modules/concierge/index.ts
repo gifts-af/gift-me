@@ -92,7 +92,7 @@ export { addTickCounts, tickHeartbeat } from "./health/heartbeat";
 export type { TickHeartbeat } from "./health/heartbeat";
 export { runHealthCheck, sendCheckFailed } from "./health/run";
 export type { HealthDeps, HealthResult } from "./health/run";
-export { tellOrdered } from "./rounds/money-path";
+export { runOrderedMessage, tellOrdered } from "./rounds/money-path";
 export type { AdvanceResult, EngineDeps, EngineZinc, GenerateIdeas, JobResult, StepDeps, TickSummary } from "./rounds/engine";
 export { planJobs } from "./rounds/fanout";
 export type { JobMessage, QueuedJob, SendJobs } from "./rounds/fanout";
@@ -100,7 +100,7 @@ export { createSupabaseRoundStore } from "./rounds/store";
 export type { Candidate, ClaimedRound, NewRoundRow, RoundContext, RoundFinish, RoundOrder, RoundStore } from "./rounds/store";
 export { clearUnfiledNotes, pruneExpiredActionLinks, pruneLimitRows, pruneTrackingNumbers } from "./inbound/cleanup";
 // The daily tracking news (ALL-33), run by the tick.
-export { runShippedEmails, tellShippedOrder } from "./tracking/shipped";
+export { runShippedEmails } from "./tracking/shipped";
 export { runTrackingNews } from "./tracking/news";
 // The delivered email (ALL-33), told by the Zinc webhook and retried by the tick.
 export { tellDelivered } from "./tracking/delivered";

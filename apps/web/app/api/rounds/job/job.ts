@@ -13,6 +13,7 @@ const sig = z.string().optional();
 const messageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("round"), roundId: id, retry: z.number().int().min(1).optional(), now: now.optional(), sig }),
   z.object({ kind: z.literal("buyer"), userId: id, roundIds: z.array(id).min(1), now: now.optional(), sig }),
+  z.object({ kind: z.literal("ordered"), roundId: id, now: now.optional(), sig }),
 ]);
 
 type Env = { vercelEnv?: string; cronSecret?: string };
@@ -47,7 +48,7 @@ export async function handleJob(
   const message: JobMessage & { sig?: string } = { ...parsed.data };
   delete message.sig; // the engine gets the message without it
   const at = message.now && isTestClock(env.vercelEnv) ? new Date(message.now) : new Date();
-  const who: Record<string, string> = message.kind === "round" ? { round_id: message.roundId } : { user_id: message.userId };
+  const who: Record<string, string> = message.kind === "buyer" ? { user_id: message.userId } : { round_id: message.roundId };
   let result: JobResult;
   try {
     result = await run(message, at);

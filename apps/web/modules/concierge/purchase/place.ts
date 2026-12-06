@@ -584,6 +584,13 @@ export async function sweepStalePlacing(deps: PurchaseDeps): Promise<number> {
   const { data, error } = await db.rpc("stale_placing_orders", { p_now: deps.now.toISOString() });
   if (error) fail("Loading stale orders failed", error);
   let done = 0;
+  // Every order is settled first, then each round is told once (T122): one "ordered" email for
+  // the gifts of a round the sweep found placed together, not one per order.
+  const tell = new Map<string, { ids: { order_id: string; round_id: string; user_id: string }[]; advance: boolean; ordered: boolean }>();
+  const toTell = (ids: { order_id: string; round_id: string; user_id: string }, o: { advance?: boolean; ordered?: boolean }) => {
+    const t = tell.get(ids.round_id) ?? { ids: [], advance: false, ordered: false };
+    tell.set(ids.round_id, { ids: [...t.ids, ids], advance: t.advance || !!o.advance, ordered: t.ordered || !!o.ordered });
+  };
   for (const o of data ?? []) {
     const ids = { order_id: o.id, round_id: o.round_id, user_id: o.user_id };
     try {
@@ -601,11 +608,7 @@ export async function sweepStalePlacing(deps: PurchaseDeps): Promise<number> {
         done++;
         // The buyer hears "still confirming" now, not at the next tick (owner: always told).
         // advanceRound is bound with justPlaced: it only tells, with a fresh claim (S1).
-        try {
-          await deps.advanceRound(o.round_id);
-        } catch (e) {
-          logEvent("order.sweep_tell_failed", { ...ids, ...errorFields(e) });
-        }
+        toTell(ids, { advance: true });
         continue;
       }
       if (found.status === "pending") continue; // still processing at Zinc: its webhook or a later sweep settles it
@@ -625,22 +628,24 @@ export async function sweepStalePlacing(deps: PurchaseDeps): Promise<number> {
       }
       logEvent("order.swept", { ...ids, status: found.status, ...(found.status === "failed" ? { code: found.failureCode ?? null } : {}) });
       done++;
-      // Tell the buyer now, the way the webhook does: the gift is ordered, or a failure needs them
-      // (a failure after the round closed through orderPlaced, S2). A failed email never undoes
-      // the settlement; the tick retries the "ordered" and late-failure emails.
-      try {
-        if (found.status === "placed") await deps.orderPlaced?.(o.round_id);
-        else {
-          if (settled.data === "needs_attention") await deps.advanceRound(o.round_id);
-          await deps.orderPlaced?.(o.round_id);
-        }
-      } catch (e) {
-        logEvent("order.sweep_tell_failed", { ...ids, ...errorFields(e) });
-      }
+      // Told below, the way the webhook does: the gift is ordered, or a failure needs them (a
+      // failure after the round closed through orderPlaced, S2).
+      toTell(ids, { advance: found.status !== "placed" && settled.data === "needs_attention", ordered: true });
     } catch (e) {
       // One order can't stop the rest; the next sweep tries again.
       // An order stuck placing that we couldn't look up: the buyer hasn't been told yet (W5-3).
       logEvent("order.sweep_failed", { ...ids, ...errorFields(e), alert: true });
+    }
+  }
+  // A failed email never undoes the settlement; the tick retries the "ordered" and late-failure emails.
+  for (const [roundId, t] of tell) {
+    for (const step of [t.advance ? deps.advanceRound : undefined, t.ordered ? deps.orderPlaced : undefined]) {
+      if (!step) continue;
+      try {
+        await step(roundId);
+      } catch (e) {
+        for (const ids of t.ids) logEvent("order.sweep_tell_failed", { ...ids, ...errorFields(e) });
+      }
     }
   }
   return done;

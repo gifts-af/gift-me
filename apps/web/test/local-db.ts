@@ -88,7 +88,7 @@ export function ownStaleOrders<T extends object>(db: T, userIds: readonly string
             if (p !== "rpc" || typeof rpc !== "function") return rpc;
             return (fn: string, ...rest: unknown[]) => {
               const call = rpc.call(s, fn, ...rest);
-              if (fn !== "stale_placing_orders" && fn !== "tracking_candidates" && fn !== "delivered_rounds_untold" && fn !== "reactions_due") return call;
+              if (fn !== "stale_placing_orders" && fn !== "tracking_candidates" && fn !== "delivered_rounds_untold" && fn !== "reactions_due" && fn !== "untold_shipped_orders") return call;
               return Promise.resolve(call).then((res: { data: { user_id: string }[] | null }) => ({
                 ...res,
                 data: res.data?.filter((o) => userIds.includes(o.user_id)) ?? null,

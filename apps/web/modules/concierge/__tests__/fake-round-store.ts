@@ -339,7 +339,7 @@ export class FakeRoundStore implements RoundStore {
   async trackingCandidates() {
     return [];
   }
-  async shippedInRound() {
+  async shippedUntold() {
     return [];
   }
   async deliveredRoundsUntold() {
