@@ -34,12 +34,13 @@ async function maxFavorites(userId: string): Promise<number | null> {
 // Reads the session cookie, so it has to render inside <Suspense> under
 // cacheComponents. Works signed in or out; a guest's list isn't saved.
 async function ListLoader() {
-  const [initial, shortcutUrl] = await Promise.all([getMyList(), iphoneShortcutUrl(createAdminClient())]);
-  if (!initial) return <GiftApp initial={initial} shortcutUrl={shortcutUrl} />;
+  // The cookie read comes first: the admin client can't be made while the page prerenders.
+  const initial = await getMyList();
+  if (!initial) return <GiftApp initial={initial} shortcutUrl={await iphoneShortcutUrl(createAdminClient())} />;
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
-  const [sharing, birthday, birthdayOn, profile, sizes, sizesOn, favoritesLimit] = await Promise.all([
+  const [sharing, birthday, birthdayOn, profile, sizes, sizesOn, favoritesLimit, shortcutUrl] = await Promise.all([
     userId ? getSharing(supabase, userId) : Promise.resolve<Sharing>({ kind: "unavailable" }),
     userId ? getMyBirthday(supabase, userId) : Promise.resolve<MyBirthday>({ kind: "unavailable" }),
     userId ? birthdaySharingOn(appSettingInt) : false,
@@ -48,6 +49,7 @@ async function ListLoader() {
     userId ? getMySizes(supabase, userId) : Promise.resolve<MySizes>({ status: "unavailable" }),
     userId ? sizesSharingOn(appSettingInt) : false,
     userId ? maxFavorites(userId) : null,
+    iphoneShortcutUrl(createAdminClient()),
   ]);
   // Sizes not saved yet, which adding a gift may ask for. Unread sizes ask for none.
   const missingSizes =
