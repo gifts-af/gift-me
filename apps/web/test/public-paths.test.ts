@@ -45,6 +45,8 @@ describe("isPublicPath", () => {
     "/welcome",
     "/tour",
     "/tour/list",
+    // How to get the iPhone Shortcut: My list links guests here too.
+    "/iphone-shortcut",
     // The privacy policy the Chrome Web Store listing links to (ALL-65).
     "/privacy",
     // The terms: linked from the footer and sign-up, and set as the terms URL in Stripe's dashboard (an owner step).

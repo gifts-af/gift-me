@@ -3,8 +3,9 @@ import { phoneLayoutProblems } from "../e2e/phone-layout";
 
 // ALL-220 on giftsaf.com, as the QA account: the iPhone Shortcut is live
 // (app_settings iphone_shortcut_url set 2026-12-06), so My list shows "Install the
-// iPhone shortcut" to an iPhone, on one line, linking to the Shortcut's iCloud
-// page. Android and computers don't see it. Once used (My list opened through
+// iPhone shortcut" to an iPhone, on one line, linking to the how-to page
+// (/iphone-shortcut), whose Get the shortcut opens the Shortcut's iCloud page
+// (e2e-live/all-223-iphone-shortcut-page.spec.ts). Android and computers don't see it. Once used (My list opened through
 // ?add=) or dismissed with its ✕ it goes for good (ALL-223); that's checked as a
 // guest in a fresh browser, so nothing is left on the QA account, which must
 // keep seeing the link. Run with
@@ -27,13 +28,16 @@ test.describe("on an iPhone", () => {
     expect(await page.evaluate(() => navigator.userAgent)).toContain("iPhone");
     const link = page.getByRole("link", { name: "Install the iPhone shortcut" });
     await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute("href", SHORTCUT_URL);
+    await expect(link).toHaveAttribute("href", "/iphone-shortcut");
     await expect(page.getByText(/Add gifts from any app.s Share menu/)).toBeVisible();
     const box = await link.boundingBox();
     const lineHeight = await link.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 20);
     expect(box && box.height).toBeLessThanOrEqual(Math.max(44, lineHeight * 1.5));
     expect(await phoneLayoutProblems(page)).toEqual([]);
     await page.screenshot({ path: info.outputPath("my-list-iphone-shortcut.png") });
+    await link.click();
+    await expect(page.getByRole("heading", { level: 1, name: "Save gifts from any app" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("link", { name: "Get the shortcut" }).first()).toHaveAttribute("href", SHORTCUT_URL);
   });
 
   test.describe("as a guest, in a fresh browser", () => {

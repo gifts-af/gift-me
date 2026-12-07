@@ -51,6 +51,8 @@ export function isPublicPath(pathname: string) {
     pathname === "/welcome" ||
     pathname === "/tour" ||
     pathname === "/tour/list" ||
+    // How to get the iPhone Shortcut: My list links guests here too.
+    pathname === "/iphone-shortcut" ||
     pathname === "/request-access" ||
     // Anyone can ask us to erase data, with or without an account.
     pathname === "/feedback" ||
