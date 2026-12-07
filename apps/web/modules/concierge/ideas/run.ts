@@ -895,10 +895,11 @@ async function brainstormPass(
     const rankOnce = (attempt: number) =>
       ai((signal) => rank(deps.gateway, rankInput, { maxTokens: s.aiMaxTokens, keepMin: s.keepMin, keepMax: s.keepMax, prices, signal })).catch(
         (e: unknown) => {
-          // Why the reply couldn't be read: a cut-off reply says max_tokens; prose instead of JSON shows in the opening.
+          // Why the reply couldn't be read, in tokens and numbers only (E6): a cut-off reply says
+          // max_tokens; prose instead of JSON says no_json.
           if (e instanceof AiError && e.detail) {
-            const { stopReason, length, head } = e.detail;
-            logEvent("ideas.rank_unreadable", { ...ids(req, runId), attempt, stop_reason: stopReason, length, head });
+            const { stopReason, length, kind } = e.detail;
+            logEvent("ideas.rank_unreadable", { ...ids(req, runId), attempt, stop_reason: stopReason, length, kind });
           }
           throw e;
         },
@@ -909,11 +910,12 @@ async function brainstormPass(
     } catch (e) {
       // A paid reply we couldn't read is tried once more, only if the cap still holds a second
       // rank's worst case once the first is paid for (S3), and a full AI timeout still leaves the
-      // photos their time, as for the top-up (T119). Anything else, or a second unreadable reply,
-      // fails the run as before; runIdeas pays for the reply that ended it.
-      const paid = e instanceof AiError && e.kind === "malformed" && e.costCents !== undefined ? e.costCents : null;
+      // photos their time, as for the top-up (T119). A reply cut off at max_tokens would be cut off
+      // again, so it isn't retried. Anything else, or a second unreadable reply, fails the run as
+      // before; runIdeas pays for the reply that ended it.
+      const paid = e instanceof AiError && e.kind === "malformed" && e.detail?.stopReason !== "max_tokens" ? e.costCents : undefined;
       const inTime = !req.signal.aborted && deps.clock() <= topUpEnds;
-      if (paid === null || !inTime || !canAffordRank(t.spent + paid, rankWorst(options), s.runMaxCents)) throw e;
+      if (paid === undefined || !inTime || !canAffordRank(t.spent + paid, rankWorst(options), s.runMaxCents)) throw e;
       paidAi(t, paid);
       r = await rankOnce(2);
     }

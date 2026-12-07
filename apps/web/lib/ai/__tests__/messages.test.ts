@@ -98,7 +98,7 @@ describe("maybeSpent (ALL-144)", () => {
 
   it("a priced reply with no text says why the model stopped", async () => {
     const e = await thrown(sendMessages(http(status({ content: [], stop_reason: "max_tokens", usage }, 200)), {}, PRICES, signal()));
-    expect(e.detail).toEqual({ stopReason: "max_tokens", length: 0, head: "" });
+    expect(e.detail).toEqual({ stopReason: "max_tokens", length: 0, kind: "no_json" });
   });
 
   it("returns why the model stopped, or null when the reply doesn't say", async () => {

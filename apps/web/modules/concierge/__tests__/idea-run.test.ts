@@ -2318,10 +2318,10 @@ describe("runIdeas: an unreadable rank reply is tried once more", () => {
       return own ?? res;
     }) as typeof fetch;
   }
-  /** The first `n` rank calls get a paid reply that isn't JSON, cut off at the token limit. */
-  const unreadableRanks = (n: number, outputTokens = 100) =>
+  /** The first `n` rank calls get a paid reply in prose, not JSON, that the model ended with `stopReason`. */
+  const unreadableRanks = (n: number, outputTokens = 100, stopReason = "end_turn") =>
     ranks((i) =>
-      i <= n ? json({ content: [{ type: "text", text: prose }], stop_reason: "max_tokens", usage: { input_tokens: 0, output_tokens: outputTokens } }) : null,
+      i <= n ? json({ content: [{ type: "text", text: prose }], stop_reason: stopReason, usage: { input_tokens: 0, output_tokens: outputTokens } }) : null,
     );
   const unreadable = () => events().filter((e) => e.event === "ideas.rank_unreadable");
   const ai = () => costs.find((c) => c.kind === "ai_ideas");
@@ -2395,7 +2395,16 @@ describe("runIdeas: an unreadable rank reply is tried once more", () => {
     expect(unreadable()).toEqual([]);
   });
 
-  it("logs why the reply was unreadable: the stop reason, its length and a short opening, with the run's ids", async () => {
+  it("a reply cut off at max_tokens isn't tried again: it would be cut off again", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    unreadableRanks(1, 100, "max_tokens");
+    expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
+    expect(gateway.rankCount).toBe(1);
+    expect(event("ideas.run")).toMatchObject({ outcome: "failed", error: "AiError", error_kind: "malformed" });
+    expect(unreadable()).toEqual([expect.objectContaining({ attempt: 1, stop_reason: "max_tokens" })]);
+  });
+
+  it("logs why the reply was unreadable: the stop reason, its length and what was wrong, with the run's ids", async () => {
     world([2000, 2000, 2000], { zinc, gateway });
     unreadableRanks(1);
     await runIdeas(req(), deps());
@@ -2405,13 +2414,14 @@ describe("runIdeas: an unreadable rank reply is tried once more", () => {
         user_id: "user-1",
         person_id: "person-1",
         attempt: 1,
-        stop_reason: "max_tokens",
+        stop_reason: "end_turn",
         length: prose.length,
-        head: prose.slice(0, 200),
+        kind: "no_json",
       }),
     ]);
-    // Only the opening is logged, never the whole reply or anything from the prompt.
-    expect(lines().join("\n")).not.toContain(prose);
+    expect(unreadable()[0]).not.toHaveProperty("head");
+    // Tokens and numbers only: nothing from the reply or the prompt (E6).
+    expect(lines().join("\n")).not.toContain("the vise fits best");
     expect(lines().join("\n")).not.toContain("Buying for their");
   });
 });

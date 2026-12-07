@@ -1,7 +1,7 @@
 import { searchWithBrand } from "@gifts-af/core";
 import { z } from "zod";
 import { AI_MODELS } from "./models";
-import { AiError, sendMessages, unreadableReply, type GatewayHttp, type GatewayPrices } from "./messages";
+import { AiError, sendMessages, type GatewayHttp, type GatewayPrices } from "./messages";
 
 // Gift ideas in two steps (ALL-27): brainstorm with web search, then rank.
 // Prompts are v3 from the ALL-17 spike (design/spikes/ai.md), with two changes:
@@ -84,15 +84,16 @@ function parseJson(text: string): unknown {
 
 /** Parses a reply we already paid for; if it's unreadable, the error carries the cost and what the reply looked like. */
 function readReply<T>(reply: { text: string; stopReason: string | null; costCents: number }, schema: z.ZodType<T>): T {
-  const unreadable = () => new AiError("malformed", reply.costCents, false, undefined, unreadableReply(reply.text, reply.stopReason));
+  const unreadable = (kind: "no_json" | "wrong_shape") =>
+    new AiError("malformed", reply.costCents, false, undefined, { stopReason: reply.stopReason, length: reply.text.length, kind });
   let json: unknown;
   try {
     json = parseJson(reply.text);
   } catch {
-    throw unreadable();
+    throw unreadable("no_json");
   }
   const parsed = schema.safeParse(json);
-  if (!parsed.success) throw unreadable();
+  if (!parsed.success) throw unreadable("wrong_shape");
   return parsed.data;
 }
 

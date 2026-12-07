@@ -220,9 +220,9 @@ describe("rank", () => {
   });
 
   it.each([
-    ["no JSON", "Here are my picks: the vise is best because ".repeat(20)],
-    ["JSON of the wrong shape", JSON.stringify({ picks: ["c1"] })],
-  ])("an unreadable reply (%s) carries why the model stopped, its length and a short opening, never in the message", async (_why, text) => {
+    ["no JSON", "Here are my picks: the vise is best because ".repeat(20), "no_json"],
+    ["JSON of the wrong shape", JSON.stringify({ picks: ["the vise"] }), "wrong_shape"],
+  ])("an unreadable reply (%s) carries why the model stopped, its length and what was wrong, never its text", async (_why, text, kind) => {
     const { h } = http(
       () => new Response(JSON.stringify({ content: [{ type: "text", text }], stop_reason: "max_tokens", usage })),
     );
@@ -230,7 +230,8 @@ describe("rank", () => {
     expect(error).toBeInstanceOf(AiError);
     expect(error.kind).toBe("malformed");
     expect(error.costCents).toBeGreaterThan(0);
-    expect(error.detail).toEqual({ stopReason: "max_tokens", length: text.length, head: text.slice(0, 200) });
+    expect(error.detail).toEqual({ stopReason: "max_tokens", length: text.length, kind });
+    expect(JSON.stringify(error.detail)).not.toContain("vise");
     expect(error.message).toBe("AI reply was not understood");
   });
 });

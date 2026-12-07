@@ -16,20 +16,11 @@ const AI_ERROR_MESSAGES = {
 } as const;
 
 /**
- * A paid reply we couldn't read, described for the log: why the model stopped (`max_tokens`
- * means it was cut off), the text's length, and its opening.
+ * A paid reply we couldn't read, described for the log with fixed tokens and numbers only, never
+ * its text, which can echo the prompt's facts (E6): why the model stopped (`max_tokens` means it
+ * was cut off), the text's length, and whether it held no JSON or JSON of the wrong shape.
  */
-export type UnreadableReply = { stopReason: string | null; length: number; head: string };
-
-/**
- * How much of an unreadable reply's opening the log keeps. A privacy bound, not a tunable: the
- * reply can echo the prompt's facts, so only enough to see its shape (E6).
- */
-const UNREADABLE_HEAD_CHARS = 200;
-
-export function unreadableReply(text: string, stopReason: string | null): UnreadableReply {
-  return { stopReason, length: text.length, head: text.slice(0, UNREADABLE_HEAD_CHARS) };
-}
+export type UnreadableReply = { stopReason: string | null; length: number; kind: "no_json" | "wrong_shape" };
 
 /**
  * The message is always a fixed phrase: never request or response text (T42, S5). `no_credit`:
@@ -151,6 +142,6 @@ export async function sendMessages(
   const costCents =
     u.input_tokens * prices.inputCentsPerToken + u.output_tokens * prices.outputCentsPerToken + searches * prices.searchCents;
   const stopReason = parsed.data.stop_reason ?? null;
-  if (text === undefined) throw new AiError("malformed", costCents, false, undefined, unreadableReply("", stopReason));
+  if (text === undefined) throw new AiError("malformed", costCents, false, undefined, { stopReason, length: 0, kind: "no_json" });
   return { text, stopReason, costCents };
 }
