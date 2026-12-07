@@ -2361,6 +2361,28 @@ describe("runIdeas: an unreadable rank reply is tried once more", () => {
     expect(unreadable()).toHaveLength(1);
   });
 
+  it("no second rank when a full AI timeout would no longer leave the photos their time", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    // The run must be done 226 s after it starts and rank by 151 s (one AI and one Zinc timeout before).
+    ranks(() => {
+      t += 160_000;
+      return json({ content: [{ type: "text", text: prose }], stop_reason: "end_turn", usage: { input_tokens: 0, output_tokens: 100 } });
+    });
+    expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
+    expect(gateway.rankCount).toBe(1);
+  });
+
+  it("no second rank once the run's deadline has passed", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    const controller = new AbortController();
+    ranks(() => {
+      controller.abort();
+      return json({ content: [{ type: "text", text: prose }], usage: { input_tokens: 0, output_tokens: 100 } });
+    });
+    expect(await runIdeas(req({ signal: controller.signal }), deps())).toEqual({ status: "deadline" });
+    expect(gateway.rankCount).toBe(1);
+  });
+
   it.each([
     ["out of credit", () => json({ error: { type: "insufficient_funds" } }, 402)],
     ["unavailable", () => json({}, 503)],
