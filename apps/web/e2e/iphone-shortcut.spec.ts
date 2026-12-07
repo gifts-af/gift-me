@@ -30,7 +30,8 @@ test("My list links to the iPhone Shortcut on an iPhone only, on one line", { ta
     return;
   }
   const link = page.getByRole("link", LINK);
-  await expect(link).toHaveAttribute("href", "https://www.icloud.com/shortcuts/e2e-save-to-giftsaf");
+  // It opens the how-to page, whose Get the shortcut opens iCloud (iphone-shortcut-page.spec.ts).
+  await expect(link).toHaveAttribute("href", "/iphone-shortcut");
   // One line each: a wrap would give the text more than one box.
   const lines = await link.evaluate((a) => {
     const range = document.createRange();
@@ -44,6 +45,8 @@ test("My list links to the iPhone Shortcut on an iPhone only, on one line", { ta
   expect(box && Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   expect(await phoneLayoutProblems(page)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("my-list-iphone.png") });
+  await link.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Save gifts from any app" })).toBeVisible();
 });
 
 test.describe("signed in, remembered on the account", () => {

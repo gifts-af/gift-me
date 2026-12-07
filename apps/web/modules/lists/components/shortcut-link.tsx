@@ -1,11 +1,14 @@
 "use client";
 
 import { X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { installPlatform } from "@/lib/install-tip";
+import { SHORTCUT_HOW_TO_PATH } from "./shortcut-how-to";
 
 export type Shortcut = {
+  /** The Shortcut's iCloud link. The line goes to the how-to page, which opens it. */
   url: string;
   /** The server's reading of the user agent: an iPhone. */
   onIos: boolean;
@@ -45,9 +48,11 @@ function hideOnDevice(): void {
  * Signed in, the server knows all of that, so an iPhone gets the line (or not)
  * in the first render and nothing moves. A guest's answer is on the device, so
  * the line waits for it rather than showing and vanishing. The browser check
- * after mount also adds an iPad that reports itself as a Mac. The link never wraps.
+ * after mount also adds an iPad that reports itself as a Mac. The link never wraps,
+ * and opens the how-to page rather than iCloud, so people learn where the Shortcut
+ * shows up once it's added.
  */
-export function ShortcutLink({ url, onIos, arrived, account }: Shortcut) {
+export function ShortcutLink({ onIos, arrived, account }: Shortcut) {
   const [shown, setShown] = useState(account !== null && onIos && !account.hidden && !arrived);
 
   function hide() {
@@ -73,14 +78,12 @@ export function ShortcutLink({ url, onIos, arrived, account }: Shortcut) {
     <div className="-my-2 flex items-center gap-1 lg:max-w-xl">
       <p className="flex-1 text-[13px] text-muted-foreground">
         Add gifts from any app&rsquo;s Share menu.{" "}
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
+        <Link
+          href={SHORTCUT_HOW_TO_PATH}
           className="inline-flex min-h-11 items-center whitespace-nowrap text-primary underline underline-offset-[3px]"
         >
           Install the iPhone shortcut
-        </a>
+        </Link>
       </p>
       <Button
         type="button"

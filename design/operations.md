@@ -1428,7 +1428,7 @@ The extension adds the product on the open tab to My list through `POST /api/lis
 
 ## iPhone Save to GiftsAF Shortcut (ALL-220)
 
-iPhones don't let a website join the Share menu, so iPhone people get there with a Shortcut: tap Share in Safari, the Amazon app or any store app, tap **Save to GiftsAF**, and My list opens with the product already in the add box, looking itself up (`https://giftsaf.com/lists?add=<shared text>`). Someone with an iPhone, iPad or Mac builds the Shortcut once and shares its iCloud link. My list then shows "Add gifts from any app's Share menu. **Install the iPhone shortcut**" under the add box, to iPhone and iPad visitors only. The Shortcut is live since 2026-12-06: `iphone_shortcut_url` is `https://www.icloud.com/shortcuts/787053dc599b4059b1ef2de633a9ae83`. With the setting empty, nothing shows.
+iPhones don't let a website join the Share menu, so iPhone people get there with a Shortcut: tap Share in Safari, the Amazon app or any store app, tap **Save to GiftsAF**, and My list opens with the product already in the add box, looking itself up (`https://giftsaf.com/lists?add=<shared text>`). Someone with an iPhone, iPad or Mac builds the Shortcut once and shares its iCloud link. My list then shows "Add gifts from any app's Share menu. **Install the iPhone shortcut**" under the add box, to iPhone and iPad visitors only. The link opens a how-to page on GiftsAF, `/iphone-shortcut` (ALL-223), whose **Get the shortcut** opens the iCloud link and which shows where the Shortcut appears in the Share menu. The Shortcut is live since 2026-12-06: `iphone_shortcut_url` is `https://www.icloud.com/shortcuts/787053dc599b4059b1ef2de633a9ae83`. With the setting empty, nothing shows.
 
 **Building it** (Shortcuts app, iOS 17 or later, or macOS Sonoma or later):
 
@@ -1453,13 +1453,13 @@ where key = 'iphone_shortcut_url';
 
 The next load of My list on an iPhone shows the link; no deploy. Only an `https://www.icloud.com/shortcuts/…` link is shown; anything else reads as empty and logs `iphone_shortcut.not_a_link`.
 
-**Off switch (E7):** `update concierge.app_settings set value = '""' where key = 'iphone_shortcut_url';` hides the link again. The Shortcut keeps working for anyone who already has it, because it only opens the page.
+**Off switch (E7):** `update concierge.app_settings set value = '""' where key = 'iphone_shortcut_url';` hides the link again, and `/iphone-shortcut` answers not found. The Shortcut keeps working for anyone who already has it, because it only opens the page.
 
 **Hiding the link once it's used (ALL-223):** opening My list through a share on an iPhone or iPad (the Shortcut's `?add=`) means the Shortcut is installed, so the link goes for good, as it does when its ✕ is tapped. Signed in, that's `public.profiles.iphone_shortcut_hidden_at` (logged as `iphone_shortcut.hidden`, or `iphone_shortcut.hide_failed`); a guest's is the device's `giftsaf.iphone-shortcut-hidden` localStorage key, carried to the account at the next sign-in. The Shortcut opens Safari, whose storage is separate from the Home Screen app's, so a guest's arrival hides it in Safari only. To show it to someone again: `update public.profiles set iphone_shortcut_hidden_at = null where id = '<user id>';`.
 
 **Changing the Shortcut:** edit it, share it again, and put the new iCloud link in the setting. People who already have the old one keep it until they get it again.
 
-**Seeing it work on production (E9):** the link shows on My list in Safari on an iPhone, and a share through it opens My list with the product looking itself up. If the setting can't be read, the link stays hidden and `iphone_shortcut.unreadable` is logged. Live check that the link shows on an iPhone, on one line, with that exact link, and stays hidden on Android and computers: `pnpm live-check e2e-live/all-220-iphone-shortcut.spec.ts`.
+**Seeing it work on production (E9):** the link shows on My list in Safari on an iPhone, and a share through it opens My list with the product looking itself up. If the setting can't be read, the link stays hidden and `iphone_shortcut.unreadable` is logged. Live check that the link shows on an iPhone, on one line, opens the how-to page, and stays hidden on Android and computers: `pnpm live-check e2e-live/all-220-iphone-shortcut.spec.ts`. The how-to page, signed in and out, with Get the shortcut opening that link: `pnpm live-check e2e-live/all-223-iphone-shortcut-page.spec.ts`.
 
 ## Amazon paste lookups (ALL-141)
 

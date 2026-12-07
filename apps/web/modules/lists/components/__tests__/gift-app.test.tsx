@@ -320,7 +320,7 @@ describe("GiftApp", () => {
     it("links to the Shortcut on an iPhone once the setting is set", async () => {
       onDevice(IPHONE);
       render(<GiftApp initial={member} shortcut={signedIn()} />);
-      expect(await screen.findByRole("link", { name: "Install the iPhone shortcut" })).toHaveAttribute("href", URL);
+      expect(await screen.findByRole("link", { name: "Install the iPhone shortcut" })).toHaveAttribute("href", "/iphone-shortcut");
       expect(link()).toHaveClass("whitespace-nowrap", "underline");
       expect(remember).not.toHaveBeenCalled();
     });
