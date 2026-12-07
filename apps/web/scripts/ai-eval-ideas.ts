@@ -51,6 +51,11 @@ const SETTINGS: IdeaSettings = {
   zincRequestsPerSecond: 10,
   amazonFreeShippingFromCents: 3500,
   amazonShippingCents: 699,
+  walmartFreeShippingFromCents: 3500,
+  walmartShippingCents: 699,
+  // The eval judges the AI's ideas, not their photos: no store page reads (T125).
+  pagePhotoTimeoutMs: 0,
+  pageMaxBytes: 5000000,
   listLookupsMax: 10,
   listMin: 3,
   listKeepMax: 3,
@@ -193,6 +198,7 @@ export async function runIdeasEval(args: string[], env: Env): Promise<number> {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     // Eval runs aren't in the database, so there's nothing to record a cost against.
     recordCost: async () => {},
+    pagePhoto: async () => ({ ok: false as const, reason: "off" }),
   });
 
   let failed = false;

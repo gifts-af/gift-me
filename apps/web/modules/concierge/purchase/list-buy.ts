@@ -64,6 +64,7 @@ import {
   recipientAddress,
   scheduleSettings,
   setting,
+  storeShipping,
   withLease,
   type OrderRow,
   type PurchaseDeps,
@@ -1039,10 +1040,9 @@ async function priceGift(
   const no = (error: "unsupported" | "unavailable" | "limit_user" | "limit_total"): ListBuyRefusal => ({ ok: false, error });
   const retailer = storeName(item.url);
   if (retailer === null) return no("unsupported");
-  const [lookupCents, amazonFreeShippingFromCents, amazonShippingCents, planned] = await Promise.all([
+  const [lookupCents, ship, planned] = await Promise.all([
     setting(deps, "zinc_lookup_cents"),
-    setting(deps, "amazon_free_shipping_from_cents"),
-    setting(deps, "amazon_shipping_estimate_cents"),
+    storeShipping(deps),
     setting(deps, "planning_delivery_days"),
   ]);
   const build = (q: Omit<Quote, "taxCents" | "goodsCents" | "retailer">): Quote => ({ ...q, retailer, ...taxedAt(q.priceCents, q.shippingCents, rateBps) });
@@ -1075,7 +1075,7 @@ async function priceGift(
       deps.lookup.key,
       { url: item.url, asin: item.asin, listPriceCents: item.listPriceCents },
       step,
-      { amazonFreeShippingFromCents, amazonShippingCents },
+      ship,
       new AbortController().signal,
     );
     if (q.kind === "listed") return listed(q.priceCents);

@@ -13,7 +13,7 @@ import {
 import { FakeZinc } from "./fake-zinc";
 
 const KEY = "zn_test_SECRETKEY123";
-const SHIP = { amazonFreeShippingFromCents: 3500, amazonShippingCents: 699 };
+const SHIP = { amazonFreeShippingFromCents: 3500, amazonShippingCents: 699, walmartFreeShippingFromCents: 3500, walmartShippingCents: 699 };
 type Reply = { status: number; body?: unknown; raw?: string } | Error;
 type Call = { method: string; url: string; auth: string | null; body: unknown };
 
@@ -259,10 +259,25 @@ describe("productOffers", () => {
     ["a cent under it", "amazon", 3499, 0, 699],
     ["at it", "amazon", 3500, 0, 0],
     ["a shipping price is kept", "amazon", 1549, 399, 399],
-    ["another store", "walmart", 1549, 0, 0],
-  ])("free Amazon shipping is an estimate below the minimum: %s", async (_, retailer, price, shipping, expected) => {
+    // Walmart's free shipping needs a minimum order too (T125): its own pair of settings.
+    ["Walmart under its minimum", "walmart", 1549, 0, 599],
+    ["Walmart a cent under it", "walmart", 2999, 0, 599],
+    ["Walmart at it", "walmart", 3000, 0, 0],
+    ["Walmart above it", "walmart", 4500, 0, 0],
+    ["a Walmart shipping price is kept", "walmart", 1549, 399, 399],
+    ["a store with no minimum", "etsy", 1549, 0, 0],
+  ])("free shipping is an estimate below the store's minimum: %s", async (_, retailer, price, shipping, expected) => {
     const { h } = fake([offersReply([offer({ price, shipping_options: [{ price: shipping, delivery_days: { min: 5, max: 5 } }] })])]);
-    expect(await productOffers(h, KEY, retailer, "B0TEST", SHIP, signal())).toMatchObject([{ shippingCents: expected }]);
+    // Walmart's pair differs from Amazon's here, so each store is shown to read its own.
+    const ship = { ...SHIP, walmartFreeShippingFromCents: 3000, walmartShippingCents: 599 };
+    expect(await productOffers(h, KEY, retailer, "B0TEST", ship, signal())).toMatchObject([{ shippingCents: expected }]);
+  });
+
+  it("a Walmart minimum of 0 switches its estimate off, and leaves Amazon's on", async () => {
+    const reply = () => fake([offersReply([offer({ price: 1549, shipping_options: [{ price: 0, delivery_days: { min: 5, max: 5 } }] })])]).h;
+    const ship = { ...SHIP, walmartFreeShippingFromCents: 0 };
+    expect(await productOffers(reply(), KEY, "walmart", "1", ship, signal())).toMatchObject([{ shippingCents: 0 }]);
+    expect(await productOffers(reply(), KEY, "amazon", "B0TEST", ship, signal())).toMatchObject([{ shippingCents: 699 }]);
   });
 
   it("a minimum of 0 switches the estimate off", async () => {

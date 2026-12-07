@@ -103,12 +103,12 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
   }
 
   /** Jordan, the buyer's person, with an address only when given, a birthday 30 days out, and their list linked. */
-  async function jordan(buyer: User, o: { address?: Addr; budget?: number } = {}) {
+  async function jordan(buyer: User, o: { address?: Addr; budget?: number; walmartId?: string } = {}) {
     const owner = await newUser({ card: false });
     const list = await pg.query("insert into lists.lists (owner_id, title) values ($1, 'Jordan''s list') returning id, share_token", [owner.id]);
     const item = await pg.query(
       "insert into lists.list_items (list_id, position, name, price_cents, product_url, asin) values ($1, 0, 'A lamp', 5000, $2, $3) returning id",
-      [list.rows[0].id, `https://www.amazon.com/dp/${ASIN}`, ASIN],
+      [list.rows[0].id, o.walmartId ? `https://www.walmart.com/ip/${o.walmartId}` : `https://www.amazon.com/dp/${ASIN}`, o.walmartId ? null : ASIN],
     );
     const a = o.address;
     const person = a
@@ -215,6 +215,17 @@ describe.skipIf(!stack)("the Buy sheet priced at where it ships (real local data
       expect(v.quote, kind).toMatchObject({ taxCents: 400, goodsCents: 5400, totalCents: 5742 });
       expect(await checkPrice(v.checkId), kind).toMatchObject({ price_cents: 5000, shipping_cents: 0 });
     }
+  });
+
+  it("a cheap Walmart list gift quoted free counts Walmart's shipping estimate in its price and its check (T125)", async () => {
+    const estimate = Number((await pg.query("select value from concierge.app_settings where key = 'walmart_shipping_estimate_cents'")).rows[0].value);
+    expect(estimate).toBeGreaterThan(0);
+    const buyer = await newUser();
+    zinc.catalog.set("walmart:19692318490", { priceCents: 1549 });
+    const p = await jordan(buyer, { address: TEXAS, walmartId: "19692318490" });
+    const v = await viewFor(buyer, p, { kind: "list", listItemId: p.itemId });
+    expect(v.quote).toMatchObject({ priceCents: 1549, shippingCents: estimate });
+    expect(await checkPrice(v.checkId)).toMatchObject({ price_cents: 1549, shipping_cents: estimate });
   });
 
   // ─── Buy now ──────────────────────────────────────────────────────────────

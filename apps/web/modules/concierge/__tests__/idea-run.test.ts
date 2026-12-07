@@ -39,6 +39,11 @@ const settings = (o: Partial<IdeaSettings> = {}): IdeaSettings => ({
   zincRequestsPerSecond: 10,
   amazonFreeShippingFromCents: 0,
   amazonShippingCents: 699,
+  walmartFreeShippingFromCents: 0,
+  walmartShippingCents: 699,
+  // The page read is faked per test (`pagePhoto` below finds nothing unless a test sets a page).
+  pagePhotoTimeoutMs: 5000,
+  pageMaxBytes: 5_000_000,
   listLookupsMax: 10,
   listMin: 3,
   listKeepMax: 5,
@@ -271,6 +276,11 @@ let gateway: FakeGateway;
 let zinc: FakeZinc;
 let log: ReturnType<typeof vi.spyOn>;
 let costs: Cost[];
+/** The fake store page reader: each product link's photo, a throw, or "hang" (never answers); no entry reads as no product page. */
+let pages: Map<string, string | Error>;
+let pageReads: { url: string; timeoutMs: number; maxBytes: number }[];
+/** Runs inside each page read, e.g. to move the clock as a slow page would. */
+let pageWait: (() => Promise<void> | void) | null;
 
 const req = (o: Partial<IdeaRequest> = {}): IdeaRequest => ({
   userId: "user-1",
@@ -291,6 +301,14 @@ const deps = (): IdeaDeps => ({
   },
   recordCost: async (cost) => {
     costs.push(cost);
+  },
+  pagePhoto: async (url, limits) => {
+    pageReads.push({ url, ...limits });
+    await pageWait?.();
+    const page = pages.get(url);
+    if (page instanceof Error) throw page;
+    if (page === "hang") return new Promise(() => {});
+    return page === undefined ? { ok: false, reason: "not_product" } : { ok: true, imageUrl: page };
   },
 });
 
@@ -313,6 +331,9 @@ beforeEach(() => {
   gateway = new FakeGateway();
   zinc = new FakeZinc(() => t);
   costs = [];
+  pages = new Map();
+  pageReads = [];
+  pageWait = null;
   log = vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -2245,22 +2266,85 @@ describe("runIdeas: Walmart when Amazon has no hit naming the brand (T124)", () 
     expect(event("ideas.run")).toMatchObject({ walmart_searches: 0, walmart_finds: 0 });
   });
 
-  it("a Walmart vendor error drops the candidate like an Amazon one", async () => {
+  // Amazon answered, so a Walmart error only means Walmart can't help: not found (T125).
+  it("a Walmart search error drops the candidate as not_found, and logs the error with its status", async () => {
     world([2000, 2000], { zinc, gateway });
     amazonMisses();
     zinc.walmartSearch.set("Acme thing 1", 503);
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
     expect(store.saved.map((i) => i.retailerProductId)).toEqual(["P2"]);
-    expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "vendor_error", kind: "unavailable" });
-    expect(event("ideas.walmart_fallback")).toMatchObject({ outcome: "vendor_error", kind: "unavailable", hits: null });
+    expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "not_found", hits: 1, brand_mismatch: true });
+    expect(event("ideas.candidate_dropped")).not.toHaveProperty("walmart_hits");
+    expect(event("ideas.walmart_fallback")).toMatchObject({ outcome: "error", kind: "unavailable", status: 503, hits: null });
   });
 
-  it("with nothing found, a Walmart vendor error ends the run failed, as an Amazon one does", async () => {
+  it("with nothing found, a Walmart error ends the run none, not failed, so it isn't tried again", async () => {
     world([2000], { zinc, gateway });
     amazonMisses();
     zinc.walmartSearch.set("Acme thing 1", 503);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "none" });
+    expect(store.finished).toEqual([{ outcome: "none", cost: expect.any(Number) }]);
+    expect(event("ideas.run")).toMatchObject({ outcome: "none" });
+    expect(event("ideas.run")).not.toHaveProperty("error");
+  });
+
+  it("a Walmart offers error after its search found the brand is not_found too, with Walmart's hit count", async () => {
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    walmartHas();
+    zinc.offers.set(WID, 500);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "none" });
+    expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "not_found", walmart_hits: 2 });
+    expect(event("ideas.walmart_fallback")).toMatchObject({ outcome: "error", status: 500, hits: 2 });
+  });
+
+  it.each([401, 403])("a Walmart %i never raises the Zinc key alert", async (status) => {
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    zinc.walmartSearch.set("Acme thing 1", status);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "none" });
+    expect(event("ideas.zinc_unauthorized")).toBeUndefined();
+    expect(event("ideas.walmart_fallback")).toMatchObject({ outcome: "error", kind: "unauthorized", status });
+  });
+
+  it("a Walmart find's photo lookup refused 401 doesn't raise the key alert either", async () => {
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    walmartHas();
+    zinc.details.set(WID, 401);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0]).toMatchObject({ retailer: "walmart", imageUrl: null });
+    expect(event("ideas.zinc_unauthorized")).toBeUndefined();
+  });
+
+  it("an Amazon error keeps today's behaviour: vendor_error, a failed run, and a 401 raises the alert", async () => {
+    world([2000], { zinc, gateway });
+    zinc.search.set("Acme thing 1", 401);
     expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
-    expect(event("ideas.run")).toMatchObject({ outcome: "failed", error: "ZincError", error_kind: "unavailable", error_status: 503 });
+    expect(searches("walmart")).toEqual([]);
+    expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "vendor_error", kind: "unauthorized" });
+    expect(event("ideas.zinc_unauthorized")).toMatchObject({ alert: true });
+  });
+
+  it("a Walmart find quoted free below Walmart's minimum counts the shipping estimate in its total (T125)", async () => {
+    store.s = settings({ walmartFallback: true, walmartFreeShippingFromCents: 3500, walmartShippingCents: 699 });
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    walmartHas();
+    zinc.offers.set(WID, [rawOffer({ offer_id: "w-offer", price: 1900, shipping_options: [{ price: 0, delivery_days: { min: 2, max: 4 } }] })]);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    // 1900 + 699 shipping + 152 tax.
+    expect(store.saved[0]).toMatchObject({ retailer: "walmart", priceCents: 1900, estShippingCents: 699, estTotalCents: 2751 });
+  });
+
+  it("a Walmart find at or over its minimum keeps free shipping", async () => {
+    store.s = settings({ walmartFallback: true, walmartFreeShippingFromCents: 1900, walmartShippingCents: 699 });
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    walmartHas();
+    zinc.offers.set(WID, [rawOffer({ offer_id: "w-offer", price: 1900, shipping_options: [{ price: 0, delivery_days: { min: 2, max: 4 } }] })]);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0]).toMatchObject({ estShippingCents: 0, estTotalCents: 2052 });
   });
 
   it("a Walmart find of a product already kept from the list is offered once", async () => {
@@ -2584,5 +2668,159 @@ describe("runIdeas: an unreadable rank reply is tried once more", () => {
     // Tokens and numbers only: nothing from the reply or the prompt (E6).
     expect(lines().join("\n")).not.toContain("the vise fits best");
     expect(lines().join("\n")).not.toContain("Buying for their");
+  });
+});
+
+describe("runIdeas: photos from the store page before Zinc's paid details (T125)", () => {
+  /** Candidates 1..n: hits with no photo, so the run must find one; Zinc's details has one. */
+  const noHitPhoto = (n: number) => {
+    for (let i = 1; i <= n; i++) {
+      zinc.search.set(`Acme thing ${i}`, [{ product_id: `P${i}`, title: `Acme thing ${i}`, price: 2000, image: null }]);
+      zinc.details.set(`P${i}`, { status: "completed", product_id: `P${i}`, main_image: `https://img.test/details-P${i}.jpg` });
+    }
+  };
+  const lookupCents = () => costs.find((c) => c.kind === "lookup_ideas")?.cents;
+
+  it("the search hit's photo is used as it is: no page read and no details call", async () => {
+    world([2000], { zinc, gateway });
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0].imageUrl).toBe("https://img.test/P1.jpg");
+    expect(pageReads).toEqual([]);
+    expect(zinc.count("details")).toBe(0);
+    expect(event("ideas.run")).toMatchObject({ photos_from_page: 0, photos_from_zinc: 0 });
+  });
+
+  it("without one, the product's store page is read free, and Zinc isn't paid for a photo", async () => {
+    world([2000], { zinc, gateway });
+    noHitPhoto(1);
+    pages.set("https://www.amazon.com/dp/P1", "https://m.media-amazon.test/P1.jpg");
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0].imageUrl).toBe("https://m.media-amazon.test/P1.jpg");
+    expect(pageReads).toEqual([{ url: "https://www.amazon.com/dp/P1", timeoutMs: 5000, maxBytes: 5_000_000 }]);
+    expect(zinc.count("details")).toBe(0);
+    // Search and offers only.
+    expect(lookupCents()).toBe(2);
+    expect(event("ideas.run")).toMatchObject({ photos_from_page: 1, photos_from_zinc: 0 });
+  });
+
+  it.each([
+    ["has no photo", null],
+    ["has only a plain http photo (T83)", "http://img.test/P1.jpg"],
+    ["can't be read", new Error("blocked")],
+  ])("when the page %s, Zinc's details are paid for last", async (_, page) => {
+    world([2000], { zinc, gateway });
+    noHitPhoto(1);
+    if (page !== null) pages.set("https://www.amazon.com/dp/P1", page);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0].imageUrl).toBe("https://img.test/details-P1.jpg");
+    expect(pageReads).toHaveLength(1);
+    expect(zinc.count("details")).toBe(1);
+    expect(lookupCents()).toBe(3);
+    expect(event("ideas.run")).toMatchObject({ photos_from_page: 0, photos_from_zinc: 1 });
+  });
+
+  it("each idea takes its own path, and the counts add up", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    noHitPhoto(2);
+    pages.set("https://www.amazon.com/dp/P1", "https://img.test/page-P1.jpg");
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 3 });
+    const byProduct = Object.fromEntries(store.saved.map((i) => [i.retailerProductId, i.imageUrl]));
+    expect(byProduct).toEqual({ P1: "https://img.test/page-P1.jpg", P2: "https://img.test/details-P2.jpg", P3: "https://img.test/P3.jpg" });
+    expect(zinc.calls.filter((c) => c.kind === "details").map((c) => c.target)).toEqual(["P2"]);
+    expect(event("ideas.run")).toMatchObject({ photos_from_page: 1, photos_from_zinc: 1 });
+  });
+
+  it("a Walmart find's page is read at its built link before Walmart's details", async () => {
+    store.s = settings({ walmartFallback: true });
+    world([2000], { zinc, gateway });
+    zinc.search.set("Acme thing 1", [{ product_id: "P9", title: "Other maker thing 1", price: 2000 }]);
+    zinc.walmartSearch.set("Acme thing 1", [{ product_id: "995428652", title: "Acme Thing 1", price: 1900, image: null }]);
+    zinc.offers.set("995428652", [rawOffer({ price: 1900 })]);
+    pages.set("https://www.walmart.com/ip/995428652", "https://i5.walmartimages.test/seo/thing.png");
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0]).toMatchObject({ retailer: "walmart", imageUrl: "https://i5.walmartimages.test/seo/thing.png" });
+    expect(zinc.count("details")).toBe(0);
+  });
+
+  it("a list gift with no photo of its own reads its link's page too, and the kept quote keeps that photo", async () => {
+    store.s = settings({ listQuoteReuseHours: 24 });
+    store.in = inputs({ facts: [], round: ROUND, listGifts: listWorld(1, zinc) });
+    pages.set(gift(1).url, "https://img.test/page-L1.jpg");
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0]).toMatchObject({ listItemId: "item-1", imageUrl: "https://img.test/page-L1.jpg" });
+    expect(zinc.calls.map((c) => c.kind)).toEqual(["offers"]);
+    expect([...store.quotes.values()][0].quote).toMatchObject({ kind: "offer", imageUrl: "https://img.test/page-L1.jpg" });
+  });
+
+  it("idea_page_photo_timeout_ms 0 turns the page read off: Zinc's details, as before", async () => {
+    store.s = settings({ pagePhotoTimeoutMs: 0 });
+    world([2000], { zinc, gateway });
+    noHitPhoto(1);
+    pages.set("https://www.amazon.com/dp/P1", "https://img.test/page-P1.jpg");
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(pageReads).toEqual([]);
+    expect(store.saved[0].imageUrl).toBe("https://img.test/details-P1.jpg");
+  });
+
+  it("the page read never gets more than the photos' one Zinc timeout", async () => {
+    store.s = settings({ pagePhotoTimeoutMs: 60_000 });
+    world([2000], { zinc, gateway });
+    noHitPhoto(1);
+    await runIdeas(req(), deps());
+    expect(pageReads[0].timeoutMs).toBe(15000);
+  });
+
+  it("a page read that uses up the photos' window leaves no time for Zinc: no photo, nothing paid, the idea kept", async () => {
+    world([2000], { zinc, gateway });
+    noHitPhoto(1);
+    // The slow page takes the whole window (one idea_zinc_timeout_ms), as a hung store would.
+    pageWait = () => {
+      t += 15000;
+    };
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0].imageUrl).toBeNull();
+    expect(zinc.count("details")).toBe(0);
+    expect(lookupCents()).toBe(2);
+    expect(event("ideas.run")).toMatchObject({ photos_from_page: 0, photos_from_zinc: 0 });
+  });
+
+  it("a page read that takes part of the window leaves Zinc the rest", async () => {
+    world([2000], { zinc, gateway });
+    noHitPhoto(1);
+    pageWait = () => {
+      t += 14000;
+    };
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0].imageUrl).toBe("https://img.test/details-P1.jpg");
+  });
+
+  it("a page read that never answers is given up at its timeout, on the real clock, and Zinc gets the photo", async () => {
+    store.s = settings({ pagePhotoTimeoutMs: 30 });
+    world([2000], { zinc, gateway });
+    noHitPhoto(1);
+    pages.set("https://www.amazon.com/dp/P1", "hang");
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0].imageUrl).toBe("https://img.test/details-P1.jpg");
+    expect(event("ideas.page_photo")).toEqual(expect.objectContaining({ run_id: "run-1", store: "amazon", outcome: "timeout" }));
+  });
+
+  it("a list gift's page is read at the link built from the id Zinc priced, never the list's own link", async () => {
+    const odd = gift(1, { url: `https://www.amazon.com/Some-Title/dp/${asinOf(1)}?tag=someone-20` });
+    zinc.offers.set(asinOf(1), [rawOffer({ price: 2000 })]);
+    store.in = inputs({ facts: [], round: ROUND, listGifts: [odd] });
+    pages.set(`https://www.amazon.com/dp/${asinOf(1)}`, "https://img.test/page-L1.jpg");
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(pageReads.map((r) => r.url)).toEqual([`https://www.amazon.com/dp/${asinOf(1)}`]);
+    expect(store.saved[0].imageUrl).toBe("https://img.test/page-L1.jpg");
+  });
+
+  it("logs one ideas.page_photo per read: the store and a fixed outcome, never the link", async () => {
+    world([2000, 2000], { zinc, gateway });
+    noHitPhoto(2);
+    pages.set("https://www.amazon.com/dp/P1", "https://img.test/page-P1.jpg");
+    await runIdeas(req(), deps());
+    const reads = events().filter((e) => e.event === "ideas.page_photo");
+    expect(reads.map((e) => e.outcome).sort()).toEqual(["found", "not_product"]);
+    expect(JSON.stringify(reads)).not.toContain("amazon.com");
   });
 });

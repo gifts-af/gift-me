@@ -114,7 +114,7 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
 
   type Round = { roundId: string; personId: string; ideaIds: string[]; productIds: string[] };
   /** One idea per item price in `prices`, saved as a new idea is: tax at the person's Ohio rate, its total the goods. */
-  async function newRound(userId: string, o: { budget?: number | null; prices?: number[] } = {}): Promise<Round> {
+  async function newRound(userId: string, o: { budget?: number | null; prices?: number[]; retailer?: "amazon" | "walmart" } = {}): Promise<Round> {
     const person = await pg.query(
       `insert into public.people (user_id, name, relationship, recipient_first_name, recipient_last_name, address_line1, city, state, zip, country)
        values ($1, 'Mary', 'friend', 'Mary', 'Allen', '12 Oak St', 'Dayton', 'OH', '45402', 'US') returning id`,
@@ -133,12 +133,14 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     const ideaIds: string[] = [];
     const productIds: string[] = [];
     for (const [i, price] of (o.prices ?? [4200]).entries()) {
-      const productId = `B${randomUUID().replace(/-/g, "").slice(0, 9).toUpperCase()}`;
+      // A Walmart item id is a number (T124).
+      const productId =
+        o.retailer === "walmart" ? String(100_000_000 + Math.floor(Math.random() * 899_999_999)) : `B${randomUUID().replace(/-/g, "").slice(0, 9).toUpperCase()}`;
       const idea = await pg.query(
         `insert into concierge.gift_ideas (user_id, round_id, title, product_url, retailer, retailer_product_id, offer_id, price_cents,
                                            est_tax_cents, goods_cents, est_total_cents, handling_days_max, delivery_days_min, delivery_days_max, rank)
-         values ($1, $2, 'Gift', 'https://shop.test/pending', 'amazon', $3, $4, $5, $6, $7, $7, 2, 3, 5, $8) returning id`,
-        [userId, roundId, productId, `off_${productId}`, price, taxCentsAt(price, ohioBps), totalAt(price), i + 1],
+         values ($1, $2, 'Gift', 'https://shop.test/pending', $9, $3, $4, $5, $6, $7, $7, 2, 3, 5, $8) returning id`,
+        [userId, roundId, productId, `off_${productId}`, price, taxCentsAt(price, ohioBps), totalAt(price), i + 1, o.retailer ?? "amazon"],
       );
       const id = idea.rows[0].id as string;
       await pg.query("update concierge.gift_ideas set product_url = $2 where id = $1", [id, urlOf(id)]);
@@ -260,6 +262,23 @@ describe.skipIf(!dbUp)("replace a failed gift (real local database, fake Zinc)",
     expect(await replace(input, deps())).toEqual({ ok: false, error: "needs_confirmation" });
     expect(await replace({ ...input, overBudgetConfirmed: true }, deps())).toEqual({ ok: true, status: "ordered", reason: null });
     // Confirmed over budget, the cap is its own whole charge: the goods as quoted, shipping included.
+    expect((await orders(r.roundId))[1]).toMatchObject({ status: "placing", max_price_cents: today });
+  });
+
+  it("a cheap Walmart re-buy quoted free counts Walmart's shipping estimate too, so its cap covers it (T125)", async () => {
+    const walmartShippingCents = Number(
+      (await pg.query("select value from concierge.app_settings where key = 'walmart_shipping_estimate_cents'")).rows[0].value,
+    );
+    expect(walmartShippingCents).toBeGreaterThan(0);
+    const userId = await newUser();
+    const r = await newRound(userId, { budget: 2400, prices: [1773], retailer: "walmart" });
+    const [failed] = await boughtAndFailed(userId, r, { 0: "max_price_exceeded" });
+    // Walmart's offer says free shipping, under its $35 minimum.
+    zinc.catalog.set(`walmart:${r.productIds[0]}`, { priceCents: 1549 });
+    const today = totalAt(1549) + walmartShippingCents;
+    expect(await quoteFailedOrder({ userId, roundId: r.roundId, orderId: failed }, deps())).toEqual({ oldCents: charge(totalAt(1773)), newCents: charge(today) });
+    const input = { userId, roundId: r.roundId, failedOrderId: failed, ideaId: r.ideaIds[0], shownTotalCents: charge(today), overBudgetConfirmed: true };
+    expect(await replace(input, deps())).toEqual({ ok: true, status: "ordered", reason: null });
     expect((await orders(r.roundId))[1]).toMatchObject({ status: "placing", max_price_cents: today });
   });
 

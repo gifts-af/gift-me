@@ -125,6 +125,9 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     }
     expect(Number.isInteger(got.schedule.safetyBufferDays)).toBe(true);
     expect(got).toMatchObject({ amazonFreeShippingFromCents: 3500, amazonShippingCents: 699 });
+    // T125's defaults.
+    expect(got).toMatchObject({ walmartFreeShippingFromCents: 3500, walmartShippingCents: 699, pagePhotoTimeoutMs: 5000 });
+    expect(got.pageMaxBytes).toBeGreaterThan(0);
   });
 
   it("inputs reads only active facts of a live person", async () => {
@@ -538,6 +541,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
           clock: Date.now,
           sleep: async () => {},
           recordCost: costRecorder(() => admin!),
+          pagePhoto: async () => ({ ok: false as const, reason: "off" }),
         },
       );
       const runs = await pg.query("select count(*)::int as n from concierge.idea_runs where person_id = $1", [personId]);
@@ -574,6 +578,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
           clock: Date.now,
           sleep: async () => {},
           recordCost: costRecorder(() => admin!),
+          pagePhoto: async () => ({ ok: false as const, reason: "off" }),
         },
       );
       expect(outcome).toEqual({ status: "failed" });

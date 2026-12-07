@@ -68,19 +68,31 @@ const offersReply = z.object({ offers: z.array(z.unknown()) });
  */
 export type ZincRetailer = string;
 
-/** What to count as shipping when Amazon's says free: its free shipping needs a minimum order (app_settings). */
-export type AmazonShipping = {
-  /** At this item price or more, free is free; 0 always takes Zinc's word. */
+/**
+ * What to count as shipping when a store's offer says free: Amazon's and Walmart's free shipping
+ * each need a minimum order (app_settings). Per store: at its free-from item price or more, free is
+ * free (0 always takes Zinc's word); below it, the store's estimate is counted instead.
+ */
+export type StoreShipping = {
   amazonFreeShippingFromCents: number;
   amazonShippingCents: number;
+  walmartFreeShippingFromCents: number;
+  walmartShippingCents: number;
 };
+
+/** A store's free-shipping minimum and the charge counted below it; null for a store without one. */
+function shippingRule(retailer: ZincRetailer, ship: StoreShipping): { fromCents: number; cents: number } | null {
+  if (retailer === "amazon") return { fromCents: ship.amazonFreeShippingFromCents, cents: ship.amazonShippingCents };
+  if (retailer === "walmart") return { fromCents: ship.walmartFreeShippingFromCents, cents: ship.walmartShippingCents };
+  return null;
+}
 
 export async function productOffers(
   h: ZincHttp,
   key: string,
   retailer: ZincRetailer,
   productId: string,
-  ship: AmazonShipping,
+  ship: StoreShipping,
   signal: AbortSignal,
 ): Promise<ZincOffer[]> {
   const r = await call(h, "GET", `/products/${encodeURIComponent(productId)}/offers`, offersReply, {
@@ -101,9 +113,11 @@ export async function productOffers(
       o.handling_days.min === slowest.delivery_days.min &&
       o.handling_days.max === slowest.delivery_days.max;
     const quotedCents = Math.max(...o.shipping_options.map((s) => s.price));
-    // Seen once (design/spikes/checkout.md): free per the lookup, $6.99 at checkout. Likely Amazon's free-shipping minimum.
-    const estimated = retailer === "amazon" && quotedCents === 0 && o.price < ship.amazonFreeShippingFromCents;
-    const shippingCents = estimated ? ship.amazonShippingCents : quotedCents;
+    // Seen once (design/spikes/checkout.md): free per the lookup, $6.99 at checkout. Likely Amazon's free-shipping
+    // minimum. Walmart has one too, so its "free" below the minimum is estimated the same way.
+    const rule = shippingRule(retailer, ship);
+    const estimated = rule !== null && quotedCents === 0 && o.price < rule.fromCents;
+    const shippingCents = estimated ? rule.cents : quotedCents;
     out.push({
       offerId: o.offer_id ?? null,
       priceCents: o.price,
@@ -334,7 +348,7 @@ export async function listGiftQuote(
   key: string,
   item: { url: string; asin: string | null; listPriceCents: number | null },
   step: ZincStep,
-  ship: AmazonShipping,
+  ship: StoreShipping,
   signal: AbortSignal,
 ): Promise<ListGiftQuote> {
   const route = listGiftRoute(item.url, item.asin);

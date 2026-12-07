@@ -199,6 +199,31 @@ async function fetchPublic(
   }
 }
 
+export type PagePhotoResult = { ok: true; imageUrl: string } | { ok: false; reason: FetchFailure | "off_store" | "not_product" | "no_photo" };
+
+const siteOf = (url: string) => new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+
+/**
+ * A product page's main photo, read free from the store's own page before anyone pays Zinc for it
+ * (an idea's photo, T125). The page must still be on the store and its address still name the
+ * product's id (the link's last path segment), so a redirect elsewhere or to another product lends
+ * nothing; it must read as a product, so a captcha, sign-in or home page lends nothing; and only an
+ * https photo counts (T83).
+ */
+export async function readPagePhoto(rawUrl: string, limits: StorePageLimits, deps: StorePageDeps): Promise<PagePhotoResult> {
+  const page = await fetchStorePage(rawUrl, limits, deps);
+  if (!page.ok) return page;
+  const id = new URL(rawUrl).pathname.split("/").filter(Boolean).pop();
+  const landed = new URL(page.finalUrl);
+  if (siteOf(page.finalUrl) !== siteOf(rawUrl) || id === undefined || !landed.pathname.split("/").includes(id)) {
+    return { ok: false, reason: "off_store" };
+  }
+  const product = readProductFromHtml(page.html, page.finalUrl);
+  if (!product.isProduct) return { ok: false, reason: "not_product" };
+  if (product.imageUrl === null || !product.imageUrl.startsWith("https://")) return { ok: false, reason: "no_photo" };
+  return { ok: true, imageUrl: product.imageUrl };
+}
+
 export type StorePageSettings = StorePageLimits & { enabled: boolean };
 
 export type LookupStorePageResult =
