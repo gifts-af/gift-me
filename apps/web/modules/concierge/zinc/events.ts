@@ -6,6 +6,7 @@
 // only (E6).
 import { z } from "zod";
 import { errorFields, logEvent } from "@/lib/log";
+import { markRemovedListGift } from "../purchase/removed-list-gift";
 import { failureTypeFor, isAccountCode } from "./card-codes";
 import { ZincError } from "./client";
 import { alertIfOver, failureCode, findOrderByReference, getOrder, placedPrice, type ConnectKey } from "./orders";
@@ -378,6 +379,7 @@ async function settle(scope: WebhookScope, event: ZincEvent, deps: OrderDeps): P
     logEvent("zinc.connect_unauthorized", { user_id: userId, order_id: order.id, round_id: order.round_id, reason: "account", code: errorType, alert: true });
   }
   logEvent("zinc.order_settled", { user_id: userId, order_id: order.id, status: placed ? "placed" : "failed", ...(placed ? {} : { code: code ?? null }) });
+  if (!placed) await markRemovedListGift(deps, { orderId: order.id, userId }, errorType);
   // Tell the buyer now, not at the next tick: the gift is ordered, or a failure needs them. A
   // failure on a round that already closed (any status) gets its own email through tellOrdered.
   const tells = placed

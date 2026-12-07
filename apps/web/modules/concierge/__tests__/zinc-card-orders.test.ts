@@ -2,7 +2,7 @@
 // refuses any body without the payment; the decline codes; and Zinc's charge read back. Zinc is
 // faked (we don't own it).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ACCOUNT_CODES, CARD_CODES, failureTypeFor, isAccountCode, isCardCode } from "../zinc/card-codes";
+import { ACCOUNT_CODES, CARD_CODES, failureTypeFor, isAccountCode, isCardCode, isRemovedProductCode } from "../zinc/card-codes";
 import type { ZincHttp } from "../zinc/client";
 import { alertIfOver, connectKey, findOrderByReference, placedPrice, sendConnectOrder } from "../zinc/orders";
 import { placeWithRetry } from "../zinc/retry";
@@ -46,6 +46,18 @@ const err = (status: number, code: string) => ({ status, body: { error: { code, 
 const retry = { attempts: 3, baseMs: 1, sleep: async () => {}, random: () => 0 };
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("removed product codes (T128)", () => {
+  it.each(["product_not_found", "product_unavailable"])("%s says the store removed the product", (code) => {
+    expect(isRemovedProductCode(code)).toBe(true);
+  });
+  it.each(["product_out_of_stock", "out_of_stock", "product_variant_unavailable", "product_quantity_unavailable", "retailer_unavailable", undefined])(
+    "%s is not a removal: it may come back",
+    (code) => {
+      expect(isRemovedProductCode(code)).toBe(false);
+    },
+  );
+});
 
 describe("card codes", () => {
   it("lists Zinc's documented card codes only (A1)", () => {

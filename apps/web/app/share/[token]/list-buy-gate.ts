@@ -45,6 +45,7 @@ async function read(list: SharedListData, userId: string, reads: ListBuyReads): 
   // Unlinked, Buy can only point to the add card above the list, so none when that card is off.
   if (!list.linkedPerson && !list.cardEnabled) return { buy: null, ordered };
   if (!(await reads.open(userId))) return { buy: null, ordered };
-  const ids = list.items.filter((g) => g.productUrl && (!g.claim || g.claim.mine) && !ordered.includes(g.id)).map((g) => g.id);
+  // Not a gift the store no longer sells (T128).
+  const ids = list.items.filter((g) => g.productUrl && !g.unavailable && (!g.claim || g.claim.mine) && !ordered.includes(g.id)).map((g) => g.id);
   return { buy: { personId: list.linkedPerson?.id ?? null, ids }, ordered };
 }

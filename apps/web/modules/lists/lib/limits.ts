@@ -5,3 +5,5 @@
 export const MAX_NAME_LENGTH = 300;
 /** list_items.note: char_length between 1 and 500. */
 export const MAX_NOTE_LENGTH = 500;
+/** The longest link a save keeps (cleanUrl in save-list.ts); a longer one is dropped. */
+export const MAX_URL_LENGTH = 2048;

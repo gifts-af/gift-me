@@ -494,6 +494,19 @@ describe.skipIf(!stack)("buying straight from a list (real local database, fake 
     expect(await checkListGift({ userId: buyer.id, personId: j.personId, listItemId: itemIds[0] }, deps())).toEqual({ ok: false, error: "unsupported" });
   });
 
+  it("a gift the store no longer sells (marked on the list): refused with no lookup, and so is Buy now after it was marked (T128)", async () => {
+    const buyer = await newUser();
+    const { listId, itemIds } = await jennifersList();
+    const j = await jennifer(buyer, listId);
+    const v = await viewFor(buyer, j, itemIds[0]);
+    await pg.query("update lists.list_items set unavailable_at = now() where id = $1", [itemIds[0]]);
+    zinc.requests = [];
+    expect(await checkListGift({ userId: buyer.id, personId: j.personId, listItemId: itemIds[0] }, deps())).toEqual({ ok: false, error: "no_longer_sold" });
+    expect(zinc.requests).toEqual([]);
+    expect(await buyNow(buyer, j, itemIds[0], v)).toMatchObject({ ok: false, error: "no_longer_sold" });
+    expect(await roundsOf(j.personId)).toEqual([]);
+  });
+
   it("an Amazon gift Zinc finds with nothing new in stock: out_of_stock from Amazon, not unsupported", async () => {
     const buyer = await newUser();
     zinc.catalog.set(`amazon:${ASIN}`, { priceCents: 1148, offers: [] });

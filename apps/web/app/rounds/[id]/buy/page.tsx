@@ -65,6 +65,8 @@ function blockedText(view: RoundPageView, picks: RoundPageIdea[]): string | null
   if (claimed) return `Someone else is getting ${claimed.title}`;
   const cut = picks.find((i) => i.noLongerShared);
   if (cut) return `${cut.title} is no longer shared`;
+  const gone = picks.find((i) => i.noLongerSold);
+  if (gone) return `The store isn't selling ${gone.title} any more`;
   const mine = picks.find((i) => i.claimedByMe);
   if (mine) return `${mine.title} is already on one of your orders`;
   if (view.round.status !== "awaiting_approval") return "Nothing can be bought from this round right now";

@@ -175,7 +175,9 @@ export type ListBuyError =
   /** A direct buy's AI idea was replaced by an idea run, or its saved gift removed, since Buy. */
   | "gone"
   /** A direct buy's product went onto the person's list since Buy: Buy again buys it from the list. */
-  | "on_list";
+  | "on_list"
+  /** A purchase found the store no longer sells this list gift (T128); the list's owner can give it a new link. */
+  | "no_longer_sold";
 
 /**
  * A refusal. `view`: fresh figures on a fresh check, for changed, price_changed and
@@ -624,6 +626,8 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
       return "This gift isn't there any more. Look again.";
     case "on_list":
       return `This gift is on ${possessive(o.name)} list now. Tap Buy again to buy it from there.`;
+    case "no_longer_sold":
+      return "The store isn't selling this any more, so we can't buy it.";
     case "changed":
       return o.direct ? "This gift changed. Here's the new one." : `This gift changed on ${possessive(o.name)} list. Here's the new one.`;
     case "price_changed":
@@ -668,6 +672,7 @@ const ListItem = z.object({
   image_url: z.string().nullable(),
   product_url: z.string().nullable(),
   asin: z.string().nullable(),
+  unavailable: z.boolean().optional(),
 });
 type Item = { name: string; url: string; asin: string | null; listPriceCents: number | null; imageUrl: string | null };
 
@@ -797,16 +802,19 @@ type Gift = { source: GiftSource; item: Item; saved: Saved };
 
 /** A gift on the list the person links to, read through the lists product (T19). */
 async function readListGift(deps: ListBuyDeps, input: Input, listItemId: string): Promise<Gift | ListBuyRefusal> {
+  const list = await deps.db.schema("lists").rpc("person_list", { p_person_id: input.personId });
+  if (list.error) fail("Loading the person's list failed", list.error);
+  const raw = z.object({ items: z.array(z.unknown()) }).nullable().parse(list.data)?.items ?? [];
+  const found = raw.map((i) => ListItem.safeParse(i)).find((p) => p.success && p.data.id === listItemId);
+  // A purchase found the store no longer sells it (T128): no lookup, no order. Asked first, since
+  // item_shared counts a marked gift as not shared, so every SQL buy path refuses it too.
+  if (found?.success && found.data.unavailable) return { ok: false, error: "no_longer_sold" };
   const shared = await deps.db.schema("lists").rpc("item_shared", { p_item_id: listItemId, p_person_id: input.personId });
   if (shared.error) fail("Checking the list gift failed", shared.error);
   if (shared.data !== true) return { ok: false, error: "not_shared" };
   const holder = await deps.db.schema("lists").rpc("claim_holder", { p_item_id: listItemId, p_user_id: input.userId });
   if (holder.error) fail("Checking the gift's claim failed", holder.error);
   if (holder.data === "other") return { ok: false, error: "claimed" };
-  const list = await deps.db.schema("lists").rpc("person_list", { p_person_id: input.personId });
-  if (list.error) fail("Loading the person's list failed", list.error);
-  const raw = z.object({ items: z.array(z.unknown()) }).nullable().parse(list.data)?.items ?? [];
-  const found = raw.map((i) => ListItem.safeParse(i)).find((p) => p.success && p.data.id === listItemId);
   if (!found?.success) return { ok: false, error: "not_shared" };
   if (found.data.product_url === null) return { ok: false, error: "unsupported" };
   // On one of the buyer's live orders already, in any round (order_is_given's rule).

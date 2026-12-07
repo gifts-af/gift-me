@@ -250,6 +250,47 @@ describe.skipIf(!stack)("placing and sweeping card orders (real local database, 
     expect(await card(u)).toBeNull();
   });
 
+  /** Makes an idea a list gift's, on a new list of a new owner; returns the gift's id. */
+  async function asListGift(ideaId: string): Promise<string> {
+    const owner = await newUser();
+    const list = await pg.query("insert into lists.lists (owner_id) values ($1) returning id", [owner]);
+    const item = await pg.query(
+      "insert into lists.list_items (list_id, position, name, price_cents, product_url) values ($1, 1, 'Gift', 2259, $2) returning id",
+      [list.rows[0].id, urlOf(ideaId)],
+    );
+    await pg.query("update concierge.gift_ideas set source = 'list', list_item_id = $2 where id = $1", [ideaId, item.rows[0].id]);
+    return item.rows[0].id as string;
+  }
+  const unavailableAt = async (itemId: string) =>
+    (await pg.query("select unavailable_at from lists.list_items where id = $1", [itemId])).rows[0].unavailable_at as Date | null;
+
+  it("Zinc refusing a list gift as product_not_found at once marks the gift unavailable on its list (T128)", async () => {
+    const u = await newUser();
+    const r = await newRound(u);
+    await approvedOnly(u, r);
+    const itemId = await asListGift(r.ideaIds[0]);
+    zinc.plan.set(urlOf(r.ideaIds[0]), [{ status: 400, code: "product_not_found" }]);
+    await placeHeldForUser(u, deps());
+    expect((await orders(r.roundId))[0]).toMatchObject({ status: "failed", failure_type: "out_of_stock" });
+    expect(await unavailableAt(itemId)).not.toBeNull();
+  });
+
+  it("the sweep finding a list gift failed as product_unavailable marks it unavailable; out of stock doesn't (T128)", async () => {
+    const u = await newUser();
+    const r = await newRound(u, [2259, 1500]);
+    zinc.plan.set(urlOf(r.ideaIds[0]), ["timeout"]);
+    zinc.plan.set(urlOf(r.ideaIds[1]), ["timeout"]);
+    await buy(u, r);
+    const [a, b] = await orders(r.roundId);
+    const removed = await asListGift(r.ideaIds[0]);
+    const soldOut = await asListGift(r.ideaIds[1]);
+    zinc.orders.set(a.id, { id: "zn_gone", status: "order_failed", job_result: { success: false, error_type: "product_unavailable" } });
+    zinc.orders.set(b.id, { id: "zn_out", status: "order_failed", job_result: { success: false, error_type: "product_out_of_stock" } });
+    await sweepStalePlacing(deps({ now: later() }));
+    expect(await unavailableAt(removed)).not.toBeNull();
+    expect(await unavailableAt(soldOut)).toBeNull();
+  });
+
   it("a resend sends the order's recorded card even after the buyer replaced theirs (AC-13)", async () => {
     const u = await newUser();
     const r = await newRound(u);

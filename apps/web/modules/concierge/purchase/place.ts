@@ -32,6 +32,7 @@ import { alertIfOver, findOrderByReference, placedPrice } from "../zinc/orders";
 import { placeWithRetry } from "../zinc/retry";
 import type { ZincAddress, ZincPayment } from "../zinc/types";
 import { savedFees } from "./payer";
+import { markRemovedListGift } from "./removed-list-gift";
 import {
   claimRoundNow,
   concierge,
@@ -416,6 +417,8 @@ export async function placeRound(
   });
 
   const phoneRefused: string[] = [];
+  // Why Zinc refused each order: a removed product marks its list gift after recording (T128).
+  const refusedCodes = new Map<string, string>();
   for (const o of placing) {
     if (rest === null && clock() >= deadline) {
       logEvent("order.place_budget_spent", ids);
@@ -440,6 +443,7 @@ export async function placeRound(
     const rejected = (code: string | undefined) => {
       const failure = failureTypeFor(code);
       results.push({ order_id: o.id, outcome: "rejected", failure_type: failure });
+      if (code !== undefined) refusedCodes.set(o.id, code);
       if (failure === "card_declined") rest = "unsent";
       if (isAccountCode(code)) {
         accountCode = code;
@@ -484,6 +488,7 @@ export async function placeRound(
   // 7. Record what happened; only orders still placing are touched, so a faster webhook wins.
   let status = await roundRpc(deps, "record_outcomes", { p_round_id: roundId, p_results: results });
   if (phoneRefused.length > 0) await markPhoneRefused(deps, roundId, phoneRefused, ids);
+  for (const [orderId, code] of refusedCodes) await markRemovedListGift(deps, { orderId, userId: ids.user_id }, code);
   for (const res of results) {
     logEvent("order.place_result", { ...ids, order_id: res.order_id, outcome: res.outcome });
   }
@@ -627,6 +632,7 @@ export async function sweepStalePlacing(deps: PurchaseDeps): Promise<number> {
         logEvent("zinc.connect_unauthorized", { ...ids, reason: "account", code: found.errorType, alert: true });
       }
       logEvent("order.swept", { ...ids, status: found.status, ...(found.status === "failed" ? { code: found.failureCode ?? null } : {}) });
+      if (found.status === "failed") await markRemovedListGift(deps, { orderId: o.id, userId: o.user_id }, found.errorType);
       done++;
       // Told below, the way the webhook does: the gift is ordered, or a failure needs them (a
       // failure after the round closed through orderPlaced, S2).

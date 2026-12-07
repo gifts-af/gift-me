@@ -246,6 +246,12 @@ describe("RoundScreen: picking", () => {
     expect(screen.getByText("No longer shared")).toBeInTheDocument();
   });
 
+  it("T128: an offered list gift the store no longer sells says so and can't be ticked", () => {
+    setup(view({ ideas: [idea({ title: "Gone kettle", source: "list", listItemId: "li5", noLongerSold: true })] }));
+    expect(screen.getByRole("checkbox", { name: "Gone kettle" })).toBeDisabled();
+    expect(screen.getByText("The store isn't selling this any more")).toBeInTheDocument();
+  });
+
   it("a gift that wasn't offered shows Buy it yourself linking to its page", () => {
     setup(
       view({
@@ -261,6 +267,7 @@ describe("RoundScreen: picking", () => {
             claimed: false,
             claimedByMe: false,
             onMyOrder: false,
+            unavailable: false,
           },
         ],
       }),
@@ -997,6 +1004,7 @@ describe("RoundScreen: Buy on the list gifts under From their list (ALL-207)", (
     claimed: false,
     claimedByMe: false,
     onMyOrder: false,
+    unavailable: false,
     ...o,
   });
   const listView = (items: BuyYourself[], o: Partial<RoundPageView> = {}, round: Partial<RoundPageView["round"]> = {}) =>
@@ -1047,6 +1055,13 @@ describe("RoundScreen: Buy on the list gifts under From their list (ALL-207)", (
     expect(within(row("Pottery class")).getByRole("link", { name: "Buy it yourself" })).toHaveAttribute("href", "https://www.etsy.com/listing/1");
     expect(screen.getByText("Buy here, or at the store.")).toBeInTheDocument();
     expect(screen.queryByText(/Buy one on the store's site/)).toBeNull();
+  });
+
+  it("T128: a gift the store no longer sells says so, with no Buy and no store link", () => {
+    setupBuy(listView([item({ unavailable: true })]));
+    expect(within(row("Pottery class")).getByText("Etsy isn't selling this any more")).toBeInTheDocument();
+    expect(within(row("Pottery class")).queryByRole("button")).toBeNull();
+    expect(within(row("Pottery class")).queryByRole("link", { name: "Buy it yourself" })).toBeNull();
   });
 
   it("a store we can't buy from says to claim it, as the round's Buy it yourself does", async () => {

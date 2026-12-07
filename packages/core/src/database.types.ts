@@ -2809,6 +2809,7 @@ export type Database = {
           product_url: string | null;
           source: string;
           store_host: string | null;
+          unavailable_at: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -2830,6 +2831,7 @@ export type Database = {
           product_url?: string | null;
           source?: string;
           store_host?: never;
+          unavailable_at?: string | null;
         };
         Update: {
           added_at?: string;
@@ -2850,6 +2852,7 @@ export type Database = {
           product_url?: string | null;
           source?: string;
           store_host?: never;
+          unavailable_at?: string | null;
         };
         Relationships: [
           {
@@ -3037,6 +3040,10 @@ export type Database = {
       link_unlinked_person: {
         Args: { p_person_id: string; p_token: string };
         Returns: Json;
+      };
+      mark_item_unavailable: {
+        Args: { p_item_id: string; p_product_url: string };
+        Returns: string;
       };
       match_key: { Args: { p_asin: string; p_url: string }; Returns: string };
       owner_birthday: { Args: { p_token: string }; Returns: Json };

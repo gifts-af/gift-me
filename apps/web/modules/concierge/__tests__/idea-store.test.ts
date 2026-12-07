@@ -425,6 +425,9 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     const ordered = await item("Book", 1500, "https://shop.example/book");
     const refunded = await item("Mug", 0, "https://www.amazon.com/dp/B0MUG", "B0MUG");
     await item("No link", 1000, null);
+    // A purchase found the store no longer sells it (T128): not offered.
+    const removed = await item("Gone kettle", 3500, "https://shop.example/kettle");
+    await pg.query("update lists.list_items set unavailable_at = now() where id = $1", [removed]);
     await pg.query("insert into lists.gift_claims (item_id, claimer_id, claimer_name) values ($1, $2, 'Bea')", [claimed, ownerId]);
 
     const r1 = await newRound(buyer.id, person, 2030);

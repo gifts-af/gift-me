@@ -49,6 +49,17 @@ const OUT_OF_STOCK_CODES: readonly string[] = [
 ];
 
 /**
+ * Of those, the codes saying the store removed the product or never sold it, rather than ran out
+ * for now: a list gift failing with one is marked unavailable on its list (T128), so nobody else
+ * is sent to the same failure. A sell-out (`product_out_of_stock` and the like) may come back.
+ */
+const REMOVED_PRODUCT_CODES: readonly string[] = ["product_not_found", "product_unavailable"];
+
+export function isRemovedProductCode(code: string | undefined): code is string {
+  return code !== undefined && REMOVED_PRODUCT_CODES.includes(code);
+}
+
+/**
  * Codes saying the address itself was refused, so the buyer's next step is another address: the
  * request error `invalid_shipping_address` and Zinc v2's order failure `shipping_address_invalid`.
  * `shipping_unavailable` (the store won't ship this item there) stays a plain failure: a new

@@ -110,10 +110,12 @@ export function picksBar(
 }
 
 /** Why an offered idea can't be bought, whatever the round has ordered; null when it can. */
-export type IdeaBlock = "not_shared" | "claimed" | "own_order";
+export type IdeaBlock = "not_shared" | "no_longer_sold" | "claimed" | "own_order";
 
-export function ideaBlock(i: { noLongerShared: boolean; claimed: boolean; claimedByMe: boolean }): IdeaBlock | null {
+/** `noLongerSold`: a purchase found the store no longer sells the list gift (T128). */
+export function ideaBlock(i: { noLongerShared: boolean; noLongerSold?: boolean; claimed: boolean; claimedByMe: boolean }): IdeaBlock | null {
   if (i.noLongerShared) return "not_shared";
+  if (i.noLongerSold) return "no_longer_sold";
   if (i.claimed) return "claimed";
   return i.claimedByMe ? "own_order" : null;
 }
