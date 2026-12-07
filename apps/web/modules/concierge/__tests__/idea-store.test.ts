@@ -118,8 +118,9 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
   it("settings reads every value it needs", async () => {
     const got = await store().settings();
     expect(typeof got.enabled).toBe("boolean");
+    expect(got.walmartFallback).toBe(true);
     for (const [key, value] of Object.entries(got)) {
-      if (key === "enabled" || key === "schedule") continue;
+      if (key === "enabled" || key === "walmartFallback" || key === "schedule") continue;
       expect(Number.isInteger(value), key).toBe(true);
     }
     expect(Number.isInteger(got.schedule.safetyBufferDays)).toBe(true);
@@ -318,8 +319,8 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
     );
     const got = await store().inputs({ userId: buyer.id, personId: person, roundId: null, today: TODAY });
     expect([...(got?.excluded ?? [])].sort()).toEqual(["B0REJ", "walmart:123", "walmart:456"]);
-    // Titles go to the AI only for Amazon's own ideas.
-    expect(got?.avoidTitles).toEqual(["Old kettle"]);
+    // AI ideas come from Amazon or Walmart (T124), so both stores' rejected AI ideas are titles to avoid.
+    expect([...(got?.avoidTitles ?? [])].sort()).toEqual(["Blue mug", "Old kettle", "Red mug"]);
   });
 
   it("avoidTitles are this person's own, including old round ideas without a person", async () => {
