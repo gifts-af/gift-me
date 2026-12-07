@@ -222,7 +222,7 @@ describe("failed_late (a failure after the round closed, or untold when it close
     const mail = render("failed_late");
     expect(mail.subject).toBe("We're sorry, we couldn't buy Mom's gift");
     expect(mail.text).toContain(
-      "We know you were counting on the Le Creuset mug set for Mom's birthday on Saturday, March 14, and we're sorry it didn't work out. The store ran out. You haven't been charged for it.",
+      "We know you were counting on the Le Creuset mug set for Mom's birthday on Saturday, March 14, and we're sorry it didn't work out. It isn't available to buy any more. You haven't been charged for it.",
     );
     expect(mail.text).toContain(
       "What happens next: it's too late for us to send another gift in time, but you can still pick something up yourself. This round is now closed.",
@@ -246,12 +246,12 @@ describe("failed_late (a failure after the round closed, or untold when it close
     const s = SAMPLE_DATA.failed_late;
     const failed = [
       { title: "Mug", detail: "The price went up more than you allowed for." },
-      { title: "Apron", detail: "The store ran out." },
+      { title: "Apron", detail: "It isn't available to buy any more." },
     ];
     const mail = TEMPLATES.failed_late({ ...s.data, failed }, s.links);
     expect(mail.subject).toBe("We're sorry, we couldn't buy 2 of Mom's birthday gifts");
     expect(mail.text).toContain("- Mug (The price went up more than you allowed for.)");
-    expect(mail.text).toContain("- Apron (The store ran out.)");
+    expect(mail.text).toContain("- Apron (It isn't available to buy any more.)");
     expect(mail.text).toContain("You haven't been charged for them.");
   });
 });
@@ -279,7 +279,7 @@ describe("failed_several (ALL-116: two or more failed while the round is open)",
   });
 
   it("says none, and them, when three of three failed", () => {
-    const three = [...s.data.failed, { title: "Vase", detail: "The store ran out. Choose another gift.", url: "https://example.com/rounds/r1/fix/o3" }];
+    const three = [...s.data.failed, { title: "Vase", detail: "It isn't available to buy any more. Choose another gift.", url: "https://example.com/rounds/r1/fix/o3" }];
     const mail = TEMPLATES.failed_several({ ...s.data, tried: 3, failed: three, onItsWay: undefined }, s.links);
     expect(mail.text).toContain("and none of them went through. You haven't been charged for them.");
   });
@@ -372,7 +372,7 @@ describe("the other gift emails match the approved wording (ALL-116)", () => {
 
   it("out_of_stock", () => {
     const mail = render("out_of_stock");
-    expect(mail.text).toContain("The store ran out of the Le Creuset mug set for Mom's birthday on Saturday, March 14, so we didn't buy it");
+    expect(mail.text).toContain("The Le Creuset mug set for Mom's birthday on Saturday, March 14 isn't available to buy any more, so we didn't buy it");
     expect(mail.text).toContain("choose another gift by Thursday, March 5 and we'll send it in time.");
     expect(mail.text).toContain("Choose another gift:");
   });

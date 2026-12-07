@@ -86,7 +86,7 @@ describe("ReceiptView", () => {
 
   it("a failed order charged nothing", () => {
     render(<ReceiptView payment={{ ...PAID, status: "failed", failureType: "out_of_stock", chargedCents: null, goodsCents: null, subtotalCents: null }} date="Dec 1" fee={FEE} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Not charged · Out of stock");
+    expect(screen.getByRole("status")).toHaveTextContent("Not charged · No longer available");
     expect(screen.getByRole("list", { name: "What it cost" })).toHaveTextContent("Total charged$0Nothing was charged to your card.");
     expect(screen.queryByRole("button", { name: /What's in/ })).toBeNull();
   });

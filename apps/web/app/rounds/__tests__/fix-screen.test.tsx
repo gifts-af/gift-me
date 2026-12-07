@@ -211,7 +211,7 @@ describe("FixScreen: the money notice", () => {
 describe("FixScreen: other failures", () => {
   it("out of stock offers the next-best idea with Buy this instead", async () => {
     const { replaceAction, checkPriceAction } = setup({ order: order({ failureType: "out_of_stock" }) });
-    expect(screen.getByRole("heading", { name: "It's out of stock" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "It isn't available any more" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check today's price" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Buy this instead" }));
     expect(replaceAction.mock.calls[0][2].get("ideaId")).not.toBeNull();

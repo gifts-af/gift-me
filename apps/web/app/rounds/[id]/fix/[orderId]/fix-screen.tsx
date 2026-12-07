@@ -129,8 +129,8 @@ const WHAT_HAPPENED: Record<string, { title: string; body: string }> = {
     body: "It cost more than you approved, so we didn't buy it.",
   },
   out_of_stock: {
-    title: "It's out of stock",
-    body: "The store ran out, so we didn't buy it.",
+    title: "It isn't available any more",
+    body: "The store isn't selling it now, so we didn't buy it.",
   },
   too_late: {
     title: "It can't arrive in time any more",
@@ -426,7 +426,7 @@ export function FixScreen(p: FixScreenProps) {
   // A card gift the store couldn't take, while store_failure_retries_per_gift allows another try.
   const storeRetry = failure === "failed" && order.canRetry === true;
   const sameAgain = cardNeeded || storeRetry;
-  // A failed list buy with no same-gift fix (sold out, too late, a store refusal with no retry
+  // A failed list buy with no same-gift fix (not available any more, too late, a store refusal with no retry
   // left, or priced from the list) has nothing to choose by a day: only Remove and its list.
   const nothingToBuy = order.listBuy && (fromListOnly || !(sameAgain || addressFailure || (failure === "price_up" && idea?.livePrice)));
   const body = [

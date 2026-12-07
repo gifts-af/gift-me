@@ -19,7 +19,7 @@ describe("Outcome with several gifts", () => {
   it("ordered + failed: names both, and never says the whole purchase failed", () => {
     const panel = show([gift("Fly reel", "failed", "out_of_stock"), gift("Tote", "ordered")], "failed", "out_of_stock");
     expect(within(panel).getByText("1 of 2 gifts ordered")).toBeInTheDocument();
-    expect(row("Fly reel").getByText("It's out of stock")).toBeInTheDocument();
+    expect(row("Fly reel").getByText("It isn't available any more")).toBeInTheDocument();
     expect(row("Fly reel").getByText("We didn't buy it. We've emailed you what you can do.")).toBeInTheDocument();
     expect(row("Tote").getByText("Ordered")).toBeInTheDocument();
     expect(row("Tote").queryByText(/didn't buy it/)).toBeNull();
@@ -42,7 +42,7 @@ describe("Outcome with several gifts", () => {
   it("two failed: both named, each with its own reason", () => {
     show([gift("Fly reel", "failed", "out_of_stock"), gift("Fly box", "failed", "price_up")], "failed", "price_up");
     expect(screen.getByText("No gifts ordered yet")).toBeInTheDocument();
-    expect(row("Fly reel").getByText("It's out of stock")).toBeInTheDocument();
+    expect(row("Fly reel").getByText("It isn't available any more")).toBeInTheDocument();
     expect(row("Fly box").getByText("Price went up")).toBeInTheDocument();
   });
 
@@ -118,7 +118,7 @@ describe("Outcome with several gifts", () => {
 
   it("one gift reads as it always has", () => {
     const panel = show(undefined, "failed", "out_of_stock");
-    expect(panel).toHaveTextContent(/^It's out of stockWe didn't buy it\. We've emailed you what you can do\.$/);
+    expect(panel).toHaveTextContent(/^It isn't available any moreWe didn't buy it\. We've emailed you what you can do\.$/);
   });
 });
 

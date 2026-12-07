@@ -476,7 +476,7 @@ function lateDetail(o: RoundOrder, personName: string): string {
     case "price_up":
       return "The price went up more than you allowed for.";
     case "out_of_stock":
-      return "The store ran out.";
+      return "It isn't available to buy any more.";
     case "too_late":
       return "It wouldn't have arrived in time.";
     case "address_withdrawn":
@@ -603,7 +603,7 @@ function openRow(o: RoundOrder, personName: string, ownerAsked: boolean, url: st
         url,
       };
     case "out_of_stock":
-      return { title: o.title, detail: "The store ran out. Choose another gift.", action: choose, url };
+      return { title: o.title, detail: "It isn't available to buy any more. Choose another gift.", action: choose, url };
     case "too_late":
       return { title: o.title, detail: "It wouldn't arrive in time anymore. Choose something that ships faster.", action: choose, url };
     case "store_cancelled":

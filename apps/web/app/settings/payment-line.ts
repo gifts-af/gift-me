@@ -10,7 +10,7 @@ export type PaymentLine = { amount: string; status: string; charged: boolean };
 const NOT_BOUGHT: Record<string, string> = {
   failed: "Store couldn't buy",
   price_up: "Price went up",
-  out_of_stock: "Out of stock",
+  out_of_stock: "No longer available",
   too_late: "Couldn't arrive in time",
   invalid_shipping_address: "Address problem",
   address_withdrawn: "Address no longer shared",

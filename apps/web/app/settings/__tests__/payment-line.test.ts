@@ -37,7 +37,7 @@ describe("paymentLine", () => {
   it("a failed order is $0, not charged, with why", () => {
     const failed = { status: "failed", chargedCents: null, goodsCents: null };
     expect(line({ ...failed, failureType: "failed" })).toEqual({ amount: "$0", status: "Not charged · Store couldn't buy", charged: false });
-    expect(line({ ...failed, failureType: "out_of_stock" }).status).toBe("Not charged · Out of stock");
+    expect(line({ ...failed, failureType: "out_of_stock" }).status).toBe("Not charged · No longer available");
     expect(line({ ...failed, failureType: "price_up" }).status).toBe("Not charged · Price went up");
     expect(line({ ...failed, failureType: "card_needed" }).status).toBe("Not charged · Card couldn't be charged");
     expect(line({ ...failed, failureType: "failed", failureCode: "retailer_unavailable" }).status).toBe("Not charged · Store not taking orders");

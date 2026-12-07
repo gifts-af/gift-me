@@ -261,7 +261,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     await held.pg.query("update concierge.orders set status = 'failed', failure_type = 'out_of_stock', failed_at = now() where id = $1", [r.orderIds[1]]);
     await held.pg.query("select concierge.reconcile_round($1)", [r.roundId]);
     await advance(r.roundId, 1);
-    expect(inbox(u)).toEqual(["Sorry, Mary's gift is out of stock@1"]);
+    expect(inbox(u)).toEqual(["Sorry, Mary's gift isn't available any more@1"]);
 
     // On the ship-by day the deadline run reads the mug as placed, then the store cancels it
     // while the run is closing the round.
@@ -279,7 +279,7 @@ describe.skipIf(!stack)("store cancellations (real local database, fake Zinc)", 
     };
     await advanceRound(r.roundId, racing);
     expect(await roundRow(r.roundId)).toMatchObject({ status: "skipped" });
-    expect(inbox(u)).toEqual(["Sorry, Mary's gift is out of stock@1", "Sorry, the store cancelled Mary's gift@30"]);
+    expect(inbox(u)).toEqual(["Sorry, Mary's gift isn't available any more@1", "Sorry, the store cancelled Mary's gift@30"]);
     expect(lastText(u)).toContain("Walmart cancelled the Stoneware mug set");
     expect(await sends(r.roundId)).toContain(`cancel_late:${r.orderIds[0]}`);
     // Once: the news run has nothing left to tell.

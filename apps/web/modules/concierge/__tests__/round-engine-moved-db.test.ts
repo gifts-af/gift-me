@@ -113,7 +113,7 @@ describe.skipIf(!stack)("a moved date on the money path (real local database, fa
     await move(r.roundId);
     await tellOrdered(r.roundId, wiring(dayAt(0)).engine);
     const text = texts(u).at(-1)!;
-    expect(text).toContain("The store ran out.");
+    expect(text).toContain("It isn't available to buy any more.");
     expect(text).toContain("What happens next: the date changed, so this round ended and nothing more is bought for it. If there's time before the new date, we'll send new ideas.");
     expect(text).not.toContain("pick something up yourself");
   });
