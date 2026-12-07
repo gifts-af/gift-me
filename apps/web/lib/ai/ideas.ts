@@ -1,7 +1,7 @@
 import { searchWithBrand } from "@gifts-af/core";
 import { z } from "zod";
 import { AI_MODELS } from "./models";
-import { AiError, sendMessages, type GatewayHttp, type GatewayPrices } from "./messages";
+import { AiError, sendMessages, unreadableReply, type GatewayHttp, type GatewayPrices } from "./messages";
 
 // Gift ideas in two steps (ALL-27): brainstorm with web search, then rank.
 // Prompts are v3 from the ALL-17 spike (design/spikes/ai.md), with two changes:
@@ -82,16 +82,17 @@ function parseJson(text: string): unknown {
   throw new AiError("malformed");
 }
 
-/** Parses a reply we already paid for; if it's unreadable, the error carries the cost. */
-function readReply<T>(text: string, costCents: number, schema: z.ZodType<T>): T {
+/** Parses a reply we already paid for; if it's unreadable, the error carries the cost and what the reply looked like. */
+function readReply<T>(reply: { text: string; stopReason: string | null; costCents: number }, schema: z.ZodType<T>): T {
+  const unreadable = () => new AiError("malformed", reply.costCents, false, undefined, unreadableReply(reply.text, reply.stopReason));
   let json: unknown;
   try {
-    json = parseJson(text);
+    json = parseJson(reply.text);
   } catch {
-    throw new AiError("malformed", costCents);
+    throw unreadable();
   }
   const parsed = schema.safeParse(json);
-  if (!parsed.success) throw new AiError("malformed", costCents);
+  if (!parsed.success) throw unreadable();
   return parsed.data;
 }
 
@@ -119,7 +120,7 @@ export async function brainstorm(
     ...input.facts.map((f) => `- ${f}`),
     ...(input.avoidTitles.length ? ["Already suggested:", ...input.avoidTitles.map((t) => `- ${t}`)] : []),
   ].join("\n");
-  const { text, costCents } = await sendMessages(
+  const sent = await sendMessages(
     h,
     {
       model: AI_MODELS.ideas,
@@ -131,7 +132,7 @@ export async function brainstorm(
     o.prices,
     o.signal,
   );
-  const reply = readReply(text, costCents, brainstormReply);
+  const reply = readReply(sent, brainstormReply);
   const candidates: IdeaCandidate[] = [];
   for (const raw of reply.ideas) {
     const idea = ideaSchema.safeParse(raw);
@@ -150,7 +151,7 @@ export async function brainstorm(
       why: stripCites(idea.data.why),
     });
   }
-  return { candidates, costCents };
+  return { candidates, costCents: sent.costCents };
 }
 
 function rankUserText(input: RankInput): string {
@@ -176,7 +177,7 @@ export async function rank(
   input: RankInput,
   o: { maxTokens: number; keepMin: number; keepMax: number; prices: GatewayPrices; signal: AbortSignal },
 ): Promise<{ order: { id: string; reason: string }[]; costCents: number }> {
-  const { text, costCents } = await sendMessages(
+  const sent = await sendMessages(
     h,
     {
       model: AI_MODELS.ideas,
@@ -187,12 +188,12 @@ export async function rank(
     o.prices,
     o.signal,
   );
-  const reply = readReply(text, costCents, rankReply);
+  const reply = readReply(sent, rankReply);
   const given = new Set(input.options.map((p) => p.id));
   const order = reply.order
     .filter((r) => given.has(r.id))
     .map((r) => ({ id: r.id, reason: stripCites(r.reason) }));
-  return { order, costCents };
+  return { order, costCents: sent.costCents };
 }
 
 /** The most a rank call can cost: every input token plus a full reply. Rank has no tools, so no searches. */

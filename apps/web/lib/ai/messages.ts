@@ -16,6 +16,22 @@ const AI_ERROR_MESSAGES = {
 } as const;
 
 /**
+ * A paid reply we couldn't read, described for the log: why the model stopped (`max_tokens`
+ * means it was cut off), the text's length, and its opening.
+ */
+export type UnreadableReply = { stopReason: string | null; length: number; head: string };
+
+/**
+ * How much of an unreadable reply's opening the log keeps. A privacy bound, not a tunable: the
+ * reply can echo the prompt's facts, so only enough to see its shape (E6).
+ */
+const UNREADABLE_HEAD_CHARS = 200;
+
+export function unreadableReply(text: string, stopReason: string | null): UnreadableReply {
+  return { stopReason, length: text.length, head: text.slice(0, UNREADABLE_HEAD_CHARS) };
+}
+
+/**
  * The message is always a fixed phrase: never request or response text (T42, S5). `no_credit`:
  * the Gateway's credit ran out, so the AI call was refused and cost nothing.
  */
@@ -24,13 +40,15 @@ export class AiError extends Error {
    * `costCents`: what a reply we received and priced cost before it failed, so the caller still
    * counts it. A number, never text. `maybeSpent`: the call may have been charged, but no reply
    * says how much. Never true for a refusal, or with `costCents`. `status`: the reply's HTTP status
-   * when the Gateway refused the call; none when there was no reply.
+   * when the Gateway refused the call; none when there was no reply. `detail`: a paid reply that
+   * couldn't be read, for the caller to log; never part of the message.
    */
   constructor(
     public kind: keyof typeof AI_ERROR_MESSAGES,
     public costCents?: number,
     public maybeSpent = false,
     public status?: number,
+    public detail?: UnreadableReply,
   ) {
     super(AI_ERROR_MESSAGES[kind]);
     this.name = "AiError";
@@ -103,6 +121,7 @@ export async function gatewayCredits(h: GatewayHttp, signal: AbortSignal): Promi
 
 const messagesReply = z.object({
   content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
+  stop_reason: z.string().nullable().optional(),
   usage: z.object({
     input_tokens: z.number(),
     output_tokens: z.number(),
@@ -110,13 +129,13 @@ const messagesReply = z.object({
   }),
 });
 
-/** Sends one message; returns the last text block and what the call cost in cents. */
+/** Sends one message; returns the last text block, why the model stopped, and what the call cost in cents. */
 export async function sendMessages(
   h: GatewayHttp,
   body: object,
   prices: GatewayPrices,
   signal: AbortSignal,
-): Promise<{ text: string; costCents: number }> {
+): Promise<{ text: string; stopReason: string | null; costCents: number }> {
   const init: RequestInit = {
     method: "POST",
     headers: { "x-api-key": h.apiKey, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
@@ -131,6 +150,7 @@ export async function sendMessages(
   const searches = u.server_tool_use?.web_search_requests ?? 0;
   const costCents =
     u.input_tokens * prices.inputCentsPerToken + u.output_tokens * prices.outputCentsPerToken + searches * prices.searchCents;
-  if (text === undefined) throw new AiError("malformed", costCents);
-  return { text, costCents };
+  const stopReason = parsed.data.stop_reason ?? null;
+  if (text === undefined) throw new AiError("malformed", costCents, false, undefined, unreadableReply("", stopReason));
+  return { text, stopReason, costCents };
 }

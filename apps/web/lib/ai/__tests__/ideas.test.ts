@@ -218,6 +218,21 @@ describe("rank", () => {
     expect(body.messages[0].content).toContain("id c1: Vise, $55.00 delivered (within budget)");
     expect(out.costCents).toBeGreaterThan(0);
   });
+
+  it.each([
+    ["no JSON", "Here are my picks: the vise is best because ".repeat(20)],
+    ["JSON of the wrong shape", JSON.stringify({ picks: ["c1"] })],
+  ])("an unreadable reply (%s) carries why the model stopped, its length and a short opening, never in the message", async (_why, text) => {
+    const { h } = http(
+      () => new Response(JSON.stringify({ content: [{ type: "text", text }], stop_reason: "max_tokens", usage })),
+    );
+    const error = await rank(h, rankInput, { maxTokens: 800, ...keep, prices, signal }).catch((e) => e);
+    expect(error).toBeInstanceOf(AiError);
+    expect(error.kind).toBe("malformed");
+    expect(error.costCents).toBeGreaterThan(0);
+    expect(error.detail).toEqual({ stopReason: "max_tokens", length: text.length, head: text.slice(0, 200) });
+    expect(error.message).toBe("AI reply was not understood");
+  });
 });
 
 describe("rankInputTokensMax", () => {

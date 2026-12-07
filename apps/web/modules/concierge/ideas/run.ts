@@ -892,7 +892,29 @@ async function brainstormPass(
   let order: { id: string; reason: string }[];
   if (canAffordRank(t.spent, rankWorst(options), s.runMaxCents)) {
     const rankInput = rankInputFor(options);
-    const r = await ai((signal) => rank(deps.gateway, rankInput, { maxTokens: s.aiMaxTokens, keepMin: s.keepMin, keepMax: s.keepMax, prices, signal }));
+    const rankOnce = (attempt: number) =>
+      ai((signal) => rank(deps.gateway, rankInput, { maxTokens: s.aiMaxTokens, keepMin: s.keepMin, keepMax: s.keepMax, prices, signal })).catch(
+        (e: unknown) => {
+          // Why the reply couldn't be read: a cut-off reply says max_tokens; prose instead of JSON shows in the opening.
+          if (e instanceof AiError && e.detail) {
+            const { stopReason, length, head } = e.detail;
+            logEvent("ideas.rank_unreadable", { ...ids(req, runId), attempt, stop_reason: stopReason, length, head });
+          }
+          throw e;
+        },
+      );
+    let r: Awaited<ReturnType<typeof rankOnce>>;
+    try {
+      r = await rankOnce(1);
+    } catch (e) {
+      // A paid reply we couldn't read is tried once more, only if the cap still holds a second
+      // rank's worst case once the first is paid for (S3). Anything else, or a second unreadable
+      // reply, fails the run as before; runIdeas pays for the reply that ended it.
+      const paid = e instanceof AiError && e.kind === "malformed" && e.costCents !== undefined ? e.costCents : null;
+      if (paid === null || req.signal.aborted || !canAffordRank(t.spent + paid, rankWorst(options), s.runMaxCents)) throw e;
+      paidAi(t, paid);
+      r = await rankOnce(2);
+    }
     paidAi(t, r.costCents);
     t.stage = "ranked";
     await store.progress(runId, "ranked", cents(t.spent));
