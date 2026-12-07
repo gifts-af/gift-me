@@ -103,6 +103,7 @@ describe.skipIf(!dbUp)("photo repair on local Supabase", () => {
       db: ownOnly,
       lookUpAmazon: vi.fn(async () => ({ ok: false as const, reason: "not_found" as const })),
       readPage: vi.fn(async () => ({ ok: false as const, reason: "http_status" as const })),
+      amazonPagePhoto: vi.fn(async () => ({ ok: false as const, reason: "http_status" as const })),
       download: vi.fn(async () => ({ ok: false as const, reason: "network" as const })),
       toJpeg: toListPhotoJpeg,
       log: () => {},

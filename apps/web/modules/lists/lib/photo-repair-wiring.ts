@@ -7,7 +7,7 @@ import { amazonPasteDetails, costRecorder } from "@/modules/concierge";
 import { lookUpAmazonProduct } from "./amazon-lookup";
 import { toListPhotoJpeg } from "./photo-jpeg";
 import { repairMissingPhotos } from "./photo-repair";
-import { fetchStoreImage, lookupStorePage, type StorePageDeps } from "./store-page-fetch";
+import { fetchStoreImage, lookupStorePage, readPagePhoto, type StorePageDeps } from "./store-page-fetch";
 
 /**
  * The daily tick's photo repair with its real parts: the paste lookup's Zinc call and event
@@ -59,6 +59,14 @@ export async function runPhotoRepair(
           now: Date.now,
         },
       );
+    },
+    async amazonPagePhoto(asin) {
+      const limits = await pageLimits();
+      if (!limits.enabled) return { ok: false, reason: "off" };
+      // The same short read the idea runs give a page photo (T125); 0 skips the free read.
+      const timeoutMs = await read("idea_page_photo_timeout_ms");
+      if (timeoutMs <= 0) return { ok: false, reason: "no_photo" };
+      return readPagePhoto(`https://www.amazon.com/dp/${encodeURIComponent(asin)}`, { ...limits, timeoutMs: Math.min(timeoutMs, limits.timeoutMs) }, web);
     },
     async readPage(url, ownerId) {
       return lookupStorePage({ url, userId: ownerId }, await pageLimits(), { ...web, log: logEvent, now: Date.now });
