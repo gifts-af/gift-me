@@ -1,19 +1,43 @@
 import { expect, test } from "@playwright/test";
+import { phoneLayoutProblems } from "../e2e/phone-layout";
 
-// ALL-220 on giftsaf.com, as the QA account: with no iPhone Shortcut yet
-// (app_settings iphone_shortcut_url empty), My list shows no Shortcut link, even
-// to an iPhone, the one device it would show on. Read-only. Run with
+// ALL-220 on giftsaf.com, as the QA account: the iPhone Shortcut is live
+// (app_settings iphone_shortcut_url set 2026-12-06), so My list shows "Install the
+// iPhone shortcut" to an iPhone, on one line, linking to the Shortcut's iCloud
+// page. Android and computers don't see it. Read-only. Run with
 // `pnpm live-check e2e-live/all-220-iphone-shortcut.spec.ts`.
-test.use({
-  userAgent:
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
-});
+const SHORTCUT_URL = "https://www.icloud.com/shortcuts/787053dc599b4059b1ef2de633a9ae83";
+const IPHONE_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
 
-test("My list has no iPhone Shortcut link while the setting is empty", async ({ page }) => {
+async function openMyList(page: import("@playwright/test").Page) {
   await page.goto("/lists");
   await expect(page.getByLabel("Paste a link")).toBeEnabled({ timeout: 20_000 });
-  expect(await page.evaluate(() => navigator.userAgent)).toContain("iPhone");
+}
+
+test.describe("on an iPhone", () => {
+  test.use({ userAgent: IPHONE_UA });
+
+  test("My list shows the iPhone Shortcut link, on one line", { tag: "@layout" }, async ({ page }, info) => {
+    test.skip(info.project.name !== "android", "One phone-sized run is enough.");
+    await openMyList(page);
+    expect(await page.evaluate(() => navigator.userAgent)).toContain("iPhone");
+    const link = page.getByRole("link", { name: "Install the iPhone shortcut" });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", SHORTCUT_URL);
+    await expect(page.getByText(/Add gifts from any app.s Share menu/)).toBeVisible();
+    const box = await link.boundingBox();
+    const lineHeight = await link.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 20);
+    expect(box && box.height).toBeLessThanOrEqual(Math.max(44, lineHeight * 1.5));
+    expect(await phoneLayoutProblems(page)).toEqual([]);
+    await page.screenshot({ path: info.outputPath("my-list-iphone-shortcut.png") });
+  });
+});
+
+test("My list has no iPhone Shortcut link on Android or a computer", async ({ page }, info) => {
+  await openMyList(page);
+  expect(await page.evaluate(() => navigator.userAgent)).not.toMatch(/iPhone|iPad/);
   await expect(page.getByRole("link", { name: /iPhone shortcut/ })).toHaveCount(0);
   await expect(page.getByText(/Share menu/)).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath("my-list-no-shortcut.png") });
+  await page.screenshot({ path: info.outputPath(`my-list-no-shortcut-${info.project.name}.png`) });
 });
