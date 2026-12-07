@@ -206,6 +206,30 @@ describe("repairMissingPhotos", () => {
     expect(d.readPage).toHaveBeenCalledWith(other.product_url, other.owner_id);
   });
 
+  it("takes an Amazon gift's photo from its own page first, paying Zinc nothing (T125)", async () => {
+    const f = fakeDb([AMAZON]);
+    const d = deps(f.db, {
+      readPage: vi.fn(async () => ({
+        ok: true as const,
+        product: { name: null, priceCents: null, imageUrl: "https://m.media-amazon.com/images/I/page.jpg" } as never,
+      })),
+    });
+    expect(await repairMissingPhotos(settings(), d)).toEqual({ repaired: 1, failed: 0 });
+    expect(d.readPage).toHaveBeenCalledWith(AMAZON.product_url, AMAZON.owner_id);
+    expect(d.lookUpAmazon).not.toHaveBeenCalled();
+    expect(d.download).toHaveBeenCalledWith("https://m.media-amazon.com/images/I/page.jpg");
+  });
+
+  it("pays Zinc for an Amazon photo only after its page gives none (T125)", async () => {
+    const f = fakeDb([AMAZON]);
+    const d = deps(f.db, {
+      readPage: vi.fn(async () => ({ ok: true as const, product: { name: null, priceCents: null, imageUrl: null } as never })),
+    });
+    expect(await repairMissingPhotos(settings(), d)).toEqual({ repaired: 1, failed: 0 });
+    expect(d.readPage).toHaveBeenCalledTimes(1);
+    expect(d.lookUpAmazon).toHaveBeenCalledWith("B0G5Z36T3N", AMAZON.owner_id);
+  });
+
   it("counts no attempt and stops when photo downloads are switched off", async () => {
     const f = fakeDb([AMAZON, ARITZIA]);
     const d = deps(f.db, {

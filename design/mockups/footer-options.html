@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>GiftsAF footer options</title>
+<style>
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0a0a0b;color:#e8e8ea}
+  h1{font-size:20px;margin:28px 32px 4px} p.note{margin:0 32px 24px;color:#9a9aa2;font-size:14px}
+  .opt{margin:0 32px 40px} .opt h2{font-size:15px;color:#2dd4bf;margin:0 0 4px;text-transform:uppercase;letter-spacing:.06em}
+  .opt .why{font-size:13px;color:#9a9aa2;margin:0 0 10px}
+  .frame{border:1px solid #2a2a2e;border-radius:12px;overflow:hidden}
+  .page{height:70px;background:linear-gradient(#0a0a0b,#111114);border-bottom:1px solid #26262a;display:flex;align-items:center;justify-content:center;color:#55555c;font-size:12px}
+  footer{font-size:13px;color:#9a9aa2}
+  a{color:#9a9aa2;text-decoration:underline;text-underline-offset:3px} a:hover{color:#fff}
+  b{color:#fff}
+  .logo{display:inline-flex;align-items:center;gap:6px;font-weight:800;color:#fff;font-size:15px}
+  .tag{background:#facc15;color:#111;border-radius:4px;padding:0 5px;font-size:12px}
+  /* current */
+  .cur{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px 28px;padding:14px 28px}
+  .cur div{display:flex;flex-direction:column;gap:4px}
+  /* A */
+  .a{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px 24px;padding:18px 28px}
+  .a nav{display:flex;gap:20px}
+  /* B */
+  .b{display:flex;flex-direction:column;align-items:center;gap:8px;padding:22px 28px;text-align:center}
+  .b nav{display:flex;gap:22px;font-size:14px}
+  .b small{color:#6b6b73;font-size:12px}
+  .phone{width:360px;margin-top:12px}
+  .phone .a{flex-direction:column;align-items:flex-start}
+</style></head><body>
+<h1>Footer: cleaner options</h1>
+<p class="note">Today it has three columns: credit, two email sentences, and three links. On a phone they wrap into a tall block.</p>
+
+<div class="opt"><h2>Today</h2><p class="why">For comparison.</p>
+<div class="frame"><div class="page">…page…</div><footer class="cur">
+  <span>GiftsAF · made by <b><a href="#" style="color:#fff">James Allen</a></b> &amp; <b><a href="#" style="color:#fff">Aaron Allen</a></b></span>
+  <div><span>Say hi, press, partnerships: <a href="#">hello@giftsaf.com</a></span><span>Help with an account, order or charge: <a href="#">support@giftsaf.com</a></span></div>
+  <span><a href="#">Feedback</a> &nbsp; <a href="#">Terms</a> &nbsp; <a href="#">Privacy</a></span>
+</footer></div></div>
+
+<div class="opt"><h2>A · One line (my pick)</h2><p class="why">Credit on the left, short labelled links on the right. Contact opens hello@ and Help opens support@. The labels name what each one is for, so the full sentences go.</p>
+<div class="frame"><div class="page">…page…</div><footer class="a">
+  <span><span class="logo">Gifts <span class="tag">AF</span></span> &nbsp;Made by <b><a href="#" style="color:#fff">James Allen</a></b> &amp; <b><a href="#" style="color:#fff">Aaron Allen</a></b></span>
+  <nav><a href="#">Contact</a><a href="#">Help</a><a href="#">Feedback</a><a href="#">Terms</a><a href="#">Privacy</a></nav>
+</footer></div>
+<div class="frame phone"><div class="page">phone</div><footer class="a">
+  <span><span class="logo">Gifts <span class="tag">AF</span></span> &nbsp;Made by <b><a href="#" style="color:#fff">James Allen</a></b> &amp; <b><a href="#" style="color:#fff">Aaron Allen</a></b></span>
+  <nav><a href="#">Contact</a><a href="#">Help</a><a href="#">Feedback</a><a href="#">Terms</a><a href="#">Privacy</a></nav>
+</footer></div></div>
+
+<div class="opt"><h2>B · Centered, addresses visible</h2><p class="why">The links sit on one row and the emails stay visible as plain text underneath. This is for people who copy an address rather than tap a link.</p>
+<div class="frame"><div class="page">…page…</div><footer class="b">
+  <nav><a href="#">Feedback</a><a href="#">Terms</a><a href="#">Privacy</a></nav>
+  <span>Made by <b><a href="#" style="color:#fff">James Allen</a></b> &amp; <b><a href="#" style="color:#fff">Aaron Allen</a></b></span>
+  <small><a href="#">hello@giftsaf.com</a> · help: <a href="#">support@giftsaf.com</a></small>
+</footer></div></div>
+</body></html>

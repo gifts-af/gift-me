@@ -8,9 +8,10 @@ import type { ImageFetchResult, LookupStorePageResult } from "./store-page-fetch
 /**
  * The daily tick's photo repair: gifts with a link but no photo, or only the
  * guessed Amazon one (often a 1x1 placeholder), are tried again a few at a
- * time. Amazon goes through Zinc's product details (one lookup from the
- * daily ceiling across everyone), other stores through one plain page read
- * (T52: no headless browser, no disguise). A photo found is stored as our
+ * time. Every gift gets one plain page read first (T52: no headless browser,
+ * no disguise); only an Amazon gift whose page gives no photo then costs a
+ * Zinc product-details lookup (one from the daily ceiling across everyone),
+ * as a paid lookup is the last resort (T125). A photo found is stored as our
  * own copy in list-photos, the way the extension stores one, so a store
  * can't break it later. A failure waits photo_repair_backoff_days, doubled
  * after each one, and the gift is given up on after
@@ -192,14 +193,18 @@ function amazonAsin(c: Candidate): string | null {
 async function repairOne(c: Candidate, asin: string | null, s: PhotoRepairSettings, deps: PhotoRepairDeps): Promise<string> {
   let imageUrl: string | null;
   try {
-    if (asin) {
+    // The free page read first, for every store (T125: a paid lookup is the last resort). Amazon
+    // often refuses a plain read; only then does it cost a Zinc lookup.
+    const page = await deps.readPage(c.product_url, c.owner_id);
+    if (page.ok && page.product.imageUrl) {
+      imageUrl = page.product.imageUrl;
+    } else if (asin) {
       const r = await deps.lookUpAmazon(asin, c.owner_id);
       if (!r.ok) return r.reason;
       imageUrl = r.product.imageUrl;
     } else {
-      const r = await deps.readPage(c.product_url, c.owner_id);
-      if (!r.ok) return r.reason;
-      imageUrl = r.product.imageUrl;
+      if (!page.ok) return page.reason;
+      imageUrl = page.product.imageUrl;
     }
   } catch {
     return "unavailable";
