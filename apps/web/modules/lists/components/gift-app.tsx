@@ -177,10 +177,10 @@ type GiftAppProps = {
  * that needs one is added: `missing` is every size not saved yet.
  * `maxFavorites` (list_max_favorites, signed in only) shows each gift's star;
  * without it, as for a guest whose list can't be shared yet, there's none.
- * `shortcut` (app_settings iphone_shortcut_url) links to the iPhone Shortcut under the add box,
+ * `shortcut` (app_settings iphone_shortcut_url) shows the iPhone shortcut tip under the add box,
  * until it's used or dismissed (see ShortcutLink).
  * `installTip` (the Home Screen tip) shows in the same place when the Shortcut
- * line doesn't, so there's only ever one tip there.
+ * tip doesn't, so there's only ever one tip there.
  * The list is built from `initial` once: a later render with new data (a
  * router refresh) doesn't replace what's on screen.
  */

@@ -4,6 +4,7 @@ import { EllipsisVertical, Share, Smartphone } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { APP_NAME } from "@/lib/brand";
+import { TipCard } from "./tip-card";
 import { type InstallPlatform, installPlatform, isRunningInstalled, isSnoozed } from "@/lib/install-tip";
 
 // "Not now" is remembered per device: installing is per device too.
@@ -32,9 +33,10 @@ function saveDismissedAt(value: string) {
  * Invites phone users to add GiftsAF to their Home Screen (ALL-57). Hidden
  * when opened from the Home Screen, on computers, and while snoozed. A page
  * can't tell that the app is installed when it's opened in a browser tab, so
- * "Not now" covers that case. `forSharing` (My list) adds why on Android: once
- * installed, GiftsAF is in the Share menu (the manifest's share_target). An
- * iPhone's Share menu needs the Shortcut instead, so its wording stays.
+ * "Not now" covers that case. `forSharing` (My list) leads with why on Android,
+ * "Add gifts from any app": once installed, GiftsAF is in the Share menu (the
+ * manifest's share_target). An iPhone's Share menu needs the Shortcut instead,
+ * so its wording stays.
  */
 export function InstallTip({ snoozeDays, forSharing = false }: { snoozeDays: number; forSharing?: boolean }) {
   const [platform, setPlatform] = useState<InstallPlatform | null>(null);
@@ -77,50 +79,44 @@ export function InstallTip({ snoozeDays, forSharing = false }: { snoozeDays: num
     setPlatform(null);
   }
 
+  // On My list, Android leads with what you get: GiftsAF in the Share menu.
+  const sharing = forSharing && platform === "android";
   return (
-    <section
-      aria-labelledby="install-tip-heading"
-      className="flex items-start gap-3 rounded-lg border bg-card p-3 sm:max-w-md"
-    >
-      <span className="grid size-10 flex-none place-items-center rounded-md bg-muted text-muted-foreground">
-        <Smartphone className="size-5" aria-hidden="true" />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div>
-          <h2 id="install-tip-heading" className="text-[15px] font-semibold">
-            Add {APP_NAME} to your Home Screen
-          </h2>
-          <p className="mt-0.5 text-[13px] text-muted-foreground">
-            {platform === "ios" ? (
-              <>
-                Tap <Share className="inline size-4 align-text-bottom" aria-label="Share" /> Share, then{" "}
-                <strong>Add to Home Screen</strong>.
-              </>
-            ) : offer ? (
-              forSharing ? (
-                <>Then it shows up in your Share menu, so you can add gifts from any app.</>
-              ) : (
-                <>Open it like an app, right from your phone.</>
-              )
-            ) : (
-              <>
-                Tap <EllipsisVertical className="inline size-4 align-text-bottom" aria-label="the menu" /> menu,
-                then <strong>Add to Home screen</strong>.{forSharing && <> Then it shows up in your Share menu.</>}
-              </>
-            )}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          {platform === "android" && offer && (
-            <Button type="button" size="sm" onClick={() => void install(offer)}>
-              Install
-            </Button>
-          )}
-          <Button type="button" size="sm" variant="outline" onClick={notNow}>
-            Not now
+    <TipCard
+      icon={<Smartphone aria-hidden="true" />}
+      heading={sharing ? "Add gifts from any app" : <>Add {APP_NAME} to your Home Screen</>}
+      action={
+        platform === "android" &&
+        offer && (
+          <Button type="button" size="sm" onClick={() => void install(offer)}>
+            Install
           </Button>
-        </div>
-      </div>
-    </section>
+        )
+      }
+      onNotNow={notNow}
+    >
+      {platform === "ios" ? (
+        <>
+          Tap <Share className="inline size-4 align-text-bottom" aria-label="Share" /> Share, then{" "}
+          <strong>Add to Home Screen</strong>.
+        </>
+      ) : sharing ? (
+        offer ? (
+          <>Add {APP_NAME} to your Home Screen and it shows up in your Share menu.</>
+        ) : (
+          <>
+            Tap <EllipsisVertical className="inline size-4 align-text-bottom" aria-label="the menu" /> menu, then{" "}
+            <strong>Add to Home screen</strong>, and it shows up in your Share menu.
+          </>
+        )
+      ) : offer ? (
+        <>Open it like an app, right from your phone.</>
+      ) : (
+        <>
+          Tap <EllipsisVertical className="inline size-4 align-text-bottom" aria-label="the menu" /> menu, then{" "}
+          <strong>Add to Home screen</strong>.
+        </>
+      )}
+    </TipCard>
   );
 }

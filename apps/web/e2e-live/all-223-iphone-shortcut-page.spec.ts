@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { phoneLayoutProblems } from "../e2e/phone-layout";
 
 // ALL-223 on giftsaf.com: the iPhone shortcut how-to page, which My list's
-// "Install the iPhone shortcut" link opens. Its Get the shortcut buttons open the
+// "1-min setup" opens. Its Get the shortcut buttons open the
 // Shortcut's iCloud page; step 3 says you're set when signed in and offers sign-in
 // when not. Read-only. Run with
 // `pnpm live-check e2e-live/all-223-iphone-shortcut-page.spec.ts`.

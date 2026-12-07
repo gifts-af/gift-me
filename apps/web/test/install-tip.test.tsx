@@ -76,14 +76,22 @@ describe("InstallTip (ALL-57)", () => {
   it("worded for sharing, Android says it shows up in the Share menu, with or without the install offer", async () => {
     setDevice(ANDROID);
     render(<InstallTip snoozeDays={14} forSharing />);
-    await screen.findByRole("heading", { name: "Add GiftsAF to your Home Screen" });
+    // It leads with what you get; the steps say how.
+    await screen.findByRole("heading", { name: "Add gifts from any app" });
     expect(screen.getByText(/shows up in your Share menu/)).toBeTruthy();
     expect(screen.getByText(/Add to Home screen/)).toBeTruthy();
 
     const offer = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: vi.fn() });
     act(() => void window.dispatchEvent(offer));
     expect(await screen.findByRole("button", { name: "Install" })).toBeTruthy();
-    expect(screen.getByText(/shows up in your Share menu/)).toBeTruthy();
+    expect(screen.getByText(/Add GiftsAF to your Home Screen and it shows up in your Share menu/)).toBeTruthy();
+  });
+
+  it("worded for sharing, an iPhone keeps the Home Screen heading and steps", async () => {
+    setDevice(IPHONE);
+    render(<InstallTip snoozeDays={14} forSharing />);
+    expect(await screen.findByRole("heading", { name: "Add GiftsAF to your Home Screen" })).toBeTruthy();
+    expect(screen.queryByText(/Share menu/)).toBeNull();
   });
 
   it("Not now looks like a button", async () => {
