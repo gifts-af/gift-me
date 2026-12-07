@@ -12,8 +12,11 @@ import type { BuyYourself, RoundPageView } from "@/modules/concierge";
 // occasion first. The Buy sheet checks that occasion and, when it can't take the gift, names it
 // rather than switching to another silently. Nothing is looked up until Buy is tapped (T80).
 
-/** The rule every list gift's Buy follows: a link (owner decision D), nobody else's claim, not on one of the buyer's orders. */
-export const roundBuyable = (i: BuyYourself) => i.productUrl !== null && !i.claimed && !i.onMyOrder;
+/**
+ * The rule every list gift's Buy follows: a link (owner decision D) the store still sells (T128),
+ * nobody else's claim, not on one of the buyer's orders.
+ */
+export const roundBuyable = (i: BuyYourself) => i.productUrl !== null && !i.unavailable && !i.claimed && !i.onMyOrder;
 
 /** "Mom's Christmas", "Mom's birthday": as the occasion reads mid-sentence. */
 function occasionLabel(name: string, kind: string | null): string {

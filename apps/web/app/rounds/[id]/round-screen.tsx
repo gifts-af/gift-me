@@ -168,8 +168,17 @@ function BuyYourselfRow({ item, buy }: { item: BuyYourself; buy: ListBuySlot | n
   const meta = [item.priceCents !== null ? money(item.priceCents) : null, storeLabel(item.storeName)].filter(Boolean).join(" · ");
   // Just bought here: on the buyer's orders before the refresh brings it.
   const onMyOrder = item.onMyOrder || (buy?.ordered.includes(item.itemId) ?? false);
-  const done = item.claimed || onMyOrder;
-  const note = item.claimed ? "Someone else is getting this" : onMyOrder ? "Already on one of your orders" : item.claimedByMe ? "You claimed this" : null;
+  // A gift the store no longer sells (T128) can't be bought here or there.
+  const done = item.claimed || onMyOrder || item.unavailable;
+  const note = item.claimed
+    ? "Someone else is getting this"
+    : onMyOrder
+      ? "Already on one of your orders"
+      : item.unavailable
+        ? `${storeLabel(item.storeName) ?? "The store"} isn't selling this any more`
+        : item.claimedByMe
+          ? "You claimed this"
+          : null;
   const canBuy = !done && (buy?.ids.includes(item.itemId) ?? false);
   const busy = buy?.pendingId === item.itemId;
   const store = !done && item.productUrl && (

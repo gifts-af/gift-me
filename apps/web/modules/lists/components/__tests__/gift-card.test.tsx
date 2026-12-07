@@ -157,3 +157,22 @@ describe("GiftCard favorites", () => {
     expect(screen.queryByRole("img", { name: "Favorite" })).not.toBeInTheDocument();
   });
 });
+
+describe("GiftCard: a gift the store no longer sells (T128)", () => {
+  it("on My list, says so and that a new link fixes it", () => {
+    render(<GiftCard gift={{ ...baseGift, unavailable: true }} onEdit={() => {}} />);
+    expect(screen.getByText("Amazon isn't selling this any more.")).toBeInTheDocument();
+    expect(screen.getByText("Edit it to add a new link.")).toBeInTheDocument();
+  });
+
+  it("on a shared list, says so, without the owner's fix", () => {
+    render(<GiftCard gift={{ ...baseGift, unavailable: true }} />);
+    expect(screen.getByText("Amazon isn't selling this any more.")).toBeInTheDocument();
+    expect(screen.queryByText(/new link/)).not.toBeInTheDocument();
+  });
+
+  it("a buyable gift says nothing about it", () => {
+    render(<GiftCard gift={baseGift} />);
+    expect(screen.queryByText(/isn't selling/)).not.toBeInTheDocument();
+  });
+});

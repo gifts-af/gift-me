@@ -89,6 +89,16 @@ export default function GiftCard<G extends Gift>({
           “{gift.note}”
         </p>
       )}
+      {gift.unavailable && (
+        // A purchase found the store no longer sells it (T128): Buy isn't offered for it. The owner
+        // fixes it with a new link, which the Edit button's whole-card cover already opens.
+        <div className="text-[13px]">
+          <p className="font-semibold text-destructive">
+            {(gift.productUrl && storeName(gift.productUrl)) || "The store"} isn&apos;t selling this any more.
+          </p>
+          {onEdit && <p className="text-muted-foreground">Edit it to add a new link.</p>}
+        </div>
+      )}
       {gift.productUrl && (
         <a
           className="relative z-10 self-start text-[13px] text-muted-foreground underline underline-offset-[3px] hover:text-foreground"

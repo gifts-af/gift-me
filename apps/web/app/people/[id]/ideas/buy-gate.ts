@@ -6,13 +6,14 @@ import type { BuyGift } from "@/app/_buy/sheet";
 
 // Which gifts on the Gift ideas screen show Buy. A list gift among the ideas is bought as a list
 // buy (T104, T111), by the same rule as everywhere else: the buyer can buy (listBuyOpen), and
-// the gift is still on the list they see, has a store link (no Buy without one, owner decision D),
+// the gift is still on the list they see, has a store link (no Buy without one, owner decision D)
+// that the store still sells (T128),
 // isn't claimed by someone else and isn't on one of their live orders. The page passes the reads
 // in. An AI idea is bought straight, the direct buy (app/_buy/direct-gate.ts), by its own id. None
 // looks a price up: that waits for a tap on Buy (T80).
 
 /** A gift on the person's linked list as the buyer sees it now (lists.person_list). */
-export type IdeasListGift = { id: string; product_url?: string | null; claimed: boolean; claimed_by_me: boolean };
+export type IdeasListGift = { id: string; product_url?: string | null; unavailable_at?: string | null; claimed: boolean; claimed_by_me: boolean };
 
 export type IdeasBuyReads = {
   /** Every switch on, paid features, and a card buyer with a card. */
@@ -66,7 +67,8 @@ async function read(fromList: ShownIdea[], personId: string, userId: string, rea
   const gifts: BuyGift[] = [];
   for (const [id, idea] of ideaOf) {
     const g = onList.get(id);
-    if (!g?.product_url || (g.claimed && !g.claimed_by_me) || ordered.includes(id)) continue;
+    // Not one the store no longer sells (T128).
+    if (!g?.product_url || g.unavailable_at || (g.claimed && !g.claimed_by_me) || ordered.includes(id)) continue;
     gifts.push({ id, name: idea.title, imageUrl: idea.imageUrl, productUrl: g.product_url });
   }
   if (gifts.length === 0 && ordered.length === 0) return null;

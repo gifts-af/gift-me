@@ -175,7 +175,9 @@ export type ListBuyError =
   /** A direct buy's AI idea was replaced by an idea run, or its saved gift removed, since Buy. */
   | "gone"
   /** A direct buy's product went onto the person's list since Buy: Buy again buys it from the list. */
-  | "on_list";
+  | "on_list"
+  /** A purchase found the store no longer sells this list gift (T128); the list's owner can give it a new link. */
+  | "no_longer_sold";
 
 /**
  * A refusal. `view`: fresh figures on a fresh check, for changed, price_changed and
@@ -624,6 +626,8 @@ export function listBuyRefusalText(r: ListBuyRefusal, o: { name: string; occasio
       return "This gift isn't there any more. Look again.";
     case "on_list":
       return `This gift is on ${possessive(o.name)} list now. Tap Buy again to buy it from there.`;
+    case "no_longer_sold":
+      return "The store isn't selling this any more, so we can't buy it.";
     case "changed":
       return o.direct ? "This gift changed. Here's the new one." : `This gift changed on ${possessive(o.name)} list. Here's the new one.`;
     case "price_changed":
@@ -668,8 +672,9 @@ const ListItem = z.object({
   image_url: z.string().nullable(),
   product_url: z.string().nullable(),
   asin: z.string().nullable(),
+  unavailable_at: z.string().nullable().optional(),
 });
-type Item = { name: string; url: string; asin: string | null; listPriceCents: number | null; imageUrl: string | null };
+type Item ={ name: string; url: string; asin: string | null; listPriceCents: number | null; imageUrl: string | null };
 
 type RoundRead = {
   id: string;
@@ -809,6 +814,8 @@ async function readListGift(deps: ListBuyDeps, input: Input, listItemId: string)
   const found = raw.map((i) => ListItem.safeParse(i)).find((p) => p.success && p.data.id === listItemId);
   if (!found?.success) return { ok: false, error: "not_shared" };
   if (found.data.product_url === null) return { ok: false, error: "unsupported" };
+  // A purchase found the store no longer sells it (T128): no lookup, no order.
+  if (found.data.unavailable_at) return { ok: false, error: "no_longer_sold" };
   // On one of the buyer's live orders already, in any round (order_is_given's rule).
   if ((await orderedListItems(deps, input.userId, [listItemId])).length > 0) return { ok: false, error: "already_bought" };
   // The source asked for when it was this list gift, so the caller can tell nothing was rerouted.

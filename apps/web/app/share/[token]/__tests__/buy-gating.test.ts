@@ -55,6 +55,11 @@ describe("listBuyFor", () => {
     expect(r.ordered).toHaveBeenCalledWith(USER, ["mine", "bought"]);
   });
 
+  it("T128: no Buy on a gift the store no longer sells, claimed by the buyer or not", async () => {
+    const shown = list({ items: [gift("open"), { ...gift("gone"), unavailable: true }, { ...gift("gone-mine", { claim: { name: "Aaron", mine: true } }), unavailable: true }] });
+    expect(await listBuyFor(shown, USER, reads())).toEqual({ buy: { personId: "person-1", ids: ["open"] }, ordered: [] });
+  });
+
   it("AC-2: Buy closed for this buyer (no card, a wallet, a switch off): no Buy, the page otherwise the same", async () => {
     expect(await listBuyFor(list(), USER, reads({ open: false }))).toEqual({ buy: null, ordered: ["bought"] });
   });

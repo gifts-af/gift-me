@@ -328,6 +328,7 @@ const personListItem = z.object({
   product_url: z.string().nullable(),
   asin: z.string().nullable(),
   image_url: z.string().nullable(),
+  unavailable_at: z.string().nullable().optional(),
   claimed: z.boolean(),
 });
 
@@ -365,8 +366,8 @@ async function offerableListGifts(db: AdminDb, personId: string, excluded: Exclu
   for (const raw of list.items) {
     const p = personListItem.safeParse(raw);
     // A gift without a link can't be priced or bought; a claimed or given one, or one this round
-    // already offered, isn't offered (AC-31).
-    if (!p.success || p.data.claimed || p.data.product_url === null || gone.has(p.data.id)) continue;
+    // already offered, isn't offered (AC-31), nor one the store no longer sells (T128).
+    if (!p.success || p.data.claimed || p.data.product_url === null || p.data.unavailable_at || gone.has(p.data.id)) continue;
     const i = p.data;
     out.push({
       itemId: i.id,

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { extractAsin, isAmazonHost, storeName } from "@gifts-af/core/store-page/link";
 import { Button } from "@/components/ui/button";
 import type { Gift } from "@/modules/lists/lib/lists";
 import { centsToInputValue, parsePriceToCents } from "@/modules/lists/lib/format";
@@ -7,7 +8,7 @@ import Modal from "./modal";
 import { inputClass, labelClass } from "./ui";
 
 /**
- * Edits a gift on My list: its name, price and note. Nothing changes until
+ * Edits a gift on My list: its name, price, link and note. Nothing changes until
  * Save; Cancel, Esc or a tap outside drops the changes. It shows only what
  * the owner wrote, never whether the gift is claimed (planning decision 39).
  */
@@ -17,12 +18,32 @@ export type EditGiftDialogProps = {
   onClose: () => void;
 };
 
-type Errors = { name?: string; price?: string };
+type Errors = { name?: string; price?: string; link?: string };
+
+/**
+ * The link as typed: unchanged, none, or a new web link with the ASIN read from it when it's an
+ * Amazon one (the old ASIN would name the old product). Null when it isn't a web link. A new link
+ * clears the store-no-longer-sells-it mark (T128); the database clears it too.
+ */
+function readLink(typed: string, gift: Gift): Partial<Gift> | null {
+  const trimmed = typed.trim();
+  if (trimmed === (gift.productUrl ?? "")) return {};
+  if (trimmed === "") return { productUrl: null, asin: null, unavailable: false };
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  return { productUrl: url.href, asin: isAmazonHost(url.hostname) ? extractAsin(url.pathname) : null, unavailable: false };
+}
 
 export default function EditGiftDialog({ gift, onSave, onClose }: EditGiftDialogProps) {
   const [name, setName] = useState(gift.name);
   const [price, setPrice] = useState(centsToInputValue(gift.priceCents));
   const [note, setNote] = useState(gift.note ?? "");
+  const [link, setLink] = useState(gift.productUrl ?? "");
   const [errors, setErrors] = useState<Errors>({});
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -33,11 +54,13 @@ export default function EditGiftDialog({ gift, onSave, onClose }: EditGiftDialog
     if (!trimmedName) next.name = "Give the gift a name.";
     if (price.trim() === "") next.price = "Add a price.";
     else if (priceCents === null) next.price = "Enter a price like 24.99.";
-    if (next.name || next.price || priceCents === null) {
+    const newLink = readLink(link, gift);
+    if (newLink === null) next.link = "Paste a link that starts with https://";
+    if (next.name || next.price || next.link || priceCents === null || newLink === null) {
       setErrors(next);
       return;
     }
-    onSave({ ...gift, name: trimmedName, priceCents, note: note.trim() || null });
+    onSave({ ...gift, name: trimmedName, priceCents, note: note.trim() || null, ...newLink });
   }
 
   return (
@@ -45,6 +68,11 @@ export default function EditGiftDialog({ gift, onSave, onClose }: EditGiftDialog
       <h2 id="edit-gift-title" className="text-[17px] font-semibold">
         Edit gift
       </h2>
+      {gift.unavailable && (
+        <p className="text-[13px] font-semibold text-destructive">
+          {(gift.productUrl && storeName(gift.productUrl)) || "The store"} isn&apos;t selling this any more. Paste a link to where it&apos;s sold now.
+        </p>
+      )}
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="edit-gift-name" className={labelClass}>
@@ -84,6 +112,24 @@ export default function EditGiftDialog({ gift, onSave, onClose }: EditGiftDialog
             />
           </div>
           {errors.price && <FieldError id="edit-gift-price-error">{errors.price}</FieldError>}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="edit-gift-link" className={labelClass}>
+            Link <span className="font-normal text-muted-foreground">Optional</span>
+          </label>
+          <input
+            id="edit-gift-link"
+            type="url"
+            inputMode="url"
+            className={inputClass}
+            value={link}
+            placeholder="https://"
+            onChange={(event) => setLink(event.target.value)}
+            aria-invalid={errors.link ? "true" : undefined}
+            aria-describedby={errors.link ? "edit-gift-link-error" : undefined}
+          />
+          {errors.link && <FieldError id="edit-gift-link-error">{errors.link}</FieldError>}
         </div>
 
         <div className="flex flex-col gap-1.5">

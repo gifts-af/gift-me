@@ -73,6 +73,11 @@ describe("ideasBuyFor", () => {
     expect(r?.ordered).toEqual(["item-bought"]);
   });
 
+  it("T128: no Buy on a list gift the store no longer sells", async () => {
+    const r = await ideasBuyFor(IDEAS, PERSON, USER, reads({ list: [gift("item-open", { unavailable_at: "2026-12-07T10:00:00Z" }), gift("item-mine", { claimed: true, claimed_by_me: true })] }));
+    expect(r?.buyable).toEqual(["item-mine"]);
+  });
+
   it("names each buyable gift as the Buy page shows it, with the list's own store link", async () => {
     const r = await ideasBuyFor([idea("open", { productUrl: "https://example.com/old" })], PERSON, USER, reads());
     expect(r?.gifts).toEqual([{ id: "item-open", name: "Idea open", imageUrl: null, productUrl: "https://www.amazon.com/dp/item-open" }]);

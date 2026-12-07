@@ -474,6 +474,8 @@ export type BuyYourself = {
   claimedByMe: boolean;
   /** On one of this buyer's live orders, in any round (order_is_given's rule). */
   onMyOrder: boolean;
+  /** A purchase found the store no longer sells it (T128): no Buy here or at the store. */
+  unavailable: boolean;
 };
 
 export type RoundPageView = {
@@ -534,6 +536,8 @@ const ListShape = z.object({
       price_cents: z.number().nullable().optional(),
       image_url: z.string().nullable().optional(),
       product_url: z.string().nullable().optional(),
+      // Set when a purchase found the store no longer sells it (T128).
+      unavailable_at: z.string().nullable().optional(),
       claimed: z.boolean(),
       claimed_by_me: z.boolean(),
     }),
@@ -859,6 +863,7 @@ export async function roundView(
       claimed: i.claimed && !i.claimed_by_me,
       claimedByMe: i.claimed_by_me,
       onMyOrder: onMyOrders.has(i.id),
+      unavailable: !!i.unavailable_at,
     }));
 
   return {

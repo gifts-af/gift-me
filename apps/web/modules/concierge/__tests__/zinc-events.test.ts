@@ -81,7 +81,7 @@ describe.skipIf(!stack)("Zinc order events (real local database, fake Zinc)", ()
   }
 
   /** One card order placing at Zinc, for $22.59 of goods (most it can charge $25.64). */
-  async function newOrder(o: { providerOrderId?: string | null } = {}): Promise<{ orderId: string; roundId: string; userId: string }> {
+  async function newOrder(o: { providerOrderId?: string | null; listItemId?: string } = {}): Promise<{ orderId: string; roundId: string; userId: string }> {
     const userId = await newBuyer();
     const person = await pg.query("insert into public.people (user_id, name, relationship) values ($1, 'P', 'friend') returning id", [userId]);
     const occasion = await pg.query("insert into concierge.occasions (user_id, person_id, kind) values ($1, $2, 'christmas') returning id", [userId, person.rows[0].id]);
@@ -91,8 +91,9 @@ describe.skipIf(!stack)("Zinc order events (real local database, fake Zinc)", ()
       [userId, person.rows[0].id, occasion.rows[0].id],
     );
     const idea = await pg.query(
-      "insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, goods_cents, rank) values ($1, $2, 'Mug', 2100, 2359, 2259, 1) returning id",
-      [userId, round.rows[0].id],
+      `insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, goods_cents, rank, source, list_item_id)
+       values ($1, $2, 'Mug', 2100, 2359, 2259, 1, $3, $4) returning id`,
+      [userId, round.rows[0].id, o.listItemId ? "list" : "generated", o.listItemId ?? null],
     );
     const order = await pg.query(
       `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, provider_order_id, ship_to, ship_city, ship_state,
@@ -118,6 +119,25 @@ describe.skipIf(!stack)("Zinc order events (real local database, fake Zinc)", ()
       connect: { state: "captured", final_charge: 2564 },
     });
   }
+
+  /** A gift on someone's list, with a link: what a list buy's idea points at. */
+  async function newListItem(): Promise<string> {
+    const ownerId = randomUUID();
+    users.push(ownerId);
+    await pg.query(
+      `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+       values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, '{}', now(), now())`,
+      [ownerId, `events-owner-${ownerId}@example.com`],
+    );
+    const list = await pg.query("insert into lists.lists (owner_id) values ($1) returning id", [ownerId]);
+    const item = await pg.query(
+      "insert into lists.list_items (list_id, position, name, price_cents, product_url) values ($1, 1, 'Mug', 2100, 'https://www.amazon.com/dp/B000000001') returning id",
+      [list.rows[0].id],
+    );
+    return item.rows[0].id;
+  }
+  const unavailableAt = async (itemId: string) =>
+    (await pg.query("select unavailable_at from lists.list_items where id = $1", [itemId])).rows[0].unavailable_at as Date | null;
 
   const orderRow = async (id: string) =>
     (
@@ -156,6 +176,37 @@ describe.skipIf(!stack)("Zinc order events (real local database, fake Zinc)", ()
     expect(await send(failedBody(zincId, "product_unavailable"))).toEqual({ status: 200 });
     expect(await orderRow(orderId)).toMatchObject({ status: "failed", failure_type: "out_of_stock" });
     expect(await roundRow(roundId)).toMatchObject({ status: "needs_attention", attention_reason: "out_of_stock" });
+  });
+
+  it.each(["product_unavailable", "product_not_found"])(
+    "order.failed %s on a list gift marks the gift unavailable on the list, once (T128)",
+    async (code) => {
+      const itemId = await newListItem();
+      const zincId = randomUUID();
+      const { orderId, userId } = await newOrder({ providerOrderId: zincId, listItemId: itemId });
+      expect(await send(failedBody(zincId, code))).toEqual({ status: 200 });
+      expect(await unavailableAt(itemId)).not.toBeNull();
+      expect(events("lists.item_unavailable")).toEqual([
+        expect.objectContaining({ user_id: userId, order_id: orderId, item_id: itemId, code, result: "marked" }),
+      ]);
+    },
+  );
+
+  it("order.failed product_out_of_stock on a list gift leaves the list alone: a sell-out isn't a removal (T128)", async () => {
+    const itemId = await newListItem();
+    const zincId = randomUUID();
+    await newOrder({ providerOrderId: zincId, listItemId: itemId });
+    expect(await send(failedBody(zincId, "product_out_of_stock"))).toEqual({ status: 200 });
+    expect(await unavailableAt(itemId)).toBeNull();
+    expect(events("lists.item_unavailable")).toEqual([]);
+  });
+
+  it("order.failed product_unavailable on an AI idea touches no list (T128)", async () => {
+    const zincId = randomUUID();
+    const { orderId } = await newOrder({ providerOrderId: zincId });
+    expect(await send(failedBody(zincId, "product_unavailable"))).toEqual({ status: 200 });
+    expect(await orderRow(orderId)).toMatchObject({ status: "failed", failure_type: "out_of_stock" });
+    expect(events("lists.item_unavailable")).toEqual([]);
   });
 
   it("order.failed shipping_address_invalid (Zinc v2) on the buyer's own address holds a new order for a fixed address", async () => {

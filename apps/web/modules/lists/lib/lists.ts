@@ -20,6 +20,9 @@ export type Gift = {
   note: string | null;
   // One of the owner's favorites (T107): tinted everywhere, first on a friend's view.
   favorite: boolean;
+  // A purchase found the store no longer sells it (T128): no Buy, until the owner gives it a new
+  // link. Left out when it's buyable as far as we know.
+  unavailable?: boolean;
 };
 
 // `version` is the list's updated_at as Postgres prints it. It stays a string
@@ -47,10 +50,11 @@ export type ListItemRow = {
   added_at: string;
   note: string | null;
   favorite?: boolean | null;
+  unavailable_at?: string | null;
 };
 
 export const LIST_ITEM_COLUMNS =
-  "id, name, price_cents, image_url, product_url, asin, source, added_at, note, favorite";
+  "id, name, price_cents, image_url, product_url, asin, source, added_at, note, favorite, unavailable_at";
 
 export function rowToGift(row: ListItemRow): Gift {
   return {
@@ -64,6 +68,7 @@ export function rowToGift(row: ListItemRow): Gift {
     addedAt: Date.parse(row.added_at),
     note: row.note ?? null,
     favorite: row.favorite === true,
+    ...(row.unavailable_at ? { unavailable: true } : {}),
   };
 }
 
