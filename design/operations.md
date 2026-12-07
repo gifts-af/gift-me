@@ -1455,7 +1455,7 @@ The next load of My list on an iPhone shows the link; no deploy. Only an `https:
 
 **Off switch (E7):** `update concierge.app_settings set value = '""' where key = 'iphone_shortcut_url';` hides the link again. The Shortcut keeps working for anyone who already has it, because it only opens the page.
 
-**Hiding the link once it's used (ALL-223):** opening My list through a share on an iPhone or iPad (the Shortcut's `?add=`) means the Shortcut is installed, so the link goes for good, as it does when its ✕ is tapped. Signed in, that's `public.profiles.iphone_shortcut_hidden_at` (logged as `iphone_shortcut.hidden`, or `iphone_shortcut.hide_failed`); a guest's is the device's `giftsaf.iphone-shortcut-hidden` localStorage key, carried to the account at the next sign-in. To show it to someone again: `update public.profiles set iphone_shortcut_hidden_at = null where id = '<user id>';`.
+**Hiding the link once it's used (ALL-223):** opening My list through a share on an iPhone or iPad (the Shortcut's `?add=`) means the Shortcut is installed, so the link goes for good, as it does when its ✕ is tapped. Signed in, that's `public.profiles.iphone_shortcut_hidden_at` (logged as `iphone_shortcut.hidden`, or `iphone_shortcut.hide_failed`); a guest's is the device's `giftsaf.iphone-shortcut-hidden` localStorage key, carried to the account at the next sign-in. The Shortcut opens Safari, whose storage is separate from the Home Screen app's, so a guest's arrival hides it in Safari only. To show it to someone again: `update public.profiles set iphone_shortcut_hidden_at = null where id = '<user id>';`.
 
 **Changing the Shortcut:** edit it, share it again, and put the new iCloud link in the setting. People who already have the old one keep it until they get it again.
 

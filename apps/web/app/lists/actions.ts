@@ -12,11 +12,12 @@ export async function hideShortcutLinkAction(): Promise<void> {
   const { data: auth } = await supabase.auth.getClaims();
   const userId = auth?.claims?.sub;
   if (!userId) return;
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("profiles")
     .update({ iphone_shortcut_hidden_at: new Date().toISOString() })
     .eq("id", userId)
-    .is("iphone_shortcut_hidden_at", null);
+    .is("iphone_shortcut_hidden_at", null)
+    .select("id");
   if (error) logEvent("iphone_shortcut.hide_failed", { user_id: userId, ...errorFields(error) });
-  else logEvent("iphone_shortcut.hidden", { user_id: userId });
+  else if (data.length > 0) logEvent("iphone_shortcut.hidden", { user_id: userId });
 }

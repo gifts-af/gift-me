@@ -84,7 +84,7 @@ export function ShortcutLink({ url, onIos, arrived, account }: Shortcut) {
       </p>
       <Button
         type="button"
-        variant="ghost"
+        variant="outline"
         size="icon"
         className="shrink-0 text-muted-foreground hover:text-foreground"
         aria-label="Hide the iPhone shortcut tip"
