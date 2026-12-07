@@ -1,7 +1,7 @@
 -- App-wide settings (T23): seeded by migration, readable by the server only.
 begin;
 \ir _helpers.psql
-select plan(7);
+select plan(8);
 
 select tests.create_user('a@example.com') as a \gset
 
@@ -83,13 +83,14 @@ select set_eq(
     'store_failure_retries_per_gift',
     'tax_by_address_enabled', 'tax_learned_tolerance_bps', 'tax_estimate_buffer_bps',
     'idea_topup_rounds_max', 'idea_topup_min_ms', 'idea_zinc_429_retries', 'idea_zinc_429_wait_ms',
-    'list_quote_reuse_hours'
+    'list_quote_reuse_hours', 'idea_walmart_fallback_enabled'
   ],
   'every fee, limit, default and schedule setting is seeded'
 );
 
 select is(concierge.setting_int('install_tip_snooze_days'), 14, 'the install tip snoozes for 14 days by default');
 select is(concierge.setting_int('idea_run_estimate_cents'), 50, 'an idea run is estimated at 50 cents, a top-up included (T120)');
+select is(concierge.setting_int('idea_walmart_fallback_enabled'), 1, 'an AI idea Amazon misses is searched at Walmart by default (T124)');
 
 select * from finish();
 rollback;

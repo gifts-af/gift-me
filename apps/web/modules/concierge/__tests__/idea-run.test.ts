@@ -50,6 +50,8 @@ const settings = (o: Partial<IdeaSettings> = {}): IdeaSettings => ({
   zinc429WaitMs: 1000,
   // Off here, so each test above its own describe sees every list gift looked up.
   listQuoteReuseHours: 0,
+  // Off here, so a test above its own describe sees an Amazon miss dropped with no Walmart search.
+  walmartFallback: false,
   schedule: SCHEDULE,
   ...o,
 });
@@ -203,11 +205,13 @@ type ZincKind = "search" | "offers" | "details" | "check";
 type RawHit = { product_id: string; title: string; price: number; image?: string | null };
 
 /**
- * A fake Zinc: search by query, offers and details by product id, the store check by URL;
+ * A fake Zinc: search by query (Amazon's in `search`, Walmart's in `walmartSearch`, where an
+ * unknown query finds nothing), offers and details by product id, the store check by URL;
  * a number is an error status.
  */
 class FakeZinc {
   search = new Map<string, RawHit[] | number>();
+  walmartSearch = new Map<string, RawHit[] | number>();
   offers = new Map<string, RawOffer[] | number>();
   details = new Map<string, Record<string, unknown> | number>();
   orderable = new Set<string>();
@@ -239,7 +243,8 @@ class FakeZinc {
     if (kind === "check") return json({ orderable: this.orderable.has(target) });
     const early = this.first.get(target)?.shift();
     if (early !== undefined) return json({ error: { code: "x" } }, early);
-    const reply = kind === "search" ? this.search.get(target) : kind === "offers" ? this.offers.get(target) : this.details.get(target);
+    const walmart = kind === "search" && url.searchParams.get("retailer") === "walmart";
+    const reply = walmart ? (this.walmartSearch.get(target) ?? []) : kind === "search" ? this.search.get(target) : kind === "offers" ? this.offers.get(target) : this.details.get(target);
     if (reply === undefined) return json({ error: { code: "not_found" } }, 404);
     if (typeof reply === "number") return json({ error: { code: "x" } }, reply);
     return json(kind === "search" ? { results: reply } : kind === "offers" ? { offers: reply } : reply);
@@ -1978,8 +1983,8 @@ describe("runIdeas: a short run tops up (T119)", () => {
 
   describe("time", () => {
     it("no top-up with less than idea_topup_min_ms left before the run must rank and fetch photos", async () => {
-      // The run's worst case is 226 s: 2 AI + 2 Zinc timeouts and the list pass's 61 s + one photo timeout.
-      // It must stop topping up 75 s (one AI and one Zinc timeout) before that: at 151 s. At 100 s, 51 s are left.
+      // The run's worst case is 241 s: 2 AI + 3 Zinc timeouts and the list pass's 61 s + one photo timeout.
+      // It must stop topping up 75 s (one AI and one Zinc timeout) before that: at 166 s. At 100 s, 66 s are left.
       store.s = topUp();
       gateway.onBrainstorm = (n) => {
         if (n === 1) t += 100_000;
@@ -1993,7 +1998,7 @@ describe("runIdeas: a short run tops up (T119)", () => {
     it("a top-up still going at its window's end makes no more lookups, and the run ranks what it found", async () => {
       store.s = topUp();
       gateway.onBrainstorm = (n) => {
-        if (n === 2) t += 160_000;
+        if (n === 2) t += 175_000;
       };
       gateway.brainstorms = [more(1, [2000]), more(2, [2000, 2000])];
       expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
@@ -2017,7 +2022,7 @@ describe("runIdeas: a short run tops up (T119)", () => {
       // About 1.5 s (real time) left in the window when the top-up starts; its search never answers.
       store.s = topUp({ topUpMinMs: 1000 });
       gateway.onBrainstorm = (n) => {
-        if (n === 1) t += 149_500;
+        if (n === 1) t += 164_500;
       };
       gateway.brainstorms = [more(1, [9999]), more(2, [2000])];
       zinc.hang.add("Acme thing 2");
@@ -2113,6 +2118,161 @@ describe("runIdeas: a Zinc 429 on an idea lookup is tried again (T119)", () => {
     expect(await runIdeas(req(), deps())).toEqual({ status: "cost_cap" });
     expect(zinc.calls).toHaveLength(1);
     expect(store.finished).toEqual([{ outcome: "cost_cap", cost: 100 }]);
+  });
+});
+
+describe("runIdeas: Walmart when Amazon has no hit naming the brand (T124)", () => {
+  const WID = "995428652";
+  const searches = (retailer: string) => zinc.calls.filter((c) => c.kind === "search" && c.retailer === retailer).map((c) => c.target);
+  /** Candidate 1's Amazon search finds only another maker's product. */
+  const amazonMisses = () => zinc.search.set("Acme thing 1", [{ product_id: "P9", title: "Other maker thing 1", price: 2000 }]);
+  /** Walmart has Acme's: a numeric item id, and no photo or link, as Zinc's test data has. */
+  const walmartHas = () => {
+    zinc.walmartSearch.set("Acme thing 1", [
+      { product_id: "W-not-numeric", title: "Acme thing 1 in a box", price: 1900 },
+      { product_id: "111", title: "Lid for Acme thing 1", price: 500, image: null },
+      { product_id: WID, title: "Acme Thing 1, Blue", price: 1900, image: null },
+    ]);
+    zinc.offers.set(WID, [rawOffer({ offer_id: "w-offer", price: 1900, seller: { name: "Walmart.com", first_party: true } })]);
+    zinc.details.set(WID, { status: "completed", product_id: WID, title: "Acme Thing 1, Blue", main_image: "https://img.test/w.jpg" });
+  };
+  beforeEach(() => {
+    store.s = settings({ walmartFallback: true });
+  });
+
+  it("an Amazon hit naming the brand makes no Walmart search", async () => {
+    world([2000], { zinc, gateway });
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(searches("amazon")).toEqual(["Acme thing 1"]);
+    expect(searches("walmart")).toEqual([]);
+    expect(store.saved[0]).toMatchObject({ retailer: "amazon", productUrl: "https://www.amazon.com/dp/P1" });
+    expect(event("ideas.walmart_fallback")).toBeUndefined();
+    expect(event("ideas.run")).toMatchObject({ walmart_searches: 0, walmart_finds: 0 });
+  });
+
+  it("an Amazon miss with a Walmart hit naming the brand is priced through Walmart's offers and saved as Walmart's", async () => {
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    walmartHas();
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(searches("walmart")).toEqual(["Acme thing 1"]);
+    // Only the brand's own hit is priced: never Amazon's other maker, a look-alike, or an id a link can't be built from.
+    expect(zinc.calls.filter((c) => c.kind === "offers").map((c) => [c.target, c.retailer])).toEqual([[WID, "walmart"]]);
+    // No photo in the hit, so one details call at Walmart.
+    expect(zinc.calls.filter((c) => c.kind === "details").map((c) => [c.target, c.retailer])).toEqual([[WID, "walmart"]]);
+    expect(store.saved[0]).toMatchObject({
+      title: "Acme Thing 1, Blue",
+      retailer: "walmart",
+      productUrl: `https://www.walmart.com/ip/${WID}`,
+      retailerProductId: WID,
+      offerId: "w-offer",
+      sellerName: "Walmart.com",
+      firstParty: true,
+      priceCents: 1900,
+      estShippingCents: 500,
+      estTaxCents: 152,
+      estTotalCents: 2552,
+      arriveBy: "2026-11-22",
+      overBudget: false,
+      imageUrl: "https://img.test/w.jpg",
+      source: "generated",
+    });
+    expect(event("ideas.walmart_fallback")).toEqual(expect.objectContaining({ run_id: "run-1", outcome: "found", hits: 2 }));
+    expect(event("ideas.run")).toMatchObject({ walmart_searches: 1, walmart_finds: 1 });
+    // Amazon's search, Walmart's search, Walmart's offers, the photo: 4 lookups.
+    expect(costs.find((c) => c.kind === "lookup_ideas")).toMatchObject({ cents: 4 });
+  });
+
+  it("a Walmart find is judged like an Amazon one: a product given or rejected (walmart:id) is dropped", async () => {
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    walmartHas();
+    store.in = inputs({ excluded: [`walmart:${WID}`] });
+    expect(await runIdeas(req(), deps())).toEqual({ status: "none" });
+    expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "given_or_rejected" });
+    expect(event("ideas.walmart_fallback")).toMatchObject({ outcome: "given_or_rejected", hits: 2 });
+  });
+
+  it("a Walmart find that can't arrive in time is dropped as late", async () => {
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    walmartHas();
+    zinc.offers.set(WID, [rawOffer({ price: 1900, shipping_options: [{ price: 500, delivery_days: { min: 30, max: 40 } }] })]);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "none" });
+    expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "late" });
+  });
+
+  it("both stores missing drops the candidate as not_found after one Walmart search, with Walmart's hit count", async () => {
+    world([2000, 2000], { zinc, gateway });
+    amazonMisses();
+    zinc.walmartSearch.set("Acme thing 1", [{ product_id: "222", title: "Other maker thing 1", price: 2000 }]);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(searches("walmart")).toEqual(["Acme thing 1"]);
+    expect(zinc.calls.filter((c) => c.kind === "offers").map((c) => c.target)).toEqual(["P2"]);
+    const dropped = events().filter((e) => e.event === "ideas.candidate_dropped");
+    expect(dropped).toEqual([expect.objectContaining({ reason: "not_found", hits: 1, brand_mismatch: true, look_alikes: 0, walmart_hits: 1 })]);
+    expect(event("ideas.walmart_fallback")).toMatchObject({ outcome: "not_found", hits: 1 });
+    expect(event("ideas.run")).toMatchObject({ walmart_searches: 1, walmart_finds: 0 });
+    // Ids and counts only (E6).
+    for (const e of events().filter((x) => x.event === "ideas.walmart_fallback" || x.event === "ideas.candidate_dropped")) {
+      expect(JSON.stringify(e)).not.toMatch(/thing|maker|Acme/i);
+    }
+  });
+
+  it("with the setting off, an Amazon miss is dropped with no Walmart search", async () => {
+    store.s = settings({ walmartFallback: false });
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    walmartHas();
+    expect(await runIdeas(req(), deps())).toEqual({ status: "none" });
+    expect(searches("walmart")).toEqual([]);
+    expect(event("ideas.candidate_dropped")).toEqual(expect.objectContaining({ reason: "not_found", hits: 1 }));
+    expect(event("ideas.candidate_dropped")).not.toHaveProperty("walmart_hits");
+    expect(event("ideas.walmart_fallback")).toBeUndefined();
+  });
+
+  it("at the run's cost cap no Walmart search is made", async () => {
+    // A 14¢ brainstorm and Amazon's 1¢ search reach the 15¢ cap.
+    store.s = settings({ walmartFallback: true, runMaxCents: 15 });
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    walmartHas();
+    expect(await runIdeas(req(), deps())).toEqual({ status: "cost_cap" });
+    expect(searches("amazon")).toEqual(["Acme thing 1"]);
+    expect(searches("walmart")).toEqual([]);
+    expect(store.finished).toEqual([{ outcome: "cost_cap", cost: 15 }]);
+    expect(event("ideas.walmart_fallback")).toMatchObject({ outcome: "stopped", hits: null });
+  });
+
+  it("a Walmart vendor error drops the candidate like an Amazon one", async () => {
+    world([2000, 2000], { zinc, gateway });
+    amazonMisses();
+    zinc.walmartSearch.set("Acme thing 1", 503);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved.map((i) => i.retailerProductId)).toEqual(["P2"]);
+    expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "vendor_error", kind: "unavailable" });
+    expect(event("ideas.walmart_fallback")).toMatchObject({ outcome: "vendor_error", kind: "unavailable", hits: null });
+  });
+
+  it("with nothing found, a Walmart vendor error ends the run failed, as an Amazon one does", async () => {
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    zinc.walmartSearch.set("Acme thing 1", 503);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
+    expect(event("ideas.run")).toMatchObject({ outcome: "failed", error: "ZincError", error_kind: "unavailable", error_status: 503 });
+  });
+
+  it("a Walmart find of a product already kept from the list is offered once", async () => {
+    const mug: ListGift = { itemId: "item-w", name: "Their mug", url: `https://www.walmart.com/ip/${WID}`, asin: null, listPriceCents: null, imageUrl: null };
+    // List gifts are offered in rounds; the list cap leaves room for the brainstorm.
+    store.s = settings({ walmartFallback: true, listKeepMax: 1 });
+    store.in = inputs({ round: ROUND, listGifts: [mug] });
+    world([2000], { zinc, gateway });
+    amazonMisses();
+    walmartHas();
+    expect(await runIdeas(req({ roundId: "round-1" }), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved).toMatchObject([{ source: "list", listItemId: "item-w" }]);
+    expect(event("ideas.candidate_dropped")).toMatchObject({ reason: "duplicate" });
   });
 });
 
@@ -2363,9 +2523,9 @@ describe("runIdeas: an unreadable rank reply is tried once more", () => {
 
   it("no second rank when a full AI timeout would no longer leave the photos their time", async () => {
     world([2000, 2000, 2000], { zinc, gateway });
-    // The run must be done 226 s after it starts and rank by 151 s (one AI and one Zinc timeout before).
+    // The run must be done 241 s after it starts and rank by 166 s (one AI and one Zinc timeout before).
     ranks(() => {
-      t += 160_000;
+      t += 175_000;
       return json({ content: [{ type: "text", text: prose }], stop_reason: "end_turn", usage: { input_tokens: 0, output_tokens: 100 } });
     });
     expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });

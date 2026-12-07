@@ -40,6 +40,7 @@ import {
   productOffers,
   searchProducts,
   type ListGiftQuote,
+  type SearchRetailer,
   type ListGiftRoute,
   type ZincRetailer,
   type ZincStep,
@@ -91,7 +92,11 @@ export type IdeaDeps = {
 const SECOND_MS = 1000;
 /** A true constant. */
 const HOUR_MS = 3_600_000;
-const AMAZON = "amazon";
+/** Where an AI idea's link points, by store: the id is the ASIN, or Walmart's item id (T124). */
+const IDEA_URL: Record<SearchRetailer, (productId: string) => string> = {
+  amazon: (id) => `https://www.amazon.com/dp/${id}`,
+  walmart: (id) => `https://www.walmart.com/ip/${id}`,
+};
 
 /** What the closing `ideas.run` event reports. */
 type Tally = {
@@ -113,6 +118,10 @@ type Tally = {
   topUpSkipped: "time" | "cost" | null;
   /** Lookups Zinc refused with 429 that were tried again (T119). */
   retries429: number;
+  /** Candidates searched at Walmart because Amazon had no hit naming the brand (T124). */
+  walmartSearches: number;
+  /** Of those, how many Walmart priced and the judge kept, before duplicates and the rank. */
+  walmartFinds: number;
   /** A top-up left no room for the rank, so the finds were kept in the order found (T119). */
   unranked: boolean;
   candidates: number;
@@ -133,12 +142,21 @@ type Tally = {
   taxSource: TaxSource | null;
 };
 
-type Found = { c: IdeaCandidate; hit: ZincHit; offer: ZincOffer; totalCents: number; fit: "within" | "over"; arriveBy: CalendarDate | null };
+type Found = {
+  c: IdeaCandidate;
+  retailer: SearchRetailer;
+  hit: ZincHit;
+  offer: ZincOffer;
+  totalCents: number;
+  fit: "within" | "over";
+  arriveBy: CalendarDate | null;
+};
 /**
- * For not_found: how many hits Zinc gave, whether it gave some but none was kept for the brand, and how
- * many of those named the brand only as an accessory or dupe (brandOnTitle). Counts only (E6).
+ * For not_found: how many hits Amazon gave, whether it gave some but none was kept for the brand, and how
+ * many of those named the brand only as an accessory or dupe (brandOnTitle); with the Walmart fallback
+ * (T124), how many hits Walmart gave. Counts only (E6).
  */
-type NotFound = { hits: number; brand_mismatch: boolean; look_alikes: number };
+type NotFound = { hits: number; brand_mismatch: boolean; look_alikes: number; walmart_hits?: number };
 type Drop = { drop: DropReason; error?: ZincError; notFound?: NotFound };
 type Resolved = { found: Found } | Drop | { stopped: true };
 
@@ -162,6 +180,8 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
     topUps: 0,
     topUpSkipped: null,
     retries429: 0,
+    walmartSearches: 0,
+    walmartFinds: 0,
     unranked: false,
     candidates: 0,
     resolved: 0,
@@ -200,6 +220,8 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
       top_ups: t.topUps,
       top_up_skipped: t.topUpSkipped,
       zinc_429_retries: t.retries429,
+      walmart_searches: t.walmartSearches,
+      walmart_finds: t.walmartFinds,
       ...(t.unranked ? { unranked: true } : {}),
       stage: t.stage,
       outcome: outcome.status,
@@ -431,7 +453,8 @@ type PassDeps = { req: IdeaRequest; deps: IdeaDeps; s: IdeaSettings; ctx: JudgeC
 type Kept = {
   idea: Omit<SavedIdea, "rank">;
   photo: { retailer: ZincRetailer; productId: string } | null;
-  amazonId: string | null;
+  /** The product's key (productKey) when it has a store and id, so an AI find of the same product isn't offered twice. */
+  product: string | null;
   /** A list gift's reuse key (T123), when its quote is kept: the photo fetched for it is kept too. */
   quoteKey?: string;
 };
@@ -583,7 +606,6 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
             ? q.offer
             : { ...q.offer, handlingDaysMax: 0, deliveryDaysMin: planned, deliveryDaysMax: planned };
       // A product given or rejected isn't offered from the list either, Walmart's included (excluded is keyed by productKey).
-      const amazonId = route.kind === "offers" && route.retailer === "amazon" ? route.productId : null;
       const key = route.kind === "offers" ? productKey(route.retailer, route.productId) : null;
       const v = judgeCandidate({ productId: key ?? g.itemId, offer }, key ? ctx : noExclusions, s.schedule);
       if (!v.keep) {
@@ -620,7 +642,7 @@ async function listPass(gifts: ListGift[], p: PassDeps & { t: Tally; stopped: ()
         },
         // The offers lookup has no photo: ask the product's details, unless the list or a kept quote has one. A details reply already said.
         photo: route.kind === "offers" && imageUrl === null ? { retailer: route.retailer, productId: route.productId } : null,
-        amazonId,
+        product: key,
         ...(reuseKey !== undefined ? { quoteKey: reuseKey } : {}),
       };
     } catch (e) {
@@ -730,7 +752,7 @@ async function brainstormPass(
   const found: Found[] = [];
   const drops: Drop[] = [];
   // A product already kept from the list isn't offered twice.
-  const products = new Set<string>(listed.map((k) => k.amazonId).filter((id) => id !== null));
+  const products = new Set<string>(listed.map((k) => k.product).filter((key) => key !== null));
   // Every candidate title the AI has proposed in this run, so a top-up doesn't propose it again.
   const tried: string[] = [];
   // Candidate ids run on across brainstorms, so the one rank tells every candidate apart.
@@ -774,24 +796,59 @@ async function brainstormPass(
     });
 
     // ─── resolve, all candidates at once (B2), capped by cost and rate ──
+    const search = (c: IdeaCandidate, retailer: SearchRetailer) =>
+      look(() => searchProducts(deps.zinc.http, deps.zinc.key, c.search, until, retailer));
+    /** Prices a hit at its store and judges it, as every find is: the same budget, dates and exclusions. */
+    const price = async (c: IdeaCandidate, retailer: SearchRetailer, hit: ZincHit): Promise<Resolved> => {
+      const offers = await look(() => productOffers(deps.zinc.http, deps.zinc.key, retailer, hit.productId, s, until));
+      if (offers === "stop") return { stopped: true };
+      const offer = pickOffer(offers);
+      if (!offer) return { drop: "unavailable" };
+      const v = judgeCandidate({ productId: productKey(retailer, hit.productId), offer }, ctx, s.schedule);
+      if (!v.keep) return { drop: v.reason };
+      return { found: { c, retailer, hit, offer, totalCents: v.totalCents, fit: v.fit, arriveBy: v.arriveBy } };
+    };
+    /**
+     * The Walmart fallback (T124): one search, then the brand's hit priced like an Amazon one.
+     * `amazonMiss` is what Amazon's search came to. Logs one ideas.walmart_fallback: the outcome and
+     * Walmart's hit count only (E6).
+     */
+    const walmart = async (c: IdeaCandidate, amazonMiss: NotFound): Promise<Resolved> => {
+      const note = (outcome: string, hits: number | null, kind?: ZincErrorKind) =>
+        logEvent("ideas.walmart_fallback", { run_id: runId, outcome, hits, ...(kind ? { kind } : {}) });
+      let hits: number | null = null;
+      try {
+        const found = await search(c, "walmart");
+        if (found === "stop") {
+          note("stopped", null);
+          return { stopped: true };
+        }
+        hits = found.length;
+        const hit = matchHit(found, c.brand);
+        const r: Resolved = hit ? await price(c, "walmart", hit) : { drop: "not_found", notFound: { ...amazonMiss, walmart_hits: hits } };
+        if ("found" in r) t.walmartFinds++;
+        note("found" in r ? "found" : "stopped" in r ? "stopped" : r.drop, hits);
+        return r;
+      } catch (e) {
+        // resolveOne decides what the error means; a lookup cut off by a top-up's window wasn't Zinc's failure.
+        if (e instanceof ZincError) note(until.aborted ? "stopped" : "vendor_error", hits, e.kind);
+        throw e;
+      }
+    };
     const resolveOne = async (c: IdeaCandidate): Promise<Resolved> => {
       try {
-        const hits = await look(() => searchProducts(deps.zinc.http, deps.zinc.key, c.search, until));
+        const hits = await search(c, "amazon");
         if (hits === "stop") return { stopped: true };
         const hit = matchHit(hits, c.brand);
+        if (hit) return await price(c, "amazon", hit);
         // Counts only, to tell "Zinc found nothing" from "found things, none of the brand" and from
         // "found the brand, but only accessories or dupes" (E6).
-        if (!hit) {
-          const lookAlikes = hits.filter((h) => brandOnTitle(h.title, c.brand) === "look_alike").length;
-          return { drop: "not_found", notFound: { hits: hits.length, brand_mismatch: hits.length > 0, look_alikes: lookAlikes } };
-        }
-        const offers = await look(() => productOffers(deps.zinc.http, deps.zinc.key, "amazon", hit.productId, s, until));
-        if (offers === "stop") return { stopped: true };
-        const offer = pickOffer(offers);
-        if (!offer) return { drop: "unavailable" };
-        const v = judgeCandidate({ productId: hit.productId, offer }, ctx, s.schedule);
-        if (!v.keep) return { drop: v.reason };
-        return { found: { c, hit, offer, totalCents: v.totalCents, fit: v.fit, arriveBy: v.arriveBy } };
+        const lookAlikes = hits.filter((h) => brandOnTitle(h.title, c.brand) === "look_alike").length;
+        const notFound: NotFound = { hits: hits.length, brand_mismatch: hits.length > 0, look_alikes: lookAlikes };
+        if (!s.walmartFallback) return { drop: "not_found", notFound };
+        // Amazon has no hit naming the brand: one Walmart search, through the same cap and rate as every lookup (T124).
+        t.walmartSearches++;
+        return await walmart(c, notFound);
       } catch (e) {
         // A lookup a top-up's window cut off was stopped by us, not lost to Zinc: it mustn't turn
         // a run that found nothing into a failed one that tries again (T68).
@@ -812,11 +869,11 @@ async function brainstormPass(
       if (one.status !== "fulfilled") continue;
       const r = one.value;
       // Two searches can land on one product, in one brainstorm or across two; it's saved once (the first candidate keeps it).
-      if ("found" in r && products.has(r.found.hit.productId)) {
+      if ("found" in r && products.has(productKey(r.found.retailer, r.found.hit.productId))) {
         drops.push({ drop: "duplicate" });
         dropped("duplicate");
       } else if ("found" in r) {
-        products.add(r.found.hit.productId);
+        products.add(productKey(r.found.retailer, r.found.hit.productId));
         found.push(r.found);
       } else if ("drop" in r) {
         drops.push(r);
@@ -971,12 +1028,13 @@ function likelyKept(found: Found[], room: number): number {
 
 /** The tax is the same judgeCandidate put in the total: the person's rate, on the price alone. */
 function toKept(k: Found & { reason: string }, taxRateBps: number): Kept {
-  const { offer } = k;
+  const { offer, retailer } = k;
   return {
     idea: {
       title: k.hit.title,
-      retailer: AMAZON,
-      productUrl: `https://www.amazon.com/dp/${k.hit.productId}`,
+      // Zinc's own name ("amazon", "walmart"): a re-quote routes an AI idea by it (purchase/replace.ts).
+      retailer,
+      productUrl: IDEA_URL[retailer](k.hit.productId),
       retailerProductId: k.hit.productId,
       offerId: offer.offerId,
       sellerName: offer.sellerName,
@@ -996,8 +1054,8 @@ function toKept(k: Found & { reason: string }, taxRateBps: number): Kept {
       source: "generated",
       listItemId: null,
     },
-    photo: { retailer: AMAZON, productId: k.hit.productId },
-    amazonId: k.hit.productId,
+    photo: { retailer, productId: k.hit.productId },
+    product: productKey(retailer, k.hit.productId),
   };
 }
 

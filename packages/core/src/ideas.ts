@@ -316,7 +316,8 @@ export function listPassStartWindowMs(zincTimeoutMs: number, listLookupsMax: num
 
 /**
  * Longest a run can take. The brainstorm: AI and Zinc each get one retry, and its lookups run in
- * parallel. The list pass (ALL-29): its start window, plus two Zinc timeouts for the last gift
+ * parallel; a candidate Amazon misses adds a Walmart search before its offers (T124), so three Zinc
+ * calls in a row. The list pass (ALL-29): its start window, plus two Zinc timeouts for the last gift
  * started, whose details lookup Zinc may reject before its store check runs. The photo calls run
  * in parallel after that: one more Zinc timeout.
  */
@@ -327,7 +328,7 @@ export function ideaRunWorstMs(
   zincRequestsPerSecond: number,
 ): number {
   const listPassMs = listPassStartWindowMs(zincTimeoutMs, listLookupsMax, zincRequestsPerSecond) + 2 * zincTimeoutMs;
-  return 2 * aiTimeoutMs + 2 * zincTimeoutMs + listPassMs + zincTimeoutMs;
+  return 2 * aiTimeoutMs + 3 * zincTimeoutMs + listPassMs + zincTimeoutMs;
 }
 
 /** True when another ranking call's worst-case cost still fits under the run's cap. */
