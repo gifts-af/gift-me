@@ -48,6 +48,13 @@ export type IdeaSettings = {
   zincRequestsPerSecond: number;
   amazonFreeShippingFromCents: number;
   amazonShippingCents: number;
+  /** Walmart's free-shipping minimum and the shipping counted below it; 0 is no estimate (a missing row reads as 0). */
+  walmartFreeShippingFromCents: number;
+  walmartShippingCents: number;
+  /** How long an idea's photo may take from its free store page before Zinc is paid for it (T125); 0 is off. */
+  pagePhotoTimeoutMs: number;
+  /** The largest store page read for a photo: store_page_read_max_bytes, the store-page reader's own limit. */
+  pageMaxBytes: number;
   /** The most Zinc lookups of list gifts in one run (ALL-29). */
   listLookupsMax: number;
   /** With fewer list gifts than this qualifying, the brainstorm adds ideas. Only counts with the cap below off (T105). */
@@ -246,6 +253,7 @@ const SETTING_KEYS = {
   topUpMinMs: "idea_topup_min_ms",
   zinc429Retries: "idea_zinc_429_retries",
   zinc429WaitMs: "idea_zinc_429_wait_ms",
+  pageMaxBytes: "store_page_read_max_bytes",
 } as const;
 /**
  * Read apart: a missing row means reuse is off, the old behaviour, so a deploy that lands before
@@ -254,6 +262,12 @@ const SETTING_KEYS = {
 const LIST_QUOTE_REUSE_KEY = "list_quote_reuse_hours";
 /** Read apart in the same way: a missing row means no Walmart fallback, the old behaviour (T124). */
 const WALMART_FALLBACK_KEY = "idea_walmart_fallback_enabled";
+/** Read apart too (T125): missing rows mean no page photo and no Walmart shipping estimate, the old behaviour. */
+const OPTIONAL_KEYS = {
+  pagePhotoTimeoutMs: "idea_page_photo_timeout_ms",
+  walmartFreeShippingFromCents: "walmart_free_shipping_from_cents",
+  walmartShippingCents: "walmart_shipping_estimate_cents",
+} as const;
 
 const SCHEDULE_KEYS: Record<keyof ScheduleSettings, string> = {
   planningDeliveryDays: "planning_delivery_days",
@@ -430,15 +444,28 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
 
   return {
     async settings() {
-      const [s, schedule, reuseHours, walmart] = await Promise.all([
+      const names = Object.keys(OPTIONAL_KEYS) as (keyof typeof OPTIONAL_KEYS)[];
+      const [s, schedule, reuseHours, walmart, ...optional] = await Promise.all([
         readMap(SETTING_KEYS),
         readMap(SCHEDULE_KEYS),
         optionalSetting(LIST_QUOTE_REUSE_KEY),
         optionalSetting(WALMART_FALLBACK_KEY),
+        ...names.map((k) => optionalSetting(OPTIONAL_KEYS[k])),
       ]);
       if (reuseHours === null || reuseHours < 0) logEvent("ideas.setting_missing", { key: LIST_QUOTE_REUSE_KEY, reuse: "off" });
       if (walmart === null) logEvent("ideas.setting_missing", { key: WALMART_FALLBACK_KEY, walmart_fallback: "off" });
-      return { ...s, enabled: s.enabled === 1, listQuoteReuseHours: Math.max(reuseHours ?? 0, 0), walmartFallback: walmart === 1, schedule };
+      names.forEach((k, i) => {
+        if (optional[i] === null) logEvent("ideas.setting_missing", { key: OPTIONAL_KEYS[k], value: 0 });
+      });
+      const extra = Object.fromEntries(names.map((k, i) => [k, Math.max(optional[i] ?? 0, 0)])) as Record<keyof typeof OPTIONAL_KEYS, number>;
+      return {
+        ...s,
+        ...extra,
+        enabled: s.enabled === 1,
+        listQuoteReuseHours: Math.max(reuseHours ?? 0, 0),
+        walmartFallback: walmart === 1,
+        schedule,
+      };
     },
 
     hasPaidFeatures: (userId) => hasPaidFeatures(db, userId),

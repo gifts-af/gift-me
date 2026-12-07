@@ -14,7 +14,7 @@ import { logEvent } from "@/lib/log";
 import type { Cost, RecordCost } from "../costs/record";
 import { hasPaidFeatures } from "../paid-features";
 import { ZincError, type ZincHttp } from "../zinc/client";
-import { listGiftRoute, productDetails, productOffers, type AmazonShipping, type ListGiftRoute, type ZincStep } from "../zinc/products";
+import { listGiftRoute, productDetails, productOffers, type ListGiftRoute, type StoreShipping, type ZincStep } from "../zinc/products";
 import type { DbDeps } from "../zinc/types";
 import {
   CARD_REFUSALS,
@@ -52,6 +52,7 @@ import {
   type OrderRow,
   type PurchaseDeps,
   type RoundRow,
+  storeShipping,
   withLease,
 } from "./store";
 import { destinationPlace, taxRateFor } from "./tax-rate";
@@ -164,11 +165,7 @@ async function requote(
   ids: Record<string, string>,
   bill: { userId: string; orderId: string },
 ): Promise<{ totalCents: number; goodsCents: number } | null> {
-  const [lookupCents, amazonFreeShippingFromCents, amazonShippingCents] = await Promise.all([
-    setting(deps, "zinc_lookup_cents"),
-    setting(deps, "amazon_free_shipping_from_cents"),
-    setting(deps, "amazon_shipping_estimate_cents"),
-  ]);
+  const [lookupCents, ship] = await Promise.all([setting(deps, "zinc_lookup_cents"), storeShipping(deps)]);
   let calls = 0;
   // Every Zinc call is charged (counted at zinc_lookup_cents); there's one at most here.
   const step: ZincStep = async (call) => {
@@ -182,7 +179,7 @@ async function requote(
     if (typeof route === "string") {
       outcome = route;
     } else {
-      offer = await lookUp(deps.lookup, idea, route, { amazonFreeShippingFromCents, amazonShippingCents }, step);
+      offer = await lookUp(deps.lookup, idea, route, ship, step);
       if (!offer) outcome = "unavailable";
     }
   } catch (e) {
@@ -244,7 +241,7 @@ function routeOf(idea: IdeaRow): Route | "no_live_price" | "link_mismatch" | "ot
 }
 
 /** The idea's product at its store today (R1); null when it's gone or has no usable price. */
-async function lookUp(lookup: QuoteDeps["lookup"], idea: IdeaRow, route: Route, ship: AmazonShipping, step: ZincStep): Promise<ZincOffer | null> {
+async function lookUp(lookup: QuoteDeps["lookup"], idea: IdeaRow, route: Route, ship: StoreShipping, step: ZincStep): Promise<ZincOffer | null> {
   const { productId } = route;
   const signal = new AbortController().signal;
   if (route.kind === "offers") {

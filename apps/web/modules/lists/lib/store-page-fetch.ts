@@ -199,6 +199,19 @@ async function fetchPublic(
   }
 }
 
+/**
+ * A product page's main photo, read free from the store's own page before anyone pays Zinc for it
+ * (an idea's photo, T125). Only a page that reads as a product counts, so a captcha, sign-in or
+ * home page never lends its picture; only an https photo is returned (T83). Null for anything else.
+ */
+export async function readPagePhoto(rawUrl: string, limits: StorePageLimits, deps: StorePageDeps): Promise<string | null> {
+  const page = await fetchStorePage(rawUrl, limits, deps);
+  if (!page.ok) return null;
+  const product = readProductFromHtml(page.html, page.finalUrl);
+  if (!product.isProduct || product.imageUrl === null) return null;
+  return product.imageUrl.startsWith("https://") ? product.imageUrl : null;
+}
+
 export type StorePageSettings = StorePageLimits & { enabled: boolean };
 
 export type LookupStorePageResult =

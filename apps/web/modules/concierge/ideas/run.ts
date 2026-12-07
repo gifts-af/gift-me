@@ -48,8 +48,8 @@ import {
 import type { CachedListQuote, IdeaInputs, IdeaRefusal, IdeaSettings, IdeaStore, ListGift, RunEnd, SavedIdea } from "./store";
 
 // One idea run (ALL-27): the person's own list gifts first (ALL-29), up to the list cap (T105),
-// then, with too few of them or room the cap leaves, brainstorm, look each candidate up on Zinc, judge it, rank, and save, each with Zinc's
-// photo. Every number is a setting and every client arrives in
+// then, with too few of them or room the cap leaves, brainstorm, look each candidate up on Zinc, judge it, rank, and save, each with a
+// photo (free sources before Zinc's, T125). Every number is a setting and every client arrives in
 // `deps` (E3, T23). Money is capped as it goes (AC-29): the AI's cost from the
 // Gateway's figures, and each Zinc call at zinc_lookup_cents. Events carry ids,
 // counts, cents and stage names only (E6, T42).
@@ -80,6 +80,11 @@ export type IdeaDeps = {
   zincShare?: number;
   /** Records what the run cost, once per part, when it ends. Never throws. */
   recordCost: RecordCost;
+  /**
+   * A free read of a product's store page for its photo (the lists product's storePagePhoto, T125):
+   * an https photo from a page that reads as a product, or null. Bounded by `limits.timeoutMs`.
+   */
+  pagePhoto: (url: string, limits: { timeoutMs: number; maxBytes: number }) => Promise<string | null>;
   /**
    * Called once the run's idea_runs row exists, before anything is spent: the Gift ideas screen
    * returns to the buyer here and lets the run go on in the background. Never called for a run
@@ -122,6 +127,9 @@ type Tally = {
   walmartSearches: number;
   /** Of those, how many Walmart priced and the judge kept, before duplicates and the rank. */
   walmartFinds: number;
+  /** Saved ideas whose photo came free from the store's page, and those Zinc's details were paid for (T125). */
+  photosFromPage: number;
+  photosFromZinc: number;
   /** A top-up left no room for the rank, so the finds were kept in the order found (T119). */
   unranked: boolean;
   candidates: number;
@@ -182,6 +190,8 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
     retries429: 0,
     walmartSearches: 0,
     walmartFinds: 0,
+    photosFromPage: 0,
+    photosFromZinc: 0,
     unranked: false,
     candidates: 0,
     resolved: 0,
@@ -222,6 +232,8 @@ export async function runIdeas(req: IdeaRequest, deps: IdeaDeps): Promise<IdeaOu
       zinc_429_retries: t.retries429,
       walmart_searches: t.walmartSearches,
       walmart_finds: t.walmartFinds,
+      photos_from_page: t.photosFromPage,
+      photos_from_zinc: t.photosFromZinc,
       ...(t.unranked ? { unranked: true } : {}),
       stage: t.stage,
       outcome: outcome.status,
@@ -329,9 +341,10 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
    * `still`: checked again after the rate limit's wait, so a call that's no longer needed isn't paid for.
    * A 429 (Zinc's "too many requests") is tried again after idea_zinc_429_wait_ms, doubling, up to
    * idea_zinc_429_retries times (T119); each retry waits its turn and is charged like any call.
-   * Every other error is thrown at once, as before.
+   * Every other error is thrown at once, as before. `alerts` false: a 401 or 403 here doesn't
+   * raise ideas.zinc_unauthorized (the Walmart fallback's calls, T125; Amazon's answer is the key's test).
    */
-  const lookup = async <T>(call: () => Promise<T>, still: () => boolean = () => true): Promise<T | "stop"> => {
+  const lookup = async <T>(call: () => Promise<T>, still: () => boolean = () => true, alerts = true): Promise<T | "stop"> => {
     for (let retry = 0; ; retry++) {
       if (capped || stopping || req.signal.aborted) return "stop";
       await limit();
@@ -345,7 +358,7 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
       try {
         return await call();
       } catch (e) {
-        if (e instanceof ZincError && e.kind === "unauthorized") t.unauthorized = true;
+        if (e instanceof ZincError && e.kind === "unauthorized" && alerts) t.unauthorized = true;
         if (!(e instanceof ZincError && e.status === TOO_MANY_REQUESTS) || retry >= s.zinc429Retries) throw e;
         // No wait starts once the run, or the top-up's window, has ended.
         if (req.signal.aborted || !still()) return "stop";
@@ -402,19 +415,51 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
   const kept = [...listed, ...generated];
   t.kept = kept.length;
   if (kept.length === 0) return end("none");
-  const photo = async (retailer: ZincRetailer, productId: string): Promise<string | null> => {
-    // Only while the run has room under its cap; a skipped or failed call leaves no photo and keeps the idea.
-    if (t.spent + s.zincLookupCents > s.runMaxCents) return null;
+  // Each photo, cheapest first (T125): one already in hand (the search hit's, the list's or a kept
+  // quote's), else the product's store page, read free, else Zinc's details, paid, as the last resort.
+  // All of them run at once and share one window, the one Zinc timeout ideaRunWorstMs allows the
+  // photos: a page read gets idea_page_photo_timeout_ms of it and Zinc's call only what's left, so
+  // the run's worst case and deadline are unchanged.
+  const photosEnd = deps.clock() + deps.zinc.http.timeoutMs;
+  const pageTimeoutMs = Math.min(s.pagePhotoTimeoutMs, deps.zinc.http.timeoutMs);
+  const fromPage = async (url: string): Promise<string | null> => {
+    if (pageTimeoutMs <= 0 || req.signal.aborted) return null;
     try {
-      const d = await lookup(() => productDetails(deps.zinc.http, deps.zinc.key, retailer, productId, req.signal));
+      const found = await deps.pagePhoto(url, { timeoutMs: pageTimeoutMs, maxBytes: s.pageMaxBytes });
+      return found !== null && HTTPS.test(found) ? found : null;
+    } catch {
+      return null;
+    }
+  };
+  const fromZinc = async (retailer: ZincRetailer, productId: string, alerts: boolean): Promise<string | null> => {
+    // Only while the run has room under its cap and the window has time; a skipped or failed call leaves no photo and keeps the idea.
+    const left = photosEnd - deps.clock();
+    if (t.spent + s.zincLookupCents > s.runMaxCents || left <= 0) return null;
+    const signal = AbortSignal.any([req.signal, AbortSignal.timeout(left)]);
+    try {
+      const d = await lookup(
+        () => productDetails(deps.zinc.http, deps.zinc.key, retailer, productId, signal),
+        () => deps.clock() < photosEnd,
+        alerts,
+      );
       return d === "stop" || d === null || d.productId !== productId ? null : d.imageUrl;
     } catch {
       return null;
     }
   };
-  const photos = await Promise.all(
-    kept.map((k) => (k.idea.imageUrl !== null || k.photo === null ? k.idea.imageUrl : photo(k.photo.retailer, k.photo.productId))),
-  );
+  const photo = async (k: Kept): Promise<string | null> => {
+    if (k.idea.imageUrl !== null || k.photo === null) return k.idea.imageUrl;
+    const page = await fromPage(k.idea.productUrl);
+    if (page !== null) {
+      t.photosFromPage++;
+      return page;
+    }
+    // A Walmart find's photo is part of the Walmart fallback: its errors never raise the key alert (T125).
+    const zincPhoto = await fromZinc(k.photo.retailer, k.photo.productId, !(k.idea.source === "generated" && k.photo.retailer === "walmart"));
+    if (zincPhoto !== null) t.photosFromZinc++;
+    return zincPhoto;
+  };
+  const photos = await Promise.all(kept.map(photo));
   // A list gift's photo is kept with its quote, so a run that reuses the quote needs no photo lookup either (T123).
   await Promise.allSettled(
     kept.map(async (k, i) => {
@@ -446,7 +491,7 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
   return { status: "saved", count };
 }
 
-type Lookup = <T>(call: () => Promise<T>, still?: () => boolean) => Promise<T | "stop">;
+type Lookup = <T>(call: () => Promise<T>, still?: () => boolean, alerts?: boolean) => Promise<T | "stop">;
 type PassDeps = { req: IdeaRequest; deps: IdeaDeps; s: IdeaSettings; ctx: JudgeContext; runId: string; lookup: Lookup };
 
 /** An idea ready to save, but for its rank and a photo still to fetch (`photo`: where to ask). */
@@ -798,7 +843,8 @@ async function brainstormPass(
     // ─── resolve, all candidates at once (B2), capped by cost and rate ──
     /** Prices a hit at its store and judges it, as every find is: the same budget, dates and exclusions. */
     const price = async (c: IdeaCandidate, retailer: SearchRetailer, hit: ZincHit): Promise<Resolved> => {
-      const offers = await look(() => productOffers(deps.zinc.http, deps.zinc.key, retailer, hit.productId, s, until));
+      // Walmart's calls never raise the key alert (T125): only Amazon's answer says whether the key works.
+      const offers = await look(() => productOffers(deps.zinc.http, deps.zinc.key, retailer, hit.productId, s, until), undefined, retailer === "amazon");
       if (offers === "stop") return { stopped: true };
       const offer = pickOffer(offers);
       if (!offer) return { drop: "unavailable" };
@@ -809,20 +855,25 @@ async function brainstormPass(
     /**
      * The Walmart fallback (T124): one search, then the brand's hit priced like an Amazon one.
      * `amazonMiss` is what Amazon's search came to. Logs one ideas.walmart_fallback: the outcome and
-     * Walmart's hit count only (E6).
+     * Walmart's hit count only (E6). Amazon answered, so a Walmart error drops the candidate as
+     * not_found, not vendor_error: it never fails the run or raises the key alert (T125).
      */
     const walmart = async (c: IdeaCandidate, amazonMiss: NotFound): Promise<Resolved> => {
-      const note = (outcome: string, hits: number | null, kind?: ZincErrorKind) =>
-        logEvent("ideas.walmart_fallback", { run_id: runId, outcome, hits, ...(kind ? { kind } : {}) });
+      const note = (outcome: string, hits: number | null, err?: ZincError) =>
+        logEvent("ideas.walmart_fallback", { run_id: runId, outcome, hits, ...(err ? { kind: err.kind, status: err.status } : {}) });
       let hits: number | null = null;
       let asked = false;
       try {
         // Counted once Zinc is really asked (past the cap and rate checks), however many 429 retries it takes.
-        const found = await look(() => {
-          if (!asked) t.walmartSearches++;
-          asked = true;
-          return searchProducts(deps.zinc.http, deps.zinc.key, c.search, until, "walmart");
-        });
+        const found = await look(
+          () => {
+            if (!asked) t.walmartSearches++;
+            asked = true;
+            return searchProducts(deps.zinc.http, deps.zinc.key, c.search, until, "walmart");
+          },
+          undefined,
+          false,
+        );
         if (found === "stop") {
           note("stopped", null);
           return { stopped: true };
@@ -834,9 +885,14 @@ async function brainstormPass(
         note("found" in r ? "found" : "stopped" in r ? "stopped" : r.drop, hits);
         return r;
       } catch (e) {
-        // resolveOne decides what the error means; a lookup cut off by a top-up's window wasn't Zinc's failure.
-        if (e instanceof ZincError) note(until.aborted && !req.signal.aborted ? "stopped" : "vendor_error", hits, e.kind);
-        throw e;
+        if (!(e instanceof ZincError)) throw e;
+        // A lookup cut off by a top-up's window wasn't Zinc's failure: resolveOne stops it as before.
+        if (until.aborted && !req.signal.aborted) {
+          note("stopped", hits, e);
+          throw e;
+        }
+        note("error", hits, e);
+        return { drop: "not_found", notFound: { ...amazonMiss, ...(hits !== null ? { walmart_hits: hits } : {}) } };
       }
     };
     const resolveOne = async (c: IdeaCandidate): Promise<Resolved> => {
@@ -927,8 +983,8 @@ async function brainstormPass(
       break;
     }
     const until = AbortSignal.any([req.signal, AbortSignal.timeout(left)]);
-    const look: Lookup = (call, still = () => true) =>
-      lookup(call, () => still() && !until.aborted && deps.clock() < topUpEnds && t.spent + s.zincLookupCents + reserve <= s.runMaxCents);
+    const look: Lookup = (call, still = () => true, alerts = true) =>
+      lookup(call, () => still() && !until.aborted && deps.clock() < topUpEnds && t.spent + s.zincLookupCents + reserve <= s.runMaxCents, alerts);
     t.topUps++;
     try {
       lastCents = await pass(candidateCount(room - likely, s), until, look);
@@ -1052,7 +1108,7 @@ function toKept(k: Found & { reason: string }, taxRateBps: number): Kept {
       arriveBy: k.arriveBy,
       reason: k.reason,
       overBudget: k.fit === "over",
-      // The search hit's photo when it has one; otherwise one details call before saving (AC-17).
+      // The search hit's photo when it has one; otherwise the store page's, then one details call, before saving (T125).
       imageUrl: k.hit.imageUrl ?? null,
       source: "generated",
       listItemId: null,

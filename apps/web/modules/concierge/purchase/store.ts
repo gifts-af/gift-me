@@ -5,6 +5,7 @@
 import type { Address, AddressDraft, CalendarDate, ScheduleSettings } from "@gifts-af/core";
 import { errorFields, logEvent } from "@/lib/log";
 import type { ConnectKey } from "../zinc/orders";
+import type { StoreShipping } from "../zinc/products";
 import type { DbDeps, ZincDeps } from "../zinc/types";
 
 export type PurchaseDeps = ZincDeps & {
@@ -41,6 +42,32 @@ export async function setting(deps: DbDeps, key: string): Promise<number> {
   if (error) fail(`Reading setting ${key} failed`, error);
   if (typeof data !== "number") throw new Error(`Setting ${key} is missing.`);
   return data;
+}
+
+/** A setting read apart: a missing row is null, so a deploy that lands before its migration keeps the old behaviour (E7). */
+async function optionalSetting(deps: DbDeps, key: string): Promise<number | null> {
+  const { data, error } = await concierge(deps).rpc("setting_int", { p_key: key });
+  if (error) fail(`Reading setting ${key} failed`, error);
+  return typeof data === "number" ? data : null;
+}
+
+/**
+ * Each store's free-shipping minimum and the shipping counted below it (productOffers). Walmart's
+ * are read apart: missing rows read as 0, no estimate, as before they existed.
+ */
+export async function storeShipping(deps: DbDeps): Promise<StoreShipping> {
+  const [amazonFreeShippingFromCents, amazonShippingCents, walmartFrom, walmartCents] = await Promise.all([
+    setting(deps, "amazon_free_shipping_from_cents"),
+    setting(deps, "amazon_shipping_estimate_cents"),
+    optionalSetting(deps, "walmart_free_shipping_from_cents"),
+    optionalSetting(deps, "walmart_shipping_estimate_cents"),
+  ]);
+  return {
+    amazonFreeShippingFromCents,
+    amazonShippingCents,
+    walmartFreeShippingFromCents: walmartFrom ?? 0,
+    walmartShippingCents: walmartCents ?? 0,
+  };
 }
 
 const SCHEDULE_KEYS: Record<keyof ScheduleSettings, string> = {

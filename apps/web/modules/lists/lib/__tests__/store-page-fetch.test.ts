@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchStorePage, lookupStorePage, type StorePageDeps } from "../store-page-fetch";
+import { fetchStorePage, lookupStorePage, readPagePhoto, type StorePageDeps } from "../store-page-fetch";
 
 // Store sites aren't ours, so the network and DNS are faked (E5).
 
@@ -189,5 +189,31 @@ describe("lookupStorePage (ALL-10)", () => {
     const result = await lookupStorePage({ url: "https://www.walmart.com/ip/1", userId: "u-1" }, settings, d);
     expect(result).toEqual({ ok: false, reason: "nothing_found" });
     expect(d.log).toHaveBeenCalledWith("store_page_read", expect.objectContaining({ outcome: "nothing_found", store: "walmart.com" }));
+  });
+});
+
+describe("readPagePhoto (T125)", () => {
+  const page = (head: string) => deps({ fetch: vi.fn(async () => htmlResponse(`<html><head>${head}</head></html>`)) });
+  const big = { timeoutMs: 1000, maxBytes: 100_000 };
+
+  it("reads a product page's og:image, as Walmart's carries it", async () => {
+    const d = page('<meta property="og:type" content="product"/><meta property="og:image" content="https://i5.walmartimages.com/seo/a.png"/>');
+    expect(await readPagePhoto("https://www.walmart.com/ip/19692318490", big, d)).toBe("https://i5.walmartimages.com/seo/a.png");
+  });
+
+  it("takes no photo from a page that isn't a product (a captcha or home page has pictures too)", async () => {
+    const d = page('<title>Robot or human?</title><meta property="og:image" content="https://i5.walmartimages.com/logo.png"/>');
+    expect(await readPagePhoto("https://www.walmart.com/ip/1", big, d)).toBeNull();
+  });
+
+  it("takes no plain http photo (T83)", async () => {
+    const d = page('<meta property="og:type" content="product"/><meta property="og:image" content="http://img.example.com/a.png"/>');
+    expect(await readPagePhoto("https://shop.example.com/p/1", big, d)).toBeNull();
+  });
+
+  it("gives null when the page can't be fetched, with the reader's guards in force", async () => {
+    const d = deps({ resolve: vi.fn(async () => ["127.0.0.1"]) });
+    expect(await readPagePhoto("https://www.walmart.com/ip/1", big, d)).toBeNull();
+    expect(d.fetch).not.toHaveBeenCalled();
   });
 });

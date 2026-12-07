@@ -6,6 +6,7 @@ import { logEvent } from "@/lib/log";
 import { sendEmail } from "@/lib/resend";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { storePagePhoto } from "@/modules/lists";
 import {
   advanceRound,
   clearUnfiledNotes,
@@ -154,6 +155,7 @@ async function ideaDeps(db: SupabaseClient<Database>, env: Env, today: CalendarD
     clock: Date.now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     recordCost: costRecorder(() => db),
+    pagePhoto: storePagePhoto,
   };
 }
 
