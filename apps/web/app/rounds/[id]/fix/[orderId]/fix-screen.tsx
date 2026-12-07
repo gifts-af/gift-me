@@ -130,7 +130,7 @@ const WHAT_HAPPENED: Record<string, { title: string; body: string }> = {
   },
   out_of_stock: {
     title: "It isn't available any more",
-    body: "The store isn't selling it now, so we didn't buy it.",
+    body: "The store isn't selling it any more, so we didn't buy it.",
   },
   too_late: {
     title: "It can't arrive in time any more",
