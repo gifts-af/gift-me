@@ -6,6 +6,7 @@ import { saveDisplayName } from "@/app/settings/actions";
 import { ShareAddressSwitch } from "@/components/address/share-address-switch";
 import { AppNav } from "@/components/app-shell/app-nav";
 import { BirthdayHint } from "@/components/birthday-hint";
+import { HomeScreenTip } from "@/components/home/home-screen-tip";
 import { TopBar } from "@/components/app-shell/top-bar";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { getSharing, type Sharing } from "@/lib/account-address";
@@ -58,12 +59,20 @@ async function shortcutFor(searchParams: SearchParams, hidden: Promise<boolean> 
   }
 }
 
+// On Android, adding GiftsAF to the Home Screen puts it in the Share menu.
+// GiftApp shows it only where the iPhone Shortcut line doesn't.
+const installTip = (
+  <Suspense fallback={null}>
+    <HomeScreenTip forSharing />
+  </Suspense>
+);
+
 // Reads the session cookie, so it has to render inside <Suspense> under
 // cacheComponents. Works signed in or out; a guest's list isn't saved.
 async function ListLoader({ searchParams }: { searchParams: SearchParams }) {
   // The cookie read comes first: the admin client can't be made while the page prerenders.
   const initial = await getMyList();
-  if (!initial) return <GiftApp initial={initial} shortcut={await shortcutFor(searchParams, null)} />;
+  if (!initial) return <GiftApp initial={initial} shortcut={await shortcutFor(searchParams, null)} installTip={installTip} />;
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
@@ -100,6 +109,7 @@ async function ListLoader({ searchParams }: { searchParams: SearchParams }) {
       sizeAsk={missingSizes && userId ? { missing: missingSizes, save: saveOneSizeAction, userId } : null}
       maxFavorites={favoritesLimit}
       shortcut={shortcut}
+      installTip={installTip}
       shareHint={birthdayOn && birthday.kind === "none" ? <BirthdayHint /> : null}
       footer={<ShareAddressSwitch sharing={sharing} saveAction={saveMyAddressAction} setSharingAction={setSharingAction} />}
     />

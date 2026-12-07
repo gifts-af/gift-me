@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { installPlatform } from "@/lib/install-tip";
 import { SHORTCUT_HOW_TO_PATH } from "./shortcut-how-to";
@@ -51,9 +51,16 @@ function hideOnDevice(): void {
  * after mount also adds an iPad that reports itself as a Mac. The link never wraps,
  * and opens the how-to page rather than iCloud, so people learn where the Shortcut
  * shows up once it's added.
+ *
+ * `otherwise` (the Home Screen tip) shows once the line is known not to show,
+ * never while that's still being read, so a phone never gets both.
  */
-export function ShortcutLink({ onIos, arrived, account }: Shortcut) {
-  const [shown, setShown] = useState(account !== null && onIos && !account.hidden && !arrived);
+export function ShortcutLink({ onIos, arrived, account, otherwise = null }: Shortcut & { otherwise?: ReactNode }) {
+  // null until known: a guest's device answer, or a phone the server couldn't place.
+  const [shown, setShown] = useState<boolean | null>(() => {
+    if (account?.hidden) return false;
+    return account !== null && onIos && !arrived ? true : null;
+  });
 
   function hide() {
     setShown(false);
@@ -73,7 +80,8 @@ export function ShortcutLink({ onIos, arrived, account }: Shortcut) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
 
-  if (!shown) return null;
+  if (shown === false) return otherwise;
+  if (shown === null) return null;
   return (
     <div className="-my-2 flex items-center gap-1 lg:max-w-xl">
       <p className="flex-1 text-[13px] text-muted-foreground">

@@ -73,6 +73,25 @@ describe("InstallTip (ALL-57)", () => {
     expect(heading()).toBeNull();
   });
 
+  it("worded for sharing, Android says it shows up in the Share menu, with or without the install offer", async () => {
+    setDevice(ANDROID);
+    render(<InstallTip snoozeDays={14} forSharing />);
+    await screen.findByRole("heading", { name: "Add GiftsAF to your Home Screen" });
+    expect(screen.getByText(/shows up in your Share menu/)).toBeTruthy();
+    expect(screen.getByText(/Add to Home screen/)).toBeTruthy();
+
+    const offer = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: vi.fn() });
+    act(() => void window.dispatchEvent(offer));
+    expect(await screen.findByRole("button", { name: "Install" })).toBeTruthy();
+    expect(screen.getByText(/shows up in your Share menu/)).toBeTruthy();
+  });
+
+  it("Not now looks like a button", async () => {
+    setDevice(ANDROID);
+    render(<InstallTip snoozeDays={14} />);
+    expect(await screen.findByRole("button", { name: "Not now" })).toHaveClass("border");
+  });
+
   it("Not now hides it and remembers, until the snooze ends", async () => {
     setDevice(IPHONE);
     const { unmount } = render(<InstallTip snoozeDays={14} />);

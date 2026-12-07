@@ -69,6 +69,7 @@ test("My list has no iPhone Shortcut link on Android or a computer", async ({ pa
   await openMyList(page);
   expect(await page.evaluate(() => navigator.userAgent)).not.toMatch(/iPhone|iPad/);
   await expect(page.getByRole("link", { name: /iPhone shortcut/ })).toHaveCount(0);
-  await expect(page.getByText(/Share menu/)).toHaveCount(0);
+  // Android's Home Screen tip mentions the Share menu too; the shortcut line's wording is what's absent.
+  await expect(page.getByText(/Add gifts from any app.s Share menu/)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath(`my-list-no-shortcut-${info.project.name}.png`) });
 });

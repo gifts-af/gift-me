@@ -166,6 +166,7 @@ type GiftAppProps = {
   sizeAsk?: { missing: SizeKind[]; save: SaveSize; userId: string } | null;
   maxFavorites?: number | null;
   shortcut?: Shortcut | null;
+  installTip?: ReactNode;
 };
 
 /**
@@ -178,6 +179,8 @@ type GiftAppProps = {
  * without it, as for a guest whose list can't be shared yet, there's none.
  * `shortcut` (app_settings iphone_shortcut_url) links to the iPhone Shortcut under the add box,
  * until it's used or dismissed (see ShortcutLink).
+ * `installTip` (the Home Screen tip) shows in the same place when the Shortcut
+ * line doesn't, so there's only ever one tip there.
  * The list is built from `initial` once: a later render with new data (a
  * router refresh) doesn't replace what's on screen.
  */
@@ -190,6 +193,7 @@ export default function GiftApp({
   sizeAsk = null,
   maxFavorites = null,
   shortcut = null,
+  installTip = null,
 }: GiftAppProps) {
   const isGuest = initial === null;
   const loadError = initial?.loadError ?? null;
@@ -623,7 +627,7 @@ export default function GiftApp({
           expandShortLink={isGuest ? undefined : expandShortLink}
           onList={gifts.map((gift) => gift.productUrl)}
         />
-        {shortcut && <ShortcutLink {...shortcut} />}
+        {shortcut ? <ShortcutLink {...shortcut} otherwise={installTip} /> : installTip}
 
         {sizeAsk && askingSize && !isGuest && (
           <SizeAsk

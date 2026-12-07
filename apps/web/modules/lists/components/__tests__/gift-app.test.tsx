@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Link from "next/link";
 import { Activity, type ComponentProps } from "react";
+import { InstallTip } from "@/components/app-shell/install-tip";
 import { finishBeforeLeaving } from "@/lib/leaving-page";
 import type { Gift, MyList } from "@/modules/lists/lib/lists";
 
@@ -440,6 +441,93 @@ describe("GiftApp", () => {
         unmount();
         await act(async () => render(<GiftApp initial={null} shortcut={guest({ onIos: true })} />));
         expect(link()).toBeNull();
+      });
+    });
+
+    describe("the Home Screen tip, one tip per phone", () => {
+      const homeTip = () => screen.queryByRole("heading", { name: "Add GiftsAF to your Home Screen" });
+      const installTip = <InstallTip snoozeDays={14} forSharing />;
+      const standalone = (on: boolean) => {
+        window.matchMedia = vi.fn((query: string) => ({
+          matches: on && query === "(display-mode: standalone)",
+          media: query,
+        })) as unknown as typeof window.matchMedia;
+      };
+      beforeEach(() => {
+        standalone(false);
+        localStorage.removeItem("giftsaf:install-tip-dismissed-at");
+      });
+
+      it("Android shows the Home Screen tip, worded for the Share menu", async () => {
+        onDevice(ANDROID);
+        await act(async () => render(<GiftApp initial={member} shortcut={signedIn()} installTip={installTip} />));
+        expect(homeTip()).not.toBeNull();
+        expect(screen.getByText(/shows up in your Share menu/)).toBeTruthy();
+        expect(link()).toBeNull();
+      });
+
+      it("Android shows it when the shortcut setting is empty too", async () => {
+        onDevice(ANDROID);
+        await act(async () => render(<GiftApp initial={null} shortcut={null} installTip={installTip} />));
+        expect(homeTip()).not.toBeNull();
+      });
+
+      it("an iPhone shows the shortcut, not the Home Screen tip", async () => {
+        onDevice(IPHONE);
+        await act(async () => render(<GiftApp initial={member} shortcut={signedIn({ onIos: true })} installTip={installTip} />));
+        expect(link()).not.toBeNull();
+        expect(homeTip()).toBeNull();
+      });
+
+      it("an iPhone guest never sees both while the device's answer is read", async () => {
+        onDevice(IPHONE);
+        await act(async () => render(<GiftApp initial={null} shortcut={guest({ onIos: true })} installTip={installTip} />));
+        expect(link()).not.toBeNull();
+        expect(homeTip()).toBeNull();
+      });
+
+      it("an iPhone with the shortcut tip hidden shows the Home Screen tip instead", async () => {
+        onDevice(IPHONE);
+        await act(async () =>
+          render(<GiftApp initial={member} shortcut={signedIn({ onIos: true, hidden: true })} installTip={installTip} />),
+        );
+        expect(link()).toBeNull();
+        expect(homeTip()).not.toBeNull();
+        // The iPhone steps, not the Share-menu wording: an iPhone's Share menu needs the shortcut.
+        expect(screen.queryByText(/shows up in your Share menu/)).toBeNull();
+      });
+
+      it("dismissing the shortcut tip on an iPhone brings the Home Screen tip", async () => {
+        onDevice(IPHONE);
+        await act(async () => render(<GiftApp initial={member} shortcut={signedIn({ onIos: true })} installTip={installTip} />));
+        await userEvent.click(dismiss()!);
+        expect(link()).toBeNull();
+        expect(await screen.findByRole("heading", { name: "Add GiftsAF to your Home Screen" })).toBeTruthy();
+      });
+
+      it("an iPhone with the shortcut setting empty shows the Home Screen tip", async () => {
+        onDevice(IPHONE);
+        await act(async () => render(<GiftApp initial={member} shortcut={null} installTip={installTip} />));
+        expect(homeTip()).not.toBeNull();
+      });
+
+      it("opened from the Home Screen, there's no Home Screen tip on either phone", async () => {
+        standalone(true);
+        for (const ua of [ANDROID, IPHONE]) {
+          onDevice(ua);
+          const { unmount } = await act(async () =>
+            render(<GiftApp initial={member} shortcut={signedIn({ hidden: true })} installTip={installTip} />),
+          );
+          expect(homeTip()).toBeNull();
+          unmount();
+        }
+      });
+
+      it("Not now on either tab hides it here too", async () => {
+        onDevice(ANDROID);
+        localStorage.setItem("giftsaf:install-tip-dismissed-at", new Date().toISOString());
+        await act(async () => render(<GiftApp initial={member} shortcut={signedIn()} installTip={installTip} />));
+        expect(homeTip()).toBeNull();
       });
     });
   });

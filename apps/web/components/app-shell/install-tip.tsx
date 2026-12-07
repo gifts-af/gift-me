@@ -32,9 +32,11 @@ function saveDismissedAt(value: string) {
  * Invites phone users to add GiftsAF to their Home Screen (ALL-57). Hidden
  * when opened from the Home Screen, on computers, and while snoozed. A page
  * can't tell that the app is installed when it's opened in a browser tab, so
- * "Not now" covers that case.
+ * "Not now" covers that case. `forSharing` (My list) adds why on Android: once
+ * installed, GiftsAF is in the Share menu (the manifest's share_target). An
+ * iPhone's Share menu needs the Shortcut instead, so its wording stays.
  */
-export function InstallTip({ snoozeDays }: { snoozeDays: number }) {
+export function InstallTip({ snoozeDays, forSharing = false }: { snoozeDays: number; forSharing?: boolean }) {
   const [platform, setPlatform] = useState<InstallPlatform | null>(null);
   const [offer, setOffer] = useState<InstallOffer | null>(null);
 
@@ -95,11 +97,15 @@ export function InstallTip({ snoozeDays }: { snoozeDays: number }) {
                 <strong>Add to Home Screen</strong>.
               </>
             ) : offer ? (
-              <>Open it like an app, right from your phone.</>
+              forSharing ? (
+                <>Then it shows up in your Share menu, so you can add gifts from any app.</>
+              ) : (
+                <>Open it like an app, right from your phone.</>
+              )
             ) : (
               <>
                 Tap <EllipsisVertical className="inline size-4 align-text-bottom" aria-label="the menu" /> menu,
-                then <strong>Add to Home screen</strong>.
+                then <strong>Add to Home screen</strong>.{forSharing && <> Then it shows up in your Share menu.</>}
               </>
             )}
           </p>
@@ -110,7 +116,7 @@ export function InstallTip({ snoozeDays }: { snoozeDays: number }) {
               Install
             </Button>
           )}
-          <Button type="button" size="sm" variant="ghost" onClick={notNow}>
+          <Button type="button" size="sm" variant="outline" onClick={notNow}>
             Not now
           </Button>
         </div>
