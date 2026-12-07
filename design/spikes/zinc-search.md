@@ -107,6 +107,8 @@ Both store calls work without a key; Zinc publishes no price or rate limit for t
 
 ## Decisions for the owner
 
+**Owner agreed to all four, 2026-12-07 (T126).**
+
 1. Wait about a week for Walmart fallback data before building? **Pick: yes.**
 2. If built, use only stores Zinc marks verified or active: Lowe's, Home Depot, Chewy, plus Best Buy if its product check works. Leave out Macy's and Wayfair, which are only observed? **Pick: yes.**
 3. Re-check every find's price and stock through Zinc's product endpoint (1¢ more), and leave out any store where that check doesn't work? **Pick: yes.**
