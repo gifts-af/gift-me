@@ -3,7 +3,7 @@
 import { errorFields, logEvent } from "@/lib/log";
 import { createClient } from "@/lib/supabase/server";
 
-// Remembers on the account that My list's "Install the iPhone shortcut" line
+// Remembers on the account that My list's iPhone shortcut tip
 // is done with: it was used (the page opened through a share on an iPhone) or
 // dismissed. Only the first time counts, so the date says when. A failure is
 // logged; the line is already gone from the screen and may come back next visit.

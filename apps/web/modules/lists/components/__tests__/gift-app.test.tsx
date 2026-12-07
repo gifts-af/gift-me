@@ -293,8 +293,8 @@ describe("GiftApp", () => {
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
     const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
     const DEVICE_KEY = "giftsaf.iphone-shortcut-hidden";
-    const link = () => screen.queryByRole("link", { name: "Install the iPhone shortcut" });
-    const dismiss = () => screen.queryByRole("button", { name: "Hide the iPhone shortcut tip" });
+    const link = () => screen.queryByRole("link", { name: "Set it up · 1 minute" });
+    const dismiss = () => screen.queryByRole("button", { name: "Not now" });
     const onDevice = (ua: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
     let remember: Mock<() => Promise<void>>;
     // Signed in: the server read whether the account has it hidden.
@@ -321,8 +321,8 @@ describe("GiftApp", () => {
     it("links to the Shortcut on an iPhone once the setting is set", async () => {
       onDevice(IPHONE);
       render(<GiftApp initial={member} shortcut={signedIn()} />);
-      expect(await screen.findByRole("link", { name: "Install the iPhone shortcut" })).toHaveAttribute("href", "/iphone-shortcut");
-      expect(link()).toHaveClass("whitespace-nowrap", "underline");
+      expect(await screen.findByRole("link", { name: "Set it up · 1 minute" })).toHaveAttribute("href", "/iphone-shortcut");
+      expect(link()).toHaveClass("whitespace-nowrap", "bg-primary");
       expect(remember).not.toHaveBeenCalled();
     });
 
@@ -336,7 +336,7 @@ describe("GiftApp", () => {
       onDevice(IPHONE);
       await act(async () => render(<GiftApp initial={member} shortcut={null} />));
       expect(link()).toBeNull();
-      expect(screen.queryByText(/Share menu/)).toBeNull();
+      expect(screen.queryByText(/Found something/)).toBeNull();
     });
 
     it("is there from the first render when the server saw an iPhone", () => {
@@ -376,7 +376,7 @@ describe("GiftApp", () => {
         onDevice(IPHONE);
         const { container } = render(<GiftApp initial={member} shortcut={signedIn({ onIos: true, hidden: true })} />);
         expect(link()).toBeNull();
-        expect(container.textContent).not.toMatch(/Share menu/);
+        expect(container.textContent).not.toMatch(/Found something/);
         await act(async () => {});
         expect(link()).toBeNull();
         expect(remember).not.toHaveBeenCalled();
@@ -396,7 +396,7 @@ describe("GiftApp", () => {
         await act(async () => render(<GiftApp initial={member} shortcut={signedIn({ onIos: true })} />));
         await userEvent.click(dismiss()!);
         expect(link()).toBeNull();
-        expect(screen.queryByText(/Share menu/)).toBeNull();
+        expect(screen.queryByText(/Found something/)).toBeNull();
         expect(remember).toHaveBeenCalledTimes(1);
       });
 
@@ -445,7 +445,8 @@ describe("GiftApp", () => {
     });
 
     describe("the Home Screen tip, one tip per phone", () => {
-      const homeTip = () => screen.queryByRole("heading", { name: "Add GiftsAF to your Home Screen" });
+      // Android leads with sharing; an iPhone keeps the Home Screen steps.
+      const homeTip = () => screen.queryByRole("heading", { name: /^(Add gifts from any app|Add GiftsAF to your Home Screen)$/ });
       const installTip = <InstallTip snoozeDays={14} forSharing />;
       const standalone = (on: boolean) => {
         window.matchMedia = vi.fn((query: string) => ({
