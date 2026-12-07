@@ -1,6 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { iphoneShortcutUrl } from "@/lib/iphone-shortcut";
+import { errorFields, logEvent } from "@/lib/log";
 import { hasEnvVars } from "../utils";
+import { createAdminClient } from "./admin";
 import { supabaseKey, supabaseUrl } from "./env";
 
 // Paths signed-out visitors may open. /api/health checks its own cron secret
@@ -87,6 +90,21 @@ export function signInRedirect(requested: URL): URL {
   return url;
 }
 
+/**
+ * The iPhone shortcut how-to page with no Shortcut to offer: the setting is
+ * empty, not an iCloud link, or unreadable. Decided here because the page
+ * streams, so by the time it could call notFound() the status is already 200.
+ */
+export async function shortcutPageGone(pathname: string, readLink: () => Promise<string | null>): Promise<boolean> {
+  if (pathname !== "/iphone-shortcut") return false;
+  try {
+    return !(await readLink());
+  } catch (error) {
+    logEvent("iphone_shortcut.unreadable", errorFields(error));
+    return true;
+  }
+}
+
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
@@ -139,6 +157,11 @@ export async function updateSession(request: NextRequest) {
 
   if (!user && !isPublicPath(request.nextUrl.pathname)) {
     return NextResponse.redirect(signInRedirect(request.nextUrl));
+  }
+
+  // A path with no page renders the app's not-found page with a real 404.
+  if (await shortcutPageGone(request.nextUrl.pathname, () => iphoneShortcutUrl(createAdminClient()))) {
+    return withCookies(supabaseResponse, NextResponse.rewrite(new URL("/iphone-shortcut/not-set", request.url)));
   }
 
   // IMPORTANT: You *must* return the supabaseResponse object as it is.

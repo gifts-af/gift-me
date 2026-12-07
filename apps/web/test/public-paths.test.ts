@@ -1,9 +1,13 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NextResponse } from "next/server";
 import { homeRewrite, isPublicPath, signInRedirect, withCookies } from "@/lib/supabase/proxy";
 import { config } from "@/proxy";
+
+// Server-only modules the proxy reads the Shortcut setting with; not used here.
+vi.mock("@/lib/iphone-shortcut", () => ({ iphoneShortcutUrl: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 describe("isPublicPath", () => {
   it.each([
