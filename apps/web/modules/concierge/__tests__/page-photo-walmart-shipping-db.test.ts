@@ -54,6 +54,16 @@ describe.skipIf(!stack)("page photo and Walmart shipping settings (real local da
     });
   });
 
+  it("store_page_read_enabled 0 stops idea page reads too", async () => {
+    const before = (await pg.query("select value::text from concierge.app_settings where key = 'store_page_read_enabled'")).rows[0].value;
+    try {
+      await pg.query("update concierge.app_settings set value = '0' where key = 'store_page_read_enabled'");
+      expect((await createSupabaseIdeaStore(db).settings()).pagePhotoTimeoutMs).toBe(0);
+    } finally {
+      await pg.query("update concierge.app_settings set value = $1::jsonb where key = 'store_page_read_enabled'", [before]);
+    }
+  });
+
   it("missing rows read as 0: no page read and no Walmart estimate", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {

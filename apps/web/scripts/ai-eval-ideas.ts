@@ -198,7 +198,7 @@ export async function runIdeasEval(args: string[], env: Env): Promise<number> {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     // Eval runs aren't in the database, so there's nothing to record a cost against.
     recordCost: async () => {},
-    pagePhoto: async () => null,
+    pagePhoto: async () => ({ ok: false as const, reason: "off" }),
   });
 
   let failed = false;

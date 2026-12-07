@@ -183,7 +183,7 @@ describe.skipIf(!stack)("an idea run's tax at the person's rate (real local data
         clock: Date.now,
         sleep: async () => {},
         recordCost: async () => {},
-        pagePhoto: async () => null,
+        pagePhoto: async () => ({ ok: false as const, reason: "off" }),
       },
     );
   }

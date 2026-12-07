@@ -276,7 +276,7 @@ let gateway: FakeGateway;
 let zinc: FakeZinc;
 let log: ReturnType<typeof vi.spyOn>;
 let costs: Cost[];
-/** The fake store page reader: each product link's photo (or a throw); no entry reads as no photo. */
+/** The fake store page reader: each product link's photo, a throw, or "hang" (never answers); no entry reads as no product page. */
 let pages: Map<string, string | Error>;
 let pageReads: { url: string; timeoutMs: number; maxBytes: number }[];
 /** Runs inside each page read, e.g. to move the clock as a slow page would. */
@@ -307,7 +307,8 @@ const deps = (): IdeaDeps => ({
     await pageWait?.();
     const page = pages.get(url);
     if (page instanceof Error) throw page;
-    return page ?? null;
+    if (page === "hang") return new Promise(() => {});
+    return page === undefined ? { ok: false, reason: "not_product" } : { ok: true, imageUrl: page };
   },
 });
 
@@ -2791,5 +2792,35 @@ describe("runIdeas: photos from the store page before Zinc's paid details (T125)
     };
     expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
     expect(store.saved[0].imageUrl).toBe("https://img.test/details-P1.jpg");
+  });
+
+  it("a page read that never answers is given up at its timeout, on the real clock, and Zinc gets the photo", async () => {
+    store.s = settings({ pagePhotoTimeoutMs: 30 });
+    world([2000], { zinc, gateway });
+    noHitPhoto(1);
+    pages.set("https://www.amazon.com/dp/P1", "hang");
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(store.saved[0].imageUrl).toBe("https://img.test/details-P1.jpg");
+    expect(event("ideas.page_photo")).toEqual(expect.objectContaining({ run_id: "run-1", store: "amazon", outcome: "timeout" }));
+  });
+
+  it("a list gift's page is read at the link built from the id Zinc priced, never the list's own link", async () => {
+    const odd = gift(1, { url: `https://www.amazon.com/Some-Title/dp/${asinOf(1)}?tag=someone-20` });
+    zinc.offers.set(asinOf(1), [rawOffer({ price: 2000 })]);
+    store.in = inputs({ facts: [], round: ROUND, listGifts: [odd] });
+    pages.set(`https://www.amazon.com/dp/${asinOf(1)}`, "https://img.test/page-L1.jpg");
+    expect(await runIdeas(roundReq(), deps())).toEqual({ status: "saved", count: 1 });
+    expect(pageReads.map((r) => r.url)).toEqual([`https://www.amazon.com/dp/${asinOf(1)}`]);
+    expect(store.saved[0].imageUrl).toBe("https://img.test/page-L1.jpg");
+  });
+
+  it("logs one ideas.page_photo per read: the store and a fixed outcome, never the link", async () => {
+    world([2000, 2000], { zinc, gateway });
+    noHitPhoto(2);
+    pages.set("https://www.amazon.com/dp/P1", "https://img.test/page-P1.jpg");
+    await runIdeas(req(), deps());
+    const reads = events().filter((e) => e.event === "ideas.page_photo");
+    expect(reads.map((e) => e.outcome).sort()).toEqual(["found", "not_product"]);
+    expect(JSON.stringify(reads)).not.toContain("amazon.com");
   });
 });

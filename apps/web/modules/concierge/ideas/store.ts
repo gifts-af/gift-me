@@ -262,6 +262,8 @@ const SETTING_KEYS = {
 const LIST_QUOTE_REUSE_KEY = "list_quote_reuse_hours";
 /** Read apart in the same way: a missing row means no Walmart fallback, the old behaviour (T124). */
 const WALMART_FALLBACK_KEY = "idea_walmart_fallback_enabled";
+/** The lists product's switch for every server read of a store page; idea page photos obey it too (T125). */
+const STORE_PAGES_KEY = "store_page_read_enabled";
 /** Read apart too (T125): missing rows mean no page photo and no Walmart shipping estimate, the old behaviour. */
 const OPTIONAL_KEYS = {
   pagePhotoTimeoutMs: "idea_page_photo_timeout_ms",
@@ -445,13 +447,16 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
   return {
     async settings() {
       const names = Object.keys(OPTIONAL_KEYS) as (keyof typeof OPTIONAL_KEYS)[];
-      const [s, schedule, reuseHours, walmart, ...optional] = await Promise.all([
+      const [s, schedule, pagesOn, reuseHours, walmart, ...optional] = await Promise.all([
         readMap(SETTING_KEYS),
         readMap(SCHEDULE_KEYS),
+        setting(STORE_PAGES_KEY),
         optionalSetting(LIST_QUOTE_REUSE_KEY),
         optionalSetting(WALMART_FALLBACK_KEY),
         ...names.map((k) => optionalSetting(OPTIONAL_KEYS[k])),
       ]);
+      // Store pages switched off for everyone (store_page_read_enabled, planning decision 50) means no idea page reads either.
+      if (pagesOn !== 1) optional[names.indexOf("pagePhotoTimeoutMs")] = 0;
       if (reuseHours === null || reuseHours < 0) logEvent("ideas.setting_missing", { key: LIST_QUOTE_REUSE_KEY, reuse: "off" });
       if (walmart === null) logEvent("ideas.setting_missing", { key: WALMART_FALLBACK_KEY, walmart_fallback: "off" });
       names.forEach((k, i) => {

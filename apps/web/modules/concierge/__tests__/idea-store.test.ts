@@ -541,7 +541,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
           clock: Date.now,
           sleep: async () => {},
           recordCost: costRecorder(() => admin!),
-          pagePhoto: async () => null,
+          pagePhoto: async () => ({ ok: false as const, reason: "off" }),
         },
       );
       const runs = await pg.query("select count(*)::int as n from concierge.idea_runs where person_id = $1", [personId]);
@@ -578,7 +578,7 @@ describe.skipIf(!dbUp)("createSupabaseIdeaStore", () => {
           clock: Date.now,
           sleep: async () => {},
           recordCost: costRecorder(() => admin!),
-          pagePhoto: async () => null,
+          pagePhoto: async () => ({ ok: false as const, reason: "off" }),
         },
       );
       expect(outcome).toEqual({ status: "failed" });

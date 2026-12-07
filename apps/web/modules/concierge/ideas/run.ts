@@ -82,9 +82,9 @@ export type IdeaDeps = {
   recordCost: RecordCost;
   /**
    * A free read of a product's store page for its photo (the lists product's storePagePhoto, T125):
-   * an https photo from a page that reads as a product, or null. Bounded by `limits.timeoutMs`.
+   * an https photo from a product page still on the store, or why not (a fixed token).
    */
-  pagePhoto: (url: string, limits: { timeoutMs: number; maxBytes: number }) => Promise<string | null>;
+  pagePhoto: (url: string, limits: { timeoutMs: number; maxBytes: number }) => Promise<{ ok: true; imageUrl: string } | { ok: false; reason: string }>;
   /**
    * Called once the run's idea_runs row exists, before anything is spent: the Gift ideas screen
    * returns to the buyer here and lets the run go on in the background. Never called for a run
@@ -422,14 +422,25 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
   // the run's worst case and deadline are unchanged.
   const photosEnd = deps.clock() + deps.zinc.http.timeoutMs;
   const pageTimeoutMs = Math.min(s.pagePhotoTimeoutMs, deps.zinc.http.timeoutMs);
-  const fromPage = async (url: string): Promise<string | null> => {
-    if (pageTimeoutMs <= 0 || req.signal.aborted) return null;
-    try {
-      const found = await deps.pagePhoto(url, { timeoutMs: pageTimeoutMs, maxBytes: s.pageMaxBytes });
-      return found !== null && HTTPS.test(found) ? found : null;
-    } catch {
-      return null;
-    }
+  /**
+   * The page at the link built from the store and id Zinc priced (IDEA_URL), never a person's own
+   * link: the reader then only takes a photo from a page still on that store and naming that id.
+   * The run stops waiting at the page timeout or the run's end, whatever the read is doing (a DNS
+   * lookup can't be cut off). One ideas.page_photo per read: the store and a fixed outcome (E6).
+   */
+  const fromPage = async (retailer: ZincRetailer, productId: string): Promise<string | null> => {
+    if (pageTimeoutMs <= 0 || req.signal.aborted || (retailer !== "amazon" && retailer !== "walmart")) return null;
+    const stop = AbortSignal.any([req.signal, AbortSignal.timeout(pageTimeoutMs)]);
+    const gaveUp = new Promise<{ ok: false; reason: string }>((resolve) =>
+      stop.addEventListener("abort", () => resolve({ ok: false, reason: req.signal.aborted ? "stopped" : "timeout" }), { once: true }),
+    );
+    const read = deps
+      .pagePhoto(IDEA_URL[retailer](productId), { timeoutMs: pageTimeoutMs, maxBytes: s.pageMaxBytes })
+      .catch(() => ({ ok: false as const, reason: "error" }));
+    const r = await Promise.race([read, gaveUp]);
+    const found = r.ok && HTTPS.test(r.imageUrl) ? r.imageUrl : null;
+    logEvent("ideas.page_photo", { run_id: runId, store: retailer, outcome: found !== null ? "found" : r.ok ? "no_photo" : r.reason });
+    return found;
   };
   const fromZinc = async (retailer: ZincRetailer, productId: string, alerts: boolean): Promise<string | null> => {
     // Only while the run has room under its cap and the window has time; a skipped or failed call leaves no photo and keeps the idea.
@@ -449,7 +460,7 @@ async function attempt(req: IdeaRequest, deps: IdeaDeps, t: Tally, startedMs: nu
   };
   const photo = async (k: Kept): Promise<string | null> => {
     if (k.idea.imageUrl !== null || k.photo === null) return k.idea.imageUrl;
-    const page = await fromPage(k.idea.productUrl);
+    const page = await fromPage(k.photo.retailer, k.photo.productId);
     if (page !== null) {
       t.photosFromPage++;
       return page;
@@ -891,7 +902,8 @@ async function brainstormPass(
           note("stopped", hits, e);
           throw e;
         }
-        note("error", hits, e);
+        // Cut off by the run's own end: not Walmart's failure, so not counted as one.
+        note(req.signal.aborted ? "stopped" : "error", hits, e);
         return { drop: "not_found", notFound: { ...amazonMiss, ...(hits !== null ? { walmart_hits: hits } : {}) } };
       }
     };
