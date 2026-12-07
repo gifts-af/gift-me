@@ -796,8 +796,6 @@ async function brainstormPass(
     });
 
     // ─── resolve, all candidates at once (B2), capped by cost and rate ──
-    const search = (c: IdeaCandidate, retailer: SearchRetailer) =>
-      look(() => searchProducts(deps.zinc.http, deps.zinc.key, c.search, until, retailer));
     /** Prices a hit at its store and judges it, as every find is: the same budget, dates and exclusions. */
     const price = async (c: IdeaCandidate, retailer: SearchRetailer, hit: ZincHit): Promise<Resolved> => {
       const offers = await look(() => productOffers(deps.zinc.http, deps.zinc.key, retailer, hit.productId, s, until));
@@ -817,8 +815,14 @@ async function brainstormPass(
       const note = (outcome: string, hits: number | null, kind?: ZincErrorKind) =>
         logEvent("ideas.walmart_fallback", { run_id: runId, outcome, hits, ...(kind ? { kind } : {}) });
       let hits: number | null = null;
+      let asked = false;
       try {
-        const found = await search(c, "walmart");
+        // Counted once Zinc is really asked (past the cap and rate checks), however many 429 retries it takes.
+        const found = await look(() => {
+          if (!asked) t.walmartSearches++;
+          asked = true;
+          return searchProducts(deps.zinc.http, deps.zinc.key, c.search, until, "walmart");
+        });
         if (found === "stop") {
           note("stopped", null);
           return { stopped: true };
@@ -831,13 +835,13 @@ async function brainstormPass(
         return r;
       } catch (e) {
         // resolveOne decides what the error means; a lookup cut off by a top-up's window wasn't Zinc's failure.
-        if (e instanceof ZincError) note(until.aborted ? "stopped" : "vendor_error", hits, e.kind);
+        if (e instanceof ZincError) note(until.aborted && !req.signal.aborted ? "stopped" : "vendor_error", hits, e.kind);
         throw e;
       }
     };
     const resolveOne = async (c: IdeaCandidate): Promise<Resolved> => {
       try {
-        const hits = await search(c, "amazon");
+        const hits = await look(() => searchProducts(deps.zinc.http, deps.zinc.key, c.search, until));
         if (hits === "stop") return { stopped: true };
         const hit = matchHit(hits, c.brand);
         if (hit) return await price(c, "amazon", hit);
@@ -847,7 +851,6 @@ async function brainstormPass(
         const notFound: NotFound = { hits: hits.length, brand_mismatch: hits.length > 0, look_alikes: lookAlikes };
         if (!s.walmartFallback) return { drop: "not_found", notFound };
         // Amazon has no hit naming the brand: one Walmart search, through the same cap and rate as every lookup (T124).
-        t.walmartSearches++;
         return await walmart(c, notFound);
       } catch (e) {
         // A lookup a top-up's window cut off was stopped by us, not lost to Zinc: it mustn't turn

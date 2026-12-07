@@ -2242,6 +2242,7 @@ describe("runIdeas: Walmart when Amazon has no hit naming the brand (T124)", () 
     expect(searches("walmart")).toEqual([]);
     expect(store.finished).toEqual([{ outcome: "cost_cap", cost: 15 }]);
     expect(event("ideas.walmart_fallback")).toMatchObject({ outcome: "stopped", hits: null });
+    expect(event("ideas.run")).toMatchObject({ walmart_searches: 0, walmart_finds: 0 });
   });
 
   it("a Walmart vendor error drops the candidate like an Amazon one", async () => {
