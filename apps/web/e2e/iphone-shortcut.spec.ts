@@ -14,6 +14,21 @@ test.skip(!!process.env.E2E_BASE_URL, "needs the run's local setting");
 
 const LINK = { name: "Install the iPhone shortcut", exact: true };
 const DISMISS = { name: "Hide the iPhone shortcut tip" };
+// The Home Screen tip shows in the same place when the Shortcut line doesn't:
+// one tip per phone.
+const HOME_TIP = { name: "Add GiftsAF to your Home Screen" };
+
+// Each of the tip's buttons sits on one line.
+async function oneLineButtons(page: Page, names: string[]) {
+  for (const name of names) {
+    const lines = await page.getByRole("button", { name, exact: true }).evaluate((b) => {
+      const range = document.createRange();
+      range.selectNodeContents(b);
+      return range.getClientRects().length;
+    });
+    expect(lines, name).toBe(1);
+  }
+}
 
 async function openMyList(page: Page, query = "") {
   await page.goto(`/lists${query}`);
@@ -24,11 +39,28 @@ test("My list links to the iPhone Shortcut on an iPhone only, on one line", { ta
   await signIn(page, await createFreshUser());
   await openMyList(page);
 
-  if (test.info().project.name !== "iphone") {
+  const project = test.info().project.name;
+  if (project !== "iphone") {
     await expect(page.getByRole("link", LINK)).toHaveCount(0);
     await expect(page.getByRole("button", DISMISS)).toHaveCount(0);
+    if (project === "desktop") {
+      await expect(page.getByRole("heading", HOME_TIP)).toHaveCount(0);
+      return;
+    }
+    // Android: the Home Screen tip instead, worded for the Share menu.
+    await expect(page.getByRole("heading", HOME_TIP)).toBeVisible();
+    await expect(page.getByText(/shows up in your Share menu/)).toBeVisible();
+    await oneLineButtons(page, ["Not now"]);
+    expect(await phoneLayoutProblems(page)).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("my-list-android.png") });
+    // Not now is remembered on the device (the same key Give uses).
+    await page.getByRole("button", { name: "Not now" }).click();
+    await expect(page.getByRole("heading", HOME_TIP)).toHaveCount(0);
+    await openMyList(page);
+    await expect(page.getByRole("heading", HOME_TIP)).toHaveCount(0);
     return;
   }
+  await expect(page.getByRole("heading", HOME_TIP)).toHaveCount(0);
   const link = page.getByRole("link", LINK);
   // It opens the how-to page, whose Get the shortcut opens iCloud (iphone-shortcut-page.spec.ts).
   await expect(link).toHaveAttribute("href", "/iphone-shortcut");
@@ -57,6 +89,8 @@ test.describe("signed in, remembered on the account", () => {
     await page.getByRole("button", DISMISS).click();
     await expect(page.getByRole("link", LINK)).toHaveCount(0);
     await expect(page.getByText(/Share menu/)).toHaveCount(0);
+    // With the Shortcut line gone, the Home Screen tip takes its place.
+    await expect(page.getByRole("heading", HOME_TIP)).toBeVisible();
 
     await openMyList(page);
     await expect(page.getByRole("link", LINK)).toHaveCount(0);
