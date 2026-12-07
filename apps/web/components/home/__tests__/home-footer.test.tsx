@@ -7,7 +7,7 @@ describe("HomeFooter", () => {
   it("credits both builders and keeps to one row of short links", () => {
     render(<HomeFooter />);
     const footer = screen.getByRole("contentinfo");
-    expect(footer).toHaveTextContent("Made by James Allen & Aaron Allen");
+    expect(footer).toHaveTextContent("Made by James & Aaron Allen");
     expect(screen.getByRole("link", { name: "Contact" })).toHaveAttribute("href", `mailto:${HELLO_EMAIL}`);
     expect(screen.getByRole("link", { name: "Help" })).toHaveAttribute("href", `mailto:${SUPPORT_EMAIL}`);
     expect(screen.getByRole("link", { name: "Feedback" })).toHaveAttribute("href", "/feedback");
