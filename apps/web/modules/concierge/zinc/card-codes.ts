@@ -33,13 +33,20 @@ export function isAccountCode(code: string | undefined): code is string {
 }
 
 /**
- * Codes saying the store has none to sell, which the buyer is told as "out of stock" with another
- * gift as the next step: the request error `out_of_stock` and Zinc v2's order failures for the
- * product, its variant or the quantity (we always order one) not in stock (docs/v2 Error Handling >
- * Order Processing Errors). A product removed or never buyable (`product_not_found`,
- * `product_unavailable`) isn't a sell-out, so it stays a plain failure rather than read untrue.
+ * Codes saying the store won't sell it to us now, which the buyer is told as "isn't available any
+ * more" with another gift as the next step (failure type `out_of_stock`): the request error
+ * `out_of_stock` and Zinc v2's order failures for the product, its variant or the quantity (we
+ * always order one) not in stock, or the product removed or never buyable (docs/v2 Error Handling >
+ * Order Processing Errors). The words don't say "out of stock", so they're true for all of them.
  */
-const OUT_OF_STOCK_CODES: readonly string[] = ["out_of_stock", "product_out_of_stock", "product_variant_unavailable", "product_quantity_unavailable"];
+const OUT_OF_STOCK_CODES: readonly string[] = [
+  "out_of_stock",
+  "product_out_of_stock",
+  "product_variant_unavailable",
+  "product_quantity_unavailable",
+  "product_not_found",
+  "product_unavailable",
+];
 
 /**
  * Codes saying the address itself was refused, so the buyer's next step is another address: the

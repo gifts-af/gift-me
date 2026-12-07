@@ -758,11 +758,11 @@ export const TEMPLATES: {
   }),
 
   out_of_stock: (d, links) => ({
-    subject: `Sorry, ${possessive(d.personName)} gift is out of stock`,
+    subject: `Sorry, ${possessive(d.personName)} gift isn't available any more`,
     ...renderEmail({
-      heading: `Sorry, ${possessive(d.personName)} gift is out of stock`,
+      heading: `Sorry, ${possessive(d.personName)} gift isn't available any more`,
       paragraphs: [
-        `We're sorry. The store ran out of the ${d.giftTitle} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText}, so we didn't buy it and you haven't been charged for it.`,
+        `We're sorry. The ${d.giftTitle} for ${possessive(d.personName)} ${d.occasion} on ${d.dateText} isn't available to buy any more, so we didn't buy it and you haven't been charged for it.`,
         ...holdDrops(d),
         ...alsoOrderedLines(d),
       ],
@@ -1193,7 +1193,7 @@ export const SAMPLE_DATA: {
   missed_on_us: { data: GIFT, links: { open: "https://example.com/a/open-token" } },
   ordered: { data: { ...OCC, gifts: [{ giftTitle: "Le Creuset mug set", cityText: "Dayton" }] }, links: { open: "https://example.com/rounds/r1" } },
   failed_late: {
-    data: { ...OCC, failed: [{ title: "Le Creuset mug set", detail: "The store ran out." }] },
+    data: { ...OCC, failed: [{ title: "Le Creuset mug set", detail: "It isn't available to buy any more." }] },
     links: { open: "https://example.com/a/open-token" },
   },
   failed_several: {
@@ -1209,7 +1209,7 @@ export const SAMPLE_DATA: {
         },
         {
           title: "Linen apron",
-          detail: "The store ran out. Choose another gift.",
+          detail: "It isn't available to buy any more. Choose another gift.",
           action: "Choose another gift instead of the Linen apron",
           url: "https://example.com/rounds/r1/fix/o2",
         },

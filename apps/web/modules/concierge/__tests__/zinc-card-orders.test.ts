@@ -87,15 +87,17 @@ describe("card codes", () => {
     ["product_out_of_stock", "out_of_stock"],
     ["product_variant_unavailable", "out_of_stock"],
     ["product_quantity_unavailable", "out_of_stock"],
+    // A removed or never-buyable product: out_of_stock's words say it isn't available any more,
+    // which is true for these too, and another gift is the only next step.
+    ["product_not_found", "out_of_stock"],
+    ["product_unavailable", "out_of_stock"],
     ["shipping_address_invalid", "invalid_shipping_address"],
   ])("maps Zinc v2's %s to %s", (code, type) => {
     expect(failureTypeFor(code)).toBe(type);
   });
 
-  // Guards, not fixes: these passed before too. "Out of stock" or an address fix would be untrue for them.
+  // Guards, not fixes: these passed before too. "Not available any more" or an address fix would be untrue for them.
   it.each([
-    "product_not_found",
-    "product_unavailable",
     "shipping_unavailable",
     "gift_option_unavailable",
     "guest_checkout_not_supported",

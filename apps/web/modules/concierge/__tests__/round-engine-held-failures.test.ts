@@ -51,7 +51,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
     const text = lastText(u);
     expect(text).toContain("and neither of them went through.");
     expect(text).toContain("- Stoneware mug set (The price went up more than you allowed for. Approve the new price, or choose another gift.)");
-    expect(text).toContain("- Linen apron (The store ran out. Choose another gift.)");
+    expect(text).toContain("- Linen apron (It isn't available to buy any more. Choose another gift.)");
     expect(text).toContain("Review the new price for the Stoneware mug set:");
     // The button opens the round, with a plain link.
     expect(text).toMatch(new RegExp(`^See Mary's gift: ${BASE}/rounds/${r.roundId}$`, "m"));
@@ -131,7 +131,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
     // The store refuses the address, so the second gift is held for a new one.
     held.zinc.plan.set(`https://shop.test/p/${r.ideaIds[1]}`, [{ status: 400, code: "invalid_shipping_address" }]);
     await approve(u, r);
-    const text = mail.filter((m) => m.to === u.email).find((m) => m.subject.includes("out of stock"))!.text;
+    const text = mail.filter((m) => m.to === u.email).find((m) => m.subject.includes("isn't available any more"))!.text;
     expect(text).not.toContain("good news");
     expect(text).toContain("We're still working on the Linen apron.");
     expect(text).not.toMatch(/is bought until/);
@@ -172,11 +172,11 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
     // The one created second fails first...
     await settleFailed(u, r.orderIds[1], "out_of_stock");
     await advance(r.roundId, 1);
-    expect(lastText(u)).toContain("The store ran out of the Linen apron");
+    expect(lastText(u)).toContain("The Linen apron for Mary's");
     // ...and the one created first fails last.
     await settleFailed(u, r.orderIds[0], "too_late");
     await advance(r.roundId, 2);
-    expect(inbox(u).slice(-2)).toEqual(["Sorry, Mary's gift is out of stock@1", "Sorry, Mary's gift can't arrive in time@2"]);
+    expect(inbox(u).slice(-2)).toEqual(["Sorry, Mary's gift isn't available any more@1", "Sorry, Mary's gift can't arrive in time@2"]);
     expect(lastText(u)).toContain("The Stoneware mug set wouldn't arrive in time");
     expect(lastText(u)).not.toContain("Linen apron");
   });
@@ -188,7 +188,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
     await advance(r.roundId, 1);
     await settleFailed(u, r.orderIds[1], "out_of_stock");
     await advance(r.roundId, 2);
-    expect(inbox(u)).toContain("Sorry, Mary's gift is out of stock@2");
+    expect(inbox(u)).toContain("Sorry, Mary's gift isn't available any more@2");
     expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "unconfirmed" });
   });
 
@@ -199,7 +199,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
     const before = inbox(u).length;
     await advance(r.roundId, 30);
     expect(inbox(u).slice(before)).toEqual(["We're sorry, we couldn't buy Mary's gift@30"]);
-    expect(lastText(u)).toContain("The store ran out. You haven't been charged for it.");
+    expect(lastText(u)).toContain("It isn't available to buy any more. You haven't been charged for it.");
     expect(await roundRow(r.roundId)).toMatchObject({ status: "skipped" });
     expect(await sends(r.roundId)).not.toContain("skipped");
   });
@@ -218,7 +218,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
     await advance(r.roundId, 30);
     expect(inbox(u).slice(before)).toEqual(["We're sorry, we couldn't buy 2 of Mary's Christmas gifts@30"]);
     const text = lastText(u);
-    expect(text).toContain("- Stoneware mug set (The store ran out.)");
+    expect(text).toContain("- Stoneware mug set (It isn't available to buy any more.)");
     expect(text).toContain("- Linen apron (It couldn't be bought in time, so we cancelled it.)");
     expect(await roundRow(r.roundId)).toMatchObject({ status: "skipped" });
   });
@@ -235,7 +235,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
     expect(alerts).toEqual([expect.objectContaining({ round_id: r.roundId, user_id: u.userId, alert: true })]);
     expect(await sends(r.roundId)).not.toContain(`fail:${r.orderIds[0]}`);
     await advance(r.roundId, 2);
-    expect(inbox(u)).toEqual(["Sorry, Mary's gift is out of stock@2"]);
+    expect(inbox(u)).toEqual(["Sorry, Mary's gift isn't available any more@2"]);
   });
 
   it("closed early with a failure untold (the cancel link): the late email tells it and says it stopped early (AC-5, AC-13)", async () => {
@@ -273,7 +273,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
     expect(result).toMatchObject({ ok: true, status: "failed" });
     // The held gift decides the reason, so it's still emailed and placed once the address is fixed.
     expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "address" });
-    expect(inbox(u).sort()).toEqual(["Sorry, Mary's gift is out of stock@0", "Sorry, Mary's gift needs an address@0"].sort());
+    expect(inbox(u).sort()).toEqual(["Sorry, Mary's gift isn't available any more@0", "Sorry, Mary's gift needs an address@0"].sort());
     expect(await held.pg.query("select 1 from concierge.held_rounds_for_user($1) where id = $2", [u.userId, r.roundId])).toMatchObject({ rowCount: 1 });
   });
 
@@ -295,7 +295,7 @@ describe.skipIf(!stack)("held rounds: failures and due rounds (real local databa
     await advanceRound(r.roundId, deps);
     expect(await sends(r.roundId)).not.toContain(`fail:${r.orderIds[0]}`);
     await advance(r.roundId, 2);
-    expect(inbox(u)).toEqual(["Sorry, Mary's gift is out of stock@2"]);
+    expect(inbox(u)).toEqual(["Sorry, Mary's gift isn't available any more@2"]);
   });
 
 

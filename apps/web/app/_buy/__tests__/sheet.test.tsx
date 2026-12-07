@@ -941,7 +941,7 @@ describe("after Buy now (AC-14a)", () => {
     setup({ buy: { ok: true, roundId: "round-xmas", occasion: "christmas", outcome: { orderId: "o1", title: "Cookie butter", status: "failed", reason: "out_of_stock" } } });
     await openBuy();
     await userEvent.click(screen.getByRole("button", { name: "Buy now · $15.14" }));
-    expect(screen.getByText(/It's out of stock/)).toBeVisible();
+    expect(screen.getByText(/It isn't available any more/)).toBeVisible();
     expect(screen.getByRole("link", { name: "See the gift" })).toHaveAttribute("href", "/rounds/round-xmas");
   });
 

@@ -74,7 +74,7 @@ export function sampleEmails(link: string): SampleEmail[] {
       add("failed_late-partial", kind, { ...SAMPLE_DATA.failed_late.data, onItsWay: ["Linen apron"] }, links);
       const two = [
         { title: "Le Creuset mug set", detail: "The price went up more than you allowed for." },
-        { title: "Linen apron", detail: "The store ran out." },
+        { title: "Linen apron", detail: "It isn't available to buy any more." },
       ];
       add("failed_late-card", kind, { ...SAMPLE_DATA.failed_late.data, failed: [{ title: "Le Creuset mug set" }], card: true }, links);
       add("failed_late-several", kind, { ...SAMPLE_DATA.failed_late.data, failed: two, onItsWay: ["Cast-iron herb planter"] }, links);

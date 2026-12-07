@@ -508,7 +508,7 @@ describe.skipIf(!stack)("held rounds: holds and the deadline (real local databas
     expect(text).toContain(
       "We know you were counting on the Stoneware mug set for Mary's Christmas on",
     );
-    expect(text).toContain("The store ran out. You haven't been charged for it.");
+    expect(text).toContain("It isn't available to buy any more. You haven't been charged for it.");
     expect(text).not.toContain("on its way");
   });
 
@@ -566,7 +566,7 @@ describe.skipIf(!stack)("held rounds: holds and the deadline (real local databas
     expect(await approve(u, r)).toEqual({ ok: true, status: "failed", reason: "out_of_stock" });
     await advance(r.roundId, 1);
     expect(await roundRow(r.roundId)).toMatchObject({ status: "needs_attention", attention_reason: "out_of_stock" });
-    expect(inbox(u)).toEqual(["Sorry, Mary's gift is out of stock@0"]);
+    expect(inbox(u)).toEqual(["Sorry, Mary's gift isn't available any more@0"]);
     const [o] = (await held.pg.query("select id from concierge.orders where round_id = $1", [r.roundId])).rows;
     expect(await sends(r.roundId)).toEqual([`fail:${o.id}`]);
   });

@@ -150,6 +150,14 @@ describe.skipIf(!stack)("Zinc order events (real local database, fake Zinc)", ()
     expect(await roundRow(roundId)).toMatchObject({ status: "needs_attention", attention_reason: "out_of_stock" });
   });
 
+  it("order.failed product_unavailable (Zinc v2, a product the store no longer sells) needs the buyer the same way, so the email asks for another gift", async () => {
+    const zincId = randomUUID();
+    const { orderId, roundId } = await newOrder({ providerOrderId: zincId });
+    expect(await send(failedBody(zincId, "product_unavailable"))).toEqual({ status: 200 });
+    expect(await orderRow(orderId)).toMatchObject({ status: "failed", failure_type: "out_of_stock" });
+    expect(await roundRow(roundId)).toMatchObject({ status: "needs_attention", attention_reason: "out_of_stock" });
+  });
+
   it("order.failed shipping_address_invalid (Zinc v2) on the buyer's own address holds a new order for a fixed address", async () => {
     const zincId = randomUUID();
     const { orderId, roundId } = await newOrder({ providerOrderId: zincId });
@@ -203,6 +211,7 @@ describe.skipIf(!stack)("Zinc order events (real local database, fake Zinc)", ()
     // Zinc v2's names for the same reasons.
     ["product_out_of_stock", "out_of_stock"],
     ["product_variant_unavailable", "out_of_stock"],
+    ["product_not_found", "out_of_stock"],
     ["shipping_address_invalid", "invalid_shipping_address"],
     ["shipping_unavailable", "failed"],
     ["something_new", "failed"],

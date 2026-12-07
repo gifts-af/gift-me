@@ -485,11 +485,11 @@ test("an out_of_stock gift is replaced by the next-best idea", async ({ page }) 
   await signIn(page, b.creds);
   await page.goto(`/rounds/${roundId}/buy?ideas=${ideaIds[0]}`);
   await page.getByRole("button", { name: /^Buy now · \$/ }).click();
-  await expect(page.getByRole("status").filter({ hasText: "It's out of stock" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "It isn't available any more" })).toBeVisible();
 
   await page.goto(`/rounds/${roundId}`);
   await page.getByRole("link", { name: "Fix this" }).click();
-  await expect(page.getByRole("heading", { name: "It's out of stock" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "It isn't available any more" })).toBeVisible();
   const next = page.getByRole("region", { name: "Or the next-best idea" });
   await expect(next).toContainText("Fly line dressing");
   await next.getByRole("button", { name: "Buy this instead" }).click();
@@ -559,7 +559,7 @@ test("two gifts, one sold out: the page after Buy names each, the ordered one an
   await page.getByRole("button", { name: /^Buy now · \$/ }).click();
   const panel = page.getByRole("status").filter({ hasText: "1 of 2 gifts ordered" });
   await expect(page.getByRole("heading", { name: "Your gifts for Nora" })).toBeVisible();
-  await expect(panel.getByRole("listitem").filter({ hasText: soldOut.title })).toContainText("It's out of stock");
+  await expect(panel.getByRole("listitem").filter({ hasText: soldOut.title })).toContainText("It isn't available any more");
   await expect(panel.getByRole("listitem").filter({ hasText: "Fly line dressing" })).toContainText("Ordered");
 });
 

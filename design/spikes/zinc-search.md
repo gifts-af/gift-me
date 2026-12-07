@@ -57,7 +57,7 @@ Both store calls work without a key; Zinc publishes no price or rate limit for t
 **The gaps for a store with no live check:**
 - **Condition and options:** the search can return used or marketplace listings. Amazon and Walmart keep new items only (`pickOffer`); a search hit has no such check. What Zinc does with a product that needs a size or colour is unknown.
 - **Failure reasons:** `failureTypeFor` (`purchase/card-codes.ts:41`) maps only `max_price_exceeded` and `out_of_stock`.
-  - Zinc v2's `product_out_of_stock`, `product_unavailable`, `product_variant_unavailable`, `gift_option_unavailable` and `guest_checkout_not_supported` all land as a plain `failed`. The buyer is emailed, but without the reason or a next step.
+  - Zinc v2's `product_out_of_stock`, `product_unavailable`, `product_variant_unavailable`, `gift_option_unavailable` and `guest_checkout_not_supported` all land as a plain `failed`. The buyer is emailed, but without the reason or a next step. (Since fixed by #336 and T127: all but the last two now read "isn't available any more" with Choose another gift.)
   - The same mismatch already hits Amazon orders today (for example `shipping_address_invalid`), so it's worth fixing on its own.
 - **Delivery:** there are no delivery days. "Arrives by" and "usually arrives by" (`notify/templates.ts:267, 374`) would show our estimate as fact. List gifts from stores we can only check (T82) are already labelled "Price from their list"; these finds would need an "estimated" label like it.
 - **Re-check button:** "Check today's price" returns `no_live_price` for these stores (`purchase/replace.ts:231`), unless the product endpoint works for them.

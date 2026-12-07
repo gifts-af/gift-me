@@ -28,7 +28,7 @@ const HELD_OTHER: Words = { title: "Not ordered yet", body: "We'll try again if 
 
 const FAILED: Record<string, Words> = {
   price_up: { title: "Price went up", body: "We didn't buy it. We've emailed you what you can do." },
-  out_of_stock: { title: "It's out of stock", body: "We didn't buy it. We've emailed you what you can do." },
+  out_of_stock: { title: "It isn't available any more", body: "We didn't buy it. We've emailed you what you can do." },
   too_late: { title: "It can't arrive in time", body: "We didn't buy it. We've emailed you what you can do." },
   address_withdrawn: { title: "The address isn't shared any more", body: "We didn't buy it. We've emailed you what you can do." },
   address_rejected: { title: "The store couldn't ship to that address", body: "We didn't buy it. We've emailed you what you can do." },

@@ -12,7 +12,7 @@ export function storeCancelledText(refundCents: number | null): string {
 /** A failed card order, by why it failed: nothing was charged (a pending hold drops off). */
 const CARD_FAILED: Record<string, string> = {
   price_up: "The price went up · nothing was charged",
-  out_of_stock: "It's out of stock · nothing was charged",
+  out_of_stock: "It isn't available any more · nothing was charged",
   too_late: "It can't arrive in time · nothing was charged",
   address_withdrawn: "The address isn't shared any more · nothing was charged",
   address_rejected: "The store couldn't ship there · nothing was charged",
