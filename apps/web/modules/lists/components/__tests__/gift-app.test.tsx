@@ -293,7 +293,7 @@ describe("GiftApp", () => {
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
     const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
     const DEVICE_KEY = "giftsaf.iphone-shortcut-hidden";
-    const link = () => screen.queryByRole("link", { name: "Set it up · 1 minute" });
+    const link = () => screen.queryByRole("link", { name: "1-min setup" });
     const dismiss = () => screen.queryByRole("button", { name: "Not now" });
     const onDevice = (ua: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
     let remember: Mock<() => Promise<void>>;
@@ -321,7 +321,7 @@ describe("GiftApp", () => {
     it("links to the Shortcut on an iPhone once the setting is set", async () => {
       onDevice(IPHONE);
       render(<GiftApp initial={member} shortcut={signedIn()} />);
-      expect(await screen.findByRole("link", { name: "Set it up · 1 minute" })).toHaveAttribute("href", "/iphone-shortcut");
+      expect(await screen.findByRole("link", { name: "1-min setup" })).toHaveAttribute("href", "/iphone-shortcut");
       expect(link()).toHaveClass("whitespace-nowrap", "bg-primary");
       expect(remember).not.toHaveBeenCalled();
     });

@@ -3,7 +3,7 @@ import { phoneLayoutProblems } from "../e2e/phone-layout";
 
 // ALL-220 on giftsaf.com, as the QA account: the iPhone Shortcut is live
 // (app_settings iphone_shortcut_url set 2026-12-06), so My list shows the shortcut tip
-// ("Found something in Amazon or Safari?", Set it up · 1 minute) to an iPhone, its Set it up linking to the how-to page
+// ("Found something in Amazon or Safari?", 1-min setup) to an iPhone, its button linking to the how-to page
 // (/iphone-shortcut), whose Get the shortcut opens the Shortcut's iCloud page
 // (e2e-live/all-223-iphone-shortcut-page.spec.ts). Android and computers don't see it. Once used (My list opened through
 // ?add=) or dismissed with Not now it goes for good (ALL-223); that's checked as a
@@ -26,7 +26,7 @@ test.describe("on an iPhone", () => {
     test.skip(info.project.name !== "android", "One phone-sized run is enough.");
     await openMyList(page);
     expect(await page.evaluate(() => navigator.userAgent)).toContain("iPhone");
-    const link = page.getByRole("link", { name: "Set it up · 1 minute" });
+    const link = page.getByRole("link", { name: "1-min setup" });
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute("href", "/iphone-shortcut");
     await expect(page.getByRole("heading", { name: "Found something in Amazon or Safari?" })).toBeVisible();
@@ -46,7 +46,7 @@ test.describe("on an iPhone", () => {
 
   test.describe("as a guest, in a fresh browser", () => {
     test.use({ storageState: { cookies: [], origins: [] } });
-    const LINK = { name: "Set it up · 1 minute" };
+    const LINK = { name: "1-min setup" };
 
     test("tapping Not now hides it, and it stays hidden", async ({ page }, info) => {
       test.skip(info.project.name !== "android", "One phone-sized run is enough.");
@@ -75,7 +75,7 @@ test.describe("on an iPhone", () => {
 test("My list has no iPhone Shortcut link on Android or a computer", async ({ page }, info) => {
   await openMyList(page);
   expect(await page.evaluate(() => navigator.userAgent)).not.toMatch(/iPhone|iPad/);
-  await expect(page.getByRole("link", { name: "Set it up · 1 minute" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "1-min setup" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Found something in Amazon or Safari?" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath(`my-list-no-shortcut-${info.project.name}.png`) });
 });

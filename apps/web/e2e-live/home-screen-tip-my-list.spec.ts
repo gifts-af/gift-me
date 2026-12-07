@@ -10,7 +10,7 @@ const IPHONE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
 const HOME_TIP = { name: "Add GiftsAF to your Home Screen" };
 const ANDROID_TIP = { name: "Add gifts from any app" };
-const SHORTCUT = { name: "Set it up · 1 minute" };
+const SHORTCUT = { name: "1-min setup" };
 
 async function openMyList(page: Page) {
   await page.goto("/lists");

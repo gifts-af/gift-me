@@ -6,7 +6,7 @@ import { withNext } from "@/lib/safe-next";
 import { cn } from "@/lib/utils";
 import { SafariSignInNote } from "./safari-sign-in-note";
 
-/** Where My list's shortcut tip (Set it up) goes. */
+/** Where My list's shortcut tip (1-min setup) goes. */
 export const SHORTCUT_HOW_TO_PATH = "/iphone-shortcut";
 
 // The drawn iPhone screens use the phone's own greys and blue, not the app's,

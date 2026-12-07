@@ -3,7 +3,7 @@ import { createFreshUser } from "./fresh-user";
 import { phoneLayoutProblems } from "./phone-layout";
 import { signIn } from "./sign-in";
 
-// The how-to page My list's shortcut tip (Set it up) opens: three
+// The how-to page My list's shortcut tip (1-min setup) opens: three
 // pictured steps and Get the shortcut, which opens the iCloud link from
 // app_settings iphone_shortcut_url (set for the run in global-setup.ts). Not
 // found while the setting is empty is in the page's component tests.

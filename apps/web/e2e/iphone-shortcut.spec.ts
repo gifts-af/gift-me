@@ -4,7 +4,7 @@ import { phoneLayoutProblems } from "./phone-layout";
 import { signIn } from "./sign-in";
 
 // The iPhone shortcut tip under My list's add box ("Found something in Amazon or
-// Safari?" with Set it up and Not now, the same card as the Home Screen tip), read from
+// Safari?" with 1-min setup and Not now, the same card as the Home Screen tip), read from
 // app_settings iphone_shortcut_url (set for the run in global-setup.ts). It shows
 // on an iPhone and nowhere else, until it's used (My list opened through a share,
 // as the Shortcut does with ?add=) or dismissed with Not now: remembered on the
@@ -13,7 +13,7 @@ import { signIn } from "./sign-in";
 // (e2e-live/all-220-iphone-shortcut.spec.ts).
 test.skip(!!process.env.E2E_BASE_URL, "needs the run's local setting");
 
-const LINK = { name: "Set it up · 1 minute", exact: true };
+const LINK = { name: "1-min setup", exact: true };
 const SHORTCUT_TIP = { name: "Found something in Amazon or Safari?" };
 // The Home Screen tip shows in the same place when the Shortcut tip doesn't:
 // one tip per phone. On Android it leads with sharing; an iPhone keeps the steps.
@@ -33,6 +33,13 @@ async function oneLineButtons(page: Page, names: string[]) {
     });
     expect(lines, name).toBe(1);
   }
+}
+
+// The tip's buttons sit side by side: Not now never drops to its own row.
+async function oneRow(page: Page, names: string[]) {
+  const tops = [];
+  for (const name of names) tops.push((await page.getByRole("region").getByText(name, { exact: true }).boundingBox())!.y);
+  expect(new Set(tops.map(Math.round)).size, names.join(" + ")).toBe(1);
 }
 
 async function openMyList(page: Page, query = "") {
@@ -55,9 +62,15 @@ test("My list shows the iPhone shortcut tip on an iPhone only, fitting 320 px", 
     // Android: the Home Screen tip instead, in the same card, leading with sharing.
     await expect(page.getByRole("heading", ANDROID_TIP)).toBeVisible();
     await expect(page.getByText(/shows up in your Share menu/)).toBeVisible();
+    // Chrome's install offer adds Install beside Not now (not fired on localhost).
+    await page.evaluate(() => {
+      window.dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: () => Promise.resolve() }));
+    });
+    await expect(page.getByRole("button", { name: "Install" })).toBeVisible();
     for (const width of [375, 320]) {
       await page.setViewportSize({ width, height: 812 });
-      await oneLineButtons(page, ["Not now"]);
+      await oneLineButtons(page, ["Install", "Not now"]);
+      await oneRow(page, ["Install", "Not now"]);
       expect(await phoneLayoutProblems(page)).toEqual([]);
       await page.screenshot({ path: test.info().outputPath(`my-list-android-${width}.png`) });
     }
@@ -77,7 +90,8 @@ test("My list shows the iPhone shortcut tip on an iPhone only, fitting 320 px", 
   for (const width of [375, 320]) {
     await page.setViewportSize({ width, height: 812 });
     // One line each: a wrap would give the text more than one box.
-    await oneLineButtons(page, ["Set it up · 1 minute", "Not now"]);
+    await oneLineButtons(page, ["1-min setup", "Not now"]);
+    await oneRow(page, ["1-min setup", "Not now"]);
     for (const tap of [link, dismissOf(page)]) {
       const box = await tap.boundingBox();
       expect(box && box.height).toBeGreaterThanOrEqual(44);

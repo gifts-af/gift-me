@@ -50,7 +50,7 @@ function hideOnDevice(): void {
  * Signed in, the server knows all of that, so an iPhone gets the tip (or not)
  * in the first render and nothing moves. A guest's answer is on the device, so
  * the tip waits for it rather than showing and vanishing. The browser check
- * after mount also adds an iPad that reports itself as a Mac. Set it up opens
+ * after mount also adds an iPad that reports itself as a Mac. The button opens
  * the how-to page rather than iCloud, so people learn where the Shortcut
  * shows up once it's added.
  *
@@ -90,7 +90,7 @@ export function ShortcutLink({ onIos, arrived, account, otherwise = null }: Shor
       heading="Found something in Amazon or Safari?"
       action={
         <Button asChild size="sm">
-          <Link href={SHORTCUT_HOW_TO_PATH}>Set it up · 1 minute</Link>
+          <Link href={SHORTCUT_HOW_TO_PATH}>1-min setup</Link>
         </Button>
       }
       onNotNow={hide}
