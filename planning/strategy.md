@@ -149,7 +149,7 @@ One number per handoff: scans per item; scans that become a paid gift; scanners 
 ## 9. Open questions for the owner and Jim
 1. ~~**One name** for the platform, or one per product?~~ **Decided 2026-11-01 (planning decision 44):** one name, **GiftsAF**, at `giftsaf.com` (ALL-14).
 2. ~~**One app or two?**~~ **Decided 2026-10-25 (T19):** one app, one account, one repo from the start, built so a product can be split out later. See `design/technical-design.md` §2.2.
-3. ~~**Where the list app's code lives?**~~ **Decided 2026-10-25 (T19):** it moves into the gifts-af platform repo when Jim and the owner are ready, keeping its history. **Step 1 done 2026-10-25:** the list app's repo moved to [gifts-af/GiftsAF](https://github.com/gifts-af/GiftsAF). It's built with the same stack, so **step 2 makes it the base of the one platform app (T20)** (ALL-15).
+3. ~~**Where the list app's code lives?**~~ **Decided 2026-10-25 (T19):** it moves into the gifts-af platform repo when Jim and the owner are ready, keeping its history. **Step 1 done 2026-10-25:** the list app's repo moved to gifts-af/GiftsAF (deleted in December 2026 after its history moved into gift-me). It's built with the same stack, so **step 2 makes it the base of the one platform app (T20)** (ALL-15).
 4. **After the concierge MVP, what's first:** its public launch, or connecting it to lists?
 5. **Scan-to-gift timing:** it's the front door for go-to-market but last on the product roadmap. Should a small first version come right after the concierge MVP?
 6. ~~**What does "own together with our users" mean?**~~ **Decided 2026-11-29 (planning decision 68):** not literal ownership. It means open, honest pricing and responsiveness to features and bugs: "we're in this together".
