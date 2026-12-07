@@ -1007,7 +1007,7 @@ describe("RoundScreen: Buy on the list gifts under From their list (ALL-207)", (
     unavailable: false,
     ...o,
   });
-  const listView =(items: BuyYourself[], o: Partial<RoundPageView> = {}, round: Partial<RoundPageView["round"]> = {}) =>
+  const listView = (items: BuyYourself[], o: Partial<RoundPageView> = {}, round: Partial<RoundPageView["round"]> = {}) =>
     view({ ideas: [idea({ title: "Orchid" })], buyYourself: items, listBuy: { open: true }, ...o }, { occasionKind: "christmas", ...round });
 
   const FEE = { label: "GiftsAF fee", pricingNote: "At cost", zincFeeCents: 100, aiCents: 50, runningCents: 25, cardFeeBps: 290, cardFeeFixedCents: 30 };
