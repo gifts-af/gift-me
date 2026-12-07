@@ -1,12 +1,9 @@
 import { cleanLink, extractAsin, isAmazonHost } from "@gifts-af/core/store-page/link";
-import { findSharedLink, isStoreLink, linkInText, SHORT_LINK_HOSTS, type SharedLink } from "@/modules/lists/lib/shared-link";
+import { findSharedLink, isStoreLink, linkInText, SHARE_PARAMS, SHORT_LINK_HOSTS, type SharedLink } from "@/modules/lists/lib/shared-link";
 
 // Getting a product from a phone's other apps onto My list without a native
 // app: a shared link arriving in the address, and a copied link on the
 // clipboard. Browser-only; called from the add panel's effects and taps.
-
-/** The address's share parameters: `add` from the iPhone Shortcut, the rest from Android's share target (manifest.ts). */
-const SHARE_PARAMS = ["add", "url", "text", "title"] as const;
 
 /**
  * What was shared to this page, read once: the parameters are taken out of the

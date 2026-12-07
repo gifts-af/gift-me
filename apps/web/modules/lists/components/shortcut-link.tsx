@@ -1,33 +1,97 @@
 "use client";
 
+import { X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { installPlatform } from "@/lib/install-tip";
+
+export type Shortcut = {
+  url: string;
+  /** The server's reading of the user agent: an iPhone. */
+  onIos: boolean;
+  /** The page was opened through a share (the Shortcut's ?add=, or the share target's parameters). */
+  arrived: boolean;
+  /** Signed in: whether the account has the line hidden, and how to remember that. Null for a guest. */
+  account: { hidden: boolean; remember: () => Promise<void> } | null;
+};
+
+// A guest's hide is remembered on this device. Kept after signing in, and
+// carried to the account then.
+const DEVICE_KEY = "giftsaf.iphone-shortcut-hidden";
+
+function hiddenOnDevice(): boolean {
+  try {
+    return window.localStorage.getItem(DEVICE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function hideOnDevice(): void {
+  try {
+    window.localStorage.setItem(DEVICE_KEY, "1");
+  } catch {
+    // Private browsing can refuse storage; the line may come back, nothing worse.
+  }
+}
 
 /**
  * The small help line under the add box pointing iPhone and iPad people to the
  * "Save to GiftsAF" Shortcut, which sends a product from any app's Share menu to
- * My list. `onIos` is the server's reading of the user agent, so an iPhone gets
- * the line in the first render and the list doesn't move; the browser check after
- * mount adds an iPad that reports itself as a Mac. The link itself never wraps.
+ * My list. It goes for good once the page is opened through a share on an iPhone
+ * or iPad (so the Shortcut is installed) or its ✕ is tapped: on the account when
+ * signed in, on the device for a guest.
+ *
+ * Signed in, the server knows all of that, so an iPhone gets the line (or not)
+ * in the first render and nothing moves. A guest's answer is on the device, so
+ * the line waits for it rather than showing and vanishing. The browser check
+ * after mount also adds an iPad that reports itself as a Mac. The link never wraps.
  */
-export function ShortcutLink({ url, onIos }: { url: string; onIos: boolean }) {
-  const [shown, setShown] = useState(onIos);
+export function ShortcutLink({ url, onIos, arrived, account }: Shortcut) {
+  const [shown, setShown] = useState(account !== null && onIos && !account.hidden && !arrived);
+
+  function hide() {
+    setShown(false);
+    if (account) {
+      if (!account.hidden) account.remember().catch(() => {});
+    } else {
+      hideOnDevice();
+    }
+  }
+
   useEffect(() => {
     // Browser-only state, read once after mount.
-    setShown(installPlatform(navigator.userAgent, navigator.maxTouchPoints) === "ios");
+    if (installPlatform(navigator.userAgent, navigator.maxTouchPoints) !== "ios") return setShown(false);
+    if (account?.hidden) return setShown(false);
+    if (arrived || hiddenOnDevice()) return hide();
+    setShown(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
+
   if (!shown) return null;
   return (
-    <p className="-my-2 text-[13px] text-muted-foreground lg:max-w-xl">
-      Add gifts from any app&rsquo;s Share menu.{" "}
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex min-h-11 items-center whitespace-nowrap text-primary underline underline-offset-[3px]"
+    <div className="-my-2 flex items-center gap-1 lg:max-w-xl">
+      <p className="flex-1 text-[13px] text-muted-foreground">
+        Add gifts from any app&rsquo;s Share menu.{" "}
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center whitespace-nowrap text-primary underline underline-offset-[3px]"
+        >
+          Install the iPhone shortcut
+        </a>
+      </p>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="shrink-0 text-muted-foreground hover:text-foreground"
+        aria-label="Hide the iPhone shortcut tip"
+        onClick={hide}
       >
-        Install the iPhone shortcut
-      </a>
-    </p>
+        <X aria-hidden="true" />
+      </Button>
+    </div>
   );
 }

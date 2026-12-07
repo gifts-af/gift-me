@@ -3345,6 +3345,7 @@ export type Database = {
           display_name: string | null;
           email: string | null;
           id: string;
+          iphone_shortcut_hidden_at: string | null;
           phone: string | null;
           timezone: string | null;
           updated_at: string;
@@ -3355,6 +3356,7 @@ export type Database = {
           display_name?: string | null;
           email?: string | null;
           id: string;
+          iphone_shortcut_hidden_at?: string | null;
           phone?: string | null;
           timezone?: string | null;
           updated_at?: string;
@@ -3364,6 +3366,7 @@ export type Database = {
           display_name?: string | null;
           email?: string | null;
           id?: string;
+          iphone_shortcut_hidden_at?: string | null;
           phone?: string | null;
           timezone?: string | null;
           updated_at?: string;

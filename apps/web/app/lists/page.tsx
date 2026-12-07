@@ -19,7 +19,8 @@ import type { SizeKind } from "@/lib/size-kinds";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { saveOneSizeAction } from "@/app/settings/sizes-actions";
-import { GiftApp, GiftAppSkeleton, getMyList } from "@/modules/lists";
+import { cameThroughShare, GiftApp, GiftAppSkeleton, getMyList } from "@/modules/lists";
+import { hideShortcutLinkAction } from "./actions";
 
 // The favorites limit (list_max_favorites). A failed read hides the stars
 // rather than the list.
@@ -33,14 +34,23 @@ async function maxFavorites(userId: string): Promise<number | null> {
   }
 }
 
-// The iPhone Shortcut link, if set. An iPhone's user agent says so, so the server
-// draws the link and nothing moves; an iPad that reports a Mac is caught after mount.
-// Anything failing here hides the link, never the list.
-async function shortcutFor(): Promise<{ url: string; onIos: boolean } | null> {
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+// What My list needs for the iPhone Shortcut link, if it's set. An iPhone's
+// user agent says so, and a signed-in account says whether it's done with the
+// link, so the server draws it (or doesn't) and nothing moves; an iPad that
+// reports a Mac, and a guest's device, are read after mount. Anything failing
+// here hides the link, never the list.
+async function shortcutFor(searchParams: SearchParams, hidden: Promise<boolean> | null) {
   try {
     const url = await iphoneShortcutUrl(createAdminClient());
     if (!url) return null;
-    return { url, onIos: installPlatform((await headers()).get("user-agent") ?? "", 0) === "ios" };
+    return {
+      url,
+      onIos: installPlatform((await headers()).get("user-agent") ?? "", 0) === "ios",
+      arrived: cameThroughShare(await searchParams),
+      account: hidden && { hidden: await hidden, remember: hideShortcutLinkAction },
+    };
   } catch (error) {
     unstable_rethrow(error);
     logEvent("iphone_shortcut.unreadable", errorFields(error));
@@ -50,23 +60,29 @@ async function shortcutFor(): Promise<{ url: string; onIos: boolean } | null> {
 
 // Reads the session cookie, so it has to render inside <Suspense> under
 // cacheComponents. Works signed in or out; a guest's list isn't saved.
-async function ListLoader() {
+async function ListLoader({ searchParams }: { searchParams: SearchParams }) {
   // The cookie read comes first: the admin client can't be made while the page prerenders.
   const initial = await getMyList();
-  if (!initial) return <GiftApp initial={initial} shortcut={await shortcutFor()} />;
+  if (!initial) return <GiftApp initial={initial} shortcut={await shortcutFor(searchParams, null)} />;
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
+  // ALL-136: no name yet means Share asks for one. A failed read doesn't ask.
+  // The same row says whether the account is done with the iPhone Shortcut
+  // link; a failed read shows it rather than hiding it for good.
+  const profileRead = Promise.resolve(supabase.from("profiles").select("display_name, iphone_shortcut_hidden_at").maybeSingle());
   const [sharing, birthday, birthdayOn, profile, sizes, sizesOn, favoritesLimit, shortcut] = await Promise.all([
     userId ? getSharing(supabase, userId) : Promise.resolve<Sharing>({ kind: "unavailable" }),
     userId ? getMyBirthday(supabase, userId) : Promise.resolve<MyBirthday>({ kind: "unavailable" }),
     userId ? birthdaySharingOn(appSettingInt) : false,
-    // ALL-136: no name yet means Share asks for one. A failed read doesn't ask.
-    supabase.from("profiles").select("display_name").maybeSingle(),
+    profileRead,
     userId ? getMySizes(supabase, userId) : Promise.resolve<MySizes>({ status: "unavailable" }),
     userId ? sizesSharingOn(appSettingInt) : false,
     userId ? maxFavorites(userId) : null,
-    shortcutFor(),
+    shortcutFor(
+      searchParams,
+      profileRead.then((read) => !!read.data?.iphone_shortcut_hidden_at),
+    ),
   ]);
   // Sizes not saved yet, which adding a gift may ask for. Unread sizes ask for none.
   const missingSizes =
@@ -103,7 +119,7 @@ async function ListsBarEnd() {
   );
 }
 
-export default function ListsPage() {
+export default function ListsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <TopBar>
@@ -112,7 +128,7 @@ export default function ListsPage() {
         </Suspense>
       </TopBar>
       <Suspense fallback={<GiftAppSkeleton />}>
-        <ListLoader />
+        <ListLoader searchParams={searchParams} />
       </Suspense>
     </>
   );

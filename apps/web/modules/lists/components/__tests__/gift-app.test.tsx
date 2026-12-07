@@ -291,19 +291,43 @@ describe("GiftApp", () => {
     const IPHONE =
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
     const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+    const DEVICE_KEY = "giftsaf.iphone-shortcut-hidden";
     const link = () => screen.queryByRole("link", { name: "Install the iPhone shortcut" });
+    const dismiss = () => screen.queryByRole("button", { name: "Hide the iPhone shortcut tip" });
     const onDevice = (ua: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
+    let remember: Mock<() => Promise<void>>;
+    // Signed in: the server read whether the account has it hidden.
+    const account = (hidden = false) => ({ hidden, remember });
+    const signedIn = (extra: { onIos?: boolean; arrived?: boolean; hidden?: boolean } = {}) => ({
+      url: URL,
+      onIos: extra.onIos ?? false,
+      arrived: extra.arrived ?? false,
+      account: account(extra.hidden),
+    });
+    const guest = (extra: { onIos?: boolean; arrived?: boolean } = {}) => ({
+      url: URL,
+      onIos: extra.onIos ?? false,
+      arrived: extra.arrived ?? false,
+      account: null,
+    });
+
+    beforeEach(() => {
+      remember = vi.fn(async () => {});
+      localStorage.removeItem(DEVICE_KEY);
+    });
+    afterEach(() => localStorage.removeItem(DEVICE_KEY));
 
     it("links to the Shortcut on an iPhone once the setting is set", async () => {
       onDevice(IPHONE);
-      render(<GiftApp initial={member} shortcut={{ url: URL, onIos: false }} />);
+      render(<GiftApp initial={member} shortcut={signedIn()} />);
       expect(await screen.findByRole("link", { name: "Install the iPhone shortcut" })).toHaveAttribute("href", URL);
       expect(link()).toHaveClass("whitespace-nowrap", "underline");
+      expect(remember).not.toHaveBeenCalled();
     });
 
     it("shows for a guest on an iPhone too", async () => {
       onDevice(IPHONE);
-      await act(async () => render(<GiftApp initial={null} shortcut={{ url: URL, onIos: false }} />));
+      await act(async () => render(<GiftApp initial={null} shortcut={guest()} />));
       expect(link()).not.toBeNull();
     });
 
@@ -316,7 +340,7 @@ describe("GiftApp", () => {
 
     it("is there from the first render when the server saw an iPhone", () => {
       onDevice(IPHONE);
-      render(<GiftApp initial={member} shortcut={{ url: URL, onIos: true }} />);
+      render(<GiftApp initial={member} shortcut={signedIn({ onIos: true })} />);
       expect(link()).not.toBeNull();
     });
 
@@ -325,17 +349,98 @@ describe("GiftApp", () => {
       // jsdom has no touch screen; an iPad has five touch points.
       Object.defineProperty(navigator, "maxTouchPoints", { value: 5, configurable: true });
       try {
-        await act(async () => render(<GiftApp initial={member} shortcut={{ url: URL, onIos: false }} />));
+        await act(async () => render(<GiftApp initial={member} shortcut={signedIn()} />));
         expect(link()).not.toBeNull();
       } finally {
         Reflect.deleteProperty(navigator, "maxTouchPoints");
       }
     });
 
-    it("is hidden on other phones and computers", async () => {
+    it("is hidden on other phones and computers, and a share there remembers nothing", async () => {
       onDevice(ANDROID);
-      await act(async () => render(<GiftApp initial={member} shortcut={{ url: URL, onIos: false }} />));
+      await act(async () => render(<GiftApp initial={member} shortcut={signedIn({ arrived: true })} />));
       expect(link()).toBeNull();
+      expect(remember).not.toHaveBeenCalled();
+    });
+
+    it("a dismiss has a name, stays on one line and doesn't move the link", async () => {
+      onDevice(IPHONE);
+      await act(async () => render(<GiftApp initial={member} shortcut={signedIn({ onIos: true })} />));
+      expect(dismiss()).toHaveClass("whitespace-nowrap");
+      expect(dismiss()).toHaveAttribute("type", "button");
+    });
+
+    describe("signed in", () => {
+      it("never draws it when the account has it hidden, not even for a moment", async () => {
+        onDevice(IPHONE);
+        const { container } = render(<GiftApp initial={member} shortcut={signedIn({ onIos: true, hidden: true })} />);
+        expect(link()).toBeNull();
+        expect(container.textContent).not.toMatch(/Share menu/);
+        await act(async () => {});
+        expect(link()).toBeNull();
+        expect(remember).not.toHaveBeenCalled();
+      });
+
+      it("arriving through the Shortcut on an iPhone hides it and remembers that on the account", async () => {
+        onDevice(IPHONE);
+        render(<GiftApp initial={member} shortcut={signedIn({ onIos: true, arrived: true })} />);
+        expect(link()).toBeNull();
+        await act(async () => {});
+        expect(link()).toBeNull();
+        expect(remember).toHaveBeenCalledTimes(1);
+      });
+
+      it("tapping the dismiss hides it and remembers that on the account", async () => {
+        onDevice(IPHONE);
+        await act(async () => render(<GiftApp initial={member} shortcut={signedIn({ onIos: true })} />));
+        await userEvent.click(dismiss()!);
+        expect(link()).toBeNull();
+        expect(screen.queryByText(/Share menu/)).toBeNull();
+        expect(remember).toHaveBeenCalledTimes(1);
+      });
+
+      it("stays hidden when remembering it fails", async () => {
+        onDevice(IPHONE);
+        remember.mockRejectedValue(new Error("offline"));
+        await act(async () => render(<GiftApp initial={member} shortcut={signedIn({ onIos: true })} />));
+        await userEvent.click(dismiss()!);
+        expect(link()).toBeNull();
+      });
+
+      it("carries a hide this device remembered from before signing in to the account", async () => {
+        onDevice(IPHONE);
+        localStorage.setItem(DEVICE_KEY, "1");
+        await act(async () => render(<GiftApp initial={member} shortcut={signedIn({ onIos: true })} />));
+        expect(link()).toBeNull();
+        expect(remember).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe("as a guest", () => {
+      it("waits for this device's answer before drawing it", () => {
+        onDevice(IPHONE);
+        localStorage.setItem(DEVICE_KEY, "1");
+        render(<GiftApp initial={null} shortcut={guest({ onIos: true })} />);
+        expect(link()).toBeNull();
+      });
+
+      it("arriving through the Shortcut on an iPhone hides it and remembers that on this device", async () => {
+        onDevice(IPHONE);
+        await act(async () => render(<GiftApp initial={null} shortcut={guest({ onIos: true, arrived: true })} />));
+        expect(link()).toBeNull();
+        expect(localStorage.getItem(DEVICE_KEY)).toBe("1");
+      });
+
+      it("tapping the dismiss hides it and remembers that on this device", async () => {
+        onDevice(IPHONE);
+        const { unmount } = await act(async () => render(<GiftApp initial={null} shortcut={guest({ onIos: true })} />));
+        await userEvent.click(dismiss()!);
+        expect(link()).toBeNull();
+        expect(localStorage.getItem(DEVICE_KEY)).toBe("1");
+        unmount();
+        await act(async () => render(<GiftApp initial={null} shortcut={guest({ onIos: true })} />));
+        expect(link()).toBeNull();
+      });
     });
   });
 
