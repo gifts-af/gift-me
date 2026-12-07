@@ -1453,7 +1453,7 @@ where key = 'iphone_shortcut_url';
 
 The next load of My list on an iPhone shows the link; no deploy. Only an `https://www.icloud.com/shortcuts/…` link is shown; anything else reads as empty and logs `iphone_shortcut.not_a_link`.
 
-**Off switch (E7):** `update concierge.app_settings set value = '""' where key = 'iphone_shortcut_url';` hides the link again, and `/iphone-shortcut` answers not found. The Shortcut keeps working for anyone who already has it, because it only opens the page.
+**Off switch (E7):** `update concierge.app_settings set value = '""' where key = 'iphone_shortcut_url';` hides the link again, and `/iphone-shortcut` shows the not-found page (with a 200 status, because the page streams). The Shortcut keeps working for anyone who already has it, because it only opens the page.
 
 **Hiding the link once it's used (ALL-223):** opening My list through a share on an iPhone or iPad (the Shortcut's `?add=`) means the Shortcut is installed, so the link goes for good, as it does when its ✕ is tapped. Signed in, that's `public.profiles.iphone_shortcut_hidden_at` (logged as `iphone_shortcut.hidden`, or `iphone_shortcut.hide_failed`); a guest's is the device's `giftsaf.iphone-shortcut-hidden` localStorage key, carried to the account at the next sign-in. The Shortcut opens Safari, whose storage is separate from the Home Screen app's, so a guest's arrival hides it in Safari only. To show it to someone again: `update public.profiles set iphone_shortcut_hidden_at = null where id = '<user id>';`.
 
