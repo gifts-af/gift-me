@@ -87,6 +87,7 @@ function deps(db: SupabaseClient<Database>, over: Partial<PhotoRepairDeps> = {})
       product: { productId: asin, name: "x", priceCents: 100, imageUrl: "https://m.media-amazon.com/images/I/real.jpg" },
     })),
     readPage: vi.fn(async () => ({ ok: false as const, reason: "http_status" as const })),
+    amazonPagePhoto: vi.fn(async () => ({ ok: false as const, reason: "http_status" as const })),
     download: vi.fn(async () => ({ ok: true as const, bytes: await realPhoto() })),
     toJpeg: toListPhotoJpeg,
     log: vi.fn(),
@@ -131,6 +132,7 @@ describe("repairMissingPhotos", () => {
       outcome: "repaired",
       store: "amazon.com",
       attempt: 1,
+      source: "zinc",
     });
   });
 
@@ -204,6 +206,64 @@ describe("repairMissingPhotos", () => {
     await repairMissingPhotos(settings(), d);
     expect(d.lookUpAmazon).not.toHaveBeenCalled();
     expect(d.readPage).toHaveBeenCalledWith(other.product_url, other.owner_id);
+  });
+
+  it("takes an Amazon gift's photo from amazon.com/dp/<ASIN> first, paying Zinc nothing (T125)", async () => {
+    const f = fakeDb([AMAZON]);
+    const d = deps(f.db, {
+      amazonPagePhoto: vi.fn(async () => ({ ok: true as const, imageUrl: "https://m.media-amazon.com/images/I/page.jpg" })),
+    });
+    expect(await repairMissingPhotos(settings(), d)).toEqual({ repaired: 1, failed: 0 });
+    expect(d.amazonPagePhoto).toHaveBeenCalledWith("B0G5Z36T3N");
+    expect(d.readPage).not.toHaveBeenCalled();
+    expect(d.lookUpAmazon).not.toHaveBeenCalled();
+    expect(d.download).toHaveBeenCalledWith("https://m.media-amazon.com/images/I/page.jpg");
+    expect(d.log).toHaveBeenCalledWith("lists.photo_repaired", expect.objectContaining({ source: "page" }));
+  });
+
+  it("pays Zinc for an Amazon photo only after its page gives none (T125)", async () => {
+    const f = fakeDb([AMAZON]);
+    const d = deps(f.db, { amazonPagePhoto: vi.fn(async () => ({ ok: false as const, reason: "off_store" as const })) });
+    expect(await repairMissingPhotos(settings(), d)).toEqual({ repaired: 1, failed: 0 });
+    expect(d.lookUpAmazon).toHaveBeenCalledWith("B0G5Z36T3N", AMAZON.owner_id);
+    expect(d.log).toHaveBeenCalledWith("lists.photo_repaired", expect.objectContaining({ source: "zinc" }));
+  });
+
+  it("still asks Zinc when the page's photo is unusable, so the free try leaves no gift worse off", async () => {
+    const f = fakeDb([AMAZON]);
+    const download = vi.fn(async (url: string) =>
+      url.includes("page.gif") ? { ok: false as const, reason: "too_big" as const } : { ok: true as const, bytes: await realPhoto() },
+    );
+    const d = deps(f.db, {
+      amazonPagePhoto: vi.fn(async () => ({ ok: true as const, imageUrl: "https://m.media-amazon.com/images/I/page.gif" })),
+      download: download as never,
+    });
+    expect(await repairMissingPhotos(settings(), d)).toEqual({ repaired: 1, failed: 0 });
+    expect(d.lookUpAmazon).toHaveBeenCalledTimes(1);
+    expect(download).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps reading Amazon pages free after Zinc's daily lookups run out, counting no attempt for a gift that needed Zinc", async () => {
+    const second = { ...AMAZON, item_id: "66666666-6666-4666-8666-666666666666" };
+    const f = fakeDb([AMAZON, second]);
+    const amazonPagePhoto = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, reason: "no_photo" })
+      .mockResolvedValueOnce({ ok: true, imageUrl: "https://m.media-amazon.com/images/I/page.jpg" });
+    const lookUpAmazon = vi.fn(async () => ({ ok: false as const, reason: "over_limit" as const }));
+    const d = deps(f.db, { amazonPagePhoto, lookUpAmazon });
+    expect(await repairMissingPhotos(settings(), d)).toEqual({ repaired: 1, failed: 0 });
+    expect(amazonPagePhoto).toHaveBeenCalledTimes(2);
+    expect(lookUpAmazon).toHaveBeenCalledTimes(1);
+    expect(f.upsert).not.toHaveBeenCalled();
+  });
+
+  it("pays Zinc nothing when store reads are off, since its photo couldn't be stored", async () => {
+    const f = fakeDb([AMAZON]);
+    const d = deps(f.db, { amazonPagePhoto: vi.fn(async () => ({ ok: false as const, reason: "off" as const })) });
+    expect(await repairMissingPhotos(settings(), d)).toEqual({ repaired: 0, failed: 0 });
+    expect(d.lookUpAmazon).not.toHaveBeenCalled();
+    expect(f.upsert).not.toHaveBeenCalled();
   });
 
   it("counts no attempt and stops when photo downloads are switched off", async () => {
