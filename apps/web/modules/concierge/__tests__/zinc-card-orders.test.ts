@@ -80,6 +80,28 @@ describe("card codes", () => {
     expect(failureTypeFor("out_of_stock")).toBe("out_of_stock");
     expect(failureTypeFor("invalid_shipping_address")).toBe("invalid_shipping_address");
   });
+
+  // Zinc v2's order failure codes (docs/v2 Error Handling > Order Processing Errors) name the same
+  // reasons in other words; each lands on the failure type whose words and next step fit.
+  it.each([
+    ["product_out_of_stock", "out_of_stock"],
+    ["product_unavailable", "out_of_stock"],
+    ["product_not_found", "out_of_stock"],
+    ["product_variant_unavailable", "out_of_stock"],
+    ["product_quantity_unavailable", "out_of_stock"],
+    ["unsupported_product", "out_of_stock"],
+    ["shipping_address_invalid", "invalid_shipping_address"],
+    ["shipping_unavailable", "invalid_shipping_address"],
+  ])("maps Zinc v2's %s to %s", (code, type) => {
+    expect(failureTypeFor(code)).toBe(type);
+  });
+
+  it.each(["gift_option_unavailable", "guest_checkout_not_supported", "retailer_unavailable", "checkout_failed", "product_variant_required", "payment_method_invalid"])(
+    "leaves %s a plain failure: no failure type has its words",
+    (code) => {
+      expect(failureTypeFor(code)).toBe("failed");
+    },
+  );
 });
 
 describe("sendConnectOrder (the only way to create an order with the app key)", () => {
