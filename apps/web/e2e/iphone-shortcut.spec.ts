@@ -123,6 +123,8 @@ test.describe("as a guest, remembered on the device", () => {
     await expect(page.getByRole("link", LINK)).toBeVisible();
     await page.getByRole("button", DISMISS).click();
     await expect(page.getByRole("link", LINK)).toHaveCount(0);
+    // A guest gets the Home Screen tip in its place too.
+    await expect(page.getByRole("heading", HOME_TIP)).toBeVisible();
     await openMyList(page);
     await expect(page.getByText(/Share menu/)).toHaveCount(0);
   });
