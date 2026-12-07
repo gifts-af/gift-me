@@ -96,6 +96,17 @@ describe("maybeSpent (ALL-144)", () => {
     expect(e).toMatchObject({ costCents: 2, maybeSpent: false });
   });
 
+  it("a priced reply with no text says why the model stopped", async () => {
+    const e = await thrown(sendMessages(http(status({ content: [], stop_reason: "max_tokens", usage }, 200)), {}, PRICES, signal()));
+    expect(e.detail).toEqual({ stopReason: "max_tokens", length: 0, kind: "no_json" });
+  });
+
+  it("returns why the model stopped, or null when the reply doesn't say", async () => {
+    const text = [{ type: "text", text: "hi" }];
+    expect((await sendMessages(http(status({ content: text, stop_reason: "end_turn", usage }, 200)), {}, PRICES, signal())).stopReason).toBe("end_turn");
+    expect((await sendMessages(http(status({ content: text, usage }, 200)), {}, PRICES, signal())).stopReason).toBeNull();
+  });
+
   it.each([
     ["dropped", drop],
     ["unreadable", html],

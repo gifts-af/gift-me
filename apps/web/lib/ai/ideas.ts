@@ -82,16 +82,18 @@ function parseJson(text: string): unknown {
   throw new AiError("malformed");
 }
 
-/** Parses a reply we already paid for; if it's unreadable, the error carries the cost. */
-function readReply<T>(text: string, costCents: number, schema: z.ZodType<T>): T {
+/** Parses a reply we already paid for; if it's unreadable, the error carries the cost and what the reply looked like. */
+function readReply<T>(reply: { text: string; stopReason: string | null; costCents: number }, schema: z.ZodType<T>): T {
+  const unreadable = (kind: "no_json" | "wrong_shape") =>
+    new AiError("malformed", reply.costCents, false, undefined, { stopReason: reply.stopReason, length: reply.text.length, kind });
   let json: unknown;
   try {
-    json = parseJson(text);
+    json = parseJson(reply.text);
   } catch {
-    throw new AiError("malformed", costCents);
+    throw unreadable("no_json");
   }
   const parsed = schema.safeParse(json);
-  if (!parsed.success) throw new AiError("malformed", costCents);
+  if (!parsed.success) throw unreadable("wrong_shape");
   return parsed.data;
 }
 
@@ -119,7 +121,7 @@ export async function brainstorm(
     ...input.facts.map((f) => `- ${f}`),
     ...(input.avoidTitles.length ? ["Already suggested:", ...input.avoidTitles.map((t) => `- ${t}`)] : []),
   ].join("\n");
-  const { text, costCents } = await sendMessages(
+  const sent = await sendMessages(
     h,
     {
       model: AI_MODELS.ideas,
@@ -131,7 +133,7 @@ export async function brainstorm(
     o.prices,
     o.signal,
   );
-  const reply = readReply(text, costCents, brainstormReply);
+  const reply = readReply(sent, brainstormReply);
   const candidates: IdeaCandidate[] = [];
   for (const raw of reply.ideas) {
     const idea = ideaSchema.safeParse(raw);
@@ -150,7 +152,7 @@ export async function brainstorm(
       why: stripCites(idea.data.why),
     });
   }
-  return { candidates, costCents };
+  return { candidates, costCents: sent.costCents };
 }
 
 function rankUserText(input: RankInput): string {
@@ -176,7 +178,7 @@ export async function rank(
   input: RankInput,
   o: { maxTokens: number; keepMin: number; keepMax: number; prices: GatewayPrices; signal: AbortSignal },
 ): Promise<{ order: { id: string; reason: string }[]; costCents: number }> {
-  const { text, costCents } = await sendMessages(
+  const sent = await sendMessages(
     h,
     {
       model: AI_MODELS.ideas,
@@ -187,12 +189,12 @@ export async function rank(
     o.prices,
     o.signal,
   );
-  const reply = readReply(text, costCents, rankReply);
+  const reply = readReply(sent, rankReply);
   const given = new Set(input.options.map((p) => p.id));
   const order = reply.order
     .filter((r) => given.has(r.id))
     .map((r) => ({ id: r.id, reason: stripCites(r.reason) }));
-  return { order, costCents };
+  return { order, costCents: sent.costCents };
 }
 
 /** The most a rank call can cost: every input token plus a full reply. Rank has no tools, so no searches. */

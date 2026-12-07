@@ -1661,11 +1661,12 @@ describe("runIdeas: recorded costs (ALL-144 AC-1, AC-2)", () => {
     expect(ai()).toMatchObject({ cents: expect.closeTo(20, 6), estimated: false });
   });
 
-  it("a paid, unreadable rank reply after a paid brainstorm counts both replies", async () => {
+  it("paid, unreadable rank replies after a paid brainstorm count every reply", async () => {
     world([2000], { zinc, gateway });
     instead("rank", pricedNotJson(100));
     expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
-    expect(ai()).toMatchObject({ cents: expect.closeTo(15, 6), estimated: false });
+    // The brainstorm's 14¢, then 1¢ for each of the two rank replies (one retry).
+    expect(ai()).toMatchObject({ cents: expect.closeTo(16, 6), estimated: false });
     expectBothParts();
   });
 
@@ -2301,5 +2302,126 @@ describe("runIdeas: a list gift's quote is reused within list_quote_reuse_hours"
     expect([...store.quotes.keys()].every((k) => /^[0-9a-f]{64}$/.test(k))).toBe(true);
     const kept = JSON.stringify([...store.quotes.values()]);
     for (const text of ["shop.example", "someone", "List gift", "1500"]) expect(kept).not.toContain(text);
+  });
+});
+
+describe("runIdeas: an unreadable rank reply is tried once more", () => {
+  const prose = `Picks for him: ${"the vise fits best. ".repeat(30)}`;
+  /** Answers each rank call with `reply(n)` (n from 1), or as usual when it returns null. */
+  function ranks(reply: (n: number) => Response | null) {
+    const usual = gateway.fetch;
+    gateway.fetch = (async (url: string, init?: RequestInit) => {
+      const isRank = !url.endsWith("/v1/models") && !JSON.parse(String(init?.body)).tools;
+      if (!isRank) return usual(url, init);
+      const own = reply(gateway.rankCount + 1);
+      const res = await usual(url, init); // counts the call
+      return own ?? res;
+    }) as typeof fetch;
+  }
+  /** The first `n` rank calls get a paid reply in prose, not JSON, that the model ended with `stopReason`. */
+  const unreadableRanks = (n: number, outputTokens = 100, stopReason = "end_turn") =>
+    ranks((i) =>
+      i <= n ? json({ content: [{ type: "text", text: prose }], stop_reason: stopReason, usage: { input_tokens: 0, output_tokens: outputTokens } }) : null,
+    );
+  const unreadable = () => events().filter((e) => e.event === "ideas.rank_unreadable");
+  const ai = () => costs.find((c) => c.kind === "ai_ideas");
+
+  it("a malformed rank reply then a good one saves the ideas, and the run isn't failed", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    unreadableRanks(1);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "saved", count: 3 });
+    expect(gateway.rankCount).toBe(2);
+    expect(store.saved).toHaveLength(3);
+    expect(event("ideas.run")).toMatchObject({ outcome: "saved", stage: "ranked" });
+    expect(event("ideas.run")).not.toHaveProperty("error");
+    // 14¢ brainstorm, the unreadable rank's 1¢, then the good rank's 2.5¢: both replies are paid for.
+    expect(ai()).toMatchObject({ cents: expect.closeTo(17.5, 6), estimated: false });
+  });
+
+  it("two malformed rank replies fail the run as before, both paid for once", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    unreadableRanks(2);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
+    expect(gateway.rankCount).toBe(2);
+    expect(store.saved).toEqual([]);
+    expect(event("ideas.run")).toMatchObject({ outcome: "failed", error: "AiError", error_kind: "malformed", stage: "resolved" });
+    expect(ai()).toMatchObject({ cents: expect.closeTo(16, 6), estimated: false });
+    expect(store.finished).toEqual([{ outcome: "failed", cost: 22 }]);
+    expect(unreadable().map((e) => e.attempt)).toEqual([1, 2]);
+  });
+
+  it("no second rank when the first one's cost leaves no room for another under the cap", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    // 14¢ brainstorm + 6¢ of lookups + a rank's ~61¢ worst case fits under 90¢; after a 15¢ unreadable reply it doesn't.
+    store.s = settings({ runMaxCents: 90 });
+    unreadableRanks(1, 1500);
+    expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
+    expect(gateway.rankCount).toBe(1);
+    expect(store.finished).toEqual([{ outcome: "failed", cost: 35 }]);
+    expect(unreadable()).toHaveLength(1);
+  });
+
+  it("no second rank when a full AI timeout would no longer leave the photos their time", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    // The run must be done 226 s after it starts and rank by 151 s (one AI and one Zinc timeout before).
+    ranks(() => {
+      t += 160_000;
+      return json({ content: [{ type: "text", text: prose }], stop_reason: "end_turn", usage: { input_tokens: 0, output_tokens: 100 } });
+    });
+    expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
+    expect(gateway.rankCount).toBe(1);
+  });
+
+  it("no second rank once the run's deadline has passed", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    const controller = new AbortController();
+    ranks(() => {
+      controller.abort();
+      return json({ content: [{ type: "text", text: prose }], usage: { input_tokens: 0, output_tokens: 100 } });
+    });
+    expect(await runIdeas(req({ signal: controller.signal }), deps())).toEqual({ status: "deadline" });
+    expect(gateway.rankCount).toBe(1);
+  });
+
+  it.each([
+    ["out of credit", () => json({ error: { type: "insufficient_funds" } }, 402)],
+    ["unavailable", () => json({}, 503)],
+    ["a reply that couldn't be priced", () => json({ content: [{ type: "text", text: "{}" }] })],
+  ])("a rank that's %s isn't tried again", async (_why, reply) => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    ranks(reply);
+    await runIdeas(req(), deps());
+    expect(gateway.rankCount).toBe(1);
+    expect(unreadable()).toEqual([]);
+  });
+
+  it("a reply cut off at max_tokens isn't tried again: it would be cut off again", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    unreadableRanks(1, 100, "max_tokens");
+    expect(await runIdeas(req(), deps())).toEqual({ status: "failed" });
+    expect(gateway.rankCount).toBe(1);
+    expect(event("ideas.run")).toMatchObject({ outcome: "failed", error: "AiError", error_kind: "malformed" });
+    expect(unreadable()).toEqual([expect.objectContaining({ attempt: 1, stop_reason: "max_tokens" })]);
+  });
+
+  it("logs why the reply was unreadable: the stop reason, its length and what was wrong, with the run's ids", async () => {
+    world([2000, 2000, 2000], { zinc, gateway });
+    unreadableRanks(1);
+    await runIdeas(req(), deps());
+    expect(unreadable()).toEqual([
+      expect.objectContaining({
+        run_id: "run-1",
+        user_id: "user-1",
+        person_id: "person-1",
+        attempt: 1,
+        stop_reason: "end_turn",
+        length: prose.length,
+        kind: "no_json",
+      }),
+    ]);
+    expect(unreadable()[0]).not.toHaveProperty("head");
+    // Tokens and numbers only: nothing from the reply or the prompt (E6).
+    expect(lines().join("\n")).not.toContain("the vise fits best");
+    expect(lines().join("\n")).not.toContain("Buying for their");
   });
 });
