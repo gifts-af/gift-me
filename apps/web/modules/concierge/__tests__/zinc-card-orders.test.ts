@@ -85,19 +85,26 @@ describe("card codes", () => {
   // reasons in other words; each lands on the failure type whose words and next step fit.
   it.each([
     ["product_out_of_stock", "out_of_stock"],
-    ["product_unavailable", "out_of_stock"],
-    ["product_not_found", "out_of_stock"],
     ["product_variant_unavailable", "out_of_stock"],
     ["product_quantity_unavailable", "out_of_stock"],
-    ["unsupported_product", "out_of_stock"],
     ["shipping_address_invalid", "invalid_shipping_address"],
-    ["shipping_unavailable", "invalid_shipping_address"],
   ])("maps Zinc v2's %s to %s", (code, type) => {
     expect(failureTypeFor(code)).toBe(type);
   });
 
-  it.each(["gift_option_unavailable", "guest_checkout_not_supported", "retailer_unavailable", "checkout_failed", "product_variant_required", "payment_method_invalid"])(
-    "leaves %s a plain failure: no failure type has its words",
+  // Guards, not fixes: these passed before too. "Out of stock" or an address fix would be untrue for them.
+  it.each([
+    "product_not_found",
+    "product_unavailable",
+    "shipping_unavailable",
+    "gift_option_unavailable",
+    "guest_checkout_not_supported",
+    "retailer_unavailable",
+    "checkout_failed",
+    "product_variant_required",
+    "payment_method_invalid",
+  ])(
+    "leaves %s a plain failure: no failure type has true words for it",
     (code) => {
       expect(failureTypeFor(code)).toBe("failed");
     },
