@@ -33,15 +33,34 @@ export function isAccountCode(code: string | undefined): code is string {
 }
 
 /**
+ * Codes saying the store has none to sell, which the buyer is told as "out of stock" with another
+ * gift as the next step: the request error `out_of_stock` and Zinc v2's order failures for the
+ * product, its variant or the quantity (we always order one) not in stock (docs/v2 Error Handling >
+ * Order Processing Errors). A product removed or never buyable (`product_not_found`,
+ * `product_unavailable`) isn't a sell-out, so it stays a plain failure rather than read untrue.
+ */
+const OUT_OF_STOCK_CODES: readonly string[] = ["out_of_stock", "product_out_of_stock", "product_variant_unavailable", "product_quantity_unavailable"];
+
+/**
+ * Codes saying the address itself was refused, so the buyer's next step is another address: the
+ * request error `invalid_shipping_address` and Zinc v2's order failure `shipping_address_invalid`.
+ * `shipping_unavailable` (the store won't ship this item there) stays a plain failure: a new
+ * address can't fix it, and a shared address's owner shouldn't be asked to check a good one.
+ */
+const ADDRESS_CODES: readonly string[] = ["invalid_shipping_address", "shipping_address_invalid"];
+
+/**
  * Zinc's error type to the failure type our SQL takes. A card code is `card_declined`
  * (fail_order_row ends it as card_needed and clears the card if it's still the saved one). An
  * account code found on an order Zinc already ended is a plain failure (the caller alerts the
  * owner). Anything unknown is a plain failure.
  */
 export function failureTypeFor(code: string | undefined): string {
+  if (code === undefined) return "failed";
   if (isCardCode(code)) return "card_declined";
   if (code === "max_price_exceeded") return "price_up";
-  if (code === "out_of_stock" || code === "invalid_shipping_address") return code;
+  if (OUT_OF_STOCK_CODES.includes(code)) return "out_of_stock";
+  if (ADDRESS_CODES.includes(code)) return "invalid_shipping_address";
   return "failed";
 }
 
