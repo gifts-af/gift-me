@@ -34,7 +34,7 @@ const ORDER_BY_IN_DAYS = 14;
 // The card fee defaults of 20261130120000_card_payments' app_settings rows (margin: fee_part_ai_cents
 // plus fee_part_running_cents). Change them here if the migration's change.
 const CARD_FEES: FeeInputs = { marginCents: 100, zincFeeCents: 100, cardFeeBps: 290, cardFeeFixedCents: 30 };
-// The shipping defaults of the migration's app_settings rows (20261117100000_idea_engine, 20261122160000_approval, 20261202120000_idea_list_keep_max, 20261204180000_idea_candidates_per_slot, 20261208100000_idea_topup and earlier),
+// The shipping defaults of the migration's app_settings rows (20261117100000_idea_engine, 20261122160000_approval, 20261202120000_idea_list_keep_max, 20261204180000_idea_candidates_per_slot, 20261208100000_idea_topup, 20261217100000_idea_walmart_fallback and earlier),
 // since there is no database here. Change them here if the migration's change.
 const SETTINGS: IdeaSettings = {
   enabled: true,
@@ -60,6 +60,8 @@ const SETTINGS: IdeaSettings = {
   zinc429WaitMs: 1000,
   // The eval has no list gifts and no database, so reuse is off (T123).
   listQuoteReuseHours: 0,
+  // idea_walmart_fallback_enabled's default (20261217100000_idea_walmart_fallback, T124).
+  walmartFallback: true,
   schedule: {
     planningDeliveryDays: 7,
     safetyBufferDays: 2,

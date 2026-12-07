@@ -1,4 +1,4 @@
-// Product search and offers for the idea engine. Zinc's shapes stop here (E4):
+// Product search and offers for the idea engine (Amazon, and Walmart as its fallback, T124). Zinc's shapes stop here (E4):
 // callers get ZincHit and ZincOffer, prices in cents. Only search text and product ids go out.
 import { pickOffer, type ZincHit, type ZincOffer } from "@gifts-af/core";
 import { extractAsin, isAmazonHost } from "@gifts-af/core/store-page/link";
@@ -16,12 +16,24 @@ const cents = z.number().int().min(0);
 // https only: a photo is shown on our pages.
 const webUrl = z.string().regex(/^https:\/\//i);
 
-export async function searchProducts(h: ZincHttp, key: string, query: string, signal: AbortSignal): Promise<ZincHit[]> {
-  const r = await call(h, "GET", "/products/search", searchReply, { key, query: { retailer: "amazon", query }, signal });
+/** The stores an idea is searched at: Amazon first, Walmart when Amazon has no hit naming the brand. */
+export type SearchRetailer = "amazon" | "walmart";
+// A Walmart item id is the number after /ip/ (listGiftRoute): an idea's link is built from it, so any other id is dropped.
+const walmartId = /^\d+$/;
+
+export async function searchProducts(
+  h: ZincHttp,
+  key: string,
+  query: string,
+  signal: AbortSignal,
+  retailer: SearchRetailer = "amazon",
+): Promise<ZincHit[]> {
+  const r = await call(h, "GET", "/products/search", searchReply, { key, query: { retailer, query }, signal });
   const out: ZincHit[] = [];
   for (const raw of r.results ?? r.products ?? []) {
     const p = hit.safeParse(raw);
     if (!p.success) continue;
+    if (retailer === "walmart" && !walmartId.test(p.data.product_id)) continue;
     const price = cents.safeParse(p.data.price);
     const image = webUrl.safeParse(p.data.image);
     out.push({

@@ -339,13 +339,13 @@ describe("onDemandOccasion", () => {
 
 describe("idea run cost", () => {
   it("ideaRunWorstMs counts the list pass", () => {
-    // Brainstorm and resolve: 2*ai + 2*zinc. List pass: its start window (10 lookups at 10 a
+    // Brainstorm and resolve: 2*ai + 3*zinc (Amazon's search, Walmart's, then offers, T124). List pass: its start window (10 lookups at 10 a
     // second, plus two Zinc timeouts for the capped pass's batches, T105), then two Zinc timeouts
     // for the last gift, since a details lookup Zinc rejects is followed by the store check.
     // Photos: one more Zinc timeout.
-    expect(ideaRunWorstMs(60000, 15000, 10, 10)).toBe(150000 + 1000 + 2 * 15000 + 2 * 15000 + 15000);
+    expect(ideaRunWorstMs(60000, 15000, 10, 10)).toBe(165000 + 1000 + 2 * 15000 + 2 * 15000 + 15000);
     // A fractional rate rounds the list pass up to a whole millisecond.
-    expect(ideaRunWorstMs(60000, 15000, 10, 3)).toBe(150000 + 3334 + 2 * 15000 + 2 * 15000 + 15000);
+    expect(ideaRunWorstMs(60000, 15000, 10, 3)).toBe(165000 + 3334 + 2 * 15000 + 2 * 15000 + 15000);
   });
   it("listPassStartWindowMs: the lookups at the full rate plus two Zinc timeouts", () => {
     expect(listPassStartWindowMs(15000, 10, 10)).toBe(31000);

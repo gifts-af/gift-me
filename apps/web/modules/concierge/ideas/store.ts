@@ -64,6 +64,8 @@ export type IdeaSettings = {
   zinc429WaitMs: number;
   /** Hours a list gift's quote is reused instead of looked up again (T123); 0 is off. */
   listQuoteReuseHours: number;
+  /** An AI idea Amazon has no hit naming the brand for is searched once at Walmart (T124). */
+  walmartFallback: boolean;
   schedule: ScheduleSettings;
 };
 
@@ -250,6 +252,8 @@ const SETTING_KEYS = {
  * its migration (they ship together, E7) still runs ideas instead of failing them (T123).
  */
 const LIST_QUOTE_REUSE_KEY = "list_quote_reuse_hours";
+/** Read apart in the same way: a missing row means no Walmart fallback, the old behaviour (T124). */
+const WALMART_FALLBACK_KEY = "idea_walmart_fallback_enabled";
 
 const SCHEDULE_KEYS: Record<keyof ScheduleSettings, string> = {
   planningDeliveryDays: "planning_delivery_days",
@@ -426,9 +430,15 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
 
   return {
     async settings() {
-      const [s, schedule, reuseHours] = await Promise.all([readMap(SETTING_KEYS), readMap(SCHEDULE_KEYS), optionalSetting(LIST_QUOTE_REUSE_KEY)]);
+      const [s, schedule, reuseHours, walmart] = await Promise.all([
+        readMap(SETTING_KEYS),
+        readMap(SCHEDULE_KEYS),
+        optionalSetting(LIST_QUOTE_REUSE_KEY),
+        optionalSetting(WALMART_FALLBACK_KEY),
+      ]);
       if (reuseHours === null || reuseHours < 0) logEvent("ideas.setting_missing", { key: LIST_QUOTE_REUSE_KEY, reuse: "off" });
-      return { ...s, enabled: s.enabled === 1, listQuoteReuseHours: Math.max(reuseHours ?? 0, 0), schedule };
+      if (walmart === null) logEvent("ideas.setting_missing", { key: WALMART_FALLBACK_KEY, walmart_fallback: "off" });
+      return { ...s, enabled: s.enabled === 1, listQuoteReuseHours: Math.max(reuseHours ?? 0, 0), walmartFallback: walmart === 1, schedule };
     },
 
     hasPaidFeatures: (userId) => hasPaidFeatures(db, userId),
@@ -501,12 +511,12 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
       if (byDefault.error) fail("Loading the default budget failed", byDefault.error);
 
       const excluded = excludedKeys(excludedRows);
-      // Brainstorm ideas are Amazon's, so only their titles can be AI words to avoid.
-      const excludedAsins = excluded.filter((k) => !k.includes(":"));
+      // Brainstorm ideas are Amazon's or Walmart's (T124), so only their titles can be AI words to avoid.
+      const excludedIdeaIds = excluded.flatMap((k) => (!k.includes(":") ? [k] : k.startsWith("walmart:") ? [k.slice("walmart:".length)] : []));
       // Rounds only: on demand offers no list gifts.
       const listGifts = round ? await offerableListGifts(db, personId, excludedRows) : [];
       let avoidTitles: string[] = [];
-      if (excludedAsins.length > 0) {
+      if (excludedIdeaIds.length > 0) {
         // This person's ideas only (T42: another person's title may hold their name). Ideas
         // saved before person_id existed belong to the person through their round, as in
         // excluded_products.
@@ -524,7 +534,7 @@ export function createSupabaseIdeaStore(db: AdminDb): IdeaStore {
           .eq("user_id", userId)
           // A list gift's title is the list owner's words: never sent to the AI (T42).
           .eq("source", "generated")
-          .in("retailer_product_id", excludedAsins)
+          .in("retailer_product_id", excludedIdeaIds)
           .or(owner.join(","));
         if (titleError) fail("Loading excluded titles failed", titleError);
         avoidTitles = [...new Set(titles.map((t) => t.title))];

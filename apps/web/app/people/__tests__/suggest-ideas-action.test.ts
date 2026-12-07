@@ -103,9 +103,9 @@ describe("suggestIdeasAction", () => {
     expect(req).toMatchObject({ userId: "u1", personId: ID, roundId: null });
     expect(req.signal).toBeInstanceOf(AbortSignal);
     expect(deps).toEqual({ ...DEPS, started: expect.any(Function) });
-    // 2 × 60s + 2 × 15s, plus the list pass (its start window: 10 lookups at 10 a second and 2 × 15s
+    // 2 × 60s + 3 × 15s (Amazon's search, Walmart's, then offers), plus the list pass (its start window: 10 lookups at 10 a second and 2 × 15s
     // for batches, then 2 × 15s for a rejected details lookup and its store check) and the photos (15s).
-    expect(timeout).toHaveBeenCalledWith(226000);
+    expect(timeout).toHaveBeenCalledWith(241000);
     expect(revalidatePath).toHaveBeenCalledWith(`/people/${ID}/ideas`);
     expect(revalidatePath).toHaveBeenCalledWith(`/people/${ID}`);
     timeout.mockRestore();

@@ -138,7 +138,9 @@ export function startFakeZinc(): Promise<Server> {
 
       if (route === "GET /products/search") {
         if (req.headers.authorization !== `Bearer ${FAKE_ZINC_APP_KEY}`) return send(401, { error: { code: "unauthorized" } });
-        const found = FAKE_IDEAS.filter((i) => i.search === url.searchParams.get("query"));
+        // The fake ideas are Amazon's: Walmart, searched when Amazon misses (T124), finds nothing.
+        const amazon = url.searchParams.get("retailer") === "amazon";
+        const found = amazon ? FAKE_IDEAS.filter((i) => i.search === url.searchParams.get("query")) : [];
         return send(200, { results: found.map((i) => ({ product_id: i.productId, title: i.productTitle, price: i.priceCents })) });
       }
       const offers = /^GET \/products\/([^/]+)\/offers$/.exec(route);

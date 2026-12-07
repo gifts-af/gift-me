@@ -85,6 +85,49 @@ describe("searchProducts", () => {
     expect(hits.map((x) => x.imageUrl ?? null)).toEqual(["https://m.media-amazon.com/images/I/k.jpg", null, null]);
   });
 
+  it("searches Walmart when asked, reading its reply as Zinc's test mode gives it: null fields kept as none, only numeric item ids", async () => {
+    // The shape of a live test-mode reply (2026-12-07): url and image null, extra fields ignored.
+    const walmartHit = (o: Record<string, unknown>) => ({
+      title: "Acme Kettle",
+      brand: "Acme",
+      price: 2997,
+      ship_price: null,
+      stars: 4.5,
+      num_reviews: 12,
+      available: true,
+      url: null,
+      image: null,
+      upc: null,
+      mpn: null,
+      variant_id: null,
+      has_variants: false,
+      first_party_seller: true,
+      ...o,
+    });
+    const { h, calls } = fake([
+      {
+        status: 200,
+        body: {
+          status: "completed",
+          results: [
+            walmartHit({ product_id: "995428652" }),
+            walmartHit({ product_id: "123", price: null }),
+            walmartHit({ product_id: "abc-1" }),
+            walmartHit({ product_id: "124", title: null }),
+          ],
+          refinements: [],
+          showing: 4,
+          next_page: null,
+        },
+      },
+    ]);
+    expect(await searchProducts(h, KEY, "acme kettle", signal(), "walmart")).toEqual([
+      { productId: "995428652", title: "Acme Kettle", priceCents: 2997 },
+      { productId: "123", title: "Acme Kettle", priceCents: null },
+    ]);
+    expect(new URL(calls[0].url).searchParams.get("retailer")).toBe("walmart");
+  });
+
   it("also reads the list under products", async () => {
     const { h } = fake([{ status: 200, body: { products: [{ product_id: "B01", title: "Tea Kettle", price: 3500 }] } }]);
     expect(await searchProducts(h, KEY, "x", signal())).toEqual([{ productId: "B01", title: "Tea Kettle", priceCents: 3500 }]);
