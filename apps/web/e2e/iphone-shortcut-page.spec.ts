@@ -12,7 +12,8 @@ test.skip(!!process.env.E2E_BASE_URL, "needs the run's local setting");
 const ICLOUD = "https://www.icloud.com/shortcuts/e2e-save-to-giftsaf";
 
 async function openHowTo(page: Page) {
-  await page.goto("/iphone-shortcut");
+  const response = await page.goto("/iphone-shortcut");
+  expect(response?.status()).toBe(200);
   await expect(page.getByRole("heading", { level: 1, name: "Save gifts from any app" })).toBeVisible();
 }
 
@@ -32,6 +33,12 @@ test("a guest sees the steps, Get the shortcut and a way to sign in, fitting the
   await expect(main.getByRole("link", { name: "Create a list" })).toHaveAttribute("href", "/auth/sign-up?next=%2Fiphone-shortcut");
   expect(await phoneLayoutProblems(page)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath(`how-to-guest-${test.info().project.name}.png`), fullPage: true });
+});
+
+test("a guest can go back to My list", async ({ page }) => {
+  await openHowTo(page);
+  await page.getByRole("link", { name: "← Back to My list" }).click();
+  await expect(page).toHaveURL(/\/lists$/);
 });
 
 test("signed in, step 3 says you're set and the page leads back to My list", { tag: "@layout" }, async ({ page }) => {

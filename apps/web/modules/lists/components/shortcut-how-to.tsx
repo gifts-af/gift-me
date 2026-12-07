@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { withNext } from "@/lib/safe-next";
 import { cn } from "@/lib/utils";
+import { SafariSignInNote } from "./safari-sign-in-note";
 
 /** Where My list's "Install the iPhone shortcut" link goes. */
 export const SHORTCUT_HOW_TO_PATH = "/iphone-shortcut";
@@ -170,11 +171,9 @@ export function ShortcutHowTo({ url, signedIn }: { url: string; signedIn: boolea
   const signUp = withNext("/auth/sign-up", SHORTCUT_HOW_TO_PATH);
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 pb-10 pt-4 text-[15px] leading-relaxed sm:px-8 sm:pt-6">
-      {signedIn && (
-        <Link href="/lists" className={cn(BACK, "-my-3 self-start text-sm")}>
-          &larr; Back to My list
-        </Link>
-      )}
+      <Link href="/lists" className={cn(BACK, "-my-3 self-start text-sm")}>
+        &larr; Back to My list
+      </Link>
       <div className="flex flex-col gap-1.5">
         <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">Save gifts from any app</h1>
         <p className="text-muted-foreground">
@@ -209,33 +208,33 @@ export function ShortcutHowTo({ url, signedIn }: { url: string; signedIn: boolea
             The shortcut opens giftsaf.com in Safari. If you&rsquo;re signed out there, gifts land on a guest list instead of yours.
           </p>
           <SafariPicture signedIn={signedIn} />
-          {signedIn ? (
-            <p className="mt-2.5 flex items-start gap-2 text-sm text-success">
-              <CircleCheck className="mt-0.5 size-[18px] flex-none" aria-hidden="true" />
-              You&rsquo;re signed in here, so you&rsquo;re set.
-            </p>
-          ) : (
-            <div className="mt-3 flex flex-col gap-2.5 rounded-xl border p-3">
-              <p className="text-sm">You&rsquo;re not signed in on this browser. Sign in so shared gifts go on your list.</p>
-              <div className="flex flex-wrap gap-2">
-                <Button asChild variant="outline" size="sm">
-                  <Link href={signIn}>Sign in</Link>
-                </Button>
-                <Button asChild variant="outline" size="sm">
-                  <Link href={signUp}>Create a list</Link>
-                </Button>
+          <SafariSignInNote>
+            {signedIn ? (
+              <p className="mt-2.5 flex items-start gap-2 text-sm text-success">
+                <CircleCheck className="mt-0.5 size-[18px] flex-none" aria-hidden="true" />
+                You&rsquo;re signed in here, so you&rsquo;re set.
+              </p>
+            ) : (
+              <div className="mt-3 flex flex-col gap-2.5 rounded-xl border p-3">
+                <p className="text-sm">You&rsquo;re not signed in on this browser. Sign in so shared gifts go on your list.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={signIn}>Sign in</Link>
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={signUp}>Create a list</Link>
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </SafariSignInNote>
         </Step>
       </ol>
 
       <GetButton url={url} />
-      {signedIn && (
-        <Link href="/lists" className={cn(BACK, "-mt-3 self-center text-[13px]")}>
-          Back to My list
-        </Link>
-      )}
+      <Link href="/lists" className={cn(BACK, "-mt-3 self-center text-[13px]")}>
+        Back to My list
+      </Link>
     </main>
   );
 }
