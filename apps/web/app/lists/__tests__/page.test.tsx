@@ -5,9 +5,10 @@ import type { MyBirthday } from "@/lib/account-birthday";
 
 // Who gets the note under Share. What it looks like and when it
 // shows is in gift-app.test.tsx; the browser journey covers the real thing.
-const t = vi.hoisted(() => ({ birthday: { kind: "none" } as unknown, on: true, list: {} as unknown, sizes: { status: "unavailable" } as unknown, sizesOn: true, shortcut: null as string | null, ua: "", adminThrows: false }));
+const t = vi.hoisted(() => ({ birthday: { kind: "none" } as unknown, on: true, list: {} as unknown, sizes: { status: "unavailable" } as unknown, sizesOn: true, shortcut: null as string | null, ua: "", adminThrows: false, hiddenAt: null as string | null, params: {} as Record<string, string> }));
 vi.mock("@/app/settings/address-actions", () => ({ saveMyAddressAction: vi.fn(), setSharingAction: vi.fn() }));
 vi.mock("@/app/settings/actions", () => ({ saveDisplayName: vi.fn() }));
+vi.mock("@/app/lists/actions", () => ({ hideShortcutLinkAction: vi.fn() }));
 vi.mock("@/components/address/share-address-switch", () => ({ ShareAddressSwitch: () => null }));
 vi.mock("@/components/app-shell/app-nav", () => ({ AppNav: () => null }));
 vi.mock("@/components/app-shell/top-bar", () => ({ TopBar: () => null }));
@@ -28,23 +29,30 @@ vi.mock("@/app/settings/sizes-actions", () => ({ saveOneSizeAction: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getClaims: async () => ({ data: { claims: { sub: "u1" } } }) },
-    from: () => ({ select: () => ({ maybeSingle: async () => ({ data: { display_name: "Sam" }, error: null }) }) }),
+    from: () => ({ select: () => ({ maybeSingle: async () => ({ data: { display_name: "Sam", iphone_shortcut_hidden_at: t.hiddenAt }, error: null }) }) }),
   }),
 }));
-vi.mock("@/modules/lists", () => ({ GiftApp: () => null, GiftAppSkeleton: () => null, getMyList: async () => t.list }));
+vi.mock("@/modules/lists", async () => ({
+  GiftApp: () => null,
+  GiftAppSkeleton: () => null,
+  getMyList: async () => t.list,
+  cameThroughShare: (await vi.importActual<typeof import("@/modules/lists/lib/shared-link")>("@/modules/lists/lib/shared-link")).cameThroughShare,
+}));
 
 const { default: ListsPage } = await import("../page");
+const { hideShortcutLinkAction } = await import("@/app/lists/actions");
 
-type AppProps = { shortcut?: { url: string; onIos: boolean } | null; shareHint?: ReactNode; sizeAsk?: { missing: string[]; userId: string } | null };
+type ShortcutProps = { url: string; onIos: boolean; arrived: boolean; account: { hidden: boolean; remember: unknown } | null };
+type AppProps = { shortcut?: ShortcutProps | null; shareHint?: ReactNode; sizeAsk?: { missing: string[]; userId: string } | null };
 
 async function appProps(): Promise<AppProps> {
-  const stack: ReactNode[] = [ListsPage()];
+  const stack: ReactNode[] = [ListsPage({ searchParams: Promise.resolve(t.params) })];
   while (stack.length > 0) {
     const n = stack.pop();
     if (Array.isArray(n)) stack.push(...n);
     else if (isValidElement<{ children?: ReactNode }>(n)) {
       if (typeof n.type === "function" && n.type.name === "ListLoader") {
-        const app = await (n.type as () => Promise<ReactElement<AppProps>>)();
+        const app = await (n.type as (props: unknown) => Promise<ReactElement<AppProps>>)(n.props);
         return app.props;
       }
       stack.push(n.props.children);
@@ -107,23 +115,42 @@ describe("which sizes adding a gift may ask for (ALL-184)", () => {
 describe("My list's iPhone Shortcut link", () => {
   const LINK = "https://www.icloud.com/shortcuts/abc";
   const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1";
+  const shown = { hidden: false, remember: hideShortcutLinkAction };
   beforeEach(() => {
     t.list = {};
     t.shortcut = null;
     t.ua = "";
+    t.hiddenAt = null;
+    t.params = {};
   });
 
   it("gets the link from the setting, and none while it's empty", async () => {
     expect((await appProps()).shortcut).toBeNull();
     t.shortcut = LINK;
-    expect((await appProps()).shortcut).toEqual({ url: LINK, onIos: false });
+    expect((await appProps()).shortcut).toEqual({ url: LINK, onIos: false, arrived: false, account: shown });
   });
 
   it("tells the list when the visitor's browser says iPhone, so the link is drawn at once", async () => {
     t.shortcut = LINK;
     t.ua = IPHONE;
-    expect((await appProps()).shortcut).toEqual({ url: LINK, onIos: true });
+    expect((await appProps()).shortcut).toMatchObject({ url: LINK, onIos: true });
   });
+
+  it("tells the list the account has it hidden, so it's never drawn", async () => {
+    t.shortcut = LINK;
+    t.ua = IPHONE;
+    t.hiddenAt = "2026-12-06T12:00:00Z";
+    expect((await appProps()).shortcut?.account).toEqual({ hidden: true, remember: hideShortcutLinkAction });
+  });
+
+  it.each<Record<string, string>>([{ add: "https://a.co/d/x" }, { url: "https://a.co/d/x" }, { text: "look https://a.co/d/x" }, { title: "Mug" }])(
+    "tells the list the page was opened through a share (%j)",
+    async (params) => {
+      t.shortcut = LINK;
+      t.params = params;
+      expect((await appProps()).shortcut?.arrived).toBe(true);
+    },
+  );
 
   it("is left out, and the list still shows, when the settings can't be read", async () => {
     t.shortcut = LINK;
@@ -137,9 +164,10 @@ describe("My list's iPhone Shortcut link", () => {
     }
   });
 
-  it("goes to a guest's list too", async () => {
+  it("goes to a guest's list too, whose device remembers a hide", async () => {
     t.list = null;
     t.shortcut = LINK;
-    expect((await appProps()).shortcut).toEqual({ url: LINK, onIos: false });
+    t.params = { add: "https://a.co/d/x" };
+    expect((await appProps()).shortcut).toEqual({ url: LINK, onIos: false, arrived: true, account: null });
   });
 });

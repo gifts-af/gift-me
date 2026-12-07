@@ -1,39 +1,116 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { createFreshUser } from "./fresh-user";
 import { phoneLayoutProblems } from "./phone-layout";
 import { signIn } from "./sign-in";
 
-// The "Get the Save to GiftsAF shortcut" link under My list's add box, read from
+// The "Install the iPhone shortcut" link under My list's add box, read from
 // app_settings iphone_shortcut_url (set for the run in global-setup.ts). It shows
-// on an iPhone and nowhere else; hidden while the setting is empty is in GiftApp's
-// component tests and the live check (e2e-live/all-220-iphone-shortcut.spec.ts).
+// on an iPhone and nowhere else, until it's used (My list opened through a share,
+// as the Shortcut does with ?add=) or dismissed with its ✕: remembered on the
+// account when signed in, on the device for a guest. Hidden while the setting is
+// empty is in GiftApp's component tests and the live check
+// (e2e-live/all-220-iphone-shortcut.spec.ts).
 test.skip(!!process.env.E2E_BASE_URL, "needs the run's local setting");
 
 const LINK = { name: "Install the iPhone shortcut", exact: true };
+const DISMISS = { name: "Hide the iPhone shortcut tip" };
+
+async function openMyList(page: Page, query = "") {
+  await page.goto(`/lists${query}`);
+  await expect(page.getByLabel("Paste a link")).toBeEnabled();
+}
 
 test("My list links to the iPhone Shortcut on an iPhone only, on one line", { tag: "@layout" }, async ({ page }) => {
   await signIn(page, await createFreshUser());
-  await page.goto("/lists");
-  await expect(page.getByLabel("Paste a link")).toBeEnabled();
+  await openMyList(page);
 
   if (test.info().project.name !== "iphone") {
     await expect(page.getByRole("link", LINK)).toHaveCount(0);
+    await expect(page.getByRole("button", DISMISS)).toHaveCount(0);
     return;
   }
   const link = page.getByRole("link", LINK);
   await expect(link).toHaveAttribute("href", "https://www.icloud.com/shortcuts/e2e-save-to-giftsaf");
-  // One line of 13 px text: a wrap would roughly double the text's height.
-  const textHeight = await link.evaluate((a) => {
+  // One line each: a wrap would give the text more than one box.
+  const lines = await link.evaluate((a) => {
     const range = document.createRange();
     range.selectNodeContents(a);
     return range.getClientRects().length;
   });
-  expect(textHeight).toBe(1);
+  expect(lines).toBe(1);
+  const dismiss = page.getByRole("button", DISMISS);
+  await expect(dismiss).toBeVisible();
+  const box = await dismiss.boundingBox();
+  expect(box && Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   expect(await phoneLayoutProblems(page)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("my-list-iphone.png") });
 });
 
-test("a guest on an iPhone sees it too", async ({ page }) => {
-  await page.goto("/lists");
-  await expect(page.getByRole("link", LINK)).toBeVisible();
+test.describe("signed in, remembered on the account", () => {
+  test("tapping ✕ hides it, on this phone and the next", async ({ page, browser }) => {
+    const user = await createFreshUser();
+    await signIn(page, user);
+    await openMyList(page);
+    await page.getByRole("button", DISMISS).click();
+    await expect(page.getByRole("link", LINK)).toHaveCount(0);
+    await expect(page.getByText(/Share menu/)).toHaveCount(0);
+
+    await openMyList(page);
+    await expect(page.getByRole("link", LINK)).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("my-list-iphone-dismissed.png") });
+
+    // Another phone: a fresh browser with nothing on the device.
+    const other = await browser.newContext({ ...test.info().project.use });
+    try {
+      const second = await other.newPage();
+      await signIn(second, user);
+      await openMyList(second);
+      await expect(second.getByRole("link", LINK)).toHaveCount(0);
+    } finally {
+      await other.close();
+    }
+  });
+
+  test("arriving through the Shortcut hides it for good", async ({ page }) => {
+    await signIn(page, await createFreshUser());
+    await openMyList(page, `?add=${encodeURIComponent("Stanley tumbler")}`);
+    await expect(page.getByRole("link", LINK)).toHaveCount(0);
+    await openMyList(page);
+    await expect(page.getByRole("link", LINK)).toHaveCount(0);
+  });
+});
+
+test.describe("as a guest, remembered on the device", () => {
+  test("shows, then tapping ✕ hides it", async ({ page }) => {
+    await openMyList(page);
+    await expect(page.getByRole("link", LINK)).toBeVisible();
+    await page.getByRole("button", DISMISS).click();
+    await expect(page.getByRole("link", LINK)).toHaveCount(0);
+    await openMyList(page);
+    await expect(page.getByText(/Share menu/)).toHaveCount(0);
+  });
+
+  test("arriving through the Shortcut hides it, and signing in carries that to the account", async ({ page, browser }) => {
+    await openMyList(page, `?add=${encodeURIComponent("Stanley tumbler")}`);
+    await expect(page.getByRole("link", LINK)).toHaveCount(0);
+    await openMyList(page);
+    await expect(page.getByRole("link", LINK)).toHaveCount(0);
+
+    const user = await createFreshUser();
+    await signIn(page, user);
+    await openMyList(page);
+    await expect(page.getByRole("link", LINK)).toHaveCount(0);
+
+    // The account now remembers it: another phone doesn't show it either.
+    const other = await browser.newContext({ ...test.info().project.use });
+    try {
+      const second = await other.newPage();
+      await signIn(second, user);
+      await openMyList(second);
+      await expect(second.getByLabel("Paste a link")).toBeEnabled();
+      await expect(second.getByRole("link", LINK)).toHaveCount(0);
+    } finally {
+      await other.close();
+    }
+  });
 });

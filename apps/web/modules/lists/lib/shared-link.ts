@@ -13,6 +13,14 @@ const LINK_RE = /https?:\/\/[!#-;=?-~]+/gi;
 const TRAILING = /[.,;:!?'*]+$/;
 const BRACKETS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
 
+/** The address's share parameters: `add` from the iPhone Shortcut, the rest from Android's share target (manifest.ts). */
+export const SHARE_PARAMS = ["add", "url", "text", "title"] as const;
+
+/** Whether a page's search parameters carry a share, as the server reads them. */
+export function cameThroughShare(params: Record<string, string | string[] | undefined>): boolean {
+  return SHARE_PARAMS.some((key) => params[key] !== undefined);
+}
+
 /** Amazon's short-link hosts. */
 export const SHORT_LINK_HOSTS = new Set(["a.co", "amzn.to", "amzn.eu", "amzn.asia"]);
 // Path pieces that mark a product page at the big US stores: Target /p/,

@@ -24,6 +24,8 @@ export { LIST_ITEM_SOURCES, removeGifts } from "./lib/save-list";
 export { cleanGiftLink, readGiftLinkForUser } from "./actions/gift-link";
 export type { GiftLinkRead } from "./lib/gift-link";
 export { storeName } from "./lib/product-link";
+// My list's iPhone Shortcut line goes once the page is opened through a share.
+export { cameThroughShare } from "./lib/shared-link";
 // The daily tick deletes the stored photos of removed gifts (ALL-78).
 export { removeDeletedPhotos } from "./lib/photo-cleanup";
 // ...and retries gifts with a link but no usable photo.
