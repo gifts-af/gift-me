@@ -8,10 +8,16 @@
 --
 -- Expand only (E7):
 --   * lists.list_items.unavailable_at: when the store was found not to sell it; null is fine.
---   * lists.mark_item_unavailable(item): the one way to set it, for the server only (T19: the
---     concierge never writes lists tables). Idempotent: a second mark keeps the first time.
+--   * lists.mark_item_unavailable(item, link): how the server sets it (T19: the concierge never
+--     writes lists tables). Only while the gift still has the link that failed, so a late failure
+--     on an old link never marks the owner's new one. Idempotent: a second mark keeps the first.
+--     (The owner's own-rows rules let them change their own gifts; the app never sets it.)
 --   * a trigger that clears it whenever the gift's link changes, from any save.
---   * save_list_checked, get_shared_list and person_list redefined to carry it.
+--   * lists.item_shared, the gate every buy of a list gift passes in SQL (approve_round,
+--     replace_failed_order, buy_list_gift, buy_direct_gift, the next-best idea), now also needs
+--     the gift unmarked, so an idea offered before the mark can't be bought.
+--   * save_list_checked, get_shared_list and person_list redefined to carry `unavailable`, a
+--     boolean: nobody but the server sees when it was marked.
 --   * list_gift_unavailable_enabled (1): 0 stops new marks (the off switch). Gifts already marked
 --     keep their mark; clear them with an update (design/operations.md > Card failure codes).
 
@@ -27,30 +33,40 @@ insert into concierge.app_settings (key, value, description) values
 on conflict (key) do nothing;
 
 -- ─── mark_item_unavailable ──────────────────────────────────────────────────
--- 'marked' when this call marked it, 'already' when it was marked before, 'not_found' for no such
--- gift, 'off' when the setting is off.
+-- 'marked' when this call marked it, 'already' when it was marked before, 'changed' when the
+-- gift's link is no longer the one that failed, 'not_found' for no such gift, 'off' when the
+-- setting is off.
 
-create function lists.mark_item_unavailable(p_item_id uuid)
+create function lists.mark_item_unavailable(p_item_id uuid, p_product_url text)
 returns text
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_url text;
+  v_marked timestamptz;
 begin
   if coalesce(concierge.setting_int('list_gift_unavailable_enabled'), 0) <> 1 then
     return 'off';
   end if;
-  update lists.list_items set unavailable_at = now()
-   where id = p_item_id and unavailable_at is null;
-  if found then
-    return 'marked';
+  select product_url, unavailable_at into v_url, v_marked from lists.list_items where id = p_item_id for update;
+  if not found then
+    return 'not_found';
   end if;
-  return case when exists (select 1 from lists.list_items where id = p_item_id) then 'already' else 'not_found' end;
+  if v_url is distinct from p_product_url then
+    return 'changed';
+  end if;
+  if v_marked is not null then
+    return 'already';
+  end if;
+  update lists.list_items set unavailable_at = now() where id = p_item_id;
+  return 'marked';
 end;
 $$;
 
-revoke all on function lists.mark_item_unavailable(uuid) from public, anon, authenticated;
-grant execute on function lists.mark_item_unavailable(uuid) to service_role;
+revoke all on function lists.mark_item_unavailable(uuid, text) from public, anon, authenticated;
+grant execute on function lists.mark_item_unavailable(uuid, text) to service_role;
 
 -- ─── a new link clears it ───────────────────────────────────────────────────
 
@@ -72,8 +88,27 @@ create trigger clear_unavailable_on_new_link before update on lists.list_items
 
 revoke execute on function lists.clear_unavailable_on_new_link() from public, anon, authenticated;
 
+-- ─── item_shared ────────────────────────────────────────────────────────────
+-- As in 20261122160000_approval.sql, and the gift not marked: every caller asks it before buying.
+
+create or replace function lists.item_shared(p_item_id uuid, p_person_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+      from lists.active_link(p_person_id) a
+      join lists.list_items i on i.list_id = a.list_id
+     where i.id = p_item_id
+       and i.unavailable_at is null
+  );
+$$;
+
 -- ─── save_list_checked ──────────────────────────────────────────────────────
--- As in 20261203100000_list_item_favorite.sql; the answer carries unavailable_at. A save never
+-- As in 20261203100000_list_item_favorite.sql; the answer carries `unavailable`. A save never
 -- sets it: only mark_item_unavailable and the trigger above do.
 
 create or replace function lists.save_list_checked(p_list_id uuid, p_title text, p_items jsonb, p_expected text)
@@ -190,7 +225,7 @@ begin
       select jsonb_agg(jsonb_build_object(
           'id', i.id, 'name', i.name, 'price_cents', i.price_cents, 'image_url', i.image_url,
           'product_url', i.product_url, 'asin', i.asin, 'source', i.source, 'added_at', i.added_at,
-          'note', i.note, 'favorite', i.favorite, 'unavailable_at', i.unavailable_at
+          'note', i.note, 'favorite', i.favorite, 'unavailable', i.unavailable_at is not null
         ) order by i.position)
         from lists.list_items i
        where i.list_id = v_list_id
@@ -250,7 +285,7 @@ as $$
           'added_at', i.added_at,
           'note', i.note,
           'favorite', i.favorite,
-          'unavailable_at', i.unavailable_at,
+          'unavailable', i.unavailable_at is not null,
           'claim', case
             when c.item_id is null or l.owner_id = auth.uid() then null
             else jsonb_build_object(
@@ -309,7 +344,7 @@ begin
             'asin', i.asin,
             'source', i.source,
             'added_at', i.added_at,
-            'unavailable_at', i.unavailable_at,
+            'unavailable', i.unavailable_at is not null,
             'claimed', c.item_id is not null,
             'claimed_by_me', coalesce(c.claimer_id = auth.uid(), false)
           )

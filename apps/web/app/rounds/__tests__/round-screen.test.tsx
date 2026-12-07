@@ -246,6 +246,12 @@ describe("RoundScreen: picking", () => {
     expect(screen.getByText("No longer shared")).toBeInTheDocument();
   });
 
+  it("T128: an offered list gift the store no longer sells says so and can't be ticked", () => {
+    setup(view({ ideas: [idea({ title: "Gone kettle", source: "list", listItemId: "li5", noLongerSold: true })] }));
+    expect(screen.getByRole("checkbox", { name: "Gone kettle" })).toBeDisabled();
+    expect(screen.getByText("The store isn't selling this any more")).toBeInTheDocument();
+  });
+
   it("a gift that wasn't offered shows Buy it yourself linking to its page", () => {
     setup(
       view({

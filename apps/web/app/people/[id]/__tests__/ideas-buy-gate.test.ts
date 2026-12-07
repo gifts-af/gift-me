@@ -74,7 +74,7 @@ describe("ideasBuyFor", () => {
   });
 
   it("T128: no Buy on a list gift the store no longer sells", async () => {
-    const r = await ideasBuyFor(IDEAS, PERSON, USER, reads({ list: [gift("item-open", { unavailable_at: "2026-12-07T10:00:00Z" }), gift("item-mine", { claimed: true, claimed_by_me: true })] }));
+    const r = await ideasBuyFor(IDEAS, PERSON, USER, reads({ list: [gift("item-open", { unavailable: true }), gift("item-mine", { claimed: true, claimed_by_me: true })] }));
     expect(r?.buyable).toEqual(["item-mine"]);
   });
 

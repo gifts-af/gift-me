@@ -428,6 +428,8 @@ export type RoundPageIdea = {
   claimedByMe: boolean;
   /** A list gift whose list the buyer can no longer see: can't be picked (AC-30a). */
   noLongerShared: boolean;
+  /** A list gift the store no longer sells (T128): can't be picked. Left out means false. */
+  noLongerSold?: boolean;
   /** Zinc can price it today (it has a product id), so the fix page may offer "Check today's price" (AC-14). */
   livePrice: boolean;
 };
@@ -537,7 +539,7 @@ const ListShape = z.object({
       image_url: z.string().nullable().optional(),
       product_url: z.string().nullable().optional(),
       // Set when a purchase found the store no longer sells it (T128).
-      unavailable_at: z.string().nullable().optional(),
+      unavailable: z.boolean().optional(),
       claimed: z.boolean(),
       claimed_by_me: z.boolean(),
     }),
@@ -563,6 +565,8 @@ export const listState = (itemId: string | null, item: ListItem | undefined) => 
   claimedByMe: item !== undefined && item.claimed_by_me,
   // Off the list the buyer sees now, as lists.item_shared counts it.
   noLongerShared: itemId !== null && item === undefined,
+  // A purchase found the store no longer sells it (T128); item_shared refuses it too.
+  noLongerSold: item !== undefined && item.unavailable === true,
 });
 
 /**
@@ -830,7 +834,7 @@ export async function roundView(
       ? await restoredIdeas(userDb, r, ideas.filter((i) => i.status === "proposed").map((i) => i.id))
       : null;
 
-  const buyable = ideas.filter((i) => !i.claimed && !i.noLongerShared && !liveOrders.some((o) => o.ideaId === i.id));
+  const buyable = ideas.filter((i) => !i.claimed && !i.noLongerShared && !i.noLongerSold && !liveOrders.some((o) => o.ideaId === i.id));
   const nextBestIdeaId =
     closedText === null
       ? nextBestIdea(
@@ -863,7 +867,7 @@ export async function roundView(
       claimed: i.claimed && !i.claimed_by_me,
       claimedByMe: i.claimed_by_me,
       onMyOrder: onMyOrders.has(i.id),
-      unavailable: !!i.unavailable_at,
+      unavailable: i.unavailable === true,
     }));
 
   return {

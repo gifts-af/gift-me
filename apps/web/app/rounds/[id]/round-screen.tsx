@@ -75,6 +75,7 @@ export function listPriceNote(idea: Pick<RoundPageIdea, "source" | "livePrice">)
 
 const BLOCKED: Record<IdeaBlock, string> = {
   not_shared: "No longer shared",
+  no_longer_sold: "The store isn't selling this any more",
   claimed: "Someone else is getting this",
   own_order: "Already on one of your orders",
 };

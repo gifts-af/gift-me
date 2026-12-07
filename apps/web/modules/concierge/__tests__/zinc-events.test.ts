@@ -18,6 +18,7 @@ const supabase = stack?.supabase ?? null;
 
 const APP_KEY = `zn_test_app_${randomUUID()}`;
 const APP_SECRET = `zn_whsec_app_${randomUUID()}`;
+const LIST_GIFT_URL = "https://www.amazon.com/dp/B000000001";
 const sign = (body: string) => createHmac("sha256", APP_SECRET).update(body).digest("hex");
 
 describe.skipIf(!stack)("Zinc order events (real local database, fake Zinc)", () => {
@@ -91,9 +92,9 @@ describe.skipIf(!stack)("Zinc order events (real local database, fake Zinc)", ()
       [userId, person.rows[0].id, occasion.rows[0].id],
     );
     const idea = await pg.query(
-      `insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, goods_cents, rank, source, list_item_id)
-       values ($1, $2, 'Mug', 2100, 2359, 2259, 1, $3, $4) returning id`,
-      [userId, round.rows[0].id, o.listItemId ? "list" : "generated", o.listItemId ?? null],
+      `insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, goods_cents, rank, source, list_item_id, product_url)
+       values ($1, $2, 'Mug', 2100, 2359, 2259, 1, $3, $4, $5) returning id`,
+      [userId, round.rows[0].id, o.listItemId ? "list" : "generated", o.listItemId ?? null, o.listItemId ? LIST_GIFT_URL : null],
     );
     const order = await pg.query(
       `insert into concierge.orders (user_id, round_id, idea_id, funding_mode, max_price_cents, fee_cents, status, provider_order_id, ship_to, ship_city, ship_state,
@@ -131,11 +132,21 @@ describe.skipIf(!stack)("Zinc order events (real local database, fake Zinc)", ()
     );
     const list = await pg.query("insert into lists.lists (owner_id) values ($1) returning id", [ownerId]);
     const item = await pg.query(
-      "insert into lists.list_items (list_id, position, name, price_cents, product_url) values ($1, 1, 'Mug', 2100, 'https://www.amazon.com/dp/B000000001') returning id",
-      [list.rows[0].id],
+      "insert into lists.list_items (list_id, position, name, price_cents, product_url) values ($1, 1, 'Mug', 2100, $2) returning id",
+      [list.rows[0].id, LIST_GIFT_URL],
     );
     return item.rows[0].id;
   }
+
+  it("order.failed product_unavailable on a list gift whose link the owner changed since marks nothing (T128)", async () => {
+    const itemId = await newListItem();
+    const zincId = randomUUID();
+    await newOrder({ providerOrderId: zincId, listItemId: itemId });
+    await pg.query("update lists.list_items set product_url = 'https://www.amazon.com/dp/B000000002' where id = $1", [itemId]);
+    expect(await send(failedBody(zincId, "product_unavailable"))).toEqual({ status: 200 });
+    expect(await unavailableAt(itemId)).toBeNull();
+    expect(events("lists.item_unavailable")).toEqual([expect.objectContaining({ item_id: itemId, result: "changed" })]);
+  });
   const unavailableAt = async (itemId: string) =>
     (await pg.query("select unavailable_at from lists.list_items where id = $1", [itemId])).rows[0].unavailable_at as Date | null;
 

@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { extractAsin, isAmazonHost, storeName } from "@gifts-af/core/store-page/link";
+import { cleanLink, extractAsin, isAmazonHost, storeName } from "@gifts-af/core/store-page/link";
 import { Button } from "@/components/ui/button";
 import type { Gift } from "@/modules/lists/lib/lists";
 import { centsToInputValue, parsePriceToCents } from "@/modules/lists/lib/format";
-import { MAX_NAME_LENGTH, MAX_NOTE_LENGTH } from "@/modules/lists/lib/limits";
+import { MAX_NAME_LENGTH, MAX_NOTE_LENGTH, MAX_URL_LENGTH } from "@/modules/lists/lib/limits";
 import Modal from "./modal";
 import { inputClass, labelClass } from "./ui";
 
@@ -21,9 +21,11 @@ export type EditGiftDialogProps = {
 type Errors = { name?: string; price?: string; link?: string };
 
 /**
- * The link as typed: unchanged, none, or a new web link with the ASIN read from it when it's an
- * Amazon one (the old ASIN would name the old product). Null when it isn't a web link. A new link
- * clears the store-no-longer-sells-it mark (T128); the database clears it too.
+ * The link as typed: unchanged, none, or a new web link, cleaned as adding a gift cleans one
+ * (cleanLink: no sign-in details, tracking or #part), with the ASIN read from it when it's an
+ * Amazon one (the old ASIN would name the old product). Null when it isn't a web link or is too
+ * long to keep. A new link clears the store-no-longer-sells-it mark (T128); the database clears it
+ * too. The photo stays: it's the owner's to change by adding the gift again.
  */
 function readLink(typed: string, gift: Gift): Partial<Gift> | null {
   const trimmed = typed.trim();
@@ -31,11 +33,11 @@ function readLink(typed: string, gift: Gift): Partial<Gift> | null {
   if (trimmed === "") return { productUrl: null, asin: null, unavailable: false };
   let url: URL;
   try {
-    url = new URL(trimmed);
+    url = new URL(cleanLink(trimmed));
   } catch {
     return null;
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.href.length > MAX_URL_LENGTH) return null;
   return { productUrl: url.href, asin: isAmazonHost(url.hostname) ? extractAsin(url.pathname) : null, unavailable: false };
 }
 
@@ -55,7 +57,7 @@ export default function EditGiftDialog({ gift, onSave, onClose }: EditGiftDialog
     if (price.trim() === "") next.price = "Add a price.";
     else if (priceCents === null) next.price = "Enter a price like 24.99.";
     const newLink = readLink(link, gift);
-    if (newLink === null) next.link = "Paste a link that starts with https://";
+    if (newLink === null) next.link = "Paste a web link (https://…).";
     if (next.name || next.price || next.link || priceCents === null || newLink === null) {
       setErrors(next);
       return;

@@ -13,7 +13,7 @@ import type { BuyGift } from "@/app/_buy/sheet";
 // looks a price up: that waits for a tap on Buy (T80).
 
 /** A gift on the person's linked list as the buyer sees it now (lists.person_list). */
-export type IdeasListGift = { id: string; product_url?: string | null; unavailable_at?: string | null; claimed: boolean; claimed_by_me: boolean };
+export type IdeasListGift = { id: string; product_url?: string | null; unavailable?: boolean; claimed: boolean; claimed_by_me: boolean };
 
 export type IdeasBuyReads = {
   /** Every switch on, paid features, and a card buyer with a card. */
@@ -68,7 +68,7 @@ async function read(fromList: ShownIdea[], personId: string, userId: string, rea
   for (const [id, idea] of ideaOf) {
     const g = onList.get(id);
     // Not one the store no longer sells (T128).
-    if (!g?.product_url || g.unavailable_at || (g.claimed && !g.claimed_by_me) || ordered.includes(id)) continue;
+    if (!g?.product_url || g.unavailable || (g.claimed && !g.claimed_by_me) || ordered.includes(id)) continue;
     gifts.push({ id, name: idea.title, imageUrl: idea.imageUrl, productUrl: g.product_url });
   }
   if (gifts.length === 0 && ordered.length === 0) return null;

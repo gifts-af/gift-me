@@ -50,7 +50,9 @@ export type ListItemRow = {
   added_at: string;
   note: string | null;
   favorite?: boolean | null;
+  // The owner's own read selects the column; the list functions answer a yes or no (T128).
   unavailable_at?: string | null;
+  unavailable?: boolean | null;
 };
 
 export const LIST_ITEM_COLUMNS =
@@ -68,7 +70,7 @@ export function rowToGift(row: ListItemRow): Gift {
     addedAt: Date.parse(row.added_at),
     note: row.note ?? null,
     favorite: row.favorite === true,
-    ...(row.unavailable_at ? { unavailable: true } : {}),
+    ...(row.unavailable === true || row.unavailable_at ? { unavailable: true } : {}),
   };
 }
 

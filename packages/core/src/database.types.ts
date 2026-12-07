@@ -3041,7 +3041,10 @@ export type Database = {
         Args: { p_person_id: string; p_token: string };
         Returns: Json;
       };
-      mark_item_unavailable: { Args: { p_item_id: string }; Returns: string };
+      mark_item_unavailable: {
+        Args: { p_item_id: string; p_product_url: string };
+        Returns: string;
+      };
       match_key: { Args: { p_asin: string; p_url: string }; Returns: string };
       owner_birthday: { Args: { p_token: string }; Returns: Json };
       owner_sizes: { Args: { p_token: string }; Returns: Json };

@@ -133,6 +133,9 @@ describe("ideaBlock", () => {
     [{ claimedByMe: true }, "own_order"],
     [{ claimed: true, claimedByMe: true }, "claimed"],
     [{ noLongerShared: true, claimed: true }, "not_shared"],
+    // T128: the store no longer sells it.
+    [{ noLongerSold: true, claimed: true }, "no_longer_sold"],
+    [{ noLongerShared: true, noLongerSold: true }, "not_shared"],
   ])("%o is %s", (over, block) => {
     expect(ideaBlock({ noLongerShared: false, claimed: false, claimedByMe: false, ...over })).toBe(block);
   });

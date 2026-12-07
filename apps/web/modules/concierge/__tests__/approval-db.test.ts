@@ -501,6 +501,24 @@ describe.skipIf(!dbUp)("approval: rejecting, the round's budget and the page rea
     expect(view?.nextBestIdeaId).toBe(r.ideaIds[1]);
   });
 
+  it("a list gift the store no longer sells: its offered idea can't be picked, approve_round refuses it, and From their list says so (T128)", async () => {
+    const u = await newUser();
+    const owner = await newUser();
+    const { listId, itemIds } = await newList(owner, [{ name: "Vase" }, { name: "Mug" }]);
+    const r = await newRound(u, { listId, ideas: [{ title: "Vase", listItem: itemIds[0] }, { title: "Fly rod" }] });
+    await pg.query("update lists.list_items set unavailable_at = now() where id = any($1::uuid[])", [itemIds]);
+    const view = await roundView(r.roundId, await signedIn(u), new Date());
+    expect(view?.ideas.map((i) => [i.title, i.noLongerShared, i.noLongerSold])).toEqual([
+      ["Vase", false, true],
+      ["Fly rod", false, false],
+    ]);
+    expect(view?.nextBestIdeaId).toBe(r.ideaIds[1]);
+    expect(view?.buyYourself).toEqual([expect.objectContaining({ name: "Mug", unavailable: true })]);
+    // The SQL gate every buy passes (lists.item_shared) refuses it too.
+    const { rows } = await pg.query("select lists.item_shared($1, r.person_id) as ok from concierge.gift_rounds r where r.id = $2", [itemIds[0], r.roundId]);
+    expect(rows[0].ok).toBe(false);
+  });
+
   it("an ordered round's view says what was ordered", async () => {
     const u = await newUser();
     const r = await newRound(u, { ideas: [{ title: "LEGO Botanical Orchid" }, { title: "Reel" }] });

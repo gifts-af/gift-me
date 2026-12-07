@@ -146,6 +146,23 @@ describe("EditGiftDialog: the link (T128)", () => {
     await user.type(screen.getByLabelText(/Link/), "javascript:alert(1)");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByText("Paste a link that starts with https://")).toBeInTheDocument();
+    expect(screen.getByText("Paste a web link (https://…).")).toBeInTheDocument();
+  });
+
+  it("cleans a new link as adding one does: no sign-in details, tracking or #part", async () => {
+    const user = userEvent.setup();
+    const { onSave } = open();
+    await user.clear(screen.getByLabelText(/Link/));
+    await user.type(screen.getByLabelText(/Link/), "https://me:pw@www.walmart.com/ip/123?utm_source=x#reviews");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSave).toHaveBeenCalledWith({ ...socks, productUrl: "https://www.walmart.com/ip/123", asin: null, unavailable: false });
+  });
+
+  it("won't save a link too long to keep", async () => {
+    const { onSave } = open();
+    fireEvent.change(screen.getByLabelText(/Link/), { target: { value: `https://www.walmart.com/ip/${"1".repeat(2100)}` } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText("Paste a web link (https://…).")).toBeInTheDocument();
   });
 });

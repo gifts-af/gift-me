@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logEvent } from "@/lib/log";
 import { MAX_PRICE_CENTS } from "./format";
-import { MAX_NAME_LENGTH, MAX_NOTE_LENGTH } from "./limits";
+import { MAX_NAME_LENGTH, MAX_NOTE_LENGTH, MAX_URL_LENGTH } from "./limits";
 import { readList, rowToGift, UUID_PATTERN, type Gift, type ListItemRow } from "./lists";
 
 // Saving My list, shared by the saveList action and the close route
@@ -10,7 +10,6 @@ import { readList, rowToGift, UUID_PATTERN, type Gift, type ListItemRow } from "
 // (ALL-127, T74).
 
 export { MAX_NAME_LENGTH };
-const MAX_URL_LENGTH = 2048;
 // Postgres prints a timestamptz in well under this.
 export const MAX_VERSION_LENGTH = 64;
 
