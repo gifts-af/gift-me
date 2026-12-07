@@ -142,7 +142,7 @@ select is(
   (select jsonb_agg(jsonb_build_object(
       'id', i.id, 'name', i.name, 'price_cents', i.price_cents, 'image_url', i.image_url,
       'product_url', i.product_url, 'asin', i.asin, 'source', i.source, 'added_at', i.added_at,
-      'note', i.note, 'favorite', i.favorite
+      'note', i.note, 'favorite', i.favorite, 'unavailable_at', i.unavailable_at
     ) order by i.position)
      from lists.list_items i where i.list_id = :'list_id'),
   'a checked save returns the gifts it wrote, in order'

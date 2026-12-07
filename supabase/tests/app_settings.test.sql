@@ -84,7 +84,8 @@ select set_eq(
     'tax_by_address_enabled', 'tax_learned_tolerance_bps', 'tax_estimate_buffer_bps',
     'idea_topup_rounds_max', 'idea_topup_min_ms', 'idea_zinc_429_retries', 'idea_zinc_429_wait_ms',
     'list_quote_reuse_hours', 'idea_walmart_fallback_enabled',
-    'idea_page_photo_timeout_ms', 'walmart_free_shipping_from_cents', 'walmart_shipping_estimate_cents'
+    'idea_page_photo_timeout_ms', 'walmart_free_shipping_from_cents', 'walmart_shipping_estimate_cents',
+    'list_gift_unavailable_enabled'
   ],
   'every fee, limit, default and schedule setting is seeded'
 );
