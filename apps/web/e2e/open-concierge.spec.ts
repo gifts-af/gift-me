@@ -116,7 +116,7 @@ test("AC-4, AC-5: a person's page and their Gift ideas ask for a card, and Strip
 
     await page.goto(`/people/${personId}`);
     await expect(page.getByRole("heading", { name: "Add a card to start gift ideas for Jennifer" })).toBeVisible();
-    await expect(page.getByText("Saving a card buys nothing. You'll get ideas before their birthday and approve every gift.")).toBeVisible();
+    await expect(page.getByText("No subscription. You'll get ideas before their birthday, and you're only charged for a gift you approve. Ideas cost us real money, so a card tells us you might buy one.")).toBeVisible();
     await page.getByRole("button", { name: "Add a card" }).click();
     await saveOnStripe(page);
     await page.waitForURL(new RegExp(`/people/${personId}$`));

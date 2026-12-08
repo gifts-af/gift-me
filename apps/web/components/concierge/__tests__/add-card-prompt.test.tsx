@@ -26,7 +26,7 @@ describe("AddCardPrompt", () => {
     vi.stubGlobal("location", { ...window.location, assign });
     render(<AddCardPrompt {...giveCardCopy()} start={startFrom({ kind: "give" })} />);
     expect(screen.getByRole("heading", { name: "Add a card to start getting gift ideas" })).toBeInTheDocument();
-    expect(screen.getByText("Saving a card buys nothing. We'll find ideas for your people's upcoming occasions, and you approve every gift.")).toBeInTheDocument();
+    expect(screen.getByText("No subscription. You're only charged when you approve a gift to buy. Finding ideas costs us real money, so a card tells us you're likely to buy one.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add a card" }));
     expect(startCardAction).toHaveBeenCalledWith({ kind: "give" });
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.stripe.test/c/cs_1"));
@@ -39,21 +39,21 @@ describe("AddCardPrompt", () => {
     vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
     render(<AddCardPrompt {...personCardCopy("Jennifer", "christmas")} start={startFrom({ kind: "person", personId: "p1" })} />);
     expect(screen.getByRole("heading", { name: "Add a card to start gift ideas for Jennifer" })).toBeInTheDocument();
-    expect(screen.getByText("Saving a card buys nothing. You'll get ideas before Christmas and approve every gift.")).toBeInTheDocument();
+    expect(screen.getByText("No subscription. You'll get ideas before Christmas, and you're only charged for a gift you approve. Ideas cost us real money, so a card tells us you might buy one.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add a card" }));
     expect(startCardAction).toHaveBeenCalledWith({ kind: "person", personId: "p1" });
   });
 
   it("AC-4: a birthday or no occasion yet reads naturally", () => {
-    expect(personCardCopy("Dad", "birthday").text).toBe("Saving a card buys nothing. You'll get ideas before their birthday and approve every gift.");
-    expect(personCardCopy("Mom", "mothers_day").text).toBe("Saving a card buys nothing. You'll get ideas before Mother's Day and approve every gift.");
-    expect(personCardCopy("Sam", null).text).toBe("Saving a card buys nothing. You'll get ideas before their occasions and approve every gift.");
+    expect(personCardCopy("Dad", "birthday").text).toBe("No subscription. You'll get ideas before their birthday, and you're only charged for a gift you approve. Ideas cost us real money, so a card tells us you might buy one.");
+    expect(personCardCopy("Mom", "mothers_day").text).toBe("No subscription. You'll get ideas before Mother's Day, and you're only charged for a gift you approve. Ideas cost us real money, so a card tells us you might buy one.");
+    expect(personCardCopy("Sam", null).text).toBe("No subscription. You'll get ideas before their occasions, and you're only charged for a gift you approve. Ideas cost us real money, so a card tells us you might buy one.");
   });
 
   it("AC-4: Gift ideas' prompt", () => {
     render(<AddCardPrompt {...ideasCardCopy()} start={startFrom({ kind: "ideas", personId: "p1" })} />);
     expect(screen.getByRole("heading", { name: "Add a card to get gift ideas" })).toBeInTheDocument();
-    expect(screen.getByText("Saving a card buys nothing. Then you can ask for ideas here any time.")).toBeInTheDocument();
+    expect(screen.getByText("No subscription. You're only charged for a gift you approve. Ideas cost us real money, so a card tells us you might buy one. Then ask for ideas here any time.")).toBeInTheDocument();
   });
 
   it("AC-17: too many card pages today says to try again tomorrow, and stays", async () => {

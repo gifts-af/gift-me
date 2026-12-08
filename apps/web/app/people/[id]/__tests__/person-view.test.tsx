@@ -398,7 +398,7 @@ describe("PersonView", () => {
     getPerson.mockResolvedValue(dad);
     await show();
     expect(screen.getByTestId("add-card")).toHaveTextContent(
-      'Add a card to start gift ideas for Dad | Saving a card buys nothing. You\'ll get ideas before their birthday and approve every gift. | {"kind":"person","personId":"p1"}',
+      'Add a card to start gift ideas for Dad | No subscription. You\'ll get ideas before their birthday, and you\'re only charged for a gift you approve. Ideas cost us real money, so a card tells us you might buy one. | {"kind":"person","personId":"p1"}',
     );
     document.body.innerHTML = "";
     readAccess.mockResolvedValue({ access: false });
