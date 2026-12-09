@@ -1,9 +1,9 @@
 import { type AttentionReason, type OccasionKind, type RenamedStepKey, type StepKey } from "@gifts-af/core";
 import { chooseBy, OCCASION_NAMES, shortDate } from "@/lib/occasion-format";
 import { storeLabel } from "@/lib/store-label";
-import { notify, type NotifyDeps, type NotifyResult } from "../notify/notify";
-import type { ClaimedRound, RoundContext, RoundOrder } from "./store";
-import type { StepDeps } from "./engine";
+import { notify, type NotifyDeps, type NotifyInput, type NotifyResult } from "../notify/notify";
+import type { NotificationKind } from "../notify/templates";
+import type { EmailRound, RoundContext, RoundOrder } from "./store";
 import type { Extra } from "./steps";
 
 // The round engine's emails: turns a step and the round's context into a notify() call.
@@ -59,8 +59,21 @@ function emailStep(step: StepKey): EmailStep {
 
 export const LIVE_HELD = (o: RoundOrder) => o.status === "held";
 
-export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundContext, deps: StepDeps, extra: Extra): Promise<NotifyResult> {
-  const notifyDeps: NotifyDeps = deps.notify;
+export type { EmailRound };
+
+/** Each kind's input is checked on its own, then widened for the caller. */
+const input = <K extends NotificationKind>(i: NotifyInput<K>) => i as unknown as NotifyInput<NotificationKind>;
+
+/** Sends a round step's email: buildEmail, then notify. */
+export async function sendEmail(step: StepKey, round: EmailRound, ctx: RoundContext, deps: { notify: NotifyDeps }, extra: Extra): Promise<NotifyResult> {
+  return notify(buildEmail(step, round, ctx, extra), deps.notify);
+}
+
+/**
+ * The notify() input for a round step's email, built from the round's current data. Throws for a
+ * step no round step sends (failures, ordered, tracking, reactions), as sending one would.
+ */
+export function buildEmail(step: StepKey, round: EmailRound, ctx: RoundContext, extra: Extra): NotifyInput<NotificationKind> {
   const base = { userId: round.userId, roundId: round.id };
   const occasion = {
     personName: ctx.personName,
@@ -97,76 +110,55 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
   const kind = emailStep(step);
   switch (kind) {
     case "heads_up":
-      return notify(
-        {
-          ...base,
-          kind: "heads_up",
-          // With no address yet, the heads-up says it's asked for at the pick (T115).
-          data: { ...occasion, ...asks, mode: "reminder", ideas, allFromList: ctx.ideas.every((i) => i.fromList), late: round.late, ...(ctx.restored ? { restored: ctx.restored } : {}), ...(ctx.askAddress ? { askAddress: true } : {}) },
-          links: { ...approval, ...questionsLink },
-        },
-        notifyDeps,
-      );
+      return input({
+        ...base,
+        kind: "heads_up",
+        // With no address yet, the heads-up says it's asked for at the pick (T115).
+        data: { ...occasion, ...asks, mode: "reminder", ideas, allFromList: ctx.ideas.every((i) => i.fromList), late: round.late, ...(ctx.restored ? { restored: ctx.restored } : {}), ...(ctx.askAddress ? { askAddress: true } : {}) },
+        links: { ...approval, ...questionsLink },
+      });
     case "reminder_1":
     case "reminder_2":
-      return notify(
-        { ...base, kind: "reminder", data: { ...occasion, ...asks, ideas }, links: { ...approval, ...questionsLink } },
-        notifyDeps,
-      );
+      return input({ ...base, kind: "reminder", data: { ...occasion, ...asks, ideas }, links: { ...approval, ...questionsLink } });
     case "final_notice":
-      return notify(
-        {
-          ...base,
-          kind: "final_notice",
-          // The day before ship-by: that day's tick closes the round (ALL-116 plan review).
-          data: { ...occasion, ideas, orderByText: chooseBy(round.shipByDeadline) },
-          links: approval,
-        },
-        notifyDeps,
-      );
+      return input({
+        ...base,
+        kind: "final_notice",
+        // The day before ship-by: that day's tick closes the round (ALL-116 plan review).
+        data: { ...occasion, ideas, orderByText: chooseBy(round.shipByDeadline) },
+        links: approval,
+      });
     case "held_cancelled":
     case "skipped":
       // A money-path round at its deadline: the buyer had chosen a gift (ALL-32).
-      return notify(
-        {
-          ...base,
-          kind: "skipped",
-          data: {
-            ...occasion,
-            ...(round.status === "needs_attention" ? { held: true } : {}),
-            ...(extra.partial ? { partial: extra.partial } : {}),
-          },
-          // With another gift coming the round's page has it; with none it only repeats the email.
-          links: { open: extra.partial?.coming ? { path: roundPath(round.id) } : link },
+      return input({
+        ...base,
+        kind: "skipped",
+        data: {
+          ...occasion,
+          ...(round.status === "needs_attention" ? { held: true } : {}),
+          ...(extra.partial ? { partial: extra.partial } : {}),
         },
-        notifyDeps,
-      );
+        // With another gift coming the round's page has it; with none it only repeats the email.
+        links: { open: extra.partial?.coming ? { path: roundPath(round.id) } : link },
+      });
     case "missed_on_us":
-      return notify({ ...base, kind: "missed_on_us", data: gifts, links: { open: link } }, notifyDeps);
+      return input({ ...base, kind: "missed_on_us", data: gifts, links: { open: link } });
     case "no_ideas":
     case "no_ideas_again":
-      return notify(
-        {
-          ...base,
-          kind: "no_ideas",
-          data: { personName: ctx.personName, again: kind === "no_ideas_again", ...(ctx.ideaRunsSpent ? { spent: true } : {}) },
-          links: { questions: { ...link, action: "answer_questions" } },
-        },
-        notifyDeps,
-      );
+      return input({
+        ...base,
+        kind: "no_ideas",
+        data: { personName: ctx.personName, again: kind === "no_ideas_again", ...(ctx.ideaRunsSpent ? { spent: true } : {}) },
+        links: { questions: { ...link, action: "answer_questions" } },
+      });
     case "no_ideas_late":
       // Nothing they tell us now can help, so nothing is asked.
-      return notify({ ...base, kind: "no_ideas", data: { personName: ctx.personName, again: false, tooLate: true }, links: {} }, notifyDeps);
+      return input({ ...base, kind: "no_ideas", data: { personName: ctx.personName, again: false, tooLate: true }, links: {} });
     case "hold_trouble":
-      return notify(
-        { ...base, kind: "hold_trouble", data: gifts, links: { open: link, cancel: cancelLink } },
-        notifyDeps,
-      );
+      return input({ ...base, kind: "hold_trouble", data: gifts, links: { open: link, cancel: cancelLink } });
     case "hold_deadline":
-      return notify(
-        { ...base, kind: "hold_unconfirmed", data: { ...gifts, giftTitles: unconfirmedTitles(ctx) }, links: { open: link } },
-        notifyDeps,
-      );
+      return input({ ...base, kind: "hold_unconfirmed", data: { ...gifts, giftTitles: unconfirmedTitles(ctx) }, links: { open: link } });
     case "hold":
     case "hold_short":
       return sendHold(reason);
@@ -188,33 +180,24 @@ export async function sendEmail(step: StepKey, round: ClaimedRound, ctx: RoundCo
     }
   }
 
-  async function sendHold(r: AttentionReason | null): Promise<NotifyResult> {
+  function sendHold(r: AttentionReason | null): NotifyInput<NotificationKind> {
     switch (r) {
       case "setup":
-        return notify(
-          {
-            ...base,
-            kind: "hold_setup",
-            data: gifts,
-            links: { setup: { ...link, action: "open_settings" }, cancel: cancelLink },
-          },
-          notifyDeps,
-        );
+        return input({
+          ...base,
+          kind: "hold_setup",
+          data: gifts,
+          links: { setup: { ...link, action: "open_settings" }, cancel: cancelLink },
+        });
       case "address":
-        return notify(
-          {
-            ...base,
-            kind: "hold_address",
-            data: gifts,
-            links: { addAddress: addressLink, cancel: cancelLink },
-          },
-          notifyDeps,
-        );
+        return input({
+          ...base,
+          kind: "hold_address",
+          data: gifts,
+          links: { addAddress: addressLink, cancel: cancelLink },
+        });
       case "unconfirmed":
-        return notify(
-          { ...base, kind: "hold_unconfirmed", data: { ...gifts, giftTitles: unconfirmedTitles(ctx) }, links: { open: link } },
-          notifyDeps,
-        );
+        return input({ ...base, kind: "hold_unconfirmed", data: { ...gifts, giftTitles: unconfirmedTitles(ctx) }, links: { open: link } });
       default:
         throw new Error(`No hold email for reason ${r}`);
     }
