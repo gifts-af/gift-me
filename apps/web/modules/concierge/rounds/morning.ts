@@ -106,7 +106,8 @@ const standalone = (parts: CombinedPart[]): RenderedEmail => {
  * One item gets its usual email, more get layout A. It ignores the switches: held emails always go.
  */
 export async function runMorningMessage(message: MorningMessage, deps: MorningJobDeps): Promise<JobResult> {
-  const { store, morning, userId } = { ...deps, userId: message.userId };
+  const { store, morning } = deps;
+  const { userId } = message;
   const batchId = (deps.newId ?? randomUUID)();
   const claimed = await morning.claim(userId, batchId);
   if (claimed.length === 0) return "busy";

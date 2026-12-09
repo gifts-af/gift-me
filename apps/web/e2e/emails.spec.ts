@@ -38,6 +38,8 @@ test("every email sample was rendered: the concierge's, the health emails, forms
       "no_ideas-spent",
       "no_ideas-too_late",
       "needs_attention",
+      "morning",
+      "morning-two-picks",
       "needs_attention-card_needed",
       "needs_attention-card_needed_saved",
       "reaction_prompt",
