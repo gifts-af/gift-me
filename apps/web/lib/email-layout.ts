@@ -71,21 +71,30 @@ export type EmailParts = {
   /** Plain links under the button, for something optional: never a second button. */
   link?: EmailLink | EmailLink[];
   footer?: string;
+  /**
+   * Titled parts after the main links and before the main footer (T129: one email a morning). Each
+   * has its own rows, button, links and footer; the whole email still has at most one button.
+   */
+  sections?: { title: string; parts: SectionParts }[];
   /** An email to us (feedback, health), not a customer: no help line, Terms or Privacy. */
   internal?: boolean;
 };
 
-export function renderEmail(parts: EmailParts): { html: string; text: string } {
-  // text-wrap: balanced headings and no lone last word (ALL-32, design/ui.md); mail apps that
-  // don't know it just ignore it.
-  const para = (s: string, color = INK, size = 16) =>
-    `<p style="margin:0 0 16px;font-size:${size}px;line-height:1.5;color:${color};text-wrap:pretty">${escapeHtml(s)}</p>`;
-  const links = parts.link === undefined ? [] : Array.isArray(parts.link) ? parts.link : [parts.link];
+export type SectionParts = Omit<EmailParts, "heading" | "sections" | "internal">;
 
-  // 46% plus the gap fits two on the narrowest phone. The padding and border make 44px.
-  const choice = (l: Omit<EmailLink, "before">) =>
-    `<a href="${escapeHtml(l.url)}" style="display:inline-block;vertical-align:top;box-sizing:border-box;width:46%;max-width:128px;margin:0 8px 8px 0;padding:11px 4px;border:1px solid ${TEAL};border-radius:8px;color:${TEAL};text-align:center;text-decoration:none;font-weight:600;font-size:15px;line-height:20px">${escapeHtml(l.label)}</a>`;
+// text-wrap: balanced headings and no lone last word (ALL-32, design/ui.md); mail apps that
+// don't know it just ignore it.
+const para = (s: string, color = INK, size = 16) =>
+  `<p style="margin:0 0 16px;font-size:${size}px;line-height:1.5;color:${color};text-wrap:pretty">${escapeHtml(s)}</p>`;
 
+// 46% plus the gap fits two on the narrowest phone. The padding and border make 44px.
+const choice = (l: Omit<EmailLink, "before">) =>
+  `<a href="${escapeHtml(l.url)}" style="display:inline-block;vertical-align:top;box-sizing:border-box;width:46%;max-width:128px;margin:0 8px 8px 0;padding:11px 4px;border:1px solid ${TEAL};border-radius:8px;color:${TEAL};text-align:center;text-decoration:none;font-weight:600;font-size:15px;line-height:20px">${escapeHtml(l.label)}</a>`;
+
+const linksOf = (parts: SectionParts) => (parts.link === undefined ? [] : Array.isArray(parts.link) ? parts.link : [parts.link]);
+
+/** Everything after the paragraphs up to the footer: rows, warning, button, note, tip and plain links. */
+function middleHtml(parts: SectionParts): string {
   const rows = (parts.rows ?? [])
     .map(
       (r) =>
@@ -104,17 +113,7 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
         `</div>`,
     )
     .join("");
-
-  const html =
-    // The viewport tag makes phone mail apps lay it out at the screen's
-    // width instead of a 980px desktop width shrunk to fit (ALL-60).
-    `<!doctype html><html><head><meta charset="utf-8">` +
-    `<meta name="viewport" content="width=device-width, initial-scale=1"></head>` +
-    `<body style="margin:0;padding:0;background:#ffffff">` +
-    `<div style="max-width:600px;margin:0 auto;padding:24px 20px;background:#ffffff;font-family:${FONT}">` +
-    `<p style="margin:0 0 20px"><img src="${EMAIL_LOGO_URL}" width="${EMAIL_LOGO_SIZE.width}" height="${EMAIL_LOGO_SIZE.height}" alt="${APP_NAME}" style="display:block;border:0;height:${EMAIL_LOGO_SIZE.height}px;width:${EMAIL_LOGO_SIZE.width}px"></p>` +
-    `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:${INK};text-wrap:balance">${escapeHtml(parts.heading)}</h1>` +
-    parts.paragraphs.map((s) => para(s)).join("") +
+  return (
     (rows ? `<div style="margin:0 0 24px;border-bottom:1px solid ${RULE}">${rows}</div>` : "") +
     (parts.warning
       ? `<p style="margin:0 0 24px;padding:12px 14px;border-left:3px solid ${WARN_RULE};border-radius:6px;background:${WARN_BG};font-size:15px;line-height:1.5;color:${INK};text-wrap:pretty">` +
@@ -130,12 +129,66 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
       : "") +
     (parts.tip ? para(parts.tip, MUTED, 14) : "") +
     // Padding keeps each one above the 44px tap minimum (ALL-60).
-    links
+    linksOf(parts)
       .map((l) =>
         l.before
           ? `<p style="margin:0 0 16px;font-size:14px;line-height:20px;color:${MUTED};text-wrap:pretty">${escapeHtml(l.before)} ` +
             `<a href="${escapeHtml(l.url)}" style="display:inline-block;color:${INK};font-size:14px;line-height:20px;padding:12px 0">${escapeHtml(l.label)}</a></p>`
           : `<p style="margin:0 0 16px"><a href="${escapeHtml(l.url)}" style="display:inline-block;color:${INK};font-size:16px;line-height:20px;padding:12px 0">${escapeHtml(l.label)}</a></p>`,
+      )
+      .join("")
+  );
+}
+
+/** The text version of middleHtml. */
+function middleText(parts: SectionParts): string[] {
+  const lines: string[] = [];
+  if (parts.rows?.length) {
+    for (const r of parts.rows) {
+      lines.push(r.detail ? `- ${r.title} (${r.detail})` : `- ${r.title}`);
+      if (r.reason) lines.push(`  ${r.reason}`);
+      if (r.link) lines.push(`  ${r.link.label}: ${r.link.url}`);
+      for (const l of r.links ?? []) lines.push(`  ${l.label}: ${l.url}`);
+    }
+    lines.push("");
+  }
+  if (parts.warning) lines.push(`${parts.warning.lead} ${parts.warning.text}`, "");
+  if (parts.button) lines.push(`${parts.button.label}: ${parts.button.url}`);
+  if (parts.note) lines.push("", parts.note);
+  if (parts.tip) lines.push(parts.tip);
+  for (const l of linksOf(parts)) lines.push(`${l.before ? `${l.before} ` : ""}${l.label}: ${l.url}`);
+  return lines;
+}
+
+// A section's title: a heavier rule above every one but the first, as in the morning email's mock-up.
+const sectionTitle = (title: string, first: boolean) =>
+  `<h2 style="margin:${first ? "8px 0 12px;padding-top:0" : `32px 0 12px;padding-top:20px;border-top:2px solid ${RULE}`};font-size:18px;line-height:1.3;color:${INK};text-wrap:balance">${escapeHtml(title)}</h2>`;
+
+export function renderEmail(parts: EmailParts): { html: string; text: string } {
+  const sections = parts.sections ?? [];
+  // One teal button per email (T33), sections included.
+  if ([parts, ...sections.map((s) => s.parts)].filter((p) => p.button).length > 1) {
+    throw new Error("An email has at most one button.");
+  }
+
+  const html =
+    // The viewport tag makes phone mail apps lay it out at the screen's
+    // width instead of a 980px desktop width shrunk to fit (ALL-60).
+    `<!doctype html><html><head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1"></head>` +
+    `<body style="margin:0;padding:0;background:#ffffff">` +
+    `<div style="max-width:600px;margin:0 auto;padding:24px 20px;background:#ffffff;font-family:${FONT}">` +
+    `<p style="margin:0 0 20px"><img src="${EMAIL_LOGO_URL}" width="${EMAIL_LOGO_SIZE.width}" height="${EMAIL_LOGO_SIZE.height}" alt="${APP_NAME}" style="display:block;border:0;height:${EMAIL_LOGO_SIZE.height}px;width:${EMAIL_LOGO_SIZE.width}px"></p>` +
+    `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:${INK};text-wrap:balance">${escapeHtml(parts.heading)}</h1>` +
+    parts.paragraphs.map((s) => para(s)).join("") +
+    middleHtml(parts) +
+    sections
+      .map(
+        (s, i) =>
+          sectionTitle(s.title, i === 0) +
+          s.parts.paragraphs.map((p) => para(p)).join("") +
+          middleHtml(s.parts) +
+          (s.parts.footer ? para(s.parts.footer, MUTED, 14) : ""),
       )
       .join("") +
     (parts.footer ? para(parts.footer, MUTED, 14) : "") +
@@ -150,21 +203,12 @@ export function renderEmail(parts: EmailParts): { html: string; text: string } {
         LEGAL_END) +
     `</div></body></html>`;
 
-  const lines = [parts.heading, "", ...parts.paragraphs.flatMap((s) => [s, ""])];
-  if (parts.rows?.length) {
-    for (const r of parts.rows) {
-      lines.push(r.detail ? `- ${r.title} (${r.detail})` : `- ${r.title}`);
-      if (r.reason) lines.push(`  ${r.reason}`);
-      if (r.link) lines.push(`  ${r.link.label}: ${r.link.url}`);
-      for (const l of r.links ?? []) lines.push(`  ${l.label}: ${l.url}`);
-    }
-    lines.push("");
+  const lines = [parts.heading, "", ...parts.paragraphs.flatMap((s) => [s, ""]), ...middleText(parts)];
+  for (const s of sections) {
+    if (lines.at(-1) !== "") lines.push("");
+    lines.push(s.title, "", ...s.parts.paragraphs.flatMap((p) => [p, ""]), ...middleText(s.parts));
+    if (s.parts.footer) lines.push("", s.parts.footer);
   }
-  if (parts.warning) lines.push(`${parts.warning.lead} ${parts.warning.text}`, "");
-  if (parts.button) lines.push(`${parts.button.label}: ${parts.button.url}`);
-  if (parts.note) lines.push("", parts.note);
-  if (parts.tip) lines.push(parts.tip);
-  for (const l of links) lines.push(`${l.before ? `${l.before} ` : ""}${l.label}: ${l.url}`);
   if (parts.footer) lines.push("", parts.footer);
   if (!parts.internal) lines.push("", LEGAL_MARK_TEXT, `Help with a gift or a charge: ${SUPPORT_EMAIL}`, `Terms: ${LEGAL.terms}`, `Privacy: ${LEGAL.privacy}`);
 

@@ -60,6 +60,8 @@ describe("sampleEmails", () => {
       "no_ideas-again",
       "no_ideas-spent",
       "no_ideas-too_late",
+      "morning",
+      "morning-two-picks",
       "health-problems",
       "health-weekly-all-clear",
       "health-check-failed",
@@ -88,6 +90,12 @@ describe("sampleEmails", () => {
     const get = (n: string) => samples.find((s) => s.name === n)!.email.text;
     for (const n of ["health-problems", "health-weekly-all-clear"]) expect(get(n), n).toContain("Cost per completed gift");
     expect(get("health-check-failed")).not.toContain("Cost per completed gift");
+  });
+
+  it("the morning email matches layout A (T129)", () => {
+    const morning = samples.find((s) => s.name === "morning")!.email;
+    expect(morning.subject).toBe("Pick Jimmy's Christmas gift, and no gift for 4 others");
+    expect(morning).toMatchSnapshot();
   });
 
   it("renders the auto-buy heads-up differently from the reminder one", () => {
