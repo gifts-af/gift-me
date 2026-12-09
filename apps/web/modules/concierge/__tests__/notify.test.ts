@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Channel } from "../notify/channels";
-import { notify, sendTestNotification, type NotifyInput } from "../notify/notify";
+import { NO_EMAIL, notify, notifyCombined, sendTestNotification, type NotifyInput } from "../notify/notify";
 import { SAMPLE_DATA, type NotificationKind } from "../notify/templates";
 import { hashActionToken } from "../notify/tokens";
 import { FakeStore } from "./fake-store";
@@ -233,5 +233,121 @@ describe("FakeStore.claimLink", () => {
       store.claimLink("h", USER, NOW),
     ]);
     expect(results.filter(Boolean)).toHaveLength(1);
+  });
+});
+
+// ─── T129: one email for several round items, one notifications row each ───
+
+describe("notifyCombined", () => {
+  const exp = new Date(NOW.getTime() + HOUR);
+  const items = (): NotifyInput<NotificationKind>[] => [
+    {
+      userId: USER,
+      roundId: "round-a",
+      kind: "reminder",
+      data: { personName: "Jimmy", occasion: "Christmas", dateText: "Fri, Dec 25", ideas: [] },
+      links: { choose: { path: "/rounds/round-a" } },
+    } as NotifyInput<NotificationKind>,
+    {
+      userId: USER,
+      roundId: "round-b",
+      kind: "skipped",
+      data: { personName: "Katie", occasion: "Christmas", dateText: "Fri, Dec 25" },
+      links: { open: { action: "open_person", expiresAt: exp } },
+    } as NotifyInput<NotificationKind>,
+  ];
+  type Part = { kind: NotificationKind; data: unknown; links: Record<string, string> };
+  const render = (parts: Part[]) => ({
+    subject: "Combined",
+    html: parts.map((p) => Object.values(p.links).join(" ")).join(" | "),
+    text: parts.map((p) => p.kind).join(","),
+  });
+  const send = (store: FakeStore, channel: Channel, key = "batch-1") =>
+    notifyCombined({ userId: USER, items: items(), render, idempotencyKey: key }, { store, channels: [channel], baseUrl: BASE, now: NOW });
+
+  it("one email, one row per item with its own kind and round, no person, all with the provider id (AC-6)", async () => {
+    const store = storeWithUser();
+    const { channel, sent } = fakeChannel("email", { ok: true, id: "msg-9" });
+    expect(await send(store, channel)).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe("mom@example.com");
+    expect(store.notifications.map((n) => [n.kind, n.roundId, n.personId, n.providerMessageId, n.sentAt])).toEqual([
+      ["reminder", "round-a", null, "msg-9", NOW],
+      ["skipped", "round-b", null, "msg-9", NOW],
+    ]);
+  });
+
+  it("each item's action links attach to that item's row", async () => {
+    const store = storeWithUser();
+    const { channel, sent } = fakeChannel("email", { ok: true, id: "msg-9" });
+    await send(store, channel);
+    expect(store.links).toHaveLength(1);
+    expect(store.links[0]).toMatchObject({ roundId: "round-b", action: "open_person", notificationId: store.notifications[1].id });
+    expect(sent[0].html).toContain(`${BASE}/rounds/round-a`);
+    expect(sent[0].html).toContain(`${BASE}/a/${tokenIn(sent[0].html)}`);
+  });
+
+  it("passes the idempotency key to the channel", async () => {
+    const store = storeWithUser();
+    const { channel, sent } = fakeChannel("email", { ok: true, id: "msg-9" });
+    await send(store, channel, "batch-42");
+    expect(sent[0].idempotencyKey).toBe("batch-42");
+  });
+
+  it("a refusal marks every row with the error: refused", async () => {
+    const store = storeWithUser();
+    const { channel } = fakeChannel("email", { ok: false, error: "Resend responded 422" });
+    expect(await send(store, channel)).toEqual({ ok: false, error: "Resend responded 422", outcome: "refused" });
+    expect(store.notifications.map((n) => [n.error, n.sentAt])).toEqual([
+      ["Resend responded 422", null],
+      ["Resend responded 422", null],
+    ]);
+  });
+
+  it("maybeSent retries once with the same key; a success there is ok (AC-8)", async () => {
+    const store = storeWithUser();
+    const keys: (string | undefined)[] = [];
+    const results = [{ ok: false as const, error: "socket hang up", maybeSent: true as const }, { ok: true as const, id: "msg-1" }];
+    const channel: Channel = { name: "email", send: async (e) => (keys.push(e.idempotencyKey), results.shift()!) };
+    expect(await send(store, channel, "batch-7")).toEqual({ ok: true });
+    expect(keys).toEqual(["batch-7", "batch-7"]);
+    expect(store.notifications.every((n) => n.providerMessageId === "msg-1")).toBe(true);
+  });
+
+  it("maybeSent twice is maybe_sent", async () => {
+    const store = storeWithUser();
+    const { channel, sent } = fakeChannel("email", { ok: false, error: "socket hang up", maybeSent: true });
+    expect(await send(store, channel)).toEqual({ ok: false, error: "socket hang up", outcome: "maybe_sent" });
+    expect(sent).toHaveLength(2);
+  });
+
+  it("a failure saving links before the send is not_sent, the rows carry the error, and the channel isn't called", async () => {
+    const store = storeWithUser();
+    let calls = 0;
+    store.attachLinks = async (hashes) => {
+      if (hashes.length && ++calls) throw new Error("db down");
+    };
+    const { channel, sent } = fakeChannel("email", { ok: true, id: "msg-9" });
+    expect(await send(store, channel)).toEqual({ ok: false, error: "db down", outcome: "not_sent" });
+    expect(sent).toHaveLength(0);
+    expect(store.notifications.length).toBeGreaterThan(0);
+    expect(store.notifications.every((n) => n.error === "db down")).toBe(true);
+  });
+
+  it("no email address: refused with NO_EMAIL, nothing written", async () => {
+    const store = storeWithUser(null);
+    const { channel, sent } = fakeChannel("email", { ok: true, id: "msg-9" });
+    expect(await send(store, channel)).toEqual({ ok: false, error: NO_EMAIL, outcome: "refused" });
+    expect(sent).toHaveLength(0);
+    expect(store.notifications).toHaveLength(0);
+    expect(store.links).toHaveLength(0);
+  });
+});
+
+describe("notify passes maybeSent through", () => {
+  it("a send that may have gone says so", async () => {
+    const store = storeWithUser();
+    const { channel } = fakeChannel("email", { ok: false, error: "socket hang up", maybeSent: true });
+    expect(await sendTest(store, [channel])).toEqual({ ok: false, error: "socket hang up", maybeSent: true });
   });
 });
