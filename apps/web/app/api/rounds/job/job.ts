@@ -4,7 +4,7 @@ import { verifyMessage } from "../sign";
 import { isTestClock } from "../tick/tick";
 import type { JobMessage, JobResult } from "@/modules/concierge";
 
-// One queue message (ALL-125): one round, or one buyer's held gifts. The message crosses into
+// One queue message (ALL-125): one round, one buyer's held gifts, or one buyer's morning email (T129). The message crosses into
 // the app here, so it is validated here (E4).
 
 const id = z.string().uuid();
@@ -14,6 +14,8 @@ const messageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("round"), roundId: id, retry: z.number().int().min(1).optional(), now: now.optional(), sig }),
   z.object({ kind: z.literal("buyer"), userId: id, roundIds: z.array(id).min(1), now: now.optional(), sig }),
   z.object({ kind: z.literal("ordered"), roundId: id, now: now.optional(), sig }),
+  // T129: a buyer's held round emails, as one.
+  z.object({ kind: z.literal("morning"), userId: id, now: now.optional(), sig }),
 ]);
 
 type Env = { vercelEnv?: string; cronSecret?: string };
@@ -48,7 +50,7 @@ export async function handleJob(
   const message: JobMessage & { sig?: string } = { ...parsed.data };
   delete message.sig; // the engine gets the message without it
   const at = message.now && isTestClock(env.vercelEnv) ? new Date(message.now) : new Date();
-  const who: Record<string, string> = message.kind === "buyer" ? { user_id: message.userId } : { round_id: message.roundId };
+  const who: Record<string, string> = message.kind === "buyer" || message.kind === "morning" ? { user_id: message.userId } : { round_id: message.roundId };
   let result: JobResult;
   try {
     result = await run(message, at);

@@ -80,6 +80,8 @@ export type EngineDeps = {
   trackingNews?: () => Promise<{ sent: number }>;
   /** Closes answered rounds and asks how the gifts went over (runReactions), bound by the caller. */
   reactions?: () => Promise<{ closed: number; asked: number }>;
+  /** How many round emails have waited longer than morning_email_stuck_minutes (T129); 0 when the alert is off. Bound by the caller. */
+  morningStuck?: () => Promise<number>;
   /** Queues due rounds for their own function calls (ALL-125); the tick runs them itself without it. */
   sendJobs?: SendJobs;
   /** A test clock: queued messages carry the tick's `now`. */
@@ -191,6 +193,17 @@ export async function runTick(deps: EngineDeps): Promise<TickSummary> {
       logEvent("reactions.run", { ...(await deps.reactions()) });
     } catch (err) {
       logEvent("reactions.run_failed", { ...errorFields(err), alert: true });
+    }
+  }
+
+  // Round emails waiting for the morning email too long (T129): its job never ran or couldn't
+  // finish. On its own, so a failure can't stop the tick (design/operations.md > Alerts).
+  if (deps.morningStuck) {
+    try {
+      const count = await deps.morningStuck();
+      if (count > 0) logEvent("morning.stuck", { count, alert: true });
+    } catch (err) {
+      logEvent("morning.stuck_check_failed", { ...errorFields(err) });
     }
   }
 

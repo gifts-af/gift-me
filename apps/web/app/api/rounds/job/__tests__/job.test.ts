@@ -33,6 +33,25 @@ describe("handleJob", () => {
     expect(await handleJob({ kind: "ordered", roundId: U }, { deliveryCount: 1 }, ENV, run)).toBe("invalid");
   });
 
+  it("a signed morning message runs (T129)", async () => {
+    const run = vi.fn().mockResolvedValue("advanced");
+    expect(await handleJob(sign({ kind: "morning", userId: U }), { deliveryCount: 1 }, ENV, run)).toBe("advanced");
+    expect(run.mock.calls[0][0]).toEqual({ kind: "morning", userId: U });
+  });
+
+  it("a morning message without userId is invalid", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const run = vi.fn();
+    expect(await handleJob(sign({ kind: "morning" }), { deliveryCount: 1 }, ENV, run)).toBe("invalid");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("logs user_id for a morning message", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await expect(handleJob(sign({ kind: "morning", userId: U }), { deliveryCount: 1 }, ENV, vi.fn().mockRejectedValue(new Error("x")))).rejects.toThrow();
+    expect(events(log).find((e) => e.event === "round_job")).toMatchObject({ kind: "morning", user_id: U });
+  });
+
   it.each([
     ["a bad kind", { kind: "other", roundId: U }],
     ["a bad uuid", { kind: "round", roundId: "nope" }],

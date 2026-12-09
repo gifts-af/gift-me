@@ -15,6 +15,7 @@ import {
   pruneExpiredActionLinks,
   pruneTrackingNumbers,
   createSupabaseIdeaStore,
+  createSupabaseMorningStore,
   createSupabaseNotifyStore,
   createSupabaseRoundStore,
   defaultChannels,
@@ -229,6 +230,10 @@ export async function buyingWiring(
     shippedEmails: () => runShippedEmails(trackingDeps()),
     trackingNews: () => runTrackingNews(trackingDeps()),
     reactions: () => runReactions({ store: engine.store, notify: engine.notify, now }),
+    morningStuck: async () => {
+      const minutes = await settingInt(db, "morning_email_stuck_minutes");
+      return minutes > 0 ? createSupabaseMorningStore(db).heldLongerThan(minutes) : 0;
+    },
   };
   const wiring = await zincWiring(db, env);
   if (!wiring) {

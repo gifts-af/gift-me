@@ -215,6 +215,27 @@ describe("runTick", () => {
     const summary = await runTick({ ...h.deps(at("2027-02-11")), sendJobs });
     expect(summary).toEqual({ enabled: true, created: 0, advanced: 0, failed: 1, fanoutFailed: 1 });
   });
+
+  it("alerts on held emails older than morning_email_stuck_minutes (T129)", async () => {
+    const h = harness();
+    await runTick({ ...h.deps(at("2027-02-11")), morningStuck: async () => 2 });
+    expect(named("morning.stuck")).toEqual([expect.objectContaining({ count: 2, alert: true })]);
+    await runTick({ ...h.deps(at("2027-02-12")), morningStuck: async () => 0 });
+    expect(named("morning.stuck")).toHaveLength(1);
+  });
+
+  it("a failed stuck check doesn't stop the tick", async () => {
+    const h = harness();
+    const summary = await runTick({
+      ...h.deps(at("2027-02-11")),
+      morningStuck: async () => {
+        throw new Error("db down");
+      },
+    });
+    expect(named("morning.stuck_check_failed")).toHaveLength(1);
+    expect(summary).toMatchObject({ enabled: true, failed: 0 });
+    expect(named("round_tick")).toHaveLength(1);
+  });
 });
 
 describe("a round left in needs_address", () => {
