@@ -38,17 +38,18 @@
 
 - Money-path, hold and closing emails: they gate round state and are written for the state at that moment.
 - Combining across days, or with event emails.
-- **[Owner]** Shipped, tracking news, delivered and reaction emails: see Open questions.
+- Shipped, tracking news, delivered and reaction emails (owner, 2026-12-09: separate for v1; they already combine per round or per buyer, T91, T122).
 
 ### Open questions
 
-- **[Owner]** Combine the tick's shipped, tracking, delivered and reaction emails into the same morning email too, or leave them separate for v1? **My pick: separate for v1.** Dec 9 was all reminders and skips; those four kinds already combine per round or per buyer (T91, T122), some carry refund news, and the combined email would have to show about 14 kinds instead of 6.
+None open.
 
 ## What was decided, and why
 
 | Question | Answer | Why |
 |---|---|---|
 | How to combine | Hold round emails, send one per buyer after a wait (option 1) | Owner, 2026-12-09. One job per buyer would run idea searches in series and break the 300 s limit (T76) |
+| v1 scope | Round reminders and plain skips only; shipped, tracking, delivered and reactions stay separate | Owner, 2026-12-09 |
 | Layout | A: compact, picks first, plain skips grouped, one main button | Owner, 2026-12-09, from the mock-up |
 | What a held item stores | Round id, step key, kind and link specs; **no names, titles or prices** | **[Claude's call]** The email is rendered at send time from the round's current data (T42, principle 10), which is also fresher |
 | Wait | `morning_email_wait_minutes` = 15, from the first held item | **[Claude's call]** Most round jobs finish within minutes; later ones get their own send (AC-9) |
@@ -58,7 +59,7 @@
 
 ## Principles check
 
-- **Simplest version?** Cut: purchase, hold and closing emails; tracking, shipped, delivered and reactions (pending the owner); combining across days.
+- **Simplest version?** Cut: purchase, hold and closing emails; tracking, shipped, delivered and reactions; combining across days.
 - **Hard-coded values?** New settings rows: `morning_email_enabled` (1), `morning_email_wait_minutes` (15).
 - **New infrastructure (E1)?** None: a new job kind on the existing `round-jobs` topic, like T122's delayed `ordered` job. One new table, `concierge.morning_items`.
 - **Product boundaries?** Concierge only.
