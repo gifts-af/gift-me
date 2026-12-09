@@ -73,6 +73,16 @@ export class FakeMorningStore implements MorningStore {
     return [...this.rows.values()].filter((r) => r.heldAt !== null).length;
   }
 
+  /** Records the step's key and holds it, as a round job would. */
+  async seed(roundId: string, step: HeldStep): Promise<string> {
+    const sends = this.rounds.sends.get(roundId) ?? new Set<StepKey>();
+    sends.add(step);
+    this.rounds.sends.set(roundId, sends);
+    const heldAt = await this.hold(roundId, step);
+    if (!heldAt) throw new Error(`Couldn't hold ${roundId}:${step}`);
+    return heldAt;
+  }
+
   /** The rows still held, as "round:step". */
   held(): string[] {
     return [...this.rows.values()].filter((r) => r.heldAt !== null).map((r) => `${r.roundId}:${r.step}`);

@@ -1,8 +1,13 @@
+import { randomUUID } from "node:crypto";
 import type { StepKey } from "@gifts-af/core";
 import { errorFields, logEvent } from "@/lib/log";
-import { morningJob, type SendJobs } from "./fanout";
-import type { MorningStore } from "./morning-store";
-import type { ClaimedRound } from "./store";
+import { notify, notifyCombined, type CombinedPart, type NotifyDeps, type NotifyInput } from "../notify/notify";
+import { renderMorning, TEMPLATES, type MorningPart, type NotificationKind, type RenderedEmail } from "../notify/templates";
+import { buildEmail } from "./emails";
+import type { JobResult } from "./engine";
+import { morningJob, type MorningMessage, type SendJobs } from "./fanout";
+import type { HeldSend, MorningStore } from "./morning-store";
+import type { ClaimedRound, EmailRound, RoundContext, RoundStore } from "./store";
 import type { Extra } from "./steps";
 
 // One email a morning (T129). A round job's reminders and plain skips wait on their round_sends
@@ -73,4 +78,122 @@ export async function holdItem(item: Parameters<HoldEmail>[0], deps: HoldDeps): 
   }
   logEvent("morning.held", ids);
   return true;
+}
+
+// ─── The morning job ────────────────────────────────────────────────────────
+
+export type MorningJobDeps = { store: RoundStore; morning: MorningStore; notify: NotifyDeps; now: Date; newId?: () => string };
+
+type Item = { key: HeldSend; input: NotifyInput<NotificationKind> };
+
+const PICKS: readonly StepKey[] = ["final_notice", "reminder_2", "reminder_1", "heads_up"];
+const NO_IDEAS: readonly StepKey[] = ["no_ideas", "no_ideas_again"];
+/** Picks first, the most urgent first; then no ideas; then plain skips. */
+const rank = (step: StepKey) => (PICKS.includes(step) ? PICKS.indexOf(step) : NO_IDEAS.includes(step) ? PICKS.length : PICKS.length + 1);
+
+const isHeld = (step: StepKey) => step === "skipped" || HELD.includes(step);
+
+/** The one item's usual email: the same template its own send would use (AC-2). */
+const standalone = (parts: CombinedPart[]): RenderedEmail => {
+  const [p] = parts;
+  return (TEMPLATES[p.kind] as (d: unknown, l: unknown) => RenderedEmail)(p.data, p.links);
+};
+
+/**
+ * Sends a buyer's held round emails (T129). The first job to run claims all of them; later ones
+ * find nothing ("busy"). Each item is checked against the round as it is now (the buyer may have
+ * picked, said no to the ideas, or the ideas arrived during the wait) and built with today's code.
+ * One item gets its usual email, more get layout A. It ignores the switches: held emails always go.
+ */
+export async function runMorningMessage(message: MorningMessage, deps: MorningJobDeps): Promise<JobResult> {
+  const { store, morning, userId } = { ...deps, userId: message.userId };
+  const batchId = (deps.newId ?? randomUUID)();
+  const claimed = await morning.claim(userId, batchId);
+  if (claimed.length === 0) return "busy";
+
+  const items: Item[] = [];
+  for (const key of claimed) {
+    const ids = { round_id: key.roundId, user_id: userId, step: key.step, batch_id: batchId };
+    try {
+      const reason = await dropReason(key, store);
+      if (typeof reason === "string") {
+        await morning.finish(batchId, [key]);
+        logEvent("morning.item_dropped", { ...ids, reason });
+        continue;
+      }
+      items.push({ key, input: buildEmail(key.step, reason.round, reason.ctx, {}) });
+    } catch (err) {
+      logEvent("morning.item_failed", { ...ids, ...errorFields(err) });
+      // The next tick sends it the usual way. A failed release leaves it claimed, for the stuck alert.
+      await morning.release(key.roundId, key.step, batchId).catch((e: unknown) => logEvent("morning.release_failed", { ...ids, ...errorFields(e), alert: true }));
+    }
+  }
+  if (items.length === 0) return "advanced";
+  items.sort((a, b) => rank(a.key.step) - rank(b.key.step) || Date.parse(a.key.heldAt) - Date.parse(b.key.heldAt));
+
+  const keys = items.map((i) => i.key);
+  const steps = keys.map((k) => k.step).join(",");
+  const result = await notifyCombined(
+    {
+      userId,
+      items: items.map((i) => i.input),
+      render: items.length === 1 ? standalone : (parts) => renderMorning(parts as MorningPart[]),
+      idempotencyKey: batchId,
+    },
+    deps.notify,
+  );
+  if (result.ok) {
+    await morning.finish(batchId, keys);
+    logEvent("morning.sent", { user_id: userId, batch_id: batchId, items: items.length, steps });
+    return "advanced";
+  }
+  if (result.outcome === "maybe_sent" && items.length === 1) {
+    // One item may have gone: keep its key, as a fallback send that may have gone does.
+    await morning.finish(batchId, keys);
+    logEvent("morning.send_uncertain", { user_id: userId, batch_id: batchId, items: 1, steps, alert: true });
+    return "failed";
+  }
+  if (result.outcome === "maybe_sent") {
+    // A lost email beats a duplicate (T121): they stay claimed until someone looks (operations.md).
+    logEvent("morning.send_uncertain", { user_id: userId, batch_id: batchId, items: items.length, steps, alert: true });
+    return "failed";
+  }
+  if (result.outcome === "not_sent") {
+    await morning.unclaim(batchId);
+    throw new Error(`The morning email wasn't sent: ${result.error}`);
+  }
+  // Refused: nothing went, so each item goes on its own now; one refused there goes back to the tick.
+  if (items.length > 1) logEvent("morning.fallback", { user_id: userId, batch_id: batchId, items: items.length });
+  let anyRefused = false;
+  for (const item of items) {
+    const ids = { round_id: item.key.roundId, user_id: userId, step: item.key.step, batch_id: batchId };
+    const one = items.length > 1 ? await notify(item.input, deps.notify) : { ok: false as const, error: result.error };
+    if (one.ok) {
+      await morning.finish(batchId, [item.key]);
+    } else if (one.maybeSent) {
+      await morning.finish(batchId, [item.key]);
+      logEvent("morning.send_uncertain", { ...ids, alert: true });
+    } else {
+      anyRefused = true;
+      await morning.release(item.key.roundId, item.key.step, batchId);
+      logEvent("morning.item_refused", ids);
+    }
+  }
+  return anyRefused ? "failed" : "advanced";
+}
+
+/**
+ * Why a held item no longer goes, or the round and context to build it from. A pick goes only
+ * while its round awaits approval with that exact key; a no-ideas email only while the round is
+ * still generating and the too-late email hasn't been recorded. A renamed key (heads_up@1) isn't a
+ * held step, so it's dropped. A plain skip always goes.
+ */
+async function dropReason(key: HeldSend, store: RoundStore): Promise<string | { round: EmailRound; ctx: RoundContext }> {
+  if (!isHeld(key.step)) return "renamed";
+  const round = await store.emailRound(key.roundId);
+  if (!round) return "gone";
+  const sent = await store.sentSteps(key.roundId);
+  if (PICKS.includes(key.step) && (round.status !== "awaiting_approval" || !sent.has(key.step))) return "acted";
+  if (NO_IDEAS.includes(key.step) && (round.status !== "generating" || sent.has("no_ideas_late"))) return "ideas_moved_on";
+  return { round, ctx: await store.roundContext(key.roundId) };
 }
