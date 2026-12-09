@@ -1,6 +1,6 @@
 import { buildHealthEmail } from "../health/email";
 import { checkFailedReport, type HealthReport, type Problem } from "../health/report";
-import { type NotificationKind, type RenderedEmail, SAMPLE_DATA, TEMPLATES } from "./templates";
+import { type MorningPart, type NotificationKind, type RenderedEmail, SAMPLE_DATA, TEMPLATES, renderMorning } from "./templates";
 
 export type SampleEmail = { name: string; email: RenderedEmail };
 
@@ -91,9 +91,44 @@ export function sampleEmails(link: string): SampleEmail[] {
       add("no_ideas-too_late", kind, { ...SAMPLE_DATA.no_ideas.data, tooLate: true }, {});
     }
   }
+  // T129: one email a morning, the mock-up's data (layout A), and one with two picks.
+  const morning = (name: string, parts: MorningPart[]) =>
+    list.push({ name, email: renderMorning(parts.map((p) => ({ ...p, links: linksTo(p.links, link) }) as MorningPart)) });
+  morning("morning", MORNING_SAMPLE);
+  morning("morning-two-picks", [{ ...MORNING_SAMPLE[0], kind: "final_notice", data: { ...MORNING_SAMPLE[0].data, personName: "Ann", orderByText: "Tue, Dec 15" } } as MorningPart, ...MORNING_SAMPLE]);
   list.push(...healthSamples(link));
   return list;
 }
+
+const XMAS = { occasion: "Christmas", dateText: "Fri, Dec 25" };
+const skippedPart = (personName: string): MorningPart => ({
+  kind: "skipped",
+  data: { personName, ...XMAS },
+  links: { open: `https://example.com/a/skipped-${personName.toLowerCase()}` },
+});
+
+/** The morning mock-up's data: a reminder for Jimmy, and Katie, Callie, Mom and Eric skipped. */
+export const MORNING_SAMPLE: MorningPart[] = [
+  {
+    kind: "reminder",
+    data: {
+      personName: "Jimmy",
+      ...XMAS,
+      ideas: [
+        { title: "Lego Technic race car", price: "$49", arriveBy: "Dec 21", store: "Amazon", reason: "Builds a new set every winter." },
+        { title: "Wireless earbuds", price: "$59", arriveBy: "Dec 20", store: "Amazon", reason: "Lost his last pair at practice." },
+        { title: "Graphic novel box set", price: "$38", arriveBy: "Dec 22", store: "Walmart", reason: "On his list." },
+      ],
+    },
+    links: {
+      choose: "https://example.com/rounds/jimmy",
+      buy0: "https://example.com/rounds/jimmy/buy?ideas=i0",
+      buy1: "https://example.com/rounds/jimmy/buy?ideas=i1",
+      buy2: "https://example.com/rounds/jimmy/buy?ideas=i2",
+    },
+  },
+  ...["Katie", "Callie", "Mom", "Eric"].map(skippedPart),
+];
 
 // The owner's health emails: every problem kind once, the Monday all-clear, and a check that couldn't run. Their
 // runbook links lose their section anchor so they point at `link` like every other sample's buttons.

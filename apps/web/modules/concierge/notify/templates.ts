@@ -1,6 +1,6 @@
 import { RATING_LABELS, RATINGS, type Rating, possessive } from "@gifts-af/core";
 import { APP_NAME } from "@/lib/brand";
-import { type EmailRow, renderEmail } from "@/lib/email-layout";
+import { type EmailParts, type EmailRow, type SectionParts, renderEmail } from "@/lib/email-layout";
 import { FEE_AT_COST, FEE_PAYS_FOR } from "@/lib/fee-wording";
 import { RESTORED_LINE, type Restored } from "@/lib/restored-ideas";
 
@@ -536,6 +536,211 @@ function choiceLink(links: TemplateLinks["who_is_this"], i: number): string {
   return url;
 }
 
+/** An email before the shell renders it, so the morning email can reuse its parts (T129). */
+type EmailOf = { subject: string; parts: EmailParts };
+const rendered = ({ subject, parts }: EmailOf): RenderedEmail => ({ subject, ...renderEmail(parts) });
+
+function headsUpParts(d: TemplateData["heads_up"], links: TemplateLinks["heads_up"]): EmailOf {
+  const plainLinks = (questions: ReturnType<typeof questionsLink>) =>
+    [questions].filter((l): l is { label: string; url: string } => l !== undefined);
+  const late = d.late
+    ? [`${possessive(d.personName)} ${d.occasion} is close, so we've kept only gifts that can still arrive in time.`]
+    : [];
+  if (d.mode === "auto_buy") {
+    return {
+      subject: `We'll buy ${possessive(d.personName)} gift on ${d.autoBuyDate}`,
+      parts: {
+        heading: `Auto-buy is on for ${d.personName}`,
+        paragraphs: [
+          `${possessive(d.personName)} ${d.occasion} is ${d.dateText}. On ${d.autoBuyDate} we'll buy ${d.autoBuyIdea} and ship it to ${d.personName}, unless you choose something else first.`,
+          ...late,
+        ],
+        rows: rowsOf(d.ideas),
+        button: { label: "Review or change", url: links.choose },
+        link: plainLinks(questionsLink(d, links.questions)),
+        footer:
+          `To skip this gift, open the link and choose "Don't buy". You can turn auto-buy off for ${d.personName} in their profile. ${PRICES_NOTE}` +
+          (links.skip ? ` Or skip directly: ${links.skip}` : ""),
+      },
+    };
+  }
+  const n = d.ideas.length;
+  const what = d.allFromList ? `${n === 1 ? "gift" : "gifts"} from their list` : n === 1 ? "gift idea" : "gift ideas";
+  return {
+    subject: d.restored
+      ? `${possessive(d.personName)} ${d.occasion}: your earlier ideas are still here`
+      : `${possessive(d.personName)} ${d.occasion}: ${n} ${what}`,
+    parts: {
+      heading: `${possessive(d.personName)} ${d.occasion} is coming up`,
+      paragraphs: [
+        ...(d.restored ? [RESTORED_LINE[d.restored]] : []),
+        `${possessive(d.personName)} ${d.occasion} is ${d.dateText}. These gifts can still arrive in time.`,
+        ...(d.askAddress ? ["We'll ask where to send it when you pick."] : []),
+        ...late,
+      ],
+      rows: rowsOf(d.ideas, links),
+      button: { label: PICK_BUTTON, url: links.choose },
+      link: plainLinks(questionsLink(d, links.questions)),
+      footer: `Nothing is bought until you choose. ${PRICES_NOTE}`,
+    },
+  };
+}
+
+const reminderParts = (d: TemplateData["reminder"], links: TemplateLinks["reminder"]): EmailOf => ({
+  subject: `Reminder: ${possessive(d.personName)} ${d.occasion} is ${d.dateText}`,
+  parts: {
+    heading: `Still time to pick a gift for ${d.personName}`,
+    paragraphs: [
+      `${possessive(d.personName)} ${d.occasion} is ${d.dateText} and you haven't chosen a gift yet.`,
+      "Pick one and we'll take care of the rest.",
+    ],
+    rows: rowsOf(d.ideas, links),
+    button: { label: PICK_BUTTON, url: links.choose },
+    link: questionsLink(d, links.questions),
+    footer: `Nothing is bought until you choose. ${PRICES_NOTE}`,
+  },
+});
+
+const finalNoticeParts = (d: TemplateData["final_notice"], links: TemplateLinks["final_notice"]): EmailOf => ({
+  subject: `Last chance: ${possessive(d.personName)} ${d.occasion} gift`,
+  parts: {
+    heading: `Last chance to choose a gift for ${d.personName}`,
+    paragraphs: [
+      `${possessive(d.personName)} ${d.occasion} is ${d.dateText}. Choose a gift by ${d.orderByText} so it arrives in time.`,
+      "Choose one now so it gets there.",
+    ],
+    rows: rowsOf(d.ideas, links),
+    button: { label: PICK_BUTTON, url: links.choose },
+    footer: `Nothing is bought until you choose. ${PRICES_NOTE}`,
+  },
+});
+
+// ─── One email a morning (T129), layout A in design/mockups/morning-email.html ───
+// Not a notification kind: no row is ever stored with it. Each part keeps its own kind's row.
+
+export type MorningKind = "heads_up" | "reminder" | "final_notice" | "no_ideas" | "skipped";
+export type MorningPart = { [K in MorningKind]: { kind: K; data: TemplateData[K]; links: TemplateLinks[K] } }[MorningKind];
+type PickPart = Extract<MorningPart, { kind: "heads_up" | "reminder" | "final_notice" }>;
+
+/** "Katie", "Katie and Callie", "Katie, Callie and Mom", "Katie, Callie and 2 others". */
+function nameList(names: string[]): string {
+  if (names.length <= 1) return names.join("");
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;
+  return `${names[0]}, ${names[1]} and ${names.length - 2} others`;
+}
+
+/** After the picks: one person by name, more by count ("for Katie", "for 4 others"). */
+const forOthers = (names: string[]) => (names.length === 1 ? `for ${names[0]}` : `for ${names.length} others`);
+
+const pickName = (p: PickPart) => p.data.personName;
+
+function pickParts(p: PickPart): EmailOf {
+  switch (p.kind) {
+    case "heads_up":
+      return headsUpParts(p.data, p.links);
+    case "reminder":
+      return reminderParts(p.data, p.links);
+    case "final_notice":
+      return finalNoticeParts(p.data, p.links);
+  }
+}
+
+/** A pick's section: its own email's body. Only the first keeps the button; the rest link inline (AC-4). */
+function pickSection(p: PickPart, first: boolean): { title: string; parts: SectionParts } {
+  const body: SectionParts = pickParts(p).parts; // a section never shows its email's heading
+  const ask = p.kind === "final_notice" ? "last chance to pick" : "pick a gift";
+  const title = `${possessive(p.data.personName)} ${p.data.occasion}, ${p.data.dateText}: ${ask}`;
+  if (first) return { title, parts: body };
+  const { button, link, ...rest } = body;
+  const inline = button ? [{ label: `Pick a gift for ${p.data.personName} ›`, url: button.url }] : [];
+  const others = link === undefined ? [] : Array.isArray(link) ? link : [link];
+  return { title, parts: { ...rest, link: [...inline, ...others] } };
+}
+
+function noIdeasSection(parts: Extract<MorningPart, { kind: "no_ideas" }>[]): { title: string; parts: SectionParts } {
+  const names = parts.map((p) => p.data.personName);
+  return {
+    title: `No gift ideas yet: ${names.join(", ")}`,
+    parts: {
+      paragraphs: ["We're sorry. We don't have gift ideas for these people yet. You haven't been charged."],
+      rows: parts.map((p) => {
+        // Missing, the link would render href="undefined": refuse rather than send that.
+        if (!p.links.questions) throw new Error("no_ideas: no link for the questions");
+        return { title: p.data.personName, link: { label: `Tell us more about ${p.data.personName} ›`, url: p.links.questions } };
+      }),
+    },
+  };
+}
+
+function skippedSection(parts: Extract<MorningPart, { kind: "skipped" }>[]): { title: string; parts: SectionParts } {
+  const names = parts.map((p) => p.data.personName);
+  const [first] = parts;
+  const sameDay = parts.every((p) => p.data.occasion === first.data.occasion && p.data.dateText === first.data.dateText);
+  return {
+    title: `No gift this time: ${names.join(", ")}`,
+    parts: {
+      paragraphs: [
+        sameDay
+          ? `No gift was chosen for these people's ${first.data.occasion} on ${first.data.dateText}, so we didn't buy anything and you haven't been charged.`
+          : "No gift was chosen for these occasions, so we didn't buy anything and you haven't been charged.",
+      ],
+      rows: parts.map((p) => ({
+        title: p.data.personName,
+        ...(sameDay ? {} : { detail: `${p.data.occasion}, ${p.data.dateText}` }),
+        link: { label: `Open ${possessive(p.data.personName)} page ›`, url: p.links.open },
+      })),
+      footer: "What happens next: you can still pick something up yourself. We'll be in touch before each person's next occasion.",
+    },
+  };
+}
+
+/** The combined morning email (layout A). `parts` come in order: picks, then no ideas, then skips. */
+export function renderMorning(parts: MorningPart[]): RenderedEmail {
+  const picks = parts.filter((p): p is PickPart => p.kind === "heads_up" || p.kind === "reminder" || p.kind === "final_notice");
+  const noIdeas = parts.filter((p): p is Extract<MorningPart, { kind: "no_ideas" }> => p.kind === "no_ideas");
+  const skips = parts.filter((p): p is Extract<MorningPart, { kind: "skipped" }> => p.kind === "skipped");
+  const noIdeaNames = noIdeas.map((p) => p.data.personName);
+  const skipNames = skips.map((p) => p.data.personName);
+
+  const heading = [
+    picks.length ? `${picks.length} ${picks.length === 1 ? "gift" : "gifts"} to pick` : "",
+    noIdeas.length ? `${noIdeas.length} with no ideas yet` : "",
+    skips.length ? `${skips.length} with no gift` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  let subject: string;
+  if (picks.length) {
+    const [lead] = picks;
+    subject =
+      picks.length === 1
+        ? `Pick ${possessive(lead.data.personName)} ${lead.data.occasion} gift`
+        : `Pick gifts for ${pickName(lead)} and ${picks.length - 1} ${picks.length === 2 ? "other" : "others"}`;
+    if (skips.length) subject += `, and no gift ${forOthers(skipNames)}`;
+    if (noIdeas.length) subject += `, and no ideas yet ${forOthers(noIdeaNames)}`;
+  } else if (noIdeas.length) {
+    subject = `No gift ideas yet for ${nameList(noIdeaNames)}`;
+    if (skips.length) subject += `, and no gift this time for ${nameList(skipNames)}`;
+  } else {
+    subject = `No gift this time for ${nameList(skipNames)}`;
+  }
+
+  return {
+    subject,
+    ...renderEmail({
+      heading,
+      paragraphs: ["Here's everything for today in one email."],
+      sections: [
+        ...picks.map((p, i) => pickSection(p, i === 0)),
+        ...(noIdeas.length ? [noIdeasSection(noIdeas)] : []),
+        ...(skips.length ? [skippedSection(skips)] : []),
+      ],
+    }),
+  };
+}
+
 export const TEMPLATES: {
   [K in NotificationKind]: (data: TemplateData[K], links: TemplateLinks[K]) => RenderedEmail;
 } = {
@@ -548,80 +753,11 @@ export const TEMPLATES: {
     }),
   }),
 
-  heads_up: (d, links) => {
-    const plainLinks = (questions: ReturnType<typeof questionsLink>) =>
-      [questions].filter((l): l is { label: string; url: string } => l !== undefined);
-    const late = d.late
-      ? [`${possessive(d.personName)} ${d.occasion} is close, so we've kept only gifts that can still arrive in time.`]
-      : [];
-    if (d.mode === "auto_buy") {
-      return {
-        subject: `We'll buy ${possessive(d.personName)} gift on ${d.autoBuyDate}`,
-        ...renderEmail({
-          heading: `Auto-buy is on for ${d.personName}`,
-          paragraphs: [
-            `${possessive(d.personName)} ${d.occasion} is ${d.dateText}. On ${d.autoBuyDate} we'll buy ${d.autoBuyIdea} and ship it to ${d.personName}, unless you choose something else first.`,
-            ...late,
-          ],
-          rows: rowsOf(d.ideas),
-          button: { label: "Review or change", url: links.choose },
-          link: plainLinks(questionsLink(d, links.questions)),
-          footer:
-            `To skip this gift, open the link and choose "Don't buy". You can turn auto-buy off for ${d.personName} in their profile. ${PRICES_NOTE}` +
-            (links.skip ? ` Or skip directly: ${links.skip}` : ""),
-        }),
-      };
-    }
-    const n = d.ideas.length;
-    const what = d.allFromList ? `${n === 1 ? "gift" : "gifts"} from their list` : n === 1 ? "gift idea" : "gift ideas";
-    return {
-      subject: d.restored
-        ? `${possessive(d.personName)} ${d.occasion}: your earlier ideas are still here`
-        : `${possessive(d.personName)} ${d.occasion}: ${n} ${what}`,
-      ...renderEmail({
-        heading: `${possessive(d.personName)} ${d.occasion} is coming up`,
-        paragraphs: [
-          ...(d.restored ? [RESTORED_LINE[d.restored]] : []),
-          `${possessive(d.personName)} ${d.occasion} is ${d.dateText}. These gifts can still arrive in time.`,
-          ...(d.askAddress ? ["We'll ask where to send it when you pick."] : []),
-          ...late,
-        ],
-        rows: rowsOf(d.ideas, links),
-        button: { label: PICK_BUTTON, url: links.choose },
-        link: plainLinks(questionsLink(d, links.questions)),
-        footer: `Nothing is bought until you choose. ${PRICES_NOTE}`,
-      }),
-    };
-  },
+  heads_up: (d, links) => rendered(headsUpParts(d, links)),
 
-  reminder: (d, links) => ({
-    subject: `Reminder: ${possessive(d.personName)} ${d.occasion} is ${d.dateText}`,
-    ...renderEmail({
-      heading: `Still time to pick a gift for ${d.personName}`,
-      paragraphs: [
-        `${possessive(d.personName)} ${d.occasion} is ${d.dateText} and you haven't chosen a gift yet.`,
-        "Pick one and we'll take care of the rest.",
-      ],
-      rows: rowsOf(d.ideas, links),
-      button: { label: PICK_BUTTON, url: links.choose },
-      link: questionsLink(d, links.questions),
-      footer: `Nothing is bought until you choose. ${PRICES_NOTE}`,
-    }),
-  }),
+  reminder: (d, links) => rendered(reminderParts(d, links)),
 
-  final_notice: (d, links) => ({
-    subject: `Last chance: ${possessive(d.personName)} ${d.occasion} gift`,
-    ...renderEmail({
-      heading: `Last chance to choose a gift for ${d.personName}`,
-      paragraphs: [
-        `${possessive(d.personName)} ${d.occasion} is ${d.dateText}. Choose a gift by ${d.orderByText} so it arrives in time.`,
-        "Choose one now so it gets there.",
-      ],
-      rows: rowsOf(d.ideas, links),
-      button: { label: PICK_BUTTON, url: links.choose },
-      footer: `Nothing is bought until you choose. ${PRICES_NOTE}`,
-    }),
-  }),
+  final_notice: (d, links) => rendered(finalNoticeParts(d, links)),
 
   needs_attention: (d, links) => d.cardNeeded ? cardNeededEmail(d, d.cardNeeded, links) : ({
     subject: `Sorry, there's a problem with ${possessive(d.personName)} gift`,

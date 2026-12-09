@@ -62,6 +62,9 @@ export type ClaimedRound = {
   holdCount: number;
 };
 
+/** The round fields a round email reads: no lease, so the morning job can build one from a round it doesn't hold (T129). */
+export type EmailRound = Pick<ClaimedRound, "id" | "userId" | "status" | "shipByDeadline" | "late" | "attentionReason">;
+
 /** A round that's due now, read without claiming it (ALL-125): what the tick hands out. */
 export type DueRound = {
   id: string;
@@ -268,6 +271,8 @@ export interface RoundStore {
   claimDueMoney(now: Date): Promise<ClaimedRound[]>;
   /** null when the round isn't due, is finished, or another run holds it. */
   claim(roundId: string, now: Date): Promise<ClaimedRound | null>;
+  /** The fields a round email reads, without a lease (the morning email, T129); null when the round is gone. */
+  emailRound(roundId: string): Promise<EmailRound | null>;
   /**
    * claim_round_now: claims an awaiting_approval or needs_attention round whatever its
    * next_action_at (null when another run holds it). For telling the buyer at once after
@@ -566,6 +571,24 @@ export function createSupabaseRoundStore(db: SupabaseClient<Database> = createAd
       });
       if (error) fail("Claiming the round failed", error);
       return toClaimed(data as RoundDbRow | null);
+    },
+
+    async emailRound(roundId) {
+      const { data, error } = await concierge
+        .from("gift_rounds")
+        .select("id, user_id, status, ship_by_deadline, late, attention_reason")
+        .eq("id", roundId)
+        .maybeSingle();
+      if (error) fail("Reading the round failed", error);
+      if (!data) return null;
+      return {
+        id: data.id,
+        userId: data.user_id,
+        status: data.status as RoundStatus,
+        shipByDeadline: data.ship_by_deadline,
+        late: data.late,
+        attentionReason: (data.attention_reason ?? null) as AttentionReason | null,
+      };
     },
 
     async claimNow(roundId, now) {

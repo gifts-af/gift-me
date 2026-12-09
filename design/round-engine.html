@@ -302,7 +302,7 @@ td:first-child { white-space: nowrap; }
             <h3><span class="num">3</span>Claim and advance</h3>
             <p>Checks the signature, then claims the round with <code>FOR UPDATE SKIP LOCKED</code> and a 10-minute lock, so a webhook, a buyer or a second delivery can't work on it at the same time. If someone else holds it, the call just stops. No time limit here: anything that buys runs exactly as before. The step does whatever is due:</p>
             <div class="branches">
-              <div class="br"><strong>Buy held gifts, send reminders</strong><span>only the latest overdue reminder if ticks were missed</span></div>
+              <div class="br"><strong>Buy held gifts, send reminders</strong><span>only the latest overdue reminder if ticks were missed; heads-ups, reminders and plain skips are held for step 5</span></div>
               <div class="br"><strong>Go on to step 4 for ideas</strong><span>with or without an address (T115)</span></div>
               <div class="br warn"><strong>Skip at the deadline</strong><span>emailed if the buyer was asked, or a paid round ran a search; not after the too-late email</span></div>
             </div>
@@ -316,6 +316,11 @@ td:first-child { white-space: nowrap; }
         </div>
         <div class="down"></div>
         <div class="box">
+          <h3><span class="num">5</span>Morning email (15 min later)</h3>
+          <p>Each held email queues a delayed <code>morning</code> job for its buyer (<code>morning_email_wait_minutes</code>). The first to run claims all of that buyer's held emails in one statement and sends them as one email: picks first, then no ideas, then one "No gift this time" list; a single one goes as its usual email. Anything the buyer already answered is dropped. Each round keeps its own <code>notifications</code> row. A refused email falls back to one per round; a refused one of those goes back to the next tick (T129).</p>
+        </div>
+        <div class="down"></div>
+        <div class="box">
           <h3>Rejection notices</h3>
           <p>Sent by the tick after the rounds are queued.</p>
         </div>
@@ -323,7 +328,7 @@ td:first-child { white-space: nowrap; }
       <aside class="side">
         <div class="box">
           <h3>Off switch</h3>
-          <p>With <code>round_fanout_enabled</code> = 0, nothing is queued: the tick claims and runs steps 3 and 4 itself, one round after another, as before ALL-125. Set it to 0 if the queue misbehaves. <code>idea_busy_retry_seconds</code> = 0 stops only the same-day follow-ups.</p>
+          <p>With <code>round_fanout_enabled</code> = 0, nothing is queued: the tick claims and runs steps 3 and 4 itself, one round after another, as before ALL-125. Set it to 0 if the queue misbehaves. <code>idea_busy_retry_seconds</code> = 0 stops only the same-day follow-ups. <code>morning_email_enabled</code> = 0 sends each round email straight away instead of one a morning.</p>
         </div>
         <div class="box">
           <h3>Health check, 14:00 UTC</h3>
@@ -366,6 +371,10 @@ td:first-child { white-space: nowrap; }
       <div class="box">
         <h3>Recorded before sent</h3>
         <p>Each email is written to <code>round_sends</code> first. A crash in between means it's never sent: a missed reminder beats a duplicate.</p>
+      </div>
+      <div class="box">
+        <h3>One email a morning</h3>
+        <p>A round email is held on its <code>round_sends</code> row and a buyer's held ones go together, claimed once. One that may have gone stays held and alerts; held too long alerts <code>morning.stuck</code> (T129).</p>
       </div>
       <div class="box">
         <h3>Refused, then retried</h3>

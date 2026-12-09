@@ -190,11 +190,14 @@ async function personForReply(ctx: Ctx, inReplyTo: string): Promise<string | nul
 
   const since = new Date(deps.notify.now.getTime() - settings.threadLookupDays * DAY_MS);
   const pending = await store.unthreadedNotifications(userId, since, settings.threadLookupMax);
+  // One email can carry several rows (the morning email, T129): look each provider id up once.
+  const byProvider = new Map<string, string[]>();
+  for (const n of pending) byProvider.set(n.providerMessageId, [...(byProvider.get(n.providerMessageId) ?? []), n.id]);
   let backfilled = false;
-  for (const n of pending) {
-    const messageId = await fetchMessageId(n.providerMessageId, deps.resend);
+  for (const [providerMessageId, rowIds] of byProvider) {
+    const messageId = await fetchMessageId(providerMessageId, deps.resend);
     if (!messageId) continue;
-    await store.setMessageId(userId, n.id, messageId);
+    for (const id of rowIds) await store.setMessageId(userId, id, messageId);
     backfilled = true;
   }
   return backfilled ? store.personForMessageId(userId, inReplyTo) : null;

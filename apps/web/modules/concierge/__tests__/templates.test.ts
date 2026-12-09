@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SAMPLE_DATA, TEMPLATES, type NotificationKind } from "../notify/templates";
-import { emailBody } from "@/lib/email-layout";
+import { SAMPLE_DATA, TEMPLATES, renderMorning, type MorningPart, type NotificationKind } from "../notify/templates";
+import { emailBody, renderEmail } from "@/lib/email-layout";
 
 const kinds = Object.keys(SAMPLE_DATA) as NotificationKind[];
 
@@ -1123,5 +1123,114 @@ describe("tracking_news (one daily summary of a buyer's gift news)", () => {
     expect(mail.text).not.toContain("It already arrived");
     expect(mail.text).toContain("The whole charge is refunded to your card, fee included. It can take 5 to 10 days to show.");
     expect(mail.text).not.toContain("$34.50");
+  });
+});
+
+// ─── T129: one email a morning, layout A (design/mockups/morning-email.html) ───
+
+describe("renderMorning", () => {
+  const occ = (personName: string, dateText = "Fri, Dec 25", occasion = "Christmas") => ({ personName, occasion, dateText });
+  const ideas = SAMPLE_DATA.reminder.data.ideas;
+  const pickLinks = (who: string) => ({
+    choose: `https://giftsaf.com/rounds/${who}`,
+    buy0: `https://giftsaf.com/rounds/${who}/buy?ideas=i0`,
+    buy1: `https://giftsaf.com/rounds/${who}/buy?ideas=i1`,
+    buy2: `https://giftsaf.com/rounds/${who}/buy?ideas=i2`,
+  });
+  const reminder = (who: string): MorningPart => ({ kind: "reminder", data: { ...occ(who), ideas }, links: pickLinks(who) });
+  const finalNotice = (who: string): MorningPart => ({
+    kind: "final_notice",
+    data: { ...occ(who), ideas, orderByText: "Tue, Dec 15" },
+    links: pickLinks(who),
+  });
+  const skipped = (who: string, dateText?: string, occasion?: string): MorningPart => ({
+    kind: "skipped",
+    data: occ(who, dateText, occasion),
+    links: { open: `https://giftsaf.com/a/skipped-${who}` },
+  });
+  const noIdeas = (who: string): MorningPart => ({
+    kind: "no_ideas",
+    data: { personName: who, again: false },
+    links: { questions: `https://giftsaf.com/a/questions-${who}` },
+  });
+  const buttons = (html: string) => emailBody(html).match(/background:#0f766e/g) ?? [];
+
+  it("layout A: one reminder and four skips (AC-1, AC-3)", () => {
+    const mail = renderMorning([reminder("Jimmy"), skipped("Katie"), skipped("Callie"), skipped("Mom"), skipped("Eric")]);
+    expect(mail.subject).toBe("Pick Jimmy's Christmas gift, and no gift for 4 others");
+    expect(mail.text.split("\n")[0]).toBe("1 gift to pick, 4 with no gift");
+    expect(mail.text).toContain("Here's everything for today in one email.");
+    expect(mail.text).toContain("Jimmy's Christmas, Fri, Dec 25: pick a gift");
+    expect(mail.text).toContain("No gift this time: Katie, Callie, Mom, Eric");
+    for (const who of ["Katie", "Callie", "Mom", "Eric"]) {
+      expect(mail.text).toContain(`Open ${who}'s page ›: https://giftsaf.com/a/skipped-${who}`);
+    }
+    expect(mail.text.match(/haven't been charged/g)).toHaveLength(1);
+    expect(mail.text).toContain(
+      "No gift was chosen for these people's Christmas on Fri, Dec 25, so we didn't buy anything and you haven't been charged.",
+    );
+    expect(mail.text).toContain(
+      "What happens next: you can still pick something up yourself. We'll be in touch before each person's next occasion.",
+    );
+    expect(buttons(mail.html)).toHaveLength(1);
+  });
+
+  it("picks first; only the first pick has the button (AC-4)", () => {
+    const mail = renderMorning([finalNotice("Ann"), reminder("Bob"), skipped("Cy")]);
+    const html = emailBody(mail.html);
+    expect(buttons(mail.html)).toHaveLength(1);
+    expect(html).toMatch(/<a href="https:\/\/giftsaf.com\/rounds\/Ann" style="display:inline-block;background:#0f766e/);
+    expect(mail.text).toContain("Pick a gift for Bob ›: https://giftsaf.com/rounds/Bob");
+    expect(mail.text).toContain("Ann's Christmas, Fri, Dec 25: last chance to pick");
+    expect(mail.subject).toBe("Pick gifts for Ann and 1 other, and no gift for Cy");
+    expect(mail.text.split("\n")[0]).toBe("2 gifts to pick, 1 with no gift");
+    const at = (s: string) => mail.text.indexOf(s);
+    expect(at("Ann's Christmas")).toBeLessThan(at("Bob's Christmas"));
+    expect(at("Bob's Christmas")).toBeLessThan(at("No gift this time: Cy"));
+  });
+
+  it("skips on different days list each occasion", () => {
+    const mail = renderMorning([skipped("Katie"), skipped("Dad", "Sat, Jan 9", "birthday")]);
+    expect(mail.subject).toBe("No gift this time for Katie and Dad");
+    expect(mail.text).toContain("No gift was chosen for these occasions, so we didn't buy anything and you haven't been charged.");
+    expect(mail.text).toContain("- Katie (Christmas, Fri, Dec 25)");
+    expect(mail.text).toContain("- Dad (birthday, Sat, Jan 9)");
+  });
+
+  it("no-ideas items link their questions", () => {
+    const mail = renderMorning([noIdeas("Mom"), noIdeas("Dad"), skipped("Katie")]);
+    expect(mail.text).toContain("No gift ideas yet: Mom, Dad");
+    expect(mail.text).toContain("We're sorry. We don't have gift ideas for these people yet. You haven't been charged.");
+    expect(mail.text).toContain("Tell us more about Mom ›: https://giftsaf.com/a/questions-Mom");
+    expect(mail.text).toContain("Tell us more about Dad ›: https://giftsaf.com/a/questions-Dad");
+    expect(mail.text.split("\n")[0]).toBe("2 with no ideas yet, 1 with no gift");
+  });
+
+  it("names up to two people and counts the rest", () => {
+    const mail = renderMorning([skipped("Katie"), skipped("Callie"), skipped("Mom"), skipped("Eric")]);
+    expect(mail.subject).toBe("No gift this time for Katie, Callie and 2 others");
+  });
+});
+
+describe("renderEmail sections", () => {
+  it("throws when more than one button is set", () => {
+    const button = { label: "Go", url: "https://giftsaf.com/x" };
+    expect(() =>
+      renderEmail({ heading: "H", paragraphs: [], button, sections: [{ title: "S", parts: { paragraphs: [], button } }] }),
+    ).toThrow(/one button/);
+  });
+
+  it("renders each section's title in html and text, the first without a rule", () => {
+    const mail = renderEmail({
+      heading: "H",
+      paragraphs: ["Intro"],
+      sections: [
+        { title: "First", parts: { paragraphs: ["a"] } },
+        { title: "Second", parts: { paragraphs: ["b"] } },
+      ],
+    });
+    expect(mail.text).toContain("First\n\na");
+    expect(mail.html).toContain('<h2 style="margin:8px 0 12px;padding-top:0;');
+    expect(mail.html).toContain("border-top:2px solid #e4e4e7");
   });
 });

@@ -1385,20 +1385,29 @@ export type Database = {
       };
       round_sends: {
         Row: {
+          claimed_at: string | null;
           created_at: string;
+          held_at: string | null;
+          held_batch: string | null;
           round_id: string;
           step: string;
           user_id: string;
         };
         ComputedFields: never;
         Insert: {
+          claimed_at?: string | null;
           created_at?: string;
+          held_at?: string | null;
+          held_batch?: string | null;
           round_id: string;
           step: string;
           user_id: string;
         };
         Update: {
+          claimed_at?: string | null;
           created_at?: string;
+          held_at?: string | null;
+          held_batch?: string | null;
           round_id?: string;
           step?: string;
           user_id?: string;
@@ -2296,6 +2305,10 @@ export type Database = {
       release_failure_notices: {
         Args: { p_order_ids: string[]; p_round_id: string };
         Returns: undefined;
+      };
+      release_held_send: {
+        Args: { p_batch: string; p_round_id: string; p_step: string };
+        Returns: boolean;
       };
       release_round: {
         Args: { p_lock: string; p_round_id: string };

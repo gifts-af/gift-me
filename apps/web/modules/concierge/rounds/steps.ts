@@ -4,6 +4,7 @@ import type { IdeaOutcome } from "../ideas/run";
 import { LeaseLost } from "./lease-lost";
 import type { ClaimedRound, RoundContext, RoundFinish } from "./store";
 import { sendEmail } from "./emails";
+import { heldStep } from "./morning";
 import type { StepDeps } from "./engine";
 
 // Taking one ordinary step of a round: record the send, notify, finish (see engine.ts),
@@ -335,6 +336,8 @@ export async function trySend(
   const fresh = await deps.store.recordSend(round.id, round.userId, step);
   sent.add(step);
   if (!fresh) return true;
+  // A round job's reminder or plain skip waits for the morning email (T129); its key stays recorded.
+  if (deps.hold && heldStep(step, round, extra) && (await deps.hold({ userId: round.userId, roundId: round.id, step }))) return true;
   const result = await sendEmail(step, round, ctx, deps, extra);
   if (result.ok) return true;
   sent.delete(step);

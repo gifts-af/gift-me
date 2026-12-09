@@ -296,6 +296,17 @@ describe("handleInbound: filing", () => {
     expect(store.calls).not.toContain("people");
   });
 
+  it("two rows with one provider id look the Message-ID up once", async () => {
+    store.notifications.push(
+      { id: "n1", userId: USER, personId: BOB, providerMessageId: "r1", messageId: null },
+      { id: "n2", userId: USER, personId: DAD, providerMessageId: "r1", messageId: null },
+    );
+    messageIds.set("r1", "<both@ses.example>");
+    await receive("e1", email({ text: "socks please", headers: { "In-Reply-To": "<other@ses.example>" } }));
+    expect(fetched.filter((u) => u === "https://api.resend.com/emails/r1")).toHaveLength(1);
+    expect(store.notifications.map((n) => n.messageId)).toEqual(["<both@ses.example>", "<both@ses.example>"]);
+  });
+
   it("falls back to names when the In-Reply-To matches nothing", async () => {
     const out = await receive("e1", email({ text: "Dad likes tea", headers: { "In-Reply-To": "<other@x>" } }));
     expect(out).toBe("filed");

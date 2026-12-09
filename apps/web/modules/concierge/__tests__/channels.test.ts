@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { defaultChannels } from "../notify/channels";
+import { defaultChannels, emailChannel } from "../notify/channels";
 
 const email = { to: "a@b.test", subject: "Hi", html: "<p>x</p>", text: "x" };
 
@@ -23,5 +23,18 @@ describe("defaultChannels email outbox", () => {
   it("uses Resend when EMAIL_OUTBOX is unset", async () => {
     const [channel] = defaultChannels({});
     expect(await channel.send(email)).toEqual({ ok: false, error: "RESEND_API_KEY is not set" });
+  });
+});
+
+describe("emailChannel", () => {
+  it("emailChannel passes the idempotency key through", async () => {
+    const headers: Record<string, string>[] = [];
+    const fetch = (async (_url: string, init: RequestInit) => {
+      headers.push(init.headers as Record<string, string>);
+      return new Response(JSON.stringify({ id: "re_1" }), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+    const channel = emailChannel({ apiKey: "k", fetch });
+    expect(await channel.send({ ...email, idempotencyKey: "batch-9" })).toEqual({ ok: true, id: "re_1" });
+    expect(headers[0]["Idempotency-Key"]).toBe("batch-9");
   });
 });

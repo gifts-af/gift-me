@@ -155,6 +155,12 @@ export class FakeRoundStore implements RoundStore {
   }
 
   /** Like claim_round_now: ignores nextActionAt, only awaiting_approval or needs_attention. */
+  async emailRound(roundId: string) {
+    const r = this.rounds.find((x) => x.id === roundId);
+    if (!r) return null;
+    return { id: r.id, userId: r.userId, status: r.status, shipByDeadline: r.shipByDeadline, late: r.late ?? false, attentionReason: r.attentionReason ?? null };
+  }
+
   async claimNow(roundId: string, now: Date) {
     const minutes = await this.setting("round_lock_minutes");
     const r = this.rounds.find((x) => x.id === roundId);
