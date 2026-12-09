@@ -648,7 +648,7 @@ function pickParts(p: PickPart): EmailOf {
 
 /** A pick's section: its own email's body. Only the first keeps the button; the rest link inline (AC-4). */
 function pickSection(p: PickPart, first: boolean): { title: string; parts: SectionParts } {
-  const { heading: _heading, ...body } = pickParts(p).parts;
+  const body: SectionParts = pickParts(p).parts; // a section never shows its email's heading
   const ask = p.kind === "final_notice" ? "last chance to pick" : "pick a gift";
   const title = `${possessive(p.data.personName)} ${p.data.occasion}, ${p.data.dateText}: ${ask}`;
   if (first) return { title, parts: body };

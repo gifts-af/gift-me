@@ -152,7 +152,7 @@ describe.skipIf(!stack)("one email a morning (real local database; T129)", () =>
     expect(jobs).toHaveLength(3);
     expect(new Set(jobs.map((j) => j.idempotencyKey)).size).toBe(3);
     const results = [];
-    for (const j of jobs) results.push(await runMorningMessage({ kind: "morning", userId }, jobDeps()));
+    for (let i = 0; i < jobs.length; i++) results.push(await runMorningMessage({ kind: "morning", userId }, jobDeps()));
     expect(results).toEqual(["advanced", "busy", "busy"]);
     expect(sent.map((s) => s.subject)).toEqual(["Pick Jimmy's Christmas gift, and no gift for 2 others"]);
     const after = await rows(userId);
