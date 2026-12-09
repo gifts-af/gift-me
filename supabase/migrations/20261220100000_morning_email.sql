@@ -16,7 +16,8 @@ create index round_sends_held_by_user on concierge.round_sends (user_id) where h
 
 -- ─── release_held_send ──────────────────────────────────────────────────────
 -- A held email that couldn't be sent: forget its key and make the round due now, in one
--- transaction, so the next tick sends it the usual way. Only the batch that claimed it can.
+-- transaction, so the next tick sends it the usual way. Only the batch that claimed it can; a
+-- null batch releases a row no job claimed (the morning.stuck runbook).
 create function concierge.release_held_send(p_round_id uuid, p_step text, p_batch uuid)
 returns boolean
 language plpgsql
@@ -27,7 +28,7 @@ declare
   v_gone boolean;
 begin
   delete from concierge.round_sends
-   where round_id = p_round_id and step = p_step and held_batch = p_batch;
+   where round_id = p_round_id and step = p_step and held_batch is not distinct from p_batch;
   v_gone := found;
   if v_gone then
     update concierge.gift_rounds set next_action_at = now() where id = p_round_id;

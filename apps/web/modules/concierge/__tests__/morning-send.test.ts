@@ -122,13 +122,13 @@ describe("the morning job", () => {
     expect(sent[0].idempotencyKey).toBe("batch-1");
   });
 
-  it("refused combined send falls back to one email per item; a refused fallback releases its key (AC-7)", async () => {
+  it("refused combined send falls back to one email per item; a refused fallback pick releases its key (AC-7)", async () => {
     const { h, sent, morning, ids, run } = await setup(
       [
         { name: "Jimmy", step: "reminder_1" },
         { name: "Katie", step: "skipped", status: "skipped" },
       ],
-      [refused, ok("msg-2"), refused],
+      [refused, refused, ok("msg-2")],
     );
     expect(await run()).toBe("failed");
     expect(sent.map((s) => s.subject)).toEqual([
@@ -136,12 +136,27 @@ describe("the morning job", () => {
       expect.stringMatching(/^Reminder: Jimmy's birthday/),
       "No gift for Katie's birthday this time",
     ]);
-    expect(h.store.sends.get(ids[0])?.has("reminder_1")).toBe(true);
-    expect(h.store.sends.get(ids[1])?.has("skipped")).toBe(false);
-    expect(morning.released).toEqual([`${ids[1]}:skipped`]);
-    expect(h.store.round(ids[1]).nextActionAt!.getTime()).toBeLessThanOrEqual(NOW.getTime());
+    expect(h.store.sends.get(ids[0])?.has("reminder_1")).toBe(false);
+    expect(h.store.sends.get(ids[1])?.has("skipped")).toBe(true);
+    expect(morning.released).toEqual([`${ids[0]}:reminder_1`]);
+    expect(h.store.round(ids[0]).nextActionAt!.getTime()).toBeLessThanOrEqual(NOW.getTime());
     expect(morning.held()).toEqual([]);
     expect(named("morning.fallback")).toHaveLength(1);
+  });
+
+  it("a refused fallback skip keeps its key and alerts, since its round won't run again", async () => {
+    const { h, morning, ids, run } = await setup(
+      [
+        { name: "Jimmy", step: "reminder_1" },
+        { name: "Katie", step: "skipped", status: "skipped" },
+      ],
+      [refused, ok("msg-2"), refused],
+    );
+    expect(await run()).toBe("failed");
+    expect(h.store.sends.get(ids[1])?.has("skipped")).toBe(true);
+    expect(morning.released).toEqual([]);
+    expect(morning.held()).toEqual([]);
+    expect(named("round_skip_email_failed")).toEqual([expect.objectContaining({ round_id: ids[1], alert: true })]);
   });
 
   it("a fallback send that may have gone keeps its key", async () => {
@@ -189,7 +204,7 @@ describe("the morning job", () => {
     expect([...morning.rows.values()].every((r) => r.heldBatch === null)).toBe(true);
   });
 
-  it("one item that fails to build is released; the others still go", async () => {
+  it("a failed read unclaims the batch and throws, so the queue tries again with nothing lost", async () => {
     const { h, sent, morning, ids, run } = await setup([
       { name: "Jimmy", step: "reminder_1" },
       { name: "Katie", step: "skipped", status: "skipped" },
@@ -197,10 +212,11 @@ describe("the morning job", () => {
     ]);
     const read = h.store.roundContext.bind(h.store);
     h.store.roundContext = async (id) => (id === ids[1] ? Promise.reject(new Error("read failed")) : read(id));
-    expect(await run()).toBe("advanced");
-    expect(sent).toHaveLength(1);
-    expect(sent[0].subject).toBe("Pick Jimmy's birthday gift, and no gift for Mom");
-    expect(morning.released).toEqual([`${ids[1]}:skipped`]);
+    await expect(run()).rejects.toThrow(/read failed/);
+    expect(sent).toEqual([]);
+    expect(morning.released).toEqual([]);
+    expect(morning.held()).toHaveLength(3);
+    expect([...morning.rows.values()].every((r) => r.heldBatch === null)).toBe(true);
     expect(named("morning.item_failed")).toHaveLength(1);
   });
 

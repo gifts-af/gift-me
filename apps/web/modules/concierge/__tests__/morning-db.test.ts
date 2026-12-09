@@ -218,6 +218,18 @@ describe.skipIf(!stack)("one email a morning (real local database; T129)", () =>
     expect(await rows(userId)).toEqual([expect.objectContaining({ step: "heads_up@1", held_at: null })]);
   });
 
+  it("a rename after the claim (rejected mid-send) is still finished, so it doesn't stay held", async () => {
+    const userId = await newUser();
+    const roundId = await newRound(userId);
+    await holdStep(userId, roundId, "heads_up");
+    const morning = createSupabaseMorningStore(client());
+    const batch = randomUUID();
+    const [key] = await morning.claim(userId, batch);
+    await pg.query("update concierge.round_sends set step = 'heads_up@1' where round_id = $1 and step = 'heads_up'", [roundId]);
+    await morning.finish(batch, [key]);
+    expect(await rows(userId)).toEqual([expect.objectContaining({ step: "heads_up@1", held_at: null })]);
+  });
+
   it("the buyer approves during the wait: the reminder is dropped", async () => {
     const userId = await newUser();
     const roundId = await newRound(userId);

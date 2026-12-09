@@ -80,7 +80,12 @@ export function createSupabaseMorningStore(db: SupabaseClient<Database> = create
 
     async finish(batchId, keys) {
       for (const k of keys) {
-        const { error } = await sends().update({ held_at: null }).eq("round_id", k.roundId).eq("step", k.step).eq("held_batch", batchId);
+        // A rejection may have renamed it (heads_up@1) since the claim: finish that too, or it stays held.
+        const { error } = await sends()
+          .update({ held_at: null })
+          .eq("round_id", k.roundId)
+          .eq("held_batch", batchId)
+          .or(`step.eq.${k.step},step.like.${k.step}@*`);
         if (error) fail("Finishing the held email failed", error);
       }
     },

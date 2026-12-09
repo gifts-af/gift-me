@@ -2,7 +2,7 @@
 -- held_batch, claimed_at), and release_held_send gives a refused one back to the next tick.
 begin;
 \ir _helpers.psql
-select plan(14);
+select plan(17);
 
 select tests.create_user('morning-buyer@example.com', 'Buyer') as a \gset
 insert into public.people (user_id, name, relationship) values (:'a', 'Jimmy', 'friend') returning id as person \gset
@@ -33,6 +33,14 @@ select is(concierge.release_held_send(:'round', 'reminder_1', '00000000-0000-000
   'its own batch releases the row');
 select ok(not exists (select 1 from concierge.round_sends where round_id = :'round' and step = 'reminder_1'), '... the key is forgotten');
 select ok((select next_action_at from concierge.gift_rounds where id = :'round') <= now(), '... and the round is due now, so the next tick sends it');
+
+-- A row whose job never ran (held, never claimed) is released with a null batch (the stuck runbook).
+update concierge.gift_rounds set next_action_at = now() + interval '5 days' where id = :'round';
+insert into concierge.round_sends (round_id, user_id, step, held_at) values (:'round', :'a', 'reminder_2', now() - interval '2 hours');
+select is(concierge.release_held_send(:'round', 'reminder_2', '00000000-0000-0000-0000-00000000000b'), false,
+  'a batch id doesn''t release an unclaimed row');
+select is(concierge.release_held_send(:'round', 'reminder_2', null), true, 'a null batch releases an unclaimed row');
+select ok((select next_action_at from concierge.gift_rounds where id = :'round') <= now(), '... and makes the round due');
 
 -- ─── a rejection renames a held row and keeps its hold ───────────────────────
 -- A paid buyer with a fact, so "None of these" searches again and renames what was sent.

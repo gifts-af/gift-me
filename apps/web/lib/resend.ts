@@ -40,7 +40,12 @@ export async function sendEmail(
         ...(email.replyTo ? { reply_to: email.replyTo } : {}),
       }),
     });
-    if (!res.ok) return { ok: false, error: `Resend responded ${res.status}` };
+    if (!res.ok) {
+      // With a key, a server error may have come after the send, and a 409 means the same key is
+      // still being processed: either may have gone, so the caller mustn't send it again another way.
+      const unclear = email.idempotencyKey !== undefined && (res.status >= 500 || res.status === 409);
+      return { ok: false, error: `Resend responded ${res.status}`, ...(unclear ? { maybeSent: true as const } : {}) };
+    }
     const body = (await res.json().catch(() => ({}))) as { id?: string };
     return { ok: true, id: body.id ?? "" };
   } catch (err) {

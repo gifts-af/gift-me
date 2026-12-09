@@ -28,8 +28,22 @@ describe("sendEmail", () => {
     expect(await sendEmail(email, { apiKey: "k", fetch: f.fetch })).toEqual({ ok: false, error: "socket hang up", maybeSent: true });
   });
 
-  it("a 500 is a plain refusal", async () => {
+  it("a 500 is a plain refusal without a key", async () => {
     const f = fakeFetch(() => Promise.resolve(new Response("", { status: 500 })));
     expect(await sendEmail(email, { apiKey: "k", fetch: f.fetch })).toEqual({ ok: false, error: "Resend responded 500" });
+  });
+
+  it.each([500, 502, 504, 409])("with a key, a %i may have been sent", async (status) => {
+    const f = fakeFetch(() => Promise.resolve(new Response("", { status })));
+    expect(await sendEmail({ ...email, idempotencyKey: "b" }, { apiKey: "k", fetch: f.fetch })).toEqual({
+      ok: false,
+      error: `Resend responded ${status}`,
+      maybeSent: true,
+    });
+  });
+
+  it.each([422, 429])("with a key, a %i is still a refusal", async (status) => {
+    const f = fakeFetch(() => Promise.resolve(new Response("", { status })));
+    expect(await sendEmail({ ...email, idempotencyKey: "b" }, { apiKey: "k", fetch: f.fetch })).toEqual({ ok: false, error: `Resend responded ${status}` });
   });
 });

@@ -124,8 +124,10 @@ export async function runMorningMessage(message: MorningMessage, deps: MorningJo
       items.push({ key, input: buildEmail(key.step, reason.round, reason.ctx, {}) });
     } catch (err) {
       logEvent("morning.item_failed", { ...ids, ...errorFields(err) });
-      // The next tick sends it the usual way. A failed release leaves it claimed, for the stuck alert.
-      await morning.release(key.roundId, key.step, batchId).catch((e: unknown) => logEvent("morning.release_failed", { ...ids, ...errorFields(e), alert: true }));
+      // Usually a database blip: give the whole batch back and let the queue run the job again.
+      // A skip's round never runs again, so releasing it to the tick would lose it.
+      await morning.unclaim(batchId);
+      throw err;
     }
   }
   if (items.length === 0) return "advanced";
@@ -173,6 +175,11 @@ export async function runMorningMessage(message: MorningMessage, deps: MorningJo
     } else if (one.maybeSent) {
       await morning.finish(batchId, [item.key]);
       logEvent("morning.send_uncertain", { ...ids, alert: true });
+    } else if (item.key.step === "skipped") {
+      // Its round is finished and never runs again: keep the key and alert, as a refused skip does.
+      anyRefused = true;
+      await morning.finish(batchId, [item.key]);
+      logEvent("round_skip_email_failed", { ...ids, alert: true });
     } else {
       anyRefused = true;
       await morning.release(item.key.roundId, item.key.step, batchId);
