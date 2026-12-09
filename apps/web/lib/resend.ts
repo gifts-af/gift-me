@@ -11,9 +11,12 @@ export type OutgoingEmail = {
   html?: string;
   text: string;
   replyTo?: string;
+  /** Resend keeps a send with this key for 24 hours: a repeat returns the first send instead of a second email. */
+  idempotencyKey?: string;
 };
 
-export type SendResult = { ok: true; id: string } | { ok: false; error: string };
+/** `maybeSent`: no answer came back (the request threw), so the email may have gone. A refusal never sets it. */
+export type SendResult = { ok: true; id: string } | { ok: false; error: string; maybeSent?: true };
 
 export async function sendEmail(
   email: OutgoingEmail,
@@ -23,7 +26,11 @@ export async function sendEmail(
   try {
     const res = await deps.fetch(RESEND_URL, {
       method: "POST",
-      headers: { Authorization: `Bearer ${deps.apiKey}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${deps.apiKey}`,
+        "Content-Type": "application/json",
+        ...(email.idempotencyKey ? { "Idempotency-Key": email.idempotencyKey } : {}),
+      },
       body: JSON.stringify({
         from: EMAIL_FROM,
         to: [email.to],
@@ -37,7 +44,7 @@ export async function sendEmail(
     const body = (await res.json().catch(() => ({}))) as { id?: string };
     return { ok: true, id: body.id ?? "" };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Network error" };
+    return { ok: false, error: err instanceof Error ? err.message : "Network error", maybeSent: true };
   }
 }
 

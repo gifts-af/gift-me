@@ -5,11 +5,11 @@ import type { RenderedEmail } from "./templates";
 // Where a notification goes (AC-13). Email is the only channel today; SMS or
 // push later is one more entry in defaultChannels().
 
-export type ChannelResult = { ok: true; id: string } | { ok: false; error: string };
+export type ChannelResult = { ok: true; id: string } | { ok: false; error: string; maybeSent?: true };
 
 export interface Channel {
   name: string;
-  send(email: RenderedEmail & { to: string; replyTo?: string }): Promise<ChannelResult>;
+  send(email: RenderedEmail & { to: string; replyTo?: string; idempotencyKey?: string }): Promise<ChannelResult>;
 }
 
 export function emailChannel(deps: { apiKey: string | undefined; fetch: typeof fetch }): Channel {
