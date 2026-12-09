@@ -4,6 +4,7 @@ import type { IdeaOutcome } from "../ideas/run";
 import type { NotifyDeps } from "../notify/notify";
 import { planJobs, retryJob, type BuyerMessage, type RoundMessage, type SendJobs } from "./fanout";
 import type { ClaimedRound, RoundStore } from "./store";
+import type { HoldEmail } from "./morning";
 import { retryDeliveredEmails } from "../tracking/delivered";
 import { runHeld, retryOrderedEmails, tellOwnerOfRejection, tellOwnersOfRejections } from "./money-path";
 import { LeaseLost } from "./lease-lost";
@@ -55,6 +56,8 @@ export type StepDeps = {
   now: Date;
   generateIdeas: GenerateIdeas;
   clock?: () => number;
+  /** Holds a reminder or plain skip for the morning email (T129); only a round job passes it. */
+  hold?: HoldEmail;
 };
 
 export type EngineDeps = {

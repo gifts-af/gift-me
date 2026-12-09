@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { StepKey } from "@gifts-af/core";
 import type { DueRound } from "./store";
 
 // Fan-out: the tick sends each due round to a queue and a job runs it on its own. A job whose
@@ -10,10 +11,13 @@ export type JobMessage =
   | { kind: "round"; roundId: string; retry?: number; now?: string }
   | { kind: "buyer"; userId: string; roundIds: string[]; now?: string }
   // T122: a round's "ordered" email, held for a sibling still being placed, sent after the wait.
-  | { kind: "ordered"; roundId: string; now?: string };
+  | { kind: "ordered"; roundId: string; now?: string }
+  // T129: a buyer's held round emails, sent as one after the wait.
+  | { kind: "morning"; userId: string; now?: string };
 export type RoundMessage = Extract<JobMessage, { kind: "round" }>;
 export type OrderedMessage = Extract<JobMessage, { kind: "ordered" }>;
 export type BuyerMessage = Extract<JobMessage, { kind: "buyer" }>;
+export type MorningMessage = Extract<JobMessage, { kind: "morning" }>;
 
 /**
  * A message and its idempotency key, so two identical sends the same day make one delivery. A
@@ -57,6 +61,19 @@ export function planJobs(due: DueRound[], engineOn: boolean, now: Date, testCloc
 export function retryJob(message: RoundMessage, day: string, delaySeconds: number): QueuedJob {
   const retry = (message.retry ?? 0) + 1;
   return { message: { ...message, retry }, idempotencyKey: `round:${message.roundId}:${day}:retry:${retry}`, delaySeconds };
+}
+
+/**
+ * The morning job for one held round_sends row (T129). Each row has its own key, so a step held
+ * again after a rename or a forgotten key gets a job of its own; the first job to run claims all of
+ * the buyer's held rows, and the rest find nothing.
+ */
+export function morningJob(userId: string, roundId: string, step: StepKey, heldAt: string, delaySeconds: number, now?: string): QueuedJob {
+  return {
+    message: { kind: "morning", userId, ...(now ? { now } : {}) },
+    idempotencyKey: `morning:${userId}:${roundId}:${step}:${Date.parse(heldAt)}`,
+    delaySeconds,
+  };
 }
 
 /** The first 12 hex of sha256 of the sorted round ids, comma-joined: stable for the same set. */

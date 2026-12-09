@@ -1,6 +1,6 @@
 import type { ScheduleSettings } from "@gifts-af/core";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { planJobs, retryJob, type QueuedJob, type RoundMessage, type SendJobs } from "../rounds/fanout";
+import { morningJob, planJobs, retryJob, type QueuedJob, type RoundMessage, type SendJobs } from "../rounds/fanout";
 import type { IdeaOutcome } from "../ideas/run";
 import { runBuyerMessage, runRoundMessage, runTick, type EngineDeps, type EngineZinc, type GenerateIdeas, type JobResult, type StepDeps } from "../rounds/engine";
 import type { DueRound } from "../rounds/store";
@@ -65,6 +65,22 @@ describe("planJobs", () => {
   it("puts now on messages only on a test clock", () => {
     expect(planJobs(list, true, NOW, false).some((j) => "now" in j.message)).toBe(false);
     expect(planJobs(list, true, NOW, true).every((j) => j.message.now === NOW.toISOString())).toBe(true);
+  });
+});
+
+describe("morningJob (T129)", () => {
+  it("morningJob key and delay", () => {
+    const heldAt = "2027-02-16T12:00:01.250Z";
+    expect(morningJob("u1", "r1", "reminder_1", heldAt, 900)).toEqual({
+      message: { kind: "morning", userId: "u1" },
+      idempotencyKey: `morning:u1:r1:reminder_1:${Date.parse(heldAt)}`,
+      delaySeconds: 900,
+    });
+    expect(morningJob("u1", "r1", "reminder_1", heldAt, 900, "2027-02-16T12:15:00.000Z").message).toEqual({
+      kind: "morning",
+      userId: "u1",
+      now: "2027-02-16T12:15:00.000Z",
+    });
   });
 });
 
