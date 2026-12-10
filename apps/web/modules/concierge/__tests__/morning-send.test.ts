@@ -256,6 +256,28 @@ describe("the morning job", () => {
     expect(sent.map((s) => s.subject)).toEqual(["No gift for Katie's birthday this time"]);
   });
 
+  it("a no_ideas item goes while its round waits as scheduled (where a round that told no ideas sits)", async () => {
+    const { sent, morning, run } = await setup([
+      { name: "Jimmy", step: "no_ideas", status: "scheduled" },
+      { name: "Katie", step: "skipped", status: "skipped" },
+    ]);
+    await run();
+    expect(sent).toHaveLength(1);
+    expect(morning.held()).toEqual([]);
+    expect(named("morning.item_dropped")).toEqual([]);
+    expect(named("morning.sent")).toEqual([expect.objectContaining({ items: 2 })]);
+  });
+
+  it("a no_ideas item is dropped once ideas arrived (the round awaits approval)", async () => {
+    const { sent, ids, run } = await setup([
+      { name: "Jimmy", step: "no_ideas", status: "awaiting_approval" },
+      { name: "Katie", step: "skipped", status: "skipped" },
+    ]);
+    await run();
+    expect(sent.map((s) => s.subject)).toEqual(["No gift for Katie's birthday this time"]);
+    expect(named("morning.item_dropped")).toEqual([expect.objectContaining({ round_id: ids[0], reason: "ideas_moved_on" })]);
+  });
+
   it("a second delivery finds nothing to claim and sends nothing", async () => {
     const { sent, run } = await setup([
       { name: "Jimmy", step: "reminder_1" },
