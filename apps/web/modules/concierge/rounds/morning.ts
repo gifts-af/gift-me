@@ -190,6 +190,8 @@ export async function runMorningMessage(message: MorningMessage, deps: MorningJo
   return anyRefused ? "failed" : "advanced";
 }
 
+const STILL_WITHOUT_IDEAS: readonly string[] = ["scheduled", "generating"];
+
 /**
  * Why a held item no longer goes, or the round and context to build it from. A pick goes only
  * while its round awaits approval with that exact key; a no-ideas email only while the round still
@@ -197,8 +199,6 @@ export async function runMorningMessage(message: MorningMessage, deps: MorningJo
  * too-late email hasn't been recorded. A renamed key (heads_up@1) isn't a
  * held step, so it's dropped. A plain skip always goes.
  */
-const STILL_WITHOUT_IDEAS: readonly string[] = ["scheduled", "generating"];
-
 async function dropReason(key: HeldSend, store: RoundStore): Promise<string | { round: EmailRound; ctx: RoundContext }> {
   if (!isHeld(key.step)) return "renamed";
   const round = await store.emailRound(key.roundId);
