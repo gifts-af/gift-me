@@ -53,13 +53,20 @@ function idText(value: Json): string | null {
   return typeof value === "number" ? String(value) : cleanText(value);
 }
 
+// A file name, then an escaped "?" and a query: some stores escape the "?" in their product data,
+// and the photo is a 404 until it's put back. An address nested in the path is left alone.
+const ESCAPED_QUERY = /^((?:(?!%2F).)*\.(?:jpe?g|png|webp|gif|avif))%3F(\w+=.*)$/i;
+
 /** An absolute http(s) link, resolved against the page; anything else → null. */
 function toImageUrl(value: Json, pageUrl: string): string | null {
   const raw = isObject(value) ? value.url ?? value.contentUrl : value;
   if (typeof raw !== "string" || !raw.trim()) return null;
   try {
     const url = new URL(raw.trim(), pageUrl);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const escaped = url.search ? null : ESCAPED_QUERY.exec(url.pathname);
+    if (escaped) [url.pathname, url.search] = [escaped[1], escaped[2]];
+    return url.href;
   } catch {
     return null;
   }
