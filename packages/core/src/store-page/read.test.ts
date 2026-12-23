@@ -200,6 +200,17 @@ describe("readProductFromHtml product signals and ids (ALL-78)", () => {
     expect(readProductFromHtml(html, PAGE).priceCents).toBe(1500);
   });
 
+  // Three Bird Nest, 2026-12-23: its product data escapes the "?", and that address is a 404.
+  it.each([
+    ["an escaped ? after the file name", "https://shop.example.com/files/top.jpg%3Fv=1784325007", "https://shop.example.com/files/top.jpg?v=1784325007"],
+    ["a real query", "https://shop.example.com/files/top.jpg?u=a%3Fb", "https://shop.example.com/files/top.jpg?u=a%3Fb"],
+    ["an escaped ? inside the file name", "https://shop.example.com/files/what%3F.jpg", "https://shop.example.com/files/what%3F.jpg"],
+    ["an address nested in the path", "https://cdn.example.com/300x300/https%3A%2F%2Fa.example%2Fp.png%3Fv=1", "https://cdn.example.com/300x300/https%3A%2F%2Fa.example%2Fp.png%3Fv=1"],
+  ])("reads a photo address with %s", (_what, image, expected) => {
+    const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "Product", name: "Top", image })}</script>`;
+    expect(readProductFromHtml(html, "https://shop.example.com/p").imageUrl).toBe(expected);
+  });
+
   it("is not a product with only og:title and og:image", () => {
     const html = `<meta property="og:title" content="Holiday photo"><meta property="og:image" content="https://x.com/a.jpg">`;
     expect(readProductFromHtml(html, "https://www.instagram.com/p/abc")).toMatchObject({ isProduct: false, name: "Holiday photo" });
