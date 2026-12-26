@@ -27,7 +27,8 @@ const deps = { now: new Date("2027-01-01T15:00:00Z"), send: vi.fn(), siteUrl: "h
 
 describe("runReveals", () => {
   it("skips the day when a setting is missing, and logs it", async () => {
-    const { list_reveal_since: _, ...missing } = ALL;
+    const missing: Record<string, unknown> = { ...ALL };
+    delete missing.list_reveal_since;
     const f = fakeDb(missing);
     expect(await runReveals(f.db, deps)).toEqual({ lists: 0, reveals: 0, gifts: 0, emails: 0 });
     expect(f.listsFrom).not.toHaveBeenCalled();
