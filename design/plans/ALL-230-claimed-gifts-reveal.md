@@ -4,7 +4,7 @@
 
 **Goal:** a week after a list owner's occasion, the gifts claimed for it move into a permanent **Claimed** section at the bottom of their list, and the owner is told who gave what, by email and on My list, with a nudge to tidy the rest of the list.
 
-**Links:** Linear ALL-230; planning decision 39 (owner never sees claims; **revised here**), 55, 69; T19 (products separable), T23 (settings), T42 (minimum data), T87 (the daily `/api/health` job; **revised here**), E1; `packages/core/src/occasions.ts` (`occasionDateInYear`); `apps/web/app/rounds/reactions-open.ts` (the concierge's "after the occasion" check, the nearest existing logic). Spec review (T55) done 2026-12-25; its fixes are folded in below.
+**Links:** Linear ALL-230; planning decision 39 (owner never sees claims; **revised here**), 55, 69; T19 (products separable), T23 (settings), T42 (minimum data), T77 and T87 (the daily jobs), E1; `packages/core/src/occasions.ts` (`occasionDateInYear`); `apps/web/app/rounds/reactions-open.ts` (the concierge's "after the occasion" check, the nearest existing logic). Spec review (T55) done 2026-12-25; its fixes are folded in below.
 
 ## Spec: what it does
 
@@ -79,7 +79,7 @@ A copy of each gift, in a new table `lists.archived_gifts`: name, price, photo, 
 | AC-15 | A concierge order claimed a list gift that hasn't been delivered | A reveal runs | That gift stays live and claimed; it's revealed in the first reveal after it's delivered |
 | AC-16 | The reveal is more than `list_reveal_catch_up_days` (14) late | The job runs | Gifts are archived but there's no email or pop-up (no Christmas greeting in summer) |
 | AC-17 | `list_reveal_enabled` = 0 | The job runs | Nothing is revealed; archived gifts still show |
-| AC-18 | The reveal step throws, or the email fails | The health route runs | The health checks and email still run; the reveal failure is logged with ids only; a made reveal still stands and shows its pop-up |
+| AC-18 | The reveal step throws, or the email fails | The daily tick runs | The rounds and the other housekeeping steps still run; the failure is logged with ids only; a made reveal still stands and shows its pop-up |
 | AC-19 | Any event the job logs | — | Ids and counts only, never names, gift names or emails (E6) |
 | AC-20 | Gifts archived | The health email's launch numbers | Claim totals include archived claims, so they don't drop |
 
@@ -97,7 +97,7 @@ None. Planning decision 73 records the product rules.
 | Question | Answer | Why |
 |---|---|---|
 | How is a reveal triggered? | A daily job, not a visit (Jim, approach B) | Proactive: an email on the right day |
-| Where does it run? | A step in the existing daily `/api/health` route, after the health checks and fenced so a failure can't stop them; new T# revises T87, which describes that route as read-only (review) | E1: no new scheduled job |
+| Where does it run? | A housekeeping step of the existing daily tick (`/api/rounds/tick`), beside the lists' photo cleanup and photo repair; each step is fenced, so a failure can't touch rounds or the other steps. T131 records it (Claude's call, revising the review's suggestion of `/api/health`, which T87 keeps read-only) | E1: no new scheduled job; the tick already runs lists housekeeping (T77) |
 | Delay | 7 days (Jim) | — |
 | Which dates | Birthday and Christmas always; anniversary when a friend has it on; Valentine's when that friend also claimed (Jim) | The greeting never hints at something the reveal doesn't show |
 | What holds a reveal back | Any counting date within 60 days after, chaining; except a shared holiday never waits for another shared holiday, and Valentine's never holds anything back (Jim) | Gifts for close dates can't be told apart, so they're revealed together |
@@ -122,4 +122,158 @@ None. Planning decision 73 records the product rules.
 
 ## Plan
 
-Written after the remaining owner questions are answered.
+**Goal:** a daily step archives each list's claimed gifts on the right day, emails the owner, and My list and the shared list show the reveal and the Claimed section.
+
+**Architecture:** the date rule is one pure function in `packages/core` (`reveals.ts`). A housekeeping step in the daily tick (`list_reveals`) walks lists that have claims, asks core what's due, and calls one database function, `lists.make_reveal`, which moves the gifts in a single transaction under a row lock. The owner reads their reveals and archive through row-level security; everyone else reads the archive through `get_shared_list`.
+
+**Tech stack:** Postgres migration with pgTAP tests; `packages/core` with Vitest; the lists module with local-db Vitest; React components with component tests; one Playwright journey.
+
+**Ship order (memory: migration PR before code PR):** PR 1 is Task 2 alone (tables, functions and settings, with `list_reveal_enabled` = 0, so it does nothing). PR 2 is everything else. After PR 2 is live and checked, set `list_reveal_enabled` = 1 on production. Both PRs say `Part of ALL-230`; PR 2 touches the tick route, so its body carries `Round engine page: no change, a lists housekeeping step; no round moves differently`.
+
+### Global constraints
+
+- Settings (T23), seeded in Task 2: `list_reveal_enabled` 0, `list_reveal_email_enabled` 1, `list_reveal_delay_days` 7, `list_reveal_join_days` 60, `list_reveal_catch_up_days` 14, `list_reveal_batch_max` 500. A setting that can't be read skips the run (as `removeDeletedPhotos` does).
+- Cutoff: gifts claimed before the start of the day after the cutoff in `America/Los_Angeles` (a true constant, next to the code that uses it).
+- Events (E6): `list.reveal_made` {list_id, reveal_id, kind, gifts, late}, `list.reveal_email` {list_id, reveal_id, sent}, `list.reveals_run` {lists, reveals, gifts, emails}, `list.reveal_failed` {list_id, ...errorFields}. Never names, gift names or emails.
+- Copy, exactly: greeting `Hope you had a great ${occasions}!`; the pop-up's nudge `${n} gifts are still on your list. Some may have been claimed since; remove any you don't want anymore.` (1 gift: "1 gift is still on your list…"); button `Review my list`; archive heading `Claimed`; a row reads `<gift> — from <name>`; group label `${occasions} ${year}` e.g. "Christmas 2026", "Your birthday and Christmas 2026". Occasion words: `your birthday`, `Christmas`, `your anniversary`, `Valentine's Day`, joined with ", " and a final " and "; capitalize the first letter.
+- Email: subject `Hope you had a great ${occasions}!`, one paragraph `See who your gifts were from on your list.`, button `See your gifts` to `${siteUrl}/lists`. No gift or claimer names.
+
+### Review focus
+
+1. **A birthday changed between runs** (moved earlier past its reveal day): the next run still finds the group, because due means "reveal day ≤ today", not "= today". Test in Task 1.
+2. **Feb 29 birthday in a non-leap year** falls on Feb 28 (via `occasionDateInYear`). Test in Task 1.
+3. **The owner's My list open during the archive**: their next save gets GL409, and the rebase drops the archived gift instead of putting it back. pgTAP test in Task 2.
+4. **Only concierge-order claims, none delivered**: no reveal row, no email, and the held gifts are revealed by a later reveal after delivery, even though `last_cutoff` moved. Local-db test in Task 3.
+5. **The list deleted between reading and archiving**: `make_reveal` returns `none` and nothing is logged as a failure. pgTAP test in Task 2.
+
+### Task 1: The date rule (AC-1 to AC-4b, AC-6, AC-6b, AC-16, review focus 1 and 2)
+
+**Files:** Create `packages/core/src/reveals.ts`, `packages/core/src/reveals.test.ts`; export from `packages/core/src/index.ts`.
+
+**Interfaces (produces):**
+
+```ts
+export type RevealOccasion = "birthday" | "christmas" | "anniversary" | "valentines_day";
+export type RevealRules = { delayDays: number; joinDays: number; catchUpDays: number };
+export type RevealFacts = {
+  today: CalendarDate;
+  lastCutoff: CalendarDate | null;
+  birthday: { month: number; day: number } | null;
+  anniversaries: { month: number; day: number }[]; // from friends who have it on
+};
+export type DueReveal = { first: CalendarDate; cutoff: CalendarDate; occasions: RevealOccasion[]; late: boolean }; // first: the group's first day, for its label year
+export function dueGroupReveal(facts: RevealFacts, rules: RevealRules): DueReveal | null;
+export function dueValentineReveal(today: CalendarDate, lastCutoff: CalendarDate | null, rules: RevealRules): DueReveal | null;
+export function occasionWords(occasions: RevealOccasion[]): string; // "your birthday and Christmas"
+```
+
+- [ ] **Step 1: Write the failing tests** in `reveals.test.ts`, with rules `{ delayDays: 7, joinDays: 60, catchUpDays: 14 }`:
+  - `AC-1`: lastCutoff `2026-11-01`, no birthday; `dueGroupReveal` on `2027-01-01` → `{ first: "2026-12-25", cutoff: "2026-12-25", occasions: ["christmas"], late: false }`.
+  - `AC-2`: same on `2026-12-31` → `null`.
+  - `AC-3`: birthday Jan 14; on `2027-01-01` → `null`; on `2027-01-21` → cutoff `2027-01-14`, occasions `["christmas","birthday"]`.
+  - `AC-4`: birthday Dec 1, lastCutoff `2026-11-01`; on `2026-12-08` → `null`; on `2027-01-01` → cutoff `2026-12-25`, occasions `["birthday","christmas"]`.
+  - `AC-4b`: anniversary Nov 20, birthday Dec 10, lastCutoff `2026-10-01`; on `2026-11-27` and `2026-12-17` → `null`; on `2027-01-01` → occasions `["anniversary","birthday","christmas"]`.
+  - `AC-16`: lastCutoff `2026-11-01`, on `2027-01-16` → `late: true`; on `2027-01-15` → `late: false`.
+  - `AC-6b`: `dueValentineReveal("2027-02-21", "2026-12-25", rules)` → `{ first: "2027-02-14", cutoff: "2027-02-14", occasions: ["valentines_day"], late: false }`; on `2027-02-20` → `null`; with lastCutoff `2027-02-20` → `null`.
+  - Review focus 1: birthday moved from Jan 30 to Jan 10 after Jan 17 passed; on `2027-01-25` with lastCutoff `2026-11-01` → cutoff `2027-01-10`.
+  - Review focus 2: birthday Feb 29, lastCutoff `2027-01-01`, on `2027-03-07` → cutoff `2027-02-28`.
+  - First run: lastCutoff `null`, on `2027-01-01` → the Christmas group (search starts `delayDays + catchUpDays` before today).
+  - `occasionWords(["birthday","christmas"])` → `"your birthday and Christmas"`; three → `"your anniversary, your birthday and Christmas"`.
+- [ ] **Step 2:** `pnpm --filter @gifts-af/core test reveals` fails (module not found).
+- [ ] **Step 3: Implement.** Dates from `occasionDateInYear`, `addDays`. The rule:
+  ```
+  start = lastCutoff + 1 day, or today − (delayDays + catchUpDays) when null
+  dates = every birthday, anniversary and Christmas from start's year to today's year + 1, on or after start, sorted; occasions on the same day merge into one date
+  group = [first date]; while a date d exists with last < d ≤ last + joinDays: add it
+  (a shared holiday never joins a shared holiday: today only Christmas is shared, so no extra check; Valentine's is never in `dates`)
+  due = last + delayDays; null if due > today; late = today > due + catchUpDays
+  ```
+  `dueValentineReveal`: v = the latest Feb 14 with v + delayDays ≤ today; null if lastCutoff ≥ v; late = today > v + delayDays + catchUpDays. A repeat on later days is harmless: `make_reveal` answers `exists` (unique key) before moving anything.
+- [ ] **Step 4:** the same command passes.
+- [ ] **Step 5:** commit `feat(core): the reveal date rule (ALL-230)`.
+
+### Task 2: Database (AC-8, AC-11 to AC-15, AC-17, AC-20, review focus 3 and 5) — PR 1
+
+**Files:** Create `supabase/migrations/20261226100000_list_reveals.sql`, `supabase/tests/list_reveals.test.sql`; modify `apps/web/scripts/db-map/layout.json` (both tables in the `lists` lane), `design/database-map.html` (`pnpm db:map`), generated types (`pnpm db:types`).
+
+**Interfaces (produces):**
+- `lists.lists.last_cutoff date` (null at first).
+- `lists.reveals (id uuid pk, list_id → lists.lists on delete cascade, owner_id uuid, kind text check in ('group','valentines'), first_day date, cutoff date, occasions text[], late boolean, seen_at timestamptz, email_claimed_at timestamptz, created_at, unique (list_id, kind, cutoff))`. RLS: owner selects own rows; no direct writes.
+- `lists.archived_gifts (id uuid pk — the former item id, reveal_id → lists.reveals on delete cascade, list_id → lists.lists on delete cascade, position int, name, price_cents, image_url, product_url, has_photo boolean, claimer_id → auth.users on delete set null, claimer_name text, claimed_at)`. RLS: owner selects own rows. Triggers: after insert with `has_photo` deletes `<id>.jpg` from `lists.photo_deletions`; after delete with `has_photo` queues it (same path rule as `queue_deleted_photo`); before update, when `claimer_id` turns null, sets `claimer_name = 'Someone'`.
+- `lists.make_reveal(p_list_id uuid, p_kind text, p_first date, p_cutoff date, p_before timestamptz, p_occasions text[], p_late boolean, p_only_claimer uuid) returns jsonb` — service role only. Locks the list row `for update`; returns `{"status":"none"}` when the list is gone or `list_reveal_enabled` ≠ 1. Picks claims with `claimed_at < p_before` (and `claimer_id = p_only_claimer` when given), leaving out items in `concierge.list_items_awaiting_delivery(...)`. With none: for `group`, sets `last_cutoff = greatest(last_cutoff, p_cutoff)`; returns `none`. Otherwise inserts the reveal (`on conflict do nothing` → `{"status":"exists"}`), copies the gifts into `archived_gifts`, deletes the items (their claims cascade), bumps `lists.updated_at`, moves `last_cutoff` for `group`, and returns `{"status":"made","reveal_id":…, "gifts":n}`.
+- `lists.claim_reveal_email(p_reveal_id uuid) returns jsonb` — service role only: sets `email_claimed_at` where null and returns `{"to": <owner's profiles.email>}`, or null if already claimed (at most one email).
+- `lists.mark_reveals_seen() returns void` — authenticated: sets `seen_at = now()` on the caller's unseen reveals.
+- `concierge.list_items_awaiting_delivery(p_item_ids uuid[]) returns setof uuid` — items with a `selected` gift idea whose order isn't `delivered`. `concierge.list_reveal_occasions(p_list_id uuid) returns table (kind text, month int, day int, buyer_id uuid)` — enabled `anniversary` and `valentines_day` occasions on non-deleted people linked through a current `lists.person_links` row (share token matches). Both service role only (T19).
+- `lists.get_shared_list`: re-created from `20261219100000_list_item_unavailable.sql` with one new key, `archived`: `[{name, price_cents, image_url, product_url, from, occasions, year}]`, newest reveal first, then position. `from` is the claimer name.
+- `concierge.launch_numbers`: re-created from `20261130240000_launch_numbers_guest_claims.sql` so `gifts_claimed` counts `gift_claims` plus `archived_gifts` (day by `claimed_at`).
+- Settings rows (Global constraints).
+
+- [ ] **Step 1: Write the failing pgTAP tests** in `list_reveals.test.sql`, using `_helpers.psql` users:
+  - `make_reveal` twice with the same args → `made`, then `exists`; one reveal row; archived count unchanged (AC-8).
+  - Archived gift has no `list_items` row and appears in `get_shared_list(token)->'archived'` as anon with `from` = claimer name (AC-11).
+  - `save_list_checked` with the pre-archive version → raises `GL409` (AC-12, review focus 3).
+  - After archiving a `has_photo` item, `lists.photo_deletions` has no `<id>.jpg` (AC-13).
+  - Deleting the claimer's auth user → archived row `claimer_id` null, `claimer_name` 'Someone' (AC-14).
+  - An item with a `selected` idea and an undelivered order stays in `list_items`; after the order is `delivered`, the next `make_reveal` archives it (AC-15).
+  - With `list_reveal_enabled` = 0 → `none` and nothing moves (AC-17).
+  - `launch_numbers(now())->'gifts_claimed'->>'total'` is unchanged by archiving (AC-20).
+  - `make_reveal` on a deleted list id → `none` (review focus 5).
+  - A friend (authenticated, not owner) can't select `lists.reveals` or `lists.archived_gifts`; anon can't execute `make_reveal`, `claim_reveal_email` or the two concierge functions.
+- [ ] **Step 2:** `pnpm db:test` fails on the new file.
+- [ ] **Step 3:** write the migration.
+- [ ] **Step 4:** `pnpm db:test` passes; `pnpm db:types`, `pnpm db:map`, then `pnpm db:map:check` passes.
+- [ ] **Step 5:** commit `feat(db): reveal and archive tables for claimed gifts (ALL-230)`; open PR 1; push the migration to hosted dev.
+
+### Task 3: The daily step and its email (AC-1, AC-3 to AC-7, AC-9, AC-16, AC-18, AC-19, review focus 4)
+
+**Files:** Create `apps/web/modules/lists/lib/reveals.ts`, `apps/web/modules/lists/lib/reveal-email.ts`, `apps/web/modules/lists/__tests__/reveals-db.test.ts`; modify `apps/web/modules/lists/index.ts` (export `runReveals`), `apps/web/app/api/rounds/tick/route.ts` (housekeeping step `list_reveals`, also allowed with `?only=`).
+
+**Interfaces:**
+- Consumes: Task 1's `dueGroupReveal`, `dueValentineReveal`, `occasionWords`; Task 2's functions.
+- Produces: `runReveals(db: SupabaseClient<Database>, deps: { now: Date; readSetting: (key: string) => Promise<number>; send: (email: OutgoingEmail) => Promise<SendResult>; siteUrl: string }): Promise<{ lists: number; reveals: number; gifts: number; emails: number }>` and `revealEmail(occasions: RevealOccasion[], siteUrl: string): { subject: string; html: string; text: string }`.
+
+- [ ] **Step 1: Write the failing local-db tests** in `reveals-db.test.ts` (real local Supabase, a fake `send`): AC-1 (Jan 1 run makes the Christmas reveal and sends one email), AC-3, AC-4 (runs on the stated days), AC-5 (Dec 27 claim stays), AC-6 and AC-6b (Valentine's reveal holds only the friend's claims after the cutoff; the sister's stays), AC-7 (no claim from the friend, or a stale link: no Valentine's reveal), AC-9 (the email has no gift or claimer name; `send` called once even when `runReveals` runs twice), AC-16 (late: archived, `send` not called, reveal `late`), AC-18 (`send` returns `ok: false` → the reveal still stands, `list.reveal_email` logged with `sent: false`), AC-19 (every logged event's keys are within the Global constraints lists), review focus 4.
+- [ ] **Step 2:** `pnpm --filter web test reveals-db` fails.
+- [ ] **Step 3: Implement `runReveals`.** Read the six settings (skip and log on failure); stop when `list_reveal_enabled` ≠ 1. Lists = those with at least one live claim, up to `list_reveal_batch_max`, oldest `last_cutoff` first. Per list (each in its own try, logging `list.reveal_failed`): read the owner's birthday and `list_reveal_occasions`; today is the `America/Los_Angeles` date of `now`; group reveal from anniversaries (Valentine's rows excluded); one Valentine's reveal per buyer with a Valentine's row, `p_only_claimer` = that buyer. `p_before` = the start of the day after the cutoff in Los Angeles. On `made` and not late and `list_reveal_email_enabled` = 1: `claim_reveal_email`, then `send(revealEmail(...))`.
+- [ ] **Step 4:** the tests pass. Add `list_reveals: () => runReveals(createAdminClient(), …)` to the tick's housekeeping, and to the `?only=` steps, with `send` from `lib/resend.ts` and `siteUrl` from `lib/site-url.ts`.
+- [ ] **Step 5:** commit `feat(lists): reveal claimed gifts a week after an occasion (ALL-230)`.
+
+### Task 4: My list: the pop-up and the Claimed section (AC-10, AC-11 for the owner)
+
+**Files:** Create `apps/web/modules/lists/components/reveal-dialog.tsx`, `apps/web/modules/lists/components/claimed-section.tsx`, their tests in `components/__tests__/`; modify `apps/web/modules/lists/lib/lists.ts` (`getMyReveals`), `apps/web/modules/lists/actions/lists.ts` (`markRevealsSeenAction`), `apps/web/app/lists/page.tsx`, `apps/web/modules/lists/components/gift-app.tsx`.
+
+**Interfaces (produces):**
+- `type ArchivedGift = { id: string; name: string; priceCents: number; imageUrl: string | null; productUrl: string | null; from: string }`; `type ArchiveGroup = { label: string; gifts: ArchivedGift[] }`.
+- `getMyReveals(): Promise<{ unseen: { greeting: string; gifts: ArchivedGift[] } | null; groups: ArchiveGroup[] }>`. Several unseen reveals show as one pop-up: their occasions joined, gifts newest reveal first. Late reveals are never shown (the server action marks them seen with the rest). The group label's year is `first_day`'s.
+- `<ClaimedSection groups={ArchiveGroup[]} />`: renders nothing for no groups; used by Task 5 too.
+- `<RevealDialog greeting gifts stillOnList onClose />`.
+
+- [ ] **Step 1: Write the failing component tests:** the dialog shows `Hope you had a great Christmas!`, each `<gift> — from <name>`, the exact nudge for 3 and for 1 gift, and `Review my list`; closing calls `onClose` once. `ClaimedSection` shows the `Claimed` heading, the group label, and no Claim button; renders nothing for `[]`.
+- [ ] **Step 2:** `pnpm --filter web test reveal-dialog claimed-section` fails.
+- [ ] **Step 3:** build both components with the lists module's existing `Modal` and card styles; wire `getMyReveals` into `app/lists/page.tsx` (a failure hides the pop-up and section, never the list; log `lists.reveals_unreadable` with the user id); closing calls `markRevealsSeenAction`. Put `ClaimedSection` at the very bottom of My list.
+- [ ] **Step 4:** the tests pass.
+- [ ] **Step 5:** commit `feat(lists): the reveal pop-up and Claimed section on My list (ALL-230)`.
+
+### Task 5: The shared list's Claimed section, the journey, copy and docs (AC-10, AC-11)
+
+**Files:** Modify `apps/web/modules/lists/lib/lists.ts` (`SharedList.archived` from `get_shared_list`), `apps/web/modules/lists/components/shared-list.tsx` (the section at the very bottom, and the owner banner), `apps/web/components/tour/tour-data.ts` and its test, `apps/web/components/home/list-preview.tsx` (comment citing 39), `apps/web/app/terms/page.tsx`, `apps/web/app/privacy/page.tsx`; create `apps/web/e2e/claimed-reveal.spec.ts`. Docs: `design/decisions.md` (T131), `design/technical-design.md` (lists section), `design/operations.md` (`?only=list_reveals`, the switch).
+
+- [ ] **Step 1: Write the failing Playwright journey** `claimed-reveal.spec.ts` against local Supabase: seed a list with two claimed gifts and one unclaimed, run the tick's `?only=list_reveals` with `?now=2027-01-01`; as a signed-out visitor the share page shows `Claimed`, "Christmas 2026" and both "— from" rows, with no Claim button on them; the owner (`signIn(page)`) sees the pop-up with "1 gift is still on your list…", closes it, reloads, and it's gone while the Claimed section stays.
+- [ ] **Step 2:** `pnpm --filter web e2e claimed-reveal` fails.
+- [ ] **Step 3:** render `ClaimedSection` on the shared list. Copy: tour caption `You don't see who got what until a week after the occasion.`; owner banner `This is your list. Claims stay hidden until a week after the occasion, so your gifts stay a surprise.`; terms and privacy say claims are hidden from the owner until a week after the occasion, then shown to the owner and everyone with the link, and kept with the list.
+- [ ] **Step 4:** the journey passes; `pnpm lint && pnpm typecheck && pnpm test && pnpm build` pass.
+- [ ] **Step 5:** add T131 to `design/decisions.md`: (1) a lists housekeeping step in the daily tick, no new job (E1, T77); (2) `make_reveal` moves gifts under a list lock and bumps the version; (3) the archive copies each gift and keeps its photo; (4) two service-role concierge functions answer lists' questions (T19); (5) the switch and settings. Update the technical design and operations doc; commit `feat(lists): Claimed section on the shared list (ALL-230)`; open PR 2.
+
+## Before coding: consistency check
+
+- [x] Every acceptance criterion maps to a task and a test: AC-1–4b, 6b, 16 (Task 1); 8, 11–15, 17, 20 (Task 2); 1, 3–7, 9, 16, 18, 19 (Task 3); 10, 11 (Tasks 4–5).
+- [x] Every task traces back to a story or criterion.
+- [x] No open questions are left.
+- [ ] Adversarial review of the plan done; blockers fixed, owner decisions answered.
+
+## Done: evidence on the ticket (T44)
+
+- [ ] Test evidence on ALL-230: tests added (failed first), suite and CI results.
+- [ ] Screenshots: the pop-up and the Claimed section, phone and desktop, light and dark.
+- [ ] Live check: after PR 2 and the switch, `?only=list_reveals` on production with the test account's list; the email arrives; the pop-up and section show.
+- [ ] Every acceptance box ticked with a pointer.
