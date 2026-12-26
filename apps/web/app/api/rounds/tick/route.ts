@@ -2,7 +2,9 @@ import { buyingWiring } from "@/lib/wiring";
 import { appSettingInt } from "@/lib/app-settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { pruneLimitRows, runTick, tickHeartbeat, type TickHeartbeat } from "@/modules/concierge";
-import { removeDeletedPhotos, runPhotoRepair } from "@/modules/lists";
+import { removeDeletedPhotos, runPhotoRepair, runReveals } from "@/modules/lists";
+import { sendEmail } from "@/lib/resend";
+import { siteUrl } from "@/lib/site-url";
 import { queueSendJobs } from "../queue";
 import { handleTick, handleTickStep, isTestClock, onlyStep, runHousekeeping } from "./tick";
 
@@ -31,13 +33,21 @@ export async function GET(request: Request) {
     photo_repair: () => runPhotoRepair(createAdminClient(), zinc),
     // The day's card-visit and capture-read counts only need today's rows; older ones go.
     limit_rows: () => pruneLimitRows(createAdminClient()),
+    // A week after an occasion, claimed gifts move to the list's archive (ALL-230, T131).
+    list_reveals: (now: Date) =>
+      runReveals(createAdminClient(), {
+        now,
+        send: (email) => sendEmail(email, { apiKey: process.env.RESEND_API_KEY, fetch }),
+        siteUrl: siteUrl(),
+      }),
   };
 
-  // ?only=photo_repair or ?only=shipped_emails forces just that step, without the day's rounds; any
+  // ?only=photo_repair, ?only=list_reveals or ?only=shipped_emails forces just that step, without the day's rounds; any
   // other value runs nothing. The shipped emails claim their own keys, so a forced run never repeats one.
   if (onlyStep(request) !== null) {
-    return handleTickStep(request, { cronSecret }, {
+    return handleTickStep(request, { cronSecret, vercelEnv }, {
       photo_repair: housekeeping.photo_repair,
+      list_reveals: housekeeping.list_reveals,
       shipped_emails: async () => (await buyingWiring(new Date())).engine.shippedEmails?.() ?? { sent: 0 },
     });
   }
@@ -51,7 +61,7 @@ export async function GET(request: Request) {
       const sendJobs = queueSendJobs(cronSecret);
       return runTick((await buyingWiring(now, process.env, {}, { sendJobs, testClock: isTestClock(vercelEnv) })).engine);
     },
-    () => runHousekeeping(housekeeping),
+    (now) => runHousekeeping(housekeeping, now),
     lazyHeartbeat(),
   );
 }
