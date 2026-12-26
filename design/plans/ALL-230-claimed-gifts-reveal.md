@@ -138,7 +138,7 @@ None. Planning decision 73 records the product rules.
 - Cutoff: gifts claimed before the start of the day after the cutoff in `Pacific/Honolulu` (a true constant, next to the code that uses it). A Valentine's reveal also needs `claimed_at` on or after the start of Dec 26 before it, same zone.
 - Chains stop after 365 days from their first date, so dates can't hold a reveal back forever.
 - Events (E6): `list.reveal_made` {list_id, reveal_id, kind, gifts, late}, `list.reveal_email` {list_id, reveal_id, sent}, `list.reveals_run` {lists, reveals, gifts, emails}, `list.reveal_failed` {list_id, ...errorFields}. Never names, gift names or emails.
-- Copy, exactly: greeting (owner only) `Hope you had a great ${occasions}!`; the pop-up's nudge `${n} gifts are still on your list. Some may have been claimed since; remove any you don't want anymore.` (1 gift: "1 gift is still on your list…"); button `Review my list`; archive heading `Claimed`; a row reads `<gift> — from <name>`; group label `${occasions} ${year}` e.g. "Christmas 2026", "Birthday and Christmas 2026" (neutral words, since friends and visitors see it). Owner words: `your birthday`, `Christmas`, `your anniversary`, `Valentine's Day`; neutral words: `birthday`, `Christmas`, `anniversary`, `Valentine's Day`. Joined with ", " and a final " and "; capitalize the first letter of a label or greeting's occasion phrase only where it starts the line.
+- Copy, exactly: greeting (owner only) `Hope you had a great ${occasions}!`; the pop-up's nudge `${n} gifts are still on your list. Some may have been claimed since; remove any you don't want anymore.` (1 gift: "1 gift is still on your list…"); button `Review my list`; archive heading `Claimed`; a row reads `<gift> — from <name>`; group label `${occasions} ${year}` e.g. "Christmas 2026", "Birthday and Christmas 2026" (neutral words, since friends and visitors see it). Words: `birthday`, `Christmas`, `anniversary`, `Valentine's Day`, in the greeting too ("Hope you had a great your birthday" reads wrong, so there's no owner voice; changed while building). Joined with ", " and a final " and "; capitalize the first letter of a label or greeting's occasion phrase only where it starts the line.
 - Email: subject `Hope you had a great ${occasions}!`, one paragraph `See who your gifts were from on your list.`, button `See your gifts` to `${siteUrl}/lists`. No gift or claimer names.
 
 ### Review focus
@@ -168,7 +168,7 @@ export type RevealFacts = {
 export type DueReveal = { first: CalendarDate; cutoff: CalendarDate; occasions: RevealOccasion[]; late: boolean }; // first: the group's first day, for its label year
 export function dueGroupReveal(facts: RevealFacts, rules: RevealRules): DueReveal | null;
 export function dueValentineReveal(today: CalendarDate, lastCutoff: CalendarDate | null, rules: RevealRules): DueReveal | null;
-export function occasionWords(occasions: RevealOccasion[], voice: "owner" | "neutral"): string; // "your birthday and Christmas" | "birthday and Christmas"
+export function occasionWords(occasions: RevealOccasion[]): string; // "birthday and Christmas"
 ```
 
 - [ ] **Step 1: Write the failing tests** in `reveals.test.ts`, with rules `{ delayDays: 7, joinDays: 60, catchUpDays: 14 }`:
@@ -183,7 +183,7 @@ export function occasionWords(occasions: RevealOccasion[], voice: "owner" | "neu
   - Review focus 2: birthday Feb 29, lastCutoff `2027-01-01`, on `2027-03-07` → cutoff `2027-02-28`.
   - First run: lastCutoff `null`, since `2026-12-01`, on `2027-01-20` → the Christmas group, `late: true` (switched on late, still found). With a Jan 14 birthday and lastCutoff `null`, on `2027-01-21` → occasions `["christmas","birthday"]` (AC-3 holds on a first run).
   - Chain cap: anniversaries every 50 days from Nov 1 → the group stops at the last date within 365 days of Nov 1.
-  - `occasionWords(["birthday","christmas"], "owner")` → `"your birthday and Christmas"`; `"neutral"` → `"birthday and Christmas"`; three owner → `"your anniversary, your birthday and Christmas"`.
+  - `occasionWords(["birthday","christmas"])` → `"birthday and Christmas"`; three → `"anniversary, birthday and Christmas"`.
 - [ ] **Step 2:** `pnpm --filter @gifts-af/core test reveals` fails (module not found).
 - [ ] **Step 3: Implement.** Dates from `occasionDateInYear`, `addDays`. The rule:
   ```
