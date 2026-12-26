@@ -2138,6 +2138,10 @@ export type Database = {
           round_id: string;
         }[];
       };
+      list_items_awaiting_delivery: {
+        Args: { p_claims: Json };
+        Returns: string[];
+      };
       mark_delivered: {
         Args: { p_by: string; p_order_id: string; p_user_id: string };
         Returns: {
@@ -2153,6 +2157,15 @@ export type Database = {
       occasion_budget_cents: {
         Args: { p_occasion_id: string };
         Returns: number;
+      };
+      occasions_for_people: {
+        Args: { p_person_ids: string[] };
+        Returns: {
+          day: number;
+          kind: string;
+          month: number;
+          person_id: string;
+        }[];
       };
       order_by_reference: {
         Args: { p_order_id: string; p_user_id: string };
@@ -2769,6 +2782,70 @@ export type Database = {
         };
         Relationships: [];
       };
+      archived_gifts: {
+        Row: {
+          added_at: string;
+          claimed_at: string;
+          claimer_id: string | null;
+          claimer_name: string;
+          has_photo: boolean;
+          id: string;
+          image_url: string | null;
+          list_id: string;
+          name: string;
+          position: number;
+          price_cents: number;
+          product_url: string | null;
+          reveal_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          added_at: string;
+          claimed_at: string;
+          claimer_id?: string | null;
+          claimer_name: string;
+          has_photo: boolean;
+          id: string;
+          image_url?: string | null;
+          list_id: string;
+          name: string;
+          position: number;
+          price_cents: number;
+          product_url?: string | null;
+          reveal_id: string;
+        };
+        Update: {
+          added_at?: string;
+          claimed_at?: string;
+          claimer_id?: string | null;
+          claimer_name?: string;
+          has_photo?: boolean;
+          id?: string;
+          image_url?: string | null;
+          list_id?: string;
+          name?: string;
+          position?: number;
+          price_cents?: number;
+          product_url?: string | null;
+          reveal_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "archived_gifts_list_id_fkey";
+            columns: ["list_id"];
+            isOneToOne: false;
+            referencedRelation: "lists";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "archived_gifts_reveal_id_fkey";
+            columns: ["reveal_id"];
+            isOneToOne: false;
+            referencedRelation: "reveals";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       gift_claims: {
         Row: {
           claimed_at: string;
@@ -2881,6 +2958,7 @@ export type Database = {
         Row: {
           created_at: string;
           id: string;
+          last_cutoff: string | null;
           owner_id: string;
           share_token: string;
           title: string;
@@ -2890,6 +2968,7 @@ export type Database = {
         Insert: {
           created_at?: string;
           id?: string;
+          last_cutoff?: string | null;
           owner_id?: string;
           share_token?: string;
           title?: string;
@@ -2898,6 +2977,7 @@ export type Database = {
         Update: {
           created_at?: string;
           id?: string;
+          last_cutoff?: string | null;
           owner_id?: string;
           share_token?: string;
           title?: string;
@@ -2987,6 +3067,57 @@ export type Database = {
           },
         ];
       };
+      reveals: {
+        Row: {
+          created_at: string;
+          cutoff: string;
+          email_claimed_at: string | null;
+          first_day: string;
+          id: string;
+          kind: string;
+          late: boolean;
+          list_id: string;
+          occasions: string[];
+          owner_id: string;
+          seen_at: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          cutoff: string;
+          email_claimed_at?: string | null;
+          first_day: string;
+          id?: string;
+          kind: string;
+          late: boolean;
+          list_id: string;
+          occasions: string[];
+          owner_id: string;
+          seen_at?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          cutoff?: string;
+          email_claimed_at?: string | null;
+          first_day?: string;
+          id?: string;
+          kind?: string;
+          late?: boolean;
+          list_id?: string;
+          occasions?: string[];
+          owner_id?: string;
+          seen_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "reveals_list_id_fkey";
+            columns: ["list_id"];
+            isOneToOne: false;
+            referencedRelation: "lists";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -3017,6 +3148,7 @@ export type Database = {
           outcome: string;
         }[];
       };
+      archived_ids: { Args: { p_list_id: string }; Returns: string[] };
       check_item_limit: { Args: { p_list_ids: string[] }; Returns: undefined };
       claim_for_order: {
         Args: { p_item_id: string; p_user_id: string };
@@ -3030,6 +3162,7 @@ export type Database = {
         Args: { p_item_id: string; p_user_id: string };
         Returns: string;
       };
+      claim_reveal_email: { Args: { p_reveal_id: string }; Returns: Json };
       forget_photo_deletions: {
         Args: { p_paths: string[] };
         Returns: undefined;
@@ -3054,11 +3187,38 @@ export type Database = {
         Args: { p_person_id: string; p_token: string };
         Returns: Json;
       };
+      linked_people: {
+        Args: { p_list_id: string };
+        Returns: {
+          buyer_id: string;
+          linked_back: boolean;
+          person_id: string;
+        }[];
+      };
+      make_reveal: {
+        Args: {
+          p_after: string;
+          p_before: string;
+          p_cutoff: string;
+          p_first: string;
+          p_kind: string;
+          p_late: boolean;
+          p_list_id: string;
+          p_occasions: string[];
+          p_only_claimers: string[];
+        };
+        Returns: Json;
+      };
       mark_item_unavailable: {
         Args: { p_item_id: string; p_product_url: string };
         Returns: string;
       };
+      mark_reveals_seen: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
       match_key: { Args: { p_asin: string; p_url: string }; Returns: string };
+      my_archive: { Args: Record<PropertyKey, never>; Returns: Json };
       owner_birthday: { Args: { p_token: string }; Returns: Json };
       owner_sizes: { Args: { p_token: string }; Returns: Json };
       person_list: { Args: { p_person_id: string }; Returns: Json };
