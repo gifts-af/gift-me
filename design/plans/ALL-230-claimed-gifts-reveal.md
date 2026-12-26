@@ -38,7 +38,7 @@ Each list keeps `last_cutoff`, the last day already revealed (none at first).
    - A friend with Valentine's on doesn't hold back Christmas: Christmas reveals Jan 1, and that friend's Valentine's gift reveals Feb 21.
 3. **Cutoff:** the last occasion day of the group. A reveal holds the gifts claimed by the end of that day, in US Pacific time, so a claim made late on the day anywhere in the US still counts. A gift claimed after the cutoff stays hidden until the next reveal.
 4. **When it runs:** a reveal is due on any run where *cutoff + 7 days* (`list_reveal_delay_days`) is today or earlier and the cutoff is after `last_cutoff`. It doesn't wait for an exact day, so a run missed because the birthday changed between runs, or the job was down, still catches up.
-5. **A Valentine's reveal on its own holds only that friend's claims.** Anyone else's claims wait for the owner's next normal reveal, so a sister's birthday gift never shows under a Valentine's greeting.
+5. **A Valentine's reveal on its own holds only that friend's claims made after the last cutoff (usually Christmas) and by Feb 14.** That friend's earlier claims go in the earlier reveal as usual and never wait for Valentine's. Anyone else's claims wait for the owner's next normal reveal, so a sister's birthday gift never shows under a Valentine's greeting (Jim).
 6. **Nothing claimed, no reveal:** no email and no pop-up, and `last_cutoff` still moves forward.
 
 **Dates** come from the one rule in `packages/core` (`occasionDateInYear`), which already handles Feb 29. The job runs in TypeScript, and the database only stores the results (E2).
@@ -67,6 +67,7 @@ A copy of each gift, in a new table `lists.archived_gifts`: name, price, photo, 
 | AC-4b | Anniversary Nov 20 (turned on by a linked friend) and birthday Dec 10 | Job runs Nov 27, Dec 17, Jan 1 | One reveal, on Jan 1, for all three occasions |
 | AC-5 | A gift claimed Dec 27 | The Jan 1 reveal | The gift stays on the live list, still hidden from the owner |
 | AC-6 | A linked friend has Valentine's on and claimed a gift Jan 20; a sister claimed a gift Jan 25 | Job runs Feb 21 | A Valentine's reveal with the friend's gift only; the sister's gift stays live |
+| AC-6b | The friend with Valentine's on claimed one gift Dec 20 and another Jan 20 | Job runs Jan 1, then Feb 21 | Jan 1: the Dec 20 gift is in the Christmas reveal; Feb 21: the Jan 20 gift is in the Valentine's reveal |
 | AC-7 | A friend has Valentine's on but claimed nothing; or their link is stale | Job runs Feb 21 | No Valentine's reveal |
 | AC-8 | The job runs twice the same day, or two runs overlap | — | One reveal (unique on list and cutoff), at most one email, no gift archived twice |
 | AC-9 | A reveal was made | — | The owner gets one email: a greeting and a button to their list, with no gift names or claimer names in it |
