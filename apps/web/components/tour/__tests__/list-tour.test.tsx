@@ -18,7 +18,7 @@ describe("list tour", () => {
       "Add anything you'd like, from any shop.",
       "Someone asks what you want? Text them one link.",
       "They open it and claim a gift, so nobody doubles up.",
-      "You never see who got what. It's still a surprise.",
+      "You don't see who got what until a week after the occasion.",
       "That's your list.",
     ]);
     LIST_TOUR_STEPS.forEach((step, i) => {

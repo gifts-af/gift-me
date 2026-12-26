@@ -18,6 +18,7 @@ import ClaimDialog from "./claim-dialog";
 import { NativeSelect } from "@/components/ui/native-select";
 import { LIST_SORTS, sortForViewer, type ListSort } from "@/modules/lists/lib/sort";
 import GiftList from "./gift-list";
+import ClaimedSection from "./claimed-section";
 import GiftSummary from "./gift-summary";
 import { Banner } from "./ui";
 import ViewDialog from "./view-dialog";
@@ -167,7 +168,7 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
   const showTitle = !list.isOwner && list.title !== DEFAULT_LIST_TITLE;
 
   // A friend's order (planning decision 69): unclaimed first, then by the
-  // chosen sort. The owner never sees claims (39), so nothing they see moves
+  // chosen sort. The owner never sees live claims (39, revised by 73), so nothing they see moves
   // when a gift is claimed. Starts on Default every visit.
   const [sort, setSort] = useState<ListSort>("default");
   const shownItems = sortForViewer(
@@ -269,7 +270,7 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
   }
 
   function renderActions(gift: SharedGift) {
-    // The owner never sees claims (product decision 39); the database sends
+    // The owner never sees live claims (product decision 39, revised by 73); the database sends
     // none, and there's nothing for them to claim. Nor the "+ My list" button.
     if (list.isOwner) return null;
     return (
@@ -382,7 +383,9 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
         <PageFrame wide className="gap-4">
           {buy?.notice}
           {list.viewer.signedIn && top}
-          {list.isOwner && <Banner tone="accent">This is your list. Claims are hidden from you, so your gifts stay a surprise.</Banner>}
+          {list.isOwner && <Banner tone="accent">
+              This is your list. Claims stay hidden until a week after the occasion, so your gifts stay a surprise.
+            </Banner>}
           <div className="flex flex-col gap-1">
             <h1 id="list-heading" className="text-[22px] font-bold leading-tight [overflow-wrap:anywhere]">
               {heading}
@@ -431,7 +434,7 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
               gifts={shownItems}
               emptyMessage="This list is empty."
               renderActions={renderActions}
-              // The owner never sees claims (39), so no overlay for them.
+              // The owner never sees live claims (39, revised by 73), so no overlay for them.
               claimedLabel={(gift) => {
                 const claim = list.isOwner ? null : claimOf(gift);
                 return claim ? (claim.mine ? "Claimed by you" : "Claimed") : undefined;
@@ -451,6 +454,7 @@ export default function SharedList({ list, token, nav, top, addToMine, season = 
               }
             />
           </section>
+          <ClaimedSection groups={list.archived ?? []} />
           {/* Guests arrive here on a task; a quiet way to find out more (ALL-46). */}
           <div className="flex flex-wrap justify-center gap-x-5">
             {[
