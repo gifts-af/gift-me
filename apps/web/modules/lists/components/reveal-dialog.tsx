@@ -15,7 +15,7 @@ type Props = {
 };
 
 const nudge = (n: number) =>
-  `${n === 1 ? "1 gift is" : `${n} gifts are`} still on your list. Some may have been claimed since; remove any you don't want anymore.`;
+  `${n === 1 ? "1 gift is" : `${n} gifts are`} still on your list. Remove any you don't want anymore.`;
 
 /** The welcome back after a reveal, on My list, until it's closed once (planning decision 73). */
 export default function RevealDialog({ greeting, gifts, stillOnList, onSeen }: Props) {

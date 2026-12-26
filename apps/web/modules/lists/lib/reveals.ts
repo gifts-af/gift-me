@@ -81,6 +81,10 @@ export async function revealList(db: Db, list: ListToReveal, ctx: RevealContext)
       p_occasions: due.occasions,
       p_late: due.late,
       p_only_claimers: only as string[],
+      // The partner's claims since Christmas wait for a Valentine's Day soon after.
+      ...(due.holdValentineClaimsFrom
+        ? { p_hold_claimers: valentineBuyers, p_hold_after: dayStart(due.holdValentineClaimsFrom) }
+        : {}),
     });
     if (res.error) throw new Error(`make_reveal failed: ${res.error.message}`);
     const out = res.data as { status: string; reveal_id?: string; gifts?: number };

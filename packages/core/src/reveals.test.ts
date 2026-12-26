@@ -14,6 +14,7 @@ describe("dueGroupReveal", () => {
       cutoff: "2026-12-25",
       occasions: ["christmas"],
       late: false,
+      holdValentineClaimsFrom: null,
     });
   });
 
@@ -95,6 +96,7 @@ describe("dueValentineReveal", () => {
       cutoff: "2027-02-14",
       occasions: ["valentines_day"],
       late: false,
+      holdValentineClaimsFrom: null,
     });
     expect(dueValentineReveal(facts({ today: "2027-02-20", valentines: true }), rules)).toBeNull();
   });
@@ -153,6 +155,32 @@ describe("Valentine's Day waits for a personal date soon after", () => {
       first: "2027-03-01",
       occasions: ["birthday"],
     });
+  });
+});
+
+describe("a reveal shortly before Valentine's Day holds back the partner's claims since Christmas", () => {
+  it("a Feb 1 birthday joins Christmas, and the partner's claims after Christmas wait for Valentine's", () => {
+    const f = facts({ birthday: { month: 2, day: 1 }, valentines: true, today: "2027-02-08" });
+    expect(dueGroupReveal(f, rules)).toMatchObject({
+      cutoff: "2027-02-01",
+      occasions: ["christmas", "birthday"],
+      holdValentineClaimsFrom: "2026-12-26",
+    });
+    expect(dueValentineReveal({ ...f, lastCutoff: "2027-02-01", today: "2027-02-21" }, rules)).toMatchObject({ cutoff: "2027-02-14" });
+  });
+
+  it("holds nothing with no friend who has Valentine's on", () => {
+    const f = facts({ birthday: { month: 2, day: 1 }, today: "2027-02-08" });
+    expect(dueGroupReveal(f, rules)?.holdValentineClaimsFrom).toBeNull();
+  });
+
+  it("holds nothing for a reveal more than 60 days before Valentine's Day", () => {
+    expect(dueGroupReveal(facts({ valentines: true, lastCutoff: "2026-09-01", birthday: { month: 10, day: 1 }, today: "2026-10-08" }), rules)
+      ?.holdValentineClaimsFrom).toBeNull();
+  });
+
+  it("Christmas alone holds nothing: the partner's Christmas claims are Christmas gifts", () => {
+    expect(dueGroupReveal(facts({ valentines: true }), rules)?.holdValentineClaimsFrom).toBeNull();
   });
 });
 

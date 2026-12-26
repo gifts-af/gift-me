@@ -198,6 +198,20 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
     expect(sent.at(-1)?.subject).toBe("Hope you had a great Valentine's Day and birthday!");
   });
 
+  it("a Feb 1 birthday reveal holds back only the partner's claims since Christmas, until Valentine's", async () => {
+    const l = await ownerList({ month: 2, day: 1 });
+    const bea = await friend(l, [{ kind: "valentines_day" }], true);
+    const christmas = await claimed(l.listId, "Scarf", "2026-12-20T12:00:00Z", bea);
+    const january = await claimed(l.listId, "Rose", "2027-01-20T12:00:00Z", bea);
+    const sister = await claimed(l.listId, "Mug", "2027-01-21T12:00:00Z");
+    expect(await run(l.listId, "2027-02-08")).toMatchObject({ reveals: 1, gifts: 2 });
+    expect(await live(christmas)).toBe(false);
+    expect(await live(sister)).toBe(false);
+    expect(await live(january)).toBe(true);
+    expect(await run(l.listId, "2027-02-21")).toMatchObject({ reveals: 1, gifts: 1 });
+    expect(await live(january)).toBe(false);
+  });
+
   it("a birthday saved after its date doesn't reveal claims early", async () => {
     // Saved Oct 5 for October 1: past, so this year's doesn't count. Run as of Oct 8.
     const l = await ownerList({ month: 10, day: 1 }, "2026-10-05T20:00:00Z");

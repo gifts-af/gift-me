@@ -9,7 +9,7 @@ update concierge.app_settings s set value = v.value::jsonb
   from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
                ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
  where s.key = v.key;
-select plan(45);
+select plan(48);
 
 select tests.create_user('rv-owner@example.com', 'Olive') as owner \gset
 select tests.create_user('rv-sam@example.com', 'Sam') as sam \gset
@@ -75,7 +75,7 @@ select tests.act_as_server();
 select is(lists.make_reveal(:'list', 'group', '2026-12-25', '2026-12-25', null, '2026-12-26 10:00+00', '{christmas}', false, null) ->> 'status',
   'none', 'AC-17: with the switch off nothing is revealed');
 select tests.reset_role();
-select is((select count(*)::int from lists.archived_gifts), 0, 'AC-17: and nothing moved');
+select is((select count(*)::int from lists.archived_gifts where list_id = :'list'), 0, 'AC-17: and nothing moved');
 update concierge.app_settings set value = '1' where key = 'list_reveal_enabled';
 
 -- ─── The Christmas reveal ───────────────────────────────────────────────────
@@ -85,7 +85,7 @@ select lists.make_reveal(:'list', 'group', '2026-12-25', '2026-12-25', null, '20
 select tests.reset_role();
 select is(:'made'::jsonb ->> 'status', 'made', 'AC-1: the reveal is made');
 select is((:'made'::jsonb ->> 'gifts')::int, 2, 'AC-1: two gifts claimed by the cutoff');
-select is((select array_agg(name order by position) from lists.archived_gifts), array['Scarf', 'Book light'], 'AC-1: they are in the archive');
+select is((select array_agg(name order by position) from lists.archived_gifts where list_id = :'list'), array['Scarf', 'Book light'], 'AC-1: they are in the archive');
 select is((select count(*)::int from lists.list_items where id in ('aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002')),
   0, 'AC-1: and off the live list');
 select is((select count(*)::int from lists.gift_claims where item_id = 'aaaaaaaa-0000-4000-8000-000000000003'), 1, 'AC-5: a claim after the cutoff stays');
@@ -107,7 +107,7 @@ select tests.act_as_server();
 select is(lists.make_reveal(:'list', 'group', '2026-12-25', '2026-12-25', null, '2026-12-26 10:00+00', '{christmas}', false, null) ->> 'status',
   'exists', 'AC-8: a claim that turns up later finds the reveal made');
 select tests.reset_role();
-select is((select count(*)::int from lists.reveals), 1, 'AC-8: one reveal');
+select is((select count(*)::int from lists.reveals where list_id = :'list'), 1, 'AC-8: one reveal');
 select is((select count(*)::int from lists.gift_claims where item_id = 'aaaaaaaa-0000-4000-8000-000000000004'), 1, 'AC-8: and that claim stays live');
 delete from lists.gift_claims where item_id = 'aaaaaaaa-0000-4000-8000-000000000004';
 
@@ -140,7 +140,7 @@ select ok(lists.my_archive() #>> '{0,gifts,0,claimer_id}' is null, 'with no clai
 select throws_ok('select count(*) from lists.archived_gifts', '42501', null, 'the owner can''t read the table directly');
 select lists.mark_reveals_seen();
 select tests.reset_role();
-select isnt((select seen_at from lists.reveals limit 1), null, 'AC-10: closing the pop-up marks it seen');
+select isnt((select seen_at from lists.reveals where list_id = :'list' limit 1), null, 'AC-10: closing the pop-up marks it seen');
 select tests.act_as(:'sam');
 select is((select count(*)::int from lists.reveals), 0, 'a friend can''t read reveals');
 select tests.reset_role();
@@ -211,6 +211,25 @@ update lists.lists set share_token = gen_random_uuid() where id = :'bea_list';
 select tests.act_as_server();
 select is((select linked_back from lists.linked_people(:'list') where buyer_id = :'buyer'), false, 'a new share token ends the link back');
 select tests.reset_role();
+
+-- A reveal shortly before Valentine's Day holds back the partner's claims since Christmas.
+select tests.create_user('rv-hold@example.com', 'Hal') as hal \gset
+insert into lists.lists (owner_id, title) values (:'hal', 'Hal''s') returning id as hal_list \gset
+insert into lists.list_items (id, list_id, position, name, price_cents) values
+  ('bbbbbbbb-0000-4000-8000-000000000001', :'hal_list', 0, 'Partner at Christmas', 1000),
+  ('bbbbbbbb-0000-4000-8000-000000000002', :'hal_list', 1, 'Partner in January', 1000),
+  ('bbbbbbbb-0000-4000-8000-000000000003', :'hal_list', 2, 'Friend in January', 1000);
+insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at) values
+  ('bbbbbbbb-0000-4000-8000-000000000001', :'ana', 'Ana', '2026-12-20 12:00+00'),
+  ('bbbbbbbb-0000-4000-8000-000000000002', :'ana', 'Ana', '2027-01-20 12:00+00'),
+  ('bbbbbbbb-0000-4000-8000-000000000003', null, 'Jo', '2027-01-21 12:00+00');
+select tests.act_as_server();
+select is(lists.make_reveal(:'hal_list', 'group', '2026-12-25', '2027-02-01', null, '2027-02-02 10:00+00', '{christmas,birthday}', false, null,
+  array[:'ana']::uuid[], '2026-12-26 10:00+00') ->> 'gifts', '2', 'everyone''s claims and the partner''s Christmas one are revealed');
+select tests.reset_role();
+select is((select count(*)::int from lists.list_items where id = 'bbbbbbbb-0000-4000-8000-000000000002'), 1,
+  'the partner''s January claim waits for Valentine''s Day');
+select is((select last_cutoff::text from lists.lists where id = :'hal_list'), '2027-02-01', 'last_cutoff still moves to the group''s cutoff');
 
 -- AC-20: the launch numbers count archived claims too.
 select is((concierge.launch_numbers('2028-01-01') #>> '{gifts_claimed,total}')::int,

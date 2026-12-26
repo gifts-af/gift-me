@@ -24,7 +24,7 @@ describe("RevealDialog", () => {
     expect(within(dialog).getByText("Wool scarf — from Sam")).toBeInTheDocument();
     expect(within(dialog).getByText("Book light — from Someone")).toBeInTheDocument();
     expect(
-      within(dialog).getByText("3 gifts are still on your list. Some may have been claimed since; remove any you don't want anymore."),
+      within(dialog).getByText("3 gifts are still on your list. Remove any you don't want anymore."),
     ).toBeInTheDocument();
   });
 
@@ -48,12 +48,32 @@ describe("RevealDialog", () => {
 });
 
 describe("ClaimedSection", () => {
-  it("AC-11: shows each occasion's gifts with who they're from, and no Claim button", () => {
-    render(<ClaimedSection groups={[{ label: "Christmas 2026", gifts }]} />);
-    const section = screen.getByRole("region", { name: "Claimed" });
-    expect(within(section).getByRole("heading", { name: "Christmas 2026" })).toBeInTheDocument();
-    expect(within(section).getByText("Wool scarf — from Sam")).toBeInTheDocument();
-    expect(within(section).queryByRole("button")).not.toBeInTheDocument();
+  const groups = [
+    { label: "Christmas 2026", gifts },
+    { label: "Birthday 2026", gifts: [{ ...gifts[0], id: "g3", name: "Mug", from: "Ana" }] },
+  ];
+
+  it("is a dropdown, closed at first, saying how many gifts it holds", () => {
+    render(<ClaimedSection groups={groups} />);
+    const section = screen.getByRole("region", { name: /Claimed/ });
+    expect(within(section).getByText("3 gifts")).toBeVisible();
+    expect(within(section).getByText("Wool scarf — from Sam")).not.toBeVisible();
+  });
+
+  it("AC-11: opened, each occasion is its own dropdown, the newest open, with who each gift is from", async () => {
+    render(<ClaimedSection groups={groups} />);
+    await userEvent.click(screen.getByText("Claimed"));
+    expect(screen.getByText("Christmas 2026")).toBeVisible();
+    expect(screen.getByText("Wool scarf — from Sam")).toBeVisible();
+    expect(screen.getByText("Mug — from Ana")).not.toBeVisible();
+    await userEvent.click(screen.getByText("Birthday 2026"));
+    expect(screen.getByText("Mug — from Ana")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /claim/i })).not.toBeInTheDocument();
+  });
+
+  it("says 1 gift in the singular", () => {
+    render(<ClaimedSection groups={[groups[1]]} />);
+    expect(screen.getAllByText("1 gift").length).toBeGreaterThan(0);
   });
 
   it("renders nothing with no groups", () => {

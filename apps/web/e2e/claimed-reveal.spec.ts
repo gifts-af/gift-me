@@ -73,8 +73,12 @@ test("a week after a birthday the owner sees who their gifts were from, and so d
 
   // The live list keeps the unclaimed gift; the claimed one is in the archive at the bottom.
   await expect(page.getByRole("heading", { level: 3, name: "Board game", exact: true })).toBeVisible();
+  // A dropdown, closed at first; the newest occasion opens with it.
   const claimed = page.getByRole("region", { name: "Claimed" });
-  await expect(claimed.getByRole("heading", { name: "Birthday 2026" })).toBeVisible();
+  await expect(claimed.getByText("1 gift").first()).toBeVisible();
+  await expect(claimed.getByText("Wool scarf — from Sam")).toBeHidden();
+  await claimed.getByText("Claimed", { exact: true }).click();
+  await expect(claimed.getByText("Birthday 2026")).toBeVisible();
   await expect(claimed.getByText("Wool scarf — from Sam")).toBeVisible();
 
   // Seen once: it doesn't come back.
@@ -87,6 +91,7 @@ test("a week after a birthday the owner sees who their gifts were from, and so d
     const visitor = await visitorContext.newPage();
     await visitor.goto(`/share/${list.share_token}`);
     const shared = visitor.getByRole("region", { name: "Claimed" });
+    await shared.getByText("Claimed", { exact: true }).click();
     await expect(shared.getByText("Wool scarf — from Sam")).toBeVisible();
     await expect(visitor.getByRole("button", { name: /Claim Board game/ })).toBeVisible();
     await expect(visitor.getByRole("button", { name: /Claim Wool scarf/ })).toHaveCount(0);

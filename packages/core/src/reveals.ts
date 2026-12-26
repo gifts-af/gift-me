@@ -24,8 +24,18 @@ export type RevealFacts = {
   /** Whether a friend the owner linked back has Valentine's Day on. */
   valentines?: boolean;
 };
-/** `first` is the group's first day, for its label's year. */
-export type DueReveal = { first: CalendarDate; cutoff: CalendarDate; occasions: RevealOccasion[]; late: boolean };
+/**
+ * `first` is the group's first day, for its label's year. `holdValentineClaimsFrom`: in a group
+ * that ends shortly before a Valentine's Day, the Valentine's friends' claims from this day on
+ * wait for that Valentine's reveal (planning decision 73); null when nothing is held.
+ */
+export type DueReveal = {
+  first: CalendarDate;
+  cutoff: CalendarDate;
+  occasions: RevealOccasion[];
+  late: boolean;
+  holdValentineClaimsFrom: CalendarDate | null;
+};
 
 // A chain never runs longer than a year, so dates can't hold a reveal back forever.
 const DAYS_IN_YEAR = 365;
@@ -96,7 +106,21 @@ export function dueGroupReveal(facts: RevealFacts, rules: RevealRules): DueRevea
   }
   // Occasions read in date order (same-day ones in ORDER).
   const occasions = [...new Set(joined.flatMap((d) => d.occasions))];
-  return due(joined[0].date, last, occasions, facts.today, rules);
+  const reveal = due(joined[0].date, last, occasions, facts.today, rules);
+  return reveal && { ...reveal, holdValentineClaimsFrom: valentineHold(facts, last, rules) };
+}
+
+/**
+ * When a group ends after Christmas and within joinDays before a Valentine's Day, the partner's
+ * claims since Christmas may be Valentine's gifts, so they wait for it: the day after that Christmas.
+ */
+function valentineHold(facts: RevealFacts, cutoff: CalendarDate, rules: RevealRules): CalendarDate | null {
+  if (!facts.valentines) return null;
+  const { year } = parseDate(cutoff);
+  const v = [year, year + 1].map((y) => occasionDateInYear({ kind: "valentines_day" }, y)).find((d) => compareDates(d, cutoff) > 0)!;
+  const from = addDays(occasionDateInYear({ kind: "christmas" }, parseDate(v).year - 1), 1);
+  if (compareDates(cutoff, from) < 0 || compareDates(v, addDays(cutoff, rules.joinDays)) > 0 || compareDates(v, facts.since) < 0) return null;
+  return from;
 }
 
 /**
@@ -119,7 +143,7 @@ export function dueValentineReveal(facts: RevealFacts, rules: RevealRules): DueR
 function due(first: CalendarDate, cutoff: CalendarDate, occasions: RevealOccasion[], today: CalendarDate, rules: RevealRules): DueReveal | null {
   const day = addDays(cutoff, rules.delayDays);
   if (compareDates(day, today) > 0) return null;
-  return { first, cutoff, occasions, late: compareDates(today, addDays(day, rules.catchUpDays)) > 0 };
+  return { first, cutoff, occasions, late: compareDates(today, addDays(day, rules.catchUpDays)) > 0, holdValentineClaimsFrom: null };
 }
 
 const WORDS: Record<RevealOccasion, string> = {
