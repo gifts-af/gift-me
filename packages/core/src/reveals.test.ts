@@ -105,12 +105,10 @@ describe("dueValentineReveal", () => {
 });
 
 describe("occasionWords", () => {
-  it("speaks to the owner or neutrally", () => {
-    expect(occasionWords(["birthday", "christmas"], "owner")).toBe("your birthday and Christmas");
-    expect(occasionWords(["birthday", "christmas"], "neutral")).toBe("birthday and Christmas");
-    expect(occasionWords(["anniversary", "birthday", "christmas"], "owner")).toBe(
-      "your anniversary, your birthday and Christmas",
-    );
-    expect(occasionWords(["valentines_day"], "neutral")).toBe("Valentine's Day");
+  it("joins the occasions in plain words", () => {
+    expect(occasionWords(["christmas"])).toBe("Christmas");
+    expect(occasionWords(["birthday", "christmas"])).toBe("birthday and Christmas");
+    expect(occasionWords(["anniversary", "birthday", "christmas"])).toBe("anniversary, birthday and Christmas");
+    expect(occasionWords(["valentines_day"])).toBe("Valentine's Day");
   });
 });

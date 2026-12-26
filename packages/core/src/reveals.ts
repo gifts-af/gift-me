@@ -85,15 +85,18 @@ function due(first: CalendarDate, cutoff: CalendarDate, occasions: RevealOccasio
   return { first, cutoff, occasions, late: compareDates(today, addDays(day, rules.catchUpDays)) > 0 };
 }
 
-const WORDS: Record<RevealOccasion, { owner: string; neutral: string }> = {
-  birthday: { owner: "your birthday", neutral: "birthday" },
-  christmas: { owner: "Christmas", neutral: "Christmas" },
-  anniversary: { owner: "your anniversary", neutral: "anniversary" },
-  valentines_day: { owner: "Valentine's Day", neutral: "Valentine's Day" },
+const WORDS: Record<RevealOccasion, string> = {
+  birthday: "birthday",
+  christmas: "Christmas",
+  anniversary: "anniversary",
+  valentines_day: "Valentine's Day",
 };
 
-/** "your birthday and Christmas", or "birthday and Christmas" for friends and visitors. */
-export function occasionWords(occasions: RevealOccasion[], voice: "owner" | "neutral"): string {
-  const words = occasions.map((o) => WORDS[o][voice]);
+/**
+ * "birthday and Christmas": reads after "Hope you had a great" for the owner, and as a label
+ * for anyone, so it never says "your".
+ */
+export function occasionWords(occasions: RevealOccasion[]): string {
+  const words = occasions.map((o) => WORDS[o]);
   return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }

@@ -3,9 +3,13 @@
 // boundaries/entry-point enforces it.
 export { default as GiftApp, GiftAppSkeleton } from "./components/gift-app";
 export { default as SharedList } from "./components/shared-list";
+export { default as ClaimedSection } from "./components/claimed-section";
+export { default as RevealDialog } from "./components/reveal-dialog";
+export { markRevealsSeenAction } from "./actions/lists";
 export {
   getMyList,
   getMyListSummary,
+  getMyReveals,
   getOwnerBirthday,
   getOwnerSizes,
   getPersonListPhotos,
@@ -32,6 +36,7 @@ export { cameThroughShare } from "./lib/shared-link";
 export { removeDeletedPhotos } from "./lib/photo-cleanup";
 // ...and retries gifts with a link but no usable photo.
 export { runPhotoRepair } from "./lib/photo-repair-wiring";
+export { runReveals } from "./lib/reveals";
 // "Add to my list" from the Chrome extension (ALL-78): POST /api/lists/items.
 export { addFromExtension, parseExtensionAddForm } from "./lib/extension-add";
 export type { ExtensionAddResponse } from "./lib/extension-add";

@@ -3,6 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 import { errorFields, logEvent } from "@/lib/log";
 import { createClient } from "@/lib/supabase/server";
 import { SIZE_KINDS, type SharedSize, type SizeKind } from "@/lib/size-kinds";
+import { groupsFromMyArchive, groupsFromShared, unseenReveal, type ArchiveGroup, type ArchivedGift, type MyReveal, type SharedArchivedRow } from "./reveal-view";
 
 export { DEFAULT_LIST_TITLE } from "./list-title";
 
@@ -179,6 +180,8 @@ export type SharedList = {
   // `name` is what a claim by this viewer would show; null for guests.
   viewer: { signedIn: boolean; name: string | null };
   items: SharedGift[];
+  // Gifts revealed after past occasions, newest first (planning decision 73).
+  archived?: ArchiveGroup[];
 };
 
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -208,6 +211,7 @@ export async function getSharedList(token: string): Promise<SharedList | null> {
     linked_person?: { id: string; name: string } | null;
     viewer?: { signed_in?: boolean; name?: string | null };
     items: (ListItemRow & { claim?: GiftClaim | null })[];
+    archived?: SharedArchivedRow[];
   };
   return {
     title: shared.title,
@@ -223,7 +227,28 @@ export async function getSharedList(token: string): Promise<SharedList | null> {
       ...rowToGift(row),
       claim: row.claim ? { name: row.claim.name, mine: row.claim.mine === true } : null,
     })),
+    archived: groupsFromShared(shared.archived ?? []),
   };
+}
+
+export type MyReveals = { unseen: { greeting: string; gifts: ArchivedGift[] } | null; groups: ArchiveGroup[] };
+
+/**
+ * The signed-in owner's reveals: the pop-up for any not seen yet, and the Claimed section. A
+ * failed read shows neither, never stopping the list (logged with the user id only).
+ */
+export async function getMyReveals(userId: string): Promise<MyReveals> {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.schema("lists").rpc("my_archive");
+    if (error) throw error;
+    const reveals = (data ?? []) as unknown as MyReveal[];
+    return { unseen: unseenReveal(reveals), groups: groupsFromMyArchive(reveals) };
+  } catch (error) {
+    unstable_rethrow(error);
+    logEvent("lists.reveals_unreadable", { user_id: userId, ...errorFields(error) });
+    return { unseen: null, groups: [] };
+  }
 }
 
 /**

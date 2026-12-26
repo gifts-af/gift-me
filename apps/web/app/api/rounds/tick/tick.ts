@@ -11,22 +11,27 @@ type Env = { cronSecret?: string; vercelEnv?: string };
 /** Jobs carry the tick's `now` only off production, where ?now= can set it (AC-13). */
 export const isTestClock = (vercelEnv?: string): boolean => vercelEnv !== "production";
 
+/** Now, or ?now= off production. */
+function clockOf(request: Request, env: Env): Date {
+  if (isTestClock(env.vercelEnv)) {
+    const raw = new URL(request.url).searchParams.get("now");
+    const parsed = raw ? new Date(raw) : null;
+    if (parsed && !Number.isNaN(parsed.getTime())) return parsed;
+  }
+  return new Date();
+}
+
 export async function handleTick(
   request: Request,
   env: Env,
   run: (now: Date) => Promise<TickSummary>,
-  cleanup?: () => Promise<unknown>,
+  cleanup?: (now: Date) => Promise<unknown>,
   heartbeat?: TickHeartbeat,
 ): Promise<Response> {
   if (!env.cronSecret || request.headers.get("authorization") !== `Bearer ${env.cronSecret}`) {
     return Response.json({ ok: false }, { status: 401 });
   }
-  let now = new Date();
-  if (isTestClock(env.vercelEnv)) {
-    const raw = new URL(request.url).searchParams.get("now");
-    const parsed = raw ? new Date(raw) : null;
-    if (parsed && !Number.isNaN(parsed.getTime())) now = parsed;
-  }
+  const now = clockOf(request, env);
   const day = dayOf(now);
   const startedMs = Date.now();
   // The finish is the tick's clock plus the time the run took.
@@ -44,7 +49,7 @@ export async function handleTick(
   await beat(() => heartbeat?.finished(day, finishedAt(), "ok", { roundsFailed: summary.failed - fanoutFailed, fanoutFailed }));
   // Housekeeping after the rounds: its own failure never changes the tick's result.
   try {
-    await cleanup?.();
+    await cleanup?.(now);
   } catch (err) {
     logEvent("tick_cleanup_failed", errorFields(err));
   }
@@ -54,16 +59,17 @@ export async function handleTick(
 /** The `only` query parameter, or null when there's none. */
 export const onlyStep = (request: Request): string | null => new URL(request.url).searchParams.get("only");
 
-export type HousekeepingSteps = Record<string, () => Promise<unknown>>;
+/** Each step gets the tick's clock (?now= off production), for steps that depend on the day. */
+export type HousekeepingSteps = Record<string, (now: Date) => Promise<unknown>>;
 
 /**
  * Runs the housekeeping steps in order. One step's failure is logged with its name and never
  * stops the next.
  */
-export async function runHousekeeping(steps: HousekeepingSteps): Promise<void> {
+export async function runHousekeeping(steps: HousekeepingSteps, now: Date): Promise<void> {
   for (const [step, run] of Object.entries(steps)) {
     try {
-      await run();
+      await run(now);
     } catch (err) {
       logEvent("tick_cleanup_failed", { step, ...errorFields(err) });
     }
@@ -83,7 +89,7 @@ export async function handleTickStep(request: Request, env: Env, steps: Housekee
   const run = step !== null && Object.hasOwn(steps, step) ? steps[step] : null;
   if (!run) return Response.json({ ok: false, error: "unknown step" }, { status: 400 });
   try {
-    const result = await run();
+    const result = await run(clockOf(request, env));
     return Response.json({ ok: true, result });
   } catch (err) {
     logEvent("tick_cleanup_failed", { step, ...errorFields(err) });

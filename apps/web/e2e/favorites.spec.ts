@@ -89,7 +89,7 @@ test("an owner stars gifts without moving them, and a friend sees them first, so
     await expect.poll(() => names(visitor)).toEqual(["Socks", "Kettle", "Mug", "Lamp"]);
   });
 
-  // The owner never sees claims, so their own share link doesn't move Lamp (decision 39).
+  // The owner never sees live claims, so their own share link doesn't move Lamp (decision 39).
   await page.goto(`/share/${token}`);
   await expect.poll(() => names(page)).toEqual(["Socks", "Lamp", "Kettle", "Mug"]);
 });

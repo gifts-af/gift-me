@@ -151,8 +151,20 @@ describe("SharedList", () => {
         list={{ ...unnamed, title: "My list", isOwner: true, viewer: guest, items: [item("a", "Board game")] }}
       />,
     );
-    expect(screen.getByText(/This is your list\. Claims are hidden from you/)).toBeInTheDocument();
+    expect(
+      screen.getByText("This is your list. Claims stay hidden until a week after the occasion, so your gifts stay a surprise."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Claim/ })).not.toBeInTheDocument();
+  });
+
+  it("AC-11: shows the Claimed section at the bottom, with who each gift is from", () => {
+    const archived = [
+      { label: "Christmas 2026", gifts: [{ id: "z", name: "Wool scarf", priceCents: 3000, imageUrl: null, productUrl: null, from: "Sam" }] },
+    ];
+    render(<SharedList token="t" list={{ ...unnamed, title: "Mia", isOwner: false, viewer: guest, items: [item("a", "Board game")], archived }} />);
+    const claimed = screen.getByRole("region", { name: "Claimed" });
+    expect(claimed).toHaveTextContent("Christmas 2026");
+    expect(claimed).toHaveTextContent("Wool scarf — from Sam");
   });
 
   it("says so in the dialog when someone else claimed it first", async () => {
