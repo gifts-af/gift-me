@@ -9,7 +9,7 @@ update concierge.app_settings s set value = v.value::jsonb
   from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
                ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
  where s.key = v.key;
-select plan(39);
+select plan(43);
 
 select tests.create_user('rv-owner@example.com', 'Olive') as owner \gset
 select tests.create_user('rv-sam@example.com', 'Sam') as sam \gset
@@ -45,6 +45,28 @@ values (:'buyer', :'round', :'idea', 'connect', 45, 100, 290, 30, 99999, 'pm_tes
 insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at, for_order)
 values ('aaaaaaaa-0000-4000-8000-000000000005', :'buyer', 'Bea', '2026-12-05 12:00+00', true);
 
+-- A gift Bea claimed by hand, then bought: the claim stays for_order = false, but the order holds it.
+insert into lists.list_items (id, list_id, position, name, price_cents) values
+  ('aaaaaaaa-0000-4000-8000-000000000006', :'list', 5, 'Claimed then bought', 2500);
+insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at)
+values ('aaaaaaaa-0000-4000-8000-000000000006', :'buyer', 'Bea', '2026-12-04 12:00+00');
+insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank, source, list_item_id, status)
+values (:'buyer', :'round', 'Claimed then bought', 2500, 2800, 2, 'list', 'aaaaaaaa-0000-4000-8000-000000000006', 'selected') returning id as idea2 \gset
+insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
+values (:'buyer', :'round', :'idea2', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 3000, 100, 'placed', 'recipient', 'Dayton', 'OH');
+
+-- Lists to check, oldest last_cutoff first (a list never revealed first of all).
+insert into lists.lists (owner_id, title, last_cutoff) values (:'sam', 'Sam''s', '2026-02-21') returning id as sam_list \gset
+insert into lists.list_items (id, list_id, position, name, price_cents) values ('aaaaaaaa-0000-4000-8000-000000000007', :'sam_list', 0, 'Mug', 900);
+insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at) values ('aaaaaaaa-0000-4000-8000-000000000007', null, 'Gran', '2026-12-01 12:00+00');
+select tests.act_as_server();
+select is((select array_agg(id order by n) from (select id, row_number() over () as n from lists.lists_to_reveal(10)) x where id in (:'list', :'sam_list')),
+  array[:'list'::uuid, :'sam_list'::uuid], 'the list never revealed comes before one revealed in February');
+select is((select count(*)::int from lists.lists_to_reveal(1)), 1, 'no more than the limit');
+select tests.act_as(:'owner');
+select throws_ok($$select * from lists.lists_to_reveal(10)$$, '42501', null, 'not callable by the signed-in role');
+select tests.reset_role();
+
 select updated_at::text as version from lists.lists where id = :'list' \gset
 
 -- ─── Off switch ─────────────────────────────────────────────────────────────
@@ -69,6 +91,7 @@ select is((select count(*)::int from lists.list_items where id in ('aaaaaaaa-000
 select is((select count(*)::int from lists.gift_claims where item_id = 'aaaaaaaa-0000-4000-8000-000000000003'), 1, 'AC-5: a claim after the cutoff stays');
 select is((select count(*)::int from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000004'), 1, 'an unclaimed gift stays');
 select is((select count(*)::int from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000005'), 1, 'AC-15: an undelivered order holds its gift');
+select is((select count(*)::int from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000006'), 1, 'AC-15: so does one claimed by hand, then bought');
 select is((select last_cutoff::text from lists.lists where id = :'list'), '2026-12-25', 'last_cutoff moves to the cutoff');
 select isnt((select updated_at::text from lists.lists where id = :'list'), :'version', 'the list version moves');
 

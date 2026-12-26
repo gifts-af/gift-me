@@ -3195,6 +3195,14 @@ export type Database = {
           person_id: string;
         }[];
       };
+      lists_to_reveal: {
+        Args: { p_limit: number };
+        Returns: {
+          id: string;
+          last_cutoff: string;
+          owner_id: string;
+        }[];
+      };
       make_reveal: {
         Args: {
           p_after: string;
