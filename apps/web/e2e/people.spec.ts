@@ -126,7 +126,9 @@ test("the Add form, Home, a person's page, About and the moved screens fit the s
     ["Add form", "/people/new", () => expect(page.getByRole("textbox", { name: "Name" })).toBeVisible()],
     ["Give", "/give", () => expect(page.getByRole("link", { name: "Mom", exact: true })).toBeVisible()],
     ["Person page", `/people/${personId}`, async () => {
-      await expect(page.getByRole("link", { name: /^Budget/ })).toContainText("$75 · Christmas $125 · Mother's Day $50.50");
+      // Occasions are in date order, which changes with today's date, so each is checked on its own.
+      const budget = page.getByRole("link", { name: /^Budget/ });
+      for (const part of ["$75", "Christmas $125", "Mother's Day $50.50"]) await expect(budget).toContainText(part);
       await expect(page.getByRole("link", { name: /^About Mom/ })).toContainText("Mother · Birthday Mar 14");
       // The list prompt at the top (ALL-123), in place of the Their list row.
       await expect(page.getByRole("heading", { name: "Does Mom have a GiftsAF list?" })).toBeVisible();
