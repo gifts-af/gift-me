@@ -1,6 +1,6 @@
 -- A week after a list owner's occasion, the gifts claimed for it move into the
 -- list's archive, a Claimed section everyone with the link sees, and the owner
--- is told (planning decision 73, which revises 39; T131; ALL-230). The daily
+-- is told (planning decision 73, which revises 39; T131). The daily
 -- tick decides when (packages/core reveals.ts) and calls make_reveal, which
 -- moves the gifts in one transaction under the list's lock. Off until
 -- list_reveal_enabled is 1.
@@ -391,7 +391,7 @@ begin
     left join lists.list_items existing
       on existing.list_id = v_list_id
      and existing.id::text = item.value ->> 'id'
-    -- An archived gift stays archived (ALL-230).
+    -- An archived gift stays archived.
     where coalesce(item.value ->> 'id', '') not in (select lists.archived_ids(v_list_id))
   ),
   removed as (
