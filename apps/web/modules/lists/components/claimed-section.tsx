@@ -34,7 +34,7 @@ export default function ClaimedSection({ groups }: { groups: ArchiveGroup[] }) {
       <details className="group">
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 py-2 [&::-webkit-details-marker]:hidden">
           <h2 id="claimed-heading" className="text-lg font-semibold">
-            Claimed
+            Gift Archive
           </h2>
           <span className="text-[15px] text-muted-foreground">{count(total)}</span>
           <ChevronDown aria-hidden="true" className="ml-auto size-5 text-muted-foreground transition-transform group-open:rotate-180" />

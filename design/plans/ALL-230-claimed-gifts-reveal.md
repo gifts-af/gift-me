@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** a week after a list owner's occasion, the gifts claimed for it move into a permanent **Claimed** section at the bottom of their list, and the owner is told who gave what, by email and on My list, with a nudge to tidy the rest of the list.
+**Goal:** a week after a list owner's occasion, the gifts claimed for it move into a permanent **Gift Archive** at the bottom of their list, and the owner is told who gave what, by email and on My list, with a nudge to tidy the rest of the list.
 
 **Links:** Linear ALL-230; planning decision 39 (owner never sees claims; **revised here**), 55, 69; T19 (products separable), T23 (settings), T42 (minimum data), T77 and T87 (the daily jobs), E1; `packages/core/src/occasions.ts` (`occasionDateInYear`); `apps/web/app/rounds/reactions-open.ts` (the concierge's "after the occasion" check, the nearest existing logic). Spec review (T55) done 2026-12-25; its fixes are folded in below.
 
@@ -13,7 +13,7 @@
 1. **Reveal:** as a list owner, a week after my birthday, Christmas or another occasion of mine, I see which gifts were claimed from my list and who each is from, so I know who to thank.
 2. **Told proactively:** as a list owner, I get an email on reveal day and a pop-up on My list (where the app opens), so I don't have to remember to look.
 3. **Tidy up:** as a list owner, the pop-up nudges me to "check my list twice" and remove gifts I no longer want.
-4. **History:** as a list owner or anyone looking at the list, I see past claimed gifts in a **Claimed** section at the very bottom, grouped by occasion, with who gave each, and they can't be claimed again.
+4. **History:** as a list owner or anyone looking at the list, I see past claimed gifts in a **Gift Archive** at the very bottom, grouped by occasion, with who gave each, and they can't be claimed again.
 
 ### Which dates count (Jim, 2026-12-25)
 
@@ -72,7 +72,7 @@ A copy of each gift, in a new table `lists.archived_gifts`: name, price, photo, 
 | AC-8 | The job runs twice the same day, or two runs overlap | — | One reveal (unique on list and cutoff), at most one email, no gift archived twice |
 | AC-9 | A reveal was made | — | The owner gets one email: a greeting and a button to their list, with no gift names or claimer names in it |
 | AC-10 | A reveal the owner hasn't seen | They open My list | A pop-up greets them by occasion, lists each gift with its photo and the claimer's name ("Someone" if there's none), says "N gifts are still on your list. Remove any you don't want anymore" (Jim, 2026-12-26), and has a **Review my list** button. Closing it marks every unseen reveal seen |
-| AC-11 | An archived gift | The owner, a signed-in friend or a signed-out link visitor opens the list | It shows in **Claimed** at the bottom: a dropdown, closed at first, with its gift count, holding one dropdown per occasion and year (newest open, Jim 2026-12-26), with the claimer's name and no Claim button |
+| AC-11 | An archived gift | The owner, a signed-in friend or a signed-out link visitor opens the list | It shows in the **Gift Archive** (named by Jim, 2026-12-26) at the bottom: a dropdown, closed at first, with its gift count, holding one dropdown per occasion and year (newest open, Jim 2026-12-26), with the claimer's name and no Claim button |
 | AC-12 | An archived gift | The owner deletes or edits other gifts, or saves from an old tab still holding it | The archive is unchanged, and the gift doesn't come back onto the live list |
 | AC-13 | An archived gift with a photo we host | A day of photo cleanup passes | The photo still shows |
 | AC-14 | A claimer deletes their account | — | Their archived claims say "Someone" and hold no id |
@@ -122,7 +122,7 @@ None. Planning decision 73 records the product rules.
 
 ## Plan
 
-**Goal:** a daily step archives each list's claimed gifts on the right day, emails the owner, and My list and the shared list show the reveal and the Claimed section.
+**Goal:** a daily step archives each list's claimed gifts on the right day, emails the owner, and My list and the shared list show the reveal and the Gift Archive.
 
 **Architecture:** the date rule is one pure function in `packages/core` (`reveals.ts`). A housekeeping step in the daily tick (`list_reveals`) walks lists that have claims, asks core what's due, and calls one database function, `lists.make_reveal`, which moves the gifts in a single transaction under a row lock. The owner reads their reveals and archive through row-level security; everyone else reads the archive through `get_shared_list`.
 
@@ -250,7 +250,7 @@ export function occasionWords(occasions: RevealOccasion[]): string; // "birthday
 - [ ] **Step 4:** the tests pass. Add `list_reveals: () => runReveals(createAdminClient(), …)` to the tick's housekeeping, and to the `?only=` steps, with `send` from `lib/resend.ts` and `siteUrl` from `lib/site-url.ts`.
 - [ ] **Step 5:** commit `feat(lists): reveal claimed gifts a week after an occasion (ALL-230)`.
 
-### Task 4: My list: the pop-up and the Claimed section (AC-10, AC-11 for the owner)
+### Task 4: My list: the pop-up and the Gift Archive (AC-10, AC-11 for the owner)
 
 **Files:** Create `apps/web/modules/lists/components/reveal-dialog.tsx`, `apps/web/modules/lists/components/claimed-section.tsx`, their tests in `components/__tests__/`; modify `apps/web/modules/lists/lib/lists.ts` (`getMyReveals`), `apps/web/modules/lists/actions/lists.ts` (`markRevealsSeenAction`), `apps/web/app/lists/page.tsx`, `apps/web/modules/lists/components/gift-app.tsx`.
 
@@ -264,17 +264,17 @@ export function occasionWords(occasions: RevealOccasion[]): string; // "birthday
 - [ ] **Step 2:** `pnpm --filter web test reveal-dialog claimed-section` fails.
 - [ ] **Step 3:** build both components with the lists module's existing `Modal` and card styles; wire `getMyReveals` into `app/lists/page.tsx` (a failure hides the pop-up and section, never the list; log `lists.reveals_unreadable` with the user id); closing calls `markRevealsSeenAction`. Put `ClaimedSection` at the very bottom of My list.
 - [ ] **Step 4:** the tests pass.
-- [ ] **Step 5:** commit `feat(lists): the reveal pop-up and Claimed section on My list (ALL-230)`.
+- [ ] **Step 5:** commit `feat(lists): the reveal pop-up and Gift Archive on My list (ALL-230)`.
 
-### Task 5: The shared list's Claimed section, the journey, copy and docs (AC-10, AC-11)
+### Task 5: The shared list's Gift Archive, the journey, copy and docs (AC-10, AC-11)
 
 **Files:** Modify `apps/web/modules/lists/lib/lists.ts` (`SharedList.archived` from `get_shared_list`), `apps/web/modules/lists/components/shared-list.tsx` (the section at the very bottom, and the owner banner), `apps/web/components/tour/tour-data.ts` and its test, `apps/web/components/home/list-preview.tsx` (comment citing 39), `apps/web/app/terms/page.tsx`, `apps/web/app/privacy/page.tsx`; create `apps/web/e2e/claimed-reveal.spec.ts`. Docs: `design/decisions.md` (T131), `design/technical-design.md` (lists section), `design/operations.md` (`?only=list_reveals`, the switch, the dry run before switching on, and the account-erasure runbook clearing `archived_gifts` names).
 
-- [ ] **Step 1: Write the failing Playwright journey** `claimed-reveal.spec.ts` against local Supabase: seed a list with two claimed gifts and one unclaimed, run the tick's `?only=list_reveals` with `?now=2027-01-01`; as a signed-out visitor the share page shows `Claimed`, "Christmas 2026" and both "— from" rows, with no Claim button on them; the owner (`signIn(page)`) sees the pop-up with "1 gift is still on your list…", closes it, reloads, and it's gone while the Claimed section stays.
+- [ ] **Step 1: Write the failing Playwright journey** `claimed-reveal.spec.ts` against local Supabase: seed a list with two claimed gifts and one unclaimed, run the tick's `?only=list_reveals` with `?now=2027-01-01`; as a signed-out visitor the share page shows `Claimed`, "Christmas 2026" and both "— from" rows, with no Claim button on them; the owner (`signIn(page)`) sees the pop-up with "1 gift is still on your list…", closes it, reloads, and it's gone while the Gift Archive stays.
 - [ ] **Step 2:** `pnpm --filter web e2e claimed-reveal` fails.
 - [ ] **Step 3:** render `ClaimedSection` on the shared list. Copy: tour caption `You don't see who got what until a week after the occasion.`; owner banner `This is your list. Claims stay hidden until a week after the occasion, so your gifts stay a surprise.`; terms and privacy say claims are hidden from the owner until a week after the occasion, then shown to the owner and everyone with the link, and kept with the list.
 - [ ] **Step 4:** the journey passes; `pnpm lint && pnpm typecheck && pnpm test && pnpm build` pass.
-- [ ] **Step 5:** add T131 to `design/decisions.md`: (1) a lists housekeeping step in the daily tick, no new job (E1, T77); (2) `make_reveal` moves gifts under a list lock and bumps the version; (3) the archive copies each gift and keeps its photo; (4) two service-role concierge functions answer lists' questions (T19); (5) the switch and settings. Update the technical design and operations doc; commit `feat(lists): Claimed section on the shared list (ALL-230)`; open PR 2.
+- [ ] **Step 5:** add T131 to `design/decisions.md`: (1) a lists housekeeping step in the daily tick, no new job (E1, T77); (2) `make_reveal` moves gifts under a list lock and bumps the version; (3) the archive copies each gift and keeps its photo; (4) two service-role concierge functions answer lists' questions (T19); (5) the switch and settings. Update the technical design and operations doc; commit `feat(lists): Gift Archive on the shared list (ALL-230)`; open PR 2.
 
 ## Before coding: consistency check
 
@@ -286,7 +286,7 @@ export function occasionWords(occasions: RevealOccasion[]): string; // "birthday
 ## Done: evidence on the ticket (T44)
 
 - [ ] Test evidence on ALL-230: tests added (failed first), suite and CI results.
-- [ ] Screenshots: the pop-up and the Claimed section, phone and desktop, light and dark.
+- [ ] Screenshots: the pop-up and the Gift Archive, phone and desktop, light and dark.
 - [ ] Dry run before the switch: on production, count the lists and gifts the first run would reveal (read-only query), and tell Jim the numbers.
 - [ ] Live check: after PR 2 and the switch, `?only=list_reveals` on production with the test account's list; the email arrives; the pop-up and section show.
 - [ ] Every acceptance box ticked with a pointer.

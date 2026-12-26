@@ -55,14 +55,14 @@ describe("ClaimedSection", () => {
 
   it("is a dropdown, closed at first, saying how many gifts it holds", () => {
     render(<ClaimedSection groups={groups} />);
-    const section = screen.getByRole("region", { name: /Claimed/ });
+    const section = screen.getByRole("region", { name: /Gift Archive/ });
     expect(within(section).getByText("3 gifts")).toBeVisible();
     expect(within(section).getByText("Wool scarf — from Sam")).not.toBeVisible();
   });
 
   it("AC-11: opened, each occasion is its own dropdown, the newest open, with who each gift is from", async () => {
     render(<ClaimedSection groups={groups} />);
-    await userEvent.click(screen.getByText("Claimed"));
+    await userEvent.click(screen.getByText("Gift Archive"));
     expect(screen.getByText("Christmas 2026")).toBeVisible();
     expect(screen.getByText("Wool scarf — from Sam")).toBeVisible();
     expect(screen.getByText("Mug — from Ana")).not.toBeVisible();

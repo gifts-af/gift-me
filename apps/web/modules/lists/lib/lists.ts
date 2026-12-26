@@ -234,7 +234,7 @@ export async function getSharedList(token: string): Promise<SharedList | null> {
 export type MyReveals = { unseen: { greeting: string; gifts: ArchivedGift[] } | null; groups: ArchiveGroup[] };
 
 /**
- * The signed-in owner's reveals: the pop-up for any not seen yet, and the Claimed section. A
+ * The signed-in owner's reveals: the pop-up for any not seen yet, and the Gift Archive. A
  * failed read shows neither, never stopping the list (logged with the user id only).
  */
 export async function getMyReveals(userId: string): Promise<MyReveals> {

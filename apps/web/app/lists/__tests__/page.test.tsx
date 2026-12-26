@@ -190,7 +190,7 @@ describe("My list after a reveal (ALL-230)", () => {
     });
   });
 
-  it("has no pop-up when nothing is unseen, but still the Claimed section", async () => {
+  it("has no pop-up when nothing is unseen, but still the Gift Archive", async () => {
     t.reveals = { unseen: null, groups: [{ label: "Christmas 2026", gifts: [] }] };
     const props = await appProps();
     expect(props.reveal).toBeFalsy();

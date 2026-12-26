@@ -64,7 +64,7 @@ export default function PrivacyPage() {
           </p>
           <p>
             A week after the list owner&apos;s birthday, Christmas or another occasion, the gifts claimed for it move to a
-            Claimed section at the bottom of their list. From then on the owner, and everyone with the link, sees who each
+            Gift Archive at the bottom of their list. From then on the owner, and everyone with the link, sees who each
             gift was from, by the same name.
           </p>
           <p>

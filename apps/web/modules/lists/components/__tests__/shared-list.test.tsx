@@ -157,12 +157,12 @@ describe("SharedList", () => {
     expect(screen.queryByRole("button", { name: /Claim/ })).not.toBeInTheDocument();
   });
 
-  it("AC-11: shows the Claimed section at the bottom, with who each gift is from", () => {
+  it("AC-11: shows the Gift Archive at the bottom, with who each gift is from", () => {
     const archived = [
       { label: "Christmas 2026", gifts: [{ id: "z", name: "Wool scarf", priceCents: 3000, imageUrl: null, productUrl: null, from: "Sam" }] },
     ];
     render(<SharedList token="t" list={{ ...unnamed, title: "Mia", isOwner: false, viewer: guest, items: [item("a", "Board game")], archived }} />);
-    const claimed = screen.getByRole("region", { name: "Claimed" });
+    const claimed = screen.getByRole("region", { name: "Gift Archive" });
     expect(claimed).toHaveTextContent("Christmas 2026");
     expect(claimed).toHaveTextContent("Wool scarf — from Sam");
   });
