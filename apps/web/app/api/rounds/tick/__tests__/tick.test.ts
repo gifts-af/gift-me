@@ -51,25 +51,25 @@ describe("the clock housekeeping steps get", () => {
   const CLOCK = "2027-01-01T15:00:00.000Z";
 
   it("handleTickStep passes ?now= off production", async () => {
-    const step = vi.fn(async (_now: Date) => ({}));
+    const step = vi.fn<(now: Date) => Promise<object>>(async () => ({}));
     await handleTickStep(req(`Bearer ${SECRET}`, `?only=list_reveals&now=${CLOCK}`), { cronSecret: SECRET, vercelEnv: "preview" }, { list_reveals: step });
     expect(step.mock.calls[0][0].toISOString()).toBe(CLOCK);
   });
 
   it("handleTickStep ignores ?now= on production", async () => {
-    const step = vi.fn(async (_now: Date) => ({}));
+    const step = vi.fn<(now: Date) => Promise<object>>(async () => ({}));
     await handleTickStep(req(`Bearer ${SECRET}`, `?only=list_reveals&now=${CLOCK}`), { cronSecret: SECRET, vercelEnv: "production" }, { list_reveals: step });
     expect(step.mock.calls[0][0].toISOString()).not.toBe(CLOCK);
   });
 
   it("handleTick passes the tick's clock to housekeeping", async () => {
-    const cleanup = vi.fn(async (_now: Date) => {});
+    const cleanup = vi.fn<(now: Date) => Promise<void>>(async () => {});
     await handleTick(req(`Bearer ${SECRET}`, `?now=${CLOCK}`), { cronSecret: SECRET, vercelEnv: "preview" }, async () => SUMMARY, cleanup);
     expect(cleanup.mock.calls[0][0].toISOString()).toBe(CLOCK);
   });
 
   it("runHousekeeping hands each step the clock", async () => {
-    const step = vi.fn(async (_now: Date) => {});
+    const step = vi.fn<(now: Date) => Promise<void>>(async () => {});
     await runHousekeeping({ list_reveals: step }, new Date(CLOCK));
     expect(step.mock.calls[0][0].toISOString()).toBe(CLOCK);
   });
