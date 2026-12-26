@@ -49,7 +49,7 @@ export async function saveList(input: {
   return saveChecked(supabase, userId, { listId, version, rows: rows as ListRow[] });
 }
 
-/** Closing the reveal pop-up marks every unseen reveal seen, so it doesn't come back (ALL-230). */
+/** Closing the reveal pop-up marks every unseen reveal seen, so it doesn't come back. */
 export async function markRevealsSeenAction(): Promise<void> {
   const supabase = await createClient();
   const { error } = await supabase.schema("lists").rpc("mark_reveals_seen");

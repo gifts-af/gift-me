@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     photo_repair: () => runPhotoRepair(createAdminClient(), zinc),
     // The day's card-visit and capture-read counts only need today's rows; older ones go.
     limit_rows: () => pruneLimitRows(createAdminClient()),
-    // A week after an occasion, claimed gifts move to the list's archive (ALL-230, T131).
+    // A week after an occasion, claimed gifts move to the list's archive (T131).
     list_reveals: (now: Date) =>
       runReveals(createAdminClient(), {
         now,

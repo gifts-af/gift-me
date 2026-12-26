@@ -184,7 +184,7 @@ type GiftAppProps = {
  * `installTip` (the Home Screen tip) shows in the same place when the Shortcut
  * tip doesn't, so there's only ever one tip there.
  * `claimed` (the Claimed section) goes at the very bottom; `reveal` (the pop-up after an
- * occasion) opens over the list (ALL-230).
+ * occasion) opens over the list.
  * The list is built from `initial` once: a later render with new data (a
  * router refresh) doesn't replace what's on screen.
  */

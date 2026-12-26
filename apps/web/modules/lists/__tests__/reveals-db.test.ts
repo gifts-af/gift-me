@@ -28,6 +28,7 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
   const users: string[] = [];
   let sent: OutgoingEmail[] = [];
   let sendOk = true;
+  let sendThrows = false;
 
   beforeAll(async () => {
     await pg.connect();
@@ -41,6 +42,7 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
   beforeEach(() => {
     sent = [];
     sendOk = true;
+    sendThrows = false;
     logEvent.mockReset();
   });
 
@@ -52,6 +54,7 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
     siteUrl: "https://giftsaf.test",
     send: async (e) => {
       sent.push(e);
+      if (sendThrows) throw new Error("network down");
       return sendOk ? { ok: true, id: "e1" } : { ok: false, error: "Resend responded 500" };
     },
   });
@@ -210,6 +213,17 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
     expect(await live(a)).toBe(false);
     expect((await reveals(l.listId))[0].late).toBe(true);
     expect(sent).toHaveLength(0);
+  });
+
+  it("AC-18: an email that throws is logged as not sent, and the reveal stands", async () => {
+    sendThrows = true;
+    const l = await ownerList({ month: 1, day: 30 });
+    await claimed(l.listId, "A", "2026-12-10T12:00:00Z");
+    await claimed(l.listId, "B", "2027-01-20T12:00:00Z");
+    // Christmas joins the Jan 30 birthday: one reveal on Feb 6.
+    expect(await run(l.listId, "2027-02-06")).toMatchObject({ reveals: 1, emails: 0 });
+    expect(logEvent).toHaveBeenCalledWith("list.reveal_email", expect.objectContaining({ list_id: l.listId, sent: false }));
+    expect(logEvent).not.toHaveBeenCalledWith("list.reveal_failed", expect.anything());
   });
 
   it("AC-18, AC-19: a failed email leaves the reveal standing, logged with ids only", async () => {

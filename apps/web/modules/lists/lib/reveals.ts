@@ -20,8 +20,6 @@ import { revealEmail } from "./reveal-email";
 // the US counts for it. Hawaii keeps no daylight saving time, so the offset never changes.
 const DAY_STARTS = "T00:00:00-10:00";
 const HAWAII_OFFSET_MS = 10 * 60 * 60 * 1000;
-// A list that keeps finding reveals in one run (catching up) stops here; the rest wait a day.
-const MAX_GROUPS_PER_RUN = 10;
 
 type Db = SupabaseClient<Database>;
 export type RevealContext = {
@@ -97,13 +95,21 @@ export async function revealList(db: Db, list: ListToReveal, ctx: RevealContext)
     if (claim.error) throw new Error(`Claiming the email failed: ${claim.error.message}`);
     const to = (claim.data as { to?: string } | null)?.to;
     if (!to) return;
-    const result = await ctx.send({ to, ...revealEmail(due.occasions, ctx.siteUrl) });
-    logEvent("list.reveal_email", { list_id: list.id, reveal_id: revealId, sent: result.ok });
-    if (result.ok) counts.emails += 1;
+    // The email is claimed before it's sent and never retried: a lost email beats a second one,
+    // and the pop-up on My list still greets the owner.
+    let ok = false;
+    try {
+      ok = (await ctx.send({ to, ...revealEmail(due.occasions, ctx.siteUrl) })).ok;
+    } catch {
+      ok = false;
+    }
+    logEvent("list.reveal_email", { list_id: list.id, reveal_id: revealId, sent: ok });
+    if (ok) counts.emails += 1;
   };
 
+  // Each reveal moves the cutoff on, and none is due after today, so this ends.
   let lastCutoff = list.lastCutoff;
-  for (let i = 0; i < MAX_GROUPS_PER_RUN; i++) {
+  for (;;) {
     const due = dueGroupReveal(
       { today: ctx.today, lastCutoff, since: ctx.since, birthday: birthday.data ?? null, anniversaries },
       ctx.rules,
