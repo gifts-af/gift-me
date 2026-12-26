@@ -3,6 +3,7 @@
 // No I/O here.
 export * from "./dates";
 export * from "./occasions";
+export * from "./reveals";
 export * from "./schedule";
 export * from "./people";
 export * from "./budget";
