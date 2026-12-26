@@ -123,6 +123,11 @@ Take a picture of a list, such as a kid's letter to Santa, a handwritten note, o
 
 One line each (CLAUDE.md > Scope freeze). Reviewed when the freeze lifts.
 
+- Mother's Day and Father's Day reveals for a list owner, on the same rule as Valentine's (ALL-230 review, scope freeze rule 2).
+- Let a list owner hide or delete gifts in their Claimed archive (ALL-230).
+- An email opt-out for the after-the-occasion reveal email (ALL-230).
+- Ask which occasion a claim is for, so a gift claimed early for a far-off birthday isn't revealed at Christmas (ALL-230).
+- Thank-you notes from a list owner to the people who claimed their gifts (ALL-230).
 - One buy pipeline (ALL-215 review, 2026-12-04): the Buy sheet (list and direct buy) has its own price check, caps and purchase functions, so every change to buying is done twice. Merging it into the round buy screen needs a prepare step without a lease and a looser `approve_round` (any open round, beside an existing order), so it waits until a change makes the duplication hurt.
 - Settings > Payments reads every card order on each visit; page it (a setting for the page size) once buyers have long histories, and share one list of failure words with `gift-status.ts` (ALL-203 review).
 - A per-person daily limit on expanding Amazon short links (ALL-199 review): today a signed-in script could make our server ask a.co many times, and Amazon could block Vercel's addresses.
