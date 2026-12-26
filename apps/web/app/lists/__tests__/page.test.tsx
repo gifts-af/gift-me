@@ -5,7 +5,7 @@ import type { MyBirthday } from "@/lib/account-birthday";
 
 // Who gets the note under Share. What it looks like and when it
 // shows is in gift-app.test.tsx; the browser journey covers the real thing.
-const t = vi.hoisted(() => ({ birthday: { kind: "none" } as unknown, on: true, list: {} as unknown, sizes: { status: "unavailable" } as unknown, sizesOn: true, shortcut: null as string | null, ua: "", adminThrows: false, hiddenAt: null as string | null, params: {} as Record<string, string> }));
+const t = vi.hoisted(() => ({ birthday: { kind: "none" } as unknown, on: true, list: {} as unknown, sizes: { status: "unavailable" } as unknown, sizesOn: true, shortcut: null as string | null, ua: "", adminThrows: false, hiddenAt: null as string | null, params: {} as Record<string, string>, reveals: { unseen: null, groups: [] } as unknown }));
 vi.mock("@/app/settings/address-actions", () => ({ saveMyAddressAction: vi.fn(), setSharingAction: vi.fn() }));
 vi.mock("@/app/settings/actions", () => ({ saveDisplayName: vi.fn() }));
 vi.mock("@/app/lists/actions", () => ({ hideShortcutLinkAction: vi.fn() }));
@@ -36,6 +36,10 @@ vi.mock("@/modules/lists", async () => ({
   GiftApp: () => null,
   GiftAppSkeleton: () => null,
   getMyList: async () => t.list,
+  getMyReveals: async () => t.reveals,
+  ClaimedSection: () => null,
+  RevealDialog: () => null,
+  markRevealsSeenAction: vi.fn(),
   cameThroughShare: (await vi.importActual<typeof import("@/modules/lists/lib/shared-link")>("@/modules/lists/lib/shared-link")).cameThroughShare,
 }));
 
@@ -43,7 +47,7 @@ const { default: ListsPage } = await import("../page");
 const { hideShortcutLinkAction } = await import("@/app/lists/actions");
 
 type ShortcutProps = { url: string; onIos: boolean; arrived: boolean; account: { hidden: boolean; remember: unknown } | null };
-type AppProps = { shortcut?: ShortcutProps | null; shareHint?: ReactNode; sizeAsk?: { missing: string[]; userId: string } | null };
+type AppProps = { reveal?: ReactNode; claimed?: ReactNode; shortcut?: ShortcutProps | null; shareHint?: ReactNode; sizeAsk?: { missing: string[]; userId: string } | null };
 
 async function appProps(): Promise<AppProps> {
   const stack: ReactNode[] = [ListsPage({ searchParams: Promise.resolve(t.params) })];
@@ -169,5 +173,34 @@ describe("My list's iPhone Shortcut link", () => {
     t.shortcut = LINK;
     t.params = { add: "https://a.co/d/x" };
     expect((await appProps()).shortcut).toEqual({ url: LINK, onIos: false, arrived: true, account: null });
+  });
+});
+
+describe("My list after a reveal (ALL-230)", () => {
+  beforeEach(() => {
+    t.list = { items: [{ id: "a" }, { id: "b" }] };
+  });
+
+  it("opens the pop-up with the gifts still on the list", async () => {
+    t.reveals = { unseen: { greeting: "Hope you had a great Christmas!", gifts: [] }, groups: [] };
+    const reveal = (await appProps()).reveal;
+    expect(isValidElement<{ greeting: string; stillOnList: number }>(reveal) && reveal.props).toMatchObject({
+      greeting: "Hope you had a great Christmas!",
+      stillOnList: 2,
+    });
+  });
+
+  it("has no pop-up when nothing is unseen, but still the Claimed section", async () => {
+    t.reveals = { unseen: null, groups: [{ label: "Christmas 2026", gifts: [] }] };
+    const props = await appProps();
+    expect(props.reveal).toBeFalsy();
+    expect(isValidElement<{ groups: unknown[] }>(props.claimed) && props.claimed.props.groups).toHaveLength(1);
+  });
+
+  it("shows neither for a guest", async () => {
+    t.list = null;
+    const props = await appProps();
+    expect(props.reveal).toBeFalsy();
+    expect(props.claimed).toBeFalsy();
   });
 });
