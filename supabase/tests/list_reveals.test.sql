@@ -9,7 +9,7 @@ update concierge.app_settings s set value = v.value::jsonb
   from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
                ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
  where s.key = v.key;
-select plan(43);
+select plan(45);
 
 select tests.create_user('rv-owner@example.com', 'Olive') as owner \gset
 select tests.create_user('rv-sam@example.com', 'Sam') as sam \gset
@@ -47,18 +47,18 @@ values ('aaaaaaaa-0000-4000-8000-000000000005', :'buyer', 'Bea', '2026-12-05 12:
 
 -- A gift Bea claimed by hand, then bought: the claim stays for_order = false, but the order holds it.
 insert into lists.list_items (id, list_id, position, name, price_cents) values
-  ('aaaaaaaa-0000-4000-8000-000000000006', :'list', 5, 'Claimed then bought', 2500);
+  ('aaaaaaaa-0000-4000-8000-000000000009', :'list', 5, 'Claimed then bought', 2500);
 insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at)
-values ('aaaaaaaa-0000-4000-8000-000000000006', :'buyer', 'Bea', '2026-12-04 12:00+00');
+values ('aaaaaaaa-0000-4000-8000-000000000009', :'buyer', 'Bea', '2026-12-04 12:00+00');
 insert into concierge.gift_ideas (user_id, round_id, title, price_cents, est_total_cents, rank, source, list_item_id, status)
-values (:'buyer', :'round', 'Claimed then bought', 2500, 2800, 2, 'list', 'aaaaaaaa-0000-4000-8000-000000000006', 'selected') returning id as idea2 \gset
+values (:'buyer', :'round', 'Claimed then bought', 2500, 2800, 2, 'list', 'aaaaaaaa-0000-4000-8000-000000000009', 'selected') returning id as idea2 \gset
 insert into concierge.orders (user_id, round_id, idea_id, funding_mode, margin_cents, zinc_fee_cents, card_fee_bps, card_fee_fixed_cents, max_charge_cents, payment_method_id, max_price_cents, fee_cents, status, ship_to, ship_city, ship_state)
 values (:'buyer', :'round', :'idea2', 'connect', 45, 100, 290, 30, 99999, 'pm_test', 3000, 100, 'placed', 'recipient', 'Dayton', 'OH');
 
 -- Lists to check, oldest last_cutoff first (a list never revealed first of all).
 insert into lists.lists (owner_id, title, last_cutoff) values (:'sam', 'Sam''s', '2026-02-21') returning id as sam_list \gset
-insert into lists.list_items (id, list_id, position, name, price_cents) values ('aaaaaaaa-0000-4000-8000-000000000007', :'sam_list', 0, 'Mug', 900);
-insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at) values ('aaaaaaaa-0000-4000-8000-000000000007', null, 'Gran', '2026-12-01 12:00+00');
+insert into lists.list_items (id, list_id, position, name, price_cents) values ('aaaaaaaa-0000-4000-8000-000000000010', :'sam_list', 0, 'Mug', 900);
+insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at) values ('aaaaaaaa-0000-4000-8000-000000000010', null, 'Gran', '2026-12-01 12:00+00');
 select tests.act_as_server();
 select is((select array_agg(id order by n) from (select id, row_number() over () as n from lists.lists_to_reveal(10)) x where id in (:'list', :'sam_list')),
   array[:'list'::uuid, :'sam_list'::uuid], 'the list never revealed comes before one revealed in February');
@@ -91,7 +91,7 @@ select is((select count(*)::int from lists.list_items where id in ('aaaaaaaa-000
 select is((select count(*)::int from lists.gift_claims where item_id = 'aaaaaaaa-0000-4000-8000-000000000003'), 1, 'AC-5: a claim after the cutoff stays');
 select is((select count(*)::int from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000004'), 1, 'an unclaimed gift stays');
 select is((select count(*)::int from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000005'), 1, 'AC-15: an undelivered order holds its gift');
-select is((select count(*)::int from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000006'), 1, 'AC-15: so does one claimed by hand, then bought');
+select is((select count(*)::int from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000009'), 1, 'AC-15: so does one claimed by hand, then bought');
 select is((select last_cutoff::text from lists.lists where id = :'list'), '2026-12-25', 'last_cutoff moves to the cutoff');
 select isnt((select updated_at::text from lists.lists where id = :'list'), :'version', 'the list version moves');
 
@@ -121,7 +121,8 @@ select lists.save_list_checked(:'list', 'Mine', '[
   {"id": "aaaaaaaa-0000-4000-8000-000000000001", "name": "Scarf", "price_cents": 3000},
   {"id": "aaaaaaaa-0000-4000-8000-000000000003", "name": "Late gift", "price_cents": 1500},
   {"id": "aaaaaaaa-0000-4000-8000-000000000004", "name": "Unclaimed", "price_cents": 1000},
-  {"id": "aaaaaaaa-0000-4000-8000-000000000005", "name": "Ordered", "price_cents": 4000}
+  {"id": "aaaaaaaa-0000-4000-8000-000000000005", "name": "Ordered", "price_cents": 4000},
+  {"id": "aaaaaaaa-0000-4000-8000-000000000009", "name": "Claimed then bought", "price_cents": 2500}
 ]'::jsonb, :'fresh');
 select tests.reset_role();
 select is((select count(*)::int from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000001'), 0,
@@ -161,6 +162,8 @@ select tests.act_as_server();
 select is(lists.make_reveal(:'list', 'group', '2027-01-02', '2027-01-02', null, '2027-01-03 10:00+00', '{christmas}', false, null) ->> 'gifts',
   '2', 'AC-15: once delivered, the gift is revealed next time');
 select tests.reset_role();
+select is((select count(*)::int from lists.list_items where id = 'aaaaaaaa-0000-4000-8000-000000000009'), 1,
+  'AC-15: the one bought after a hand claim is still held while its order is placed');
 update concierge.orders set status = 'failed', resolved = false where id = :'ord';
 select is((select count(*)::int from concierge.list_items_awaiting_delivery(
   jsonb_build_array(jsonb_build_object('item_id', 'aaaaaaaa-0000-4000-8000-000000000005', 'claimer_id', :'buyer')))), 1,
@@ -183,6 +186,8 @@ insert into lists.gift_claims (item_id, claimer_id, claimer_name, claimed_at) va
   ('aaaaaaaa-0000-4000-8000-000000000007', :'buyer', 'Bea', '2027-01-20 12:00+00'),
   ('aaaaaaaa-0000-4000-8000-000000000008', null, 'Sis', '2027-01-25 12:00+00');
 select tests.act_as_server();
+select throws_ok($$select lists.make_reveal(gen_random_uuid(), 'valentines', '2027-02-14', '2027-02-14', null, '2027-02-15 10:00+00', '{valentines_day}', false, null)$$,
+  '22023', null, 'a Valentine''s reveal needs its friends named');
 select is(lists.make_reveal(:'list', 'valentines', '2027-02-14', '2027-02-14', '2026-12-26 10:00+00', '2027-02-15 10:00+00',
   '{valentines_day}', false, array[:'buyer']::uuid[]) ->> 'gifts', '1', 'AC-6, AC-6b: only the friend''s claim since Christmas');
 select tests.reset_role();

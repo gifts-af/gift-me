@@ -3,7 +3,8 @@
 -- 1. A gift its claimer bought after claiming it by hand keeps a plain claim
 -- (for_order = false), but its order is just as live. So every claim with a
 -- claimer is asked about, not only for_order ones: list_items_awaiting_delivery
--- already matches on the claimer's own idea and order.
+-- already matches on the claimer's own idea and order. A Valentine's reveal must
+-- also name its friends.
 create or replace function lists.make_reveal(
   p_list_id uuid, p_kind text, p_first date, p_cutoff date,
   p_after timestamptz, p_before timestamptz, p_occasions text[], p_late boolean, p_only_claimers uuid[]
@@ -20,6 +21,10 @@ declare
   v_reveal uuid;
   v_count integer;
 begin
+  -- A Valentine's reveal takes only its friends' claims; without them it would take everyone's.
+  if p_kind = 'valentines' and p_only_claimers is null then
+    raise exception 'a Valentine''s reveal needs p_only_claimers' using errcode = '22023';
+  end if;
   select owner_id into v_owner from lists.lists where id = p_list_id for update;
   if not found or coalesce(concierge.setting_int('list_reveal_enabled'), 0) <> 1 then
     return jsonb_build_object('status', 'none');
