@@ -7,6 +7,7 @@ import path from "node:path";
 // run one file at a time, after the rest, so one file's switch can't change
 // another's run (ALL-32).
 const LOCAL_DB_TESTS = [
+  "modules/lists/__tests__/reveals-db.test.ts",
   "modules/concierge/__tests__/code-columns-db.test.ts",
   "modules/concierge/__tests__/cost-record-db.test.ts",
   "modules/concierge/__tests__/idea-run-state-db.test.ts",

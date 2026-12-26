@@ -19,7 +19,7 @@ function Thumb({ gift }: { gift: (typeof MY_LIST)[number] }) {
   );
 }
 
-// Your list, as you see it: no claim marks, ever (decision 39).
+// Your list, as you see it: no live claim marks (decision 39, revised by 73).
 export function MyListScreen({ withNotes = false }: { withNotes?: boolean }) {
   return (
     <Phone title="My list">

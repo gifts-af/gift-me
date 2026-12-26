@@ -65,7 +65,8 @@ export default function TermsPage() {
           <p>
             Anyone with a list&apos;s link can see it. Only share a link with people you want to see the list. When
             someone claims a gift, other people with the link can see it&apos;s taken, so nobody doubles up. The
-            person whose list it is can&apos;t, so their gifts stay a surprise. A claim is a promise between
+            person whose list it is can&apos;t until a week after the occasion, so their gifts stay a surprise. Then the
+            claimed gifts move to the bottom of the list, with who gave each, for everyone with the link. A claim is a promise between
             people; {APP_NAME} doesn&apos;t hold anyone to it unless you also ask us to buy the gift.
           </p>
         </Section>

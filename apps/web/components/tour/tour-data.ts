@@ -18,7 +18,7 @@ export const LIST_TOUR_STEPS = [
   { id: "add", caption: "Add anything you'd like, from any shop." },
   { id: "share", caption: "Someone asks what you want? Text them one link." },
   { id: "claim", caption: "They open it and claim a gift, so nobody doubles up." },
-  { id: "surprise", caption: "You never see who got what. It's still a surprise." },
+  { id: "surprise", caption: "You don't see who got what until a week after the occasion." },
   { id: "end", caption: "That's your list." },
 ] as const;
 
