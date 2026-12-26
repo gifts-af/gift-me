@@ -8,7 +8,7 @@ import { session, signIn } from "./sign-in";
 // rules in detail are packages/core's tests; the moves are pgTAP's and reveals-db.test.ts's.
 //
 // The tick's reveal step is global, so it would also reveal live claims other specs make today.
-// So this owner's occasion is a March 5 birthday, with list_reveal_since moved to March 1: the
+// So this owner's occasion is a March 5 birthday (saved before it, so it counts), with list_reveal_since moved to March 1: the
 // reveal it makes takes only claims before March 6, and every other spec's claims are made now.
 // Both settings go back afterwards. One browser only (no @layout tag), so no other worker runs
 // these hooks at the same time. A server tested through E2E_BASE_URL must have been started with
@@ -38,7 +38,7 @@ test("a week after a birthday the owner sees who their gifts were from, and so d
 }) => {
   const owner = await createFreshUser();
   const { user } = await session(owner);
-  await rest("account_birthdays", { method: "POST", profile: "public", body: { user_id: user.id, month: 3, day: 5 } });
+  await rest("account_birthdays", { method: "POST", profile: "public", body: { user_id: user.id, month: 3, day: 5, updated_at: "2026-01-01T00:00:00Z" } });
   await rpcAs(owner, "lists", "save_list_checked", {
     p_list_id: null,
     p_title: null,

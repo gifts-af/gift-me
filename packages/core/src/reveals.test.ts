@@ -90,17 +90,92 @@ describe("dueGroupReveal", () => {
 
 describe("dueValentineReveal", () => {
   it("AC-6b: a week after Valentine's Day", () => {
-    expect(dueValentineReveal("2027-02-21", "2026-12-01", rules)).toEqual({
+    expect(dueValentineReveal(facts({ today: "2027-02-21", valentines: true }), rules)).toEqual({
       first: "2027-02-14",
       cutoff: "2027-02-14",
       occasions: ["valentines_day"],
       late: false,
     });
-    expect(dueValentineReveal("2027-02-20", "2026-12-01", rules)).toBeNull();
+    expect(dueValentineReveal(facts({ today: "2027-02-20", valentines: true }), rules)).toBeNull();
   });
 
   it("is late after the catch-up days", () => {
-    expect(dueValentineReveal("2027-03-08", "2026-12-01", rules)?.late).toBe(true);
+    expect(dueValentineReveal(facts({ today: "2027-03-08", valentines: true }), rules)?.late).toBe(true);
+  });
+});
+
+describe("Valentine's Day waits for a personal date soon after", () => {
+  const after = { lastCutoff: "2026-12-25", valentines: true };
+
+  it("a March 1 birthday: no Valentine's reveal on its own, one reveal for both on March 8", () => {
+    const birthday = { month: 3, day: 1 };
+    expect(dueValentineReveal(facts({ ...after, birthday, today: "2027-02-21" }), rules)).toBeNull();
+    expect(dueGroupReveal(facts({ ...after, birthday, today: "2027-02-21" }), rules)).toBeNull();
+    expect(dueGroupReveal(facts({ ...after, birthday, today: "2027-03-08" }), rules)).toMatchObject({
+      first: "2027-02-14",
+      cutoff: "2027-03-01",
+      occasions: ["valentines_day", "birthday"],
+    });
+  });
+
+  it("an anniversary from a friend linked back holds it the same way", () => {
+    const anniversaries = [{ month: 3, day: 20 }];
+    expect(dueValentineReveal(facts({ ...after, anniversaries, today: "2027-02-21" }), rules)).toBeNull();
+  });
+
+  it("a birthday more than 60 days after doesn't: Valentine's goes alone, the birthday later", () => {
+    const birthday = { month: 4, day: 30 };
+    expect(dueValentineReveal(facts({ ...after, birthday, today: "2027-02-21" }), rules)).toMatchObject({ cutoff: "2027-02-14" });
+    expect(dueGroupReveal(facts({ ...after, birthday, today: "2027-05-07" }), rules)).toMatchObject({ occasions: ["birthday"] });
+  });
+
+  it("in the middle of a group, its word reads in date order", () => {
+    const f = facts({ ...after, anniversaries: [{ month: 1, day: 20 }], birthday: { month: 3, day: 1 }, today: "2027-03-08" });
+    // The Jan 20 anniversary chains to the Mar 1 birthday (40 days), with Valentine's between.
+    expect(dueGroupReveal(f, rules)).toMatchObject({
+      first: "2027-01-20",
+      cutoff: "2027-03-01",
+      occasions: ["anniversary", "valentines_day", "birthday"],
+    });
+  });
+
+  it("Valentine's never makes an earlier date wait", () => {
+    const anniversaries = [{ month: 1, day: 20 }];
+    expect(dueGroupReveal(facts({ ...after, anniversaries, today: "2027-01-27" }), rules)).toMatchObject({
+      cutoff: "2027-01-20",
+      occasions: ["anniversary"],
+    });
+  });
+
+  it("with no friend who has Valentine's on, the birthday reveal doesn't name it", () => {
+    const birthday = { month: 3, day: 1 };
+    expect(dueGroupReveal(facts({ lastCutoff: "2026-12-25", birthday, today: "2027-03-08" }), rules)).toMatchObject({
+      first: "2027-03-01",
+      occasions: ["birthday"],
+    });
+  });
+});
+
+describe("a birthday saved after its date", () => {
+  it("doesn't count that year, so editing it can't reveal claims early", () => {
+    const birthday = { month: 10, day: 1, savedOn: "2026-10-05" };
+    expect(dueGroupReveal(facts({ lastCutoff: null, since: "2026-09-01", birthday, today: "2026-10-09" }), rules)).toBeNull();
+  });
+
+  it("counts when saved on or before the day", () => {
+    const birthday = { month: 10, day: 1, savedOn: "2026-10-01" };
+    expect(dueGroupReveal(facts({ lastCutoff: null, since: "2026-09-01", birthday, today: "2026-10-08" }), rules)).toMatchObject({
+      cutoff: "2026-10-01",
+      occasions: ["birthday"],
+    });
+  });
+
+  it("counts again the next year", () => {
+    const birthday = { month: 10, day: 1, savedOn: "2026-10-05" };
+    expect(dueGroupReveal(facts({ lastCutoff: "2026-12-25", birthday, today: "2027-10-08" }), rules)).toMatchObject({
+      cutoff: "2027-10-01",
+      occasions: ["birthday"],
+    });
   });
 });
 

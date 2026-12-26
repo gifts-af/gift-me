@@ -19,7 +19,7 @@
 
 | Occasion | Kind | Counts when |
 |---|---|---|
-| Owner's birthday | Personal | Always, if set in Settings (`public.account_birthdays`) |
+| Owner's birthday | Personal | Always, if set in Settings (`public.account_birthdays`); a birthday saved after its date doesn't count that year, so editing it can't reveal claims early (Jim, 2026-12-26) |
 | Christmas (Dec 25) | Shared holiday | Always |
 | Anniversary | Personal | A friend has it turned on for the owner (an enabled `concierge.occasions` row on that friend's person, linked to the owner's list through a current `lists.person_links` row), **and the owner has linked that friend back**: the owner has one of their own people linked to a list the friend owns, through a current link (Jim, 2026-12-25). So a stranger with the link can't set a date that spoils or delays a reveal |
 | Valentine's Day | Shared holiday | Same as anniversary, **and** that friend claimed a gift on the list since the last reveal |
@@ -31,7 +31,7 @@ Mother's Day and Father's Day are left out for now (scope freeze rule 2); parked
 Each list keeps `last_cutoff`, the last day already revealed (none at first).
 
 1. **Find the next occasion** after `last_cutoff` that counts. Valentine's only counts if the friend has claimed a gift by then.
-2. **Close dates are revealed together.** If another counting date falls within 60 days after it (`list_reveal_join_days`), the reveal waits for that date, and the same check runs again from there, so dates can chain. The one exception: a shared holiday never waits for another shared holiday, and Valentine's Day never holds anything back, because it only counts once a friend has claimed and we can't know that in advance (Jim, 2026-12-25). Without this, a gift claimed before Christmas for a birthday soon after would be revealed under the wrong occasion.
+2. **Close dates are revealed together.** If another counting date falls within 60 days after it (`list_reveal_join_days`), the reveal waits for that date, and the same check runs again from there, so dates can chain. The one exception: a shared holiday never waits for another shared holiday, and Valentine's Day never holds anything back, because it only counts once a friend has claimed and we can't know that in advance (Jim, 2026-12-25). Valentine's Day itself still waits for a personal date (birthday, linked-back anniversary) within 60 days after it, like Christmas does, and is then revealed with that date, e.g. "Valentine's Day and birthday" on Mar 8 for a Mar 1 birthday (Jim, 2026-12-26). Without this, a gift claimed before Christmas for a birthday soon after would be revealed under the wrong occasion.
    - Dec 1 birthday: one reveal on Jan 1, for "your birthday and Christmas" (personal waits for shared).
    - Jan 14 birthday: one reveal on Jan 21, for "Christmas and your birthday" (shared waits for personal).
    - Anniversary Nov 20 and birthday Dec 10: they chain on into Christmas, so one reveal on Jan 1.
@@ -100,7 +100,7 @@ None. Planning decision 73 records the product rules.
 | Where does it run? | A housekeeping step of the existing daily tick (`/api/rounds/tick`), beside the lists' photo cleanup and photo repair; each step is fenced, so a failure can't touch rounds or the other steps. T131 records it; T87 is unchanged (Claude's call) | E1: no new scheduled job; the tick already runs lists housekeeping (T77) |
 | Delay | 7 days (Jim) | — |
 | Which dates | Birthday and Christmas always; anniversary when a friend has it on; Valentine's when that friend also claimed (Jim) | The greeting never hints at something the reveal doesn't show |
-| What holds a reveal back | Any counting date within 60 days after, chaining; except a shared holiday never waits for another shared holiday, and Valentine's never holds anything back (Jim) | Gifts for close dates can't be told apart, so they're revealed together |
+| What holds a reveal back | Any counting date within 60 days after, chaining; except a shared holiday never waits for another shared holiday, and Valentine's never holds anything back, though it waits for a personal date after it (Jim) | Gifts for close dates can't be told apart, so they're revealed together |
 | Does Valentine's hold back Christmas? | No (Jim) | We can't know on Jan 1 whether someone will claim for Valentine's |
 | Claims made before launch | Revealed in the first reveal (Jim: "We want Christmas to show") | — |
 | Claims after the cutoff | Hidden until the next reveal (Jim) | — |

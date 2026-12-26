@@ -46,9 +46,9 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
     logEvent.mockReset();
   });
 
-  const ctx = (today: string): RevealContext => ({
+  const ctx = (today: string, since = "2026-12-01"): RevealContext => ({
     today,
-    since: "2026-12-01",
+    since,
     rules: RULES,
     emailOn: true,
     siteUrl: "https://giftsaf.test",
@@ -70,11 +70,13 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
     return data.user.id;
   }
 
-  async function ownerList(birthday?: { month: number; day: number }) {
+  /** `birthday` is saved at the start of 2026 unless `savedAt` says otherwise. */
+  async function ownerList(birthday?: { month: number; day: number }, savedAt = "2026-01-01T00:00:00Z") {
     const owner = await user("Olive");
     const r = await pg.query(`insert into lists.lists (owner_id, title) values ($1, 'Mine') returning id, share_token`, [owner]);
     if (birthday) {
-      await pg.query(`insert into public.account_birthdays (user_id, month, day) values ($1, $2, $3)`, [owner, birthday.month, birthday.day]);
+      await pg.query(`insert into public.account_birthdays (user_id, month, day, updated_at) values ($1, $2, $3, $4)`,
+        [owner, birthday.month, birthday.day, savedAt]);
     }
     return { owner, listId: r.rows[0].id as string, token: r.rows[0].share_token as string };
   }
@@ -109,7 +111,7 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
     const r = await pg.query(`select id, owner_id, last_cutoff::text from lists.lists where id = $1`, [listId]);
     return { id: r.rows[0].id as string, ownerId: r.rows[0].owner_id as string, lastCutoff: r.rows[0].last_cutoff as string | null };
   };
-  const run = async (listId: string, today: string) => revealList(admin, await listRow(listId), ctx(today));
+  const run = async (listId: string, today: string, since?: string) => revealList(admin, await listRow(listId), ctx(today, since));
   const reveals = async (listId: string) =>
     (await pg.query(`select kind, cutoff::text, occasions, late from lists.reveals where list_id = $1 order by cutoff, kind`, [listId])).rows;
   const live = async (id: string) => (await pg.query(`select 1 from lists.list_items where id = $1`, [id])).rowCount === 1;
@@ -183,6 +185,25 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
     const rose = await claimed(l.listId, "Rose", "2027-01-20T12:00:00Z", stranger);
     expect(await run(l.listId, "2027-02-21")).toMatchObject({ reveals: 0 });
     expect(await live(rose)).toBe(true);
+  });
+
+  it("Valentine's Day waits for a March 1 birthday, then both are revealed together", async () => {
+    const l = await ownerList({ month: 3, day: 1 });
+    const bea = await friend(l, [{ kind: "valentines_day" }], true);
+    await run(l.listId, "2027-01-01");
+    const rose = await claimed(l.listId, "Rose", "2027-02-10T12:00:00Z", bea);
+    expect(await run(l.listId, "2027-02-21")).toMatchObject({ reveals: 0 });
+    expect(await live(rose)).toBe(true);
+    expect(await run(l.listId, "2027-03-08")).toMatchObject({ reveals: 1, gifts: 1 });
+    expect(sent.at(-1)?.subject).toBe("Hope you had a great Valentine's Day and birthday!");
+  });
+
+  it("a birthday saved after its date doesn't reveal claims early", async () => {
+    // Saved Oct 5 for October 1: past, so this year's doesn't count. Run as of Oct 8.
+    const l = await ownerList({ month: 10, day: 1 }, "2026-10-05T20:00:00Z");
+    const early = await claimed(l.listId, "A", "2026-09-20T12:00:00Z");
+    expect(await run(l.listId, "2026-10-08", "2026-09-01")).toMatchObject({ reveals: 0 });
+    expect(await live(early)).toBe(true);
   });
 
   it("AC-7: no Valentine's reveal when the friend claimed nothing", async () => {

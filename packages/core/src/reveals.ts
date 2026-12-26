@@ -1,9 +1,10 @@
 // When a list owner's claimed gifts are revealed (planning decision 73). A reveal
 // comes a week after an occasion, but waits for any counting date that falls
 // soon after, since gifts for close dates can't be told apart; dates chain.
-// A shared holiday never waits for another shared holiday: today Christmas is
-// the only shared one in a group, because Valentine's Day never holds anything
-// back and gets its own reveal (dueValentineReveal).
+// A shared holiday never waits for another shared holiday. Valentine's Day never
+// holds anything back and usually gets its own reveal (dueValentineReveal), but
+// like Christmas it waits for a personal date soon after, and then joins that
+// group's reveal.
 
 import { addDays, compareDates, parseDate, type CalendarDate } from "./dates";
 import { occasionDateInYear } from "./occasions";
@@ -16,9 +17,12 @@ export type RevealFacts = {
   lastCutoff: CalendarDate | null;
   /** Where a list with no reveal yet starts looking (list_reveal_since). */
   since: CalendarDate;
-  birthday: { month: number; day: number } | null;
+  /** `savedOn`: the day it was last saved. A birthday saved after its date doesn't count that year. */
+  birthday: { month: number; day: number; savedOn?: CalendarDate } | null;
   /** From friends who have it on and whom the owner linked back. */
   anniversaries: { month: number; day: number }[];
+  /** Whether a friend the owner linked back has Valentine's Day on. */
+  valentines?: boolean;
 };
 /** `first` is the group's first day, for its label's year. */
 export type DueReveal = { first: CalendarDate; cutoff: CalendarDate; occasions: RevealOccasion[]; late: boolean };
@@ -28,6 +32,25 @@ const DAYS_IN_YEAR = 365;
 const ORDER: RevealOccasion[] = ["anniversary", "birthday", "christmas", "valentines_day"];
 
 type Dated = { date: CalendarDate; occasions: RevealOccasion[] };
+
+/** The owner's own dates in a year: the birthday (if saved by then) and anniversaries. */
+function personalDates(facts: RevealFacts, year: number): { date: CalendarDate; occasion: RevealOccasion }[] {
+  const out: { date: CalendarDate; occasion: RevealOccasion }[] = [];
+  const b = facts.birthday;
+  if (b) {
+    const date = occasionDateInYear({ kind: "birthday", month: b.month, day: b.day }, year);
+    // An edit after the day would otherwise reveal claims early (planning decision 73).
+    if (!b.savedOn || compareDates(b.savedOn, date) <= 0) out.push({ date, occasion: "birthday" });
+  }
+  for (const a of facts.anniversaries) out.push({ date: occasionDateInYear({ kind: "anniversary", ...a }, year), occasion: "anniversary" });
+  return out;
+}
+
+/** Whether this Valentine's Day waits for a personal date within joinDays after it. */
+function valentineWaits(facts: RevealFacts, v: CalendarDate, rules: RevealRules): boolean {
+  const until = addDays(v, rules.joinDays);
+  return personalDates(facts, parseDate(v).year).some((p) => compareDates(p.date, v) > 0 && compareDates(p.date, until) <= 0);
+}
 
 function datesFrom(facts: RevealFacts, start: CalendarDate): Dated[] {
   const byDay = new Map<CalendarDate, Set<RevealOccasion>>();
@@ -40,8 +63,7 @@ function datesFrom(facts: RevealFacts, start: CalendarDate): Dated[] {
   const lastYear = parseDate(facts.today).year + 1;
   for (let year = parseDate(start).year; year <= lastYear; year++) {
     add(occasionDateInYear({ kind: "christmas" }, year), "christmas");
-    if (facts.birthday) add(occasionDateInYear({ kind: "birthday", ...facts.birthday }, year), "birthday");
-    for (const a of facts.anniversaries) add(occasionDateInYear({ kind: "anniversary", ...a }, year), "anniversary");
+    for (const p of personalDates(facts, year)) add(p.date, p.occasion);
   }
   return [...byDay.entries()]
     .sort(([a], [b]) => compareDates(a, b))
@@ -56,23 +78,39 @@ export function dueGroupReveal(facts: RevealFacts, rules: RevealRules): DueRevea
   const first = dates[0].date;
   const cap = addDays(first, DAYS_IN_YEAR);
   let last = first;
-  const occasions = new Set<RevealOccasion>(dates[0].occasions);
+  const joined: Dated[] = [dates[0]];
   for (const d of dates.slice(1)) {
     if (compareDates(d.date, addDays(last, rules.joinDays)) > 0 || compareDates(d.date, cap) > 0) break;
     last = d.date;
-    d.occasions.forEach((o) => occasions.add(o));
+    joined.push(d);
   }
-
-  return due(first, last, [...occasions], facts.today, rules);
+  // A Valentine's Day inside this group that waited for one of its dates joins it.
+  if (facts.valentines) {
+    for (let year = parseDate(start).year; year <= parseDate(last).year; year++) {
+      const v = occasionDateInYear({ kind: "valentines_day" }, year);
+      if (compareDates(v, start) >= 0 && compareDates(v, last) <= 0 && valentineWaits(facts, v, rules)) {
+        joined.push({ date: v, occasions: ["valentines_day"] });
+      }
+    }
+    joined.sort((a, b) => compareDates(a.date, b.date));
+  }
+  // Occasions read in date order (same-day ones in ORDER).
+  const occasions = [...new Set(joined.flatMap((d) => d.occasions))];
+  return due(joined[0].date, last, occasions, facts.today, rules);
 }
 
-/** The latest Valentine's Day whose reveal day has come, on or after `since`. */
-export function dueValentineReveal(today: CalendarDate, since: CalendarDate, rules: RevealRules): DueReveal | null {
+/**
+ * The latest Valentine's Day whose reveal day has come, on or after `since`, unless it waits
+ * for a personal date soon after (then the group reveal takes it).
+ */
+export function dueValentineReveal(facts: RevealFacts, rules: RevealRules): DueReveal | null {
+  const { today, since } = facts;
   const { year } = parseDate(today);
   for (const y of [year, year - 1]) {
     const v = occasionDateInYear({ kind: "valentines_day" }, y);
     if (compareDates(addDays(v, rules.delayDays), today) <= 0) {
-      return compareDates(v, since) >= 0 ? due(v, v, ["valentines_day"], today, rules) : null;
+      if (compareDates(v, since) < 0 || valentineWaits(facts, v, rules)) return null;
+      return due(v, v, ["valentines_day"], today, rules);
     }
   }
   return null;
@@ -81,7 +119,6 @@ export function dueValentineReveal(today: CalendarDate, since: CalendarDate, rul
 function due(first: CalendarDate, cutoff: CalendarDate, occasions: RevealOccasion[], today: CalendarDate, rules: RevealRules): DueReveal | null {
   const day = addDays(cutoff, rules.delayDays);
   if (compareDates(day, today) > 0) return null;
-  // Occasions come in date order (same-day ones in ORDER), which is the order the words read.
   return { first, cutoff, occasions, late: compareDates(today, addDays(day, rules.catchUpDays)) > 0 };
 }
 

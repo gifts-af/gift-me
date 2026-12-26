@@ -6,6 +6,7 @@ import {
   type CalendarDate,
   type Database,
   type DueReveal,
+  type RevealFacts,
   type RevealRules,
 } from "@gifts-af/core";
 import { errorFields, logEvent } from "@/lib/log";
@@ -45,7 +46,7 @@ export async function revealList(db: Db, list: ListToReveal, ctx: RevealContext)
   const counts: Counts = { reveals: 0, gifts: 0, emails: 0 };
   const lists = db.schema("lists");
 
-  const birthday = await db.from("account_birthdays").select("month, day").eq("user_id", list.ownerId).maybeSingle();
+  const birthday = await db.from("account_birthdays").select("month, day, updated_at").eq("user_id", list.ownerId).maybeSingle();
   if (birthday.error) throw new Error(`Reading the birthday failed: ${birthday.error.message}`);
   const linked = await lists.rpc("linked_people", { p_list_id: list.id });
   if (linked.error) throw new Error(`Reading linked people failed: ${linked.error.message}`);
@@ -108,19 +109,26 @@ export async function revealList(db: Db, list: ListToReveal, ctx: RevealContext)
   };
 
   // Each reveal moves the cutoff on, and none is due after today, so this ends.
+  const b = birthday.data;
+  const facts: RevealFacts = {
+    today: ctx.today,
+    lastCutoff: list.lastCutoff,
+    since: ctx.since,
+    // When it was last saved, so an edit after the day can't reveal claims early.
+    birthday: b ? { month: b.month, day: b.day, savedOn: hawaiiDay(new Date(b.updated_at)) } : null,
+    anniversaries,
+    valentines: valentineBuyers.length > 0,
+  };
   let lastCutoff = list.lastCutoff;
   for (;;) {
-    const due = dueGroupReveal(
-      { today: ctx.today, lastCutoff, since: ctx.since, birthday: birthday.data ?? null, anniversaries },
-      ctx.rules,
-    );
+    const due = dueGroupReveal({ ...facts, lastCutoff }, ctx.rules);
     if (!due) break;
     await make("group", due, null, null);
     lastCutoff = due.cutoff;
   }
 
   if (valentineBuyers.length) {
-    const due = dueValentineReveal(ctx.today, ctx.since, ctx.rules);
+    const due = dueValentineReveal(facts, ctx.rules);
     // The friends' claims from the day after the Christmas before it (planning decision 73).
     if (due) await make("valentines", due, dayStart(`${Number(due.cutoff.slice(0, 4)) - 1}-12-26`), valentineBuyers);
   }
