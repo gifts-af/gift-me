@@ -3209,6 +3209,8 @@ export type Database = {
           p_before: string;
           p_cutoff: string;
           p_first: string;
+          p_hold_after?: string;
+          p_hold_claimers?: string[];
           p_kind: string;
           p_late: boolean;
           p_list_id: string;
