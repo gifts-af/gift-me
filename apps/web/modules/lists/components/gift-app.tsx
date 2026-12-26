@@ -167,6 +167,8 @@ type GiftAppProps = {
   maxFavorites?: number | null;
   shortcut?: Shortcut | null;
   installTip?: ReactNode;
+  claimed?: ReactNode;
+  reveal?: ReactNode;
 };
 
 /**
@@ -181,6 +183,8 @@ type GiftAppProps = {
  * until it's used or dismissed (see ShortcutLink).
  * `installTip` (the Home Screen tip) shows in the same place when the Shortcut
  * tip doesn't, so there's only ever one tip there.
+ * `claimed` (the Claimed section) goes at the very bottom; `reveal` (the pop-up after an
+ * occasion) opens over the list (ALL-230).
  * The list is built from `initial` once: a later render with new data (a
  * router refresh) doesn't replace what's on screen.
  */
@@ -194,6 +198,8 @@ export default function GiftApp({
   maxFavorites = null,
   shortcut = null,
   installTip = null,
+  claimed = null,
+  reveal = null,
 }: GiftAppProps) {
   const isGuest = initial === null;
   const loadError = initial?.loadError ?? null;
@@ -658,7 +664,9 @@ export default function GiftApp({
         {editing && <EditGiftDialog gift={editing} onSave={saveEdit} onClose={() => setEditingId(null)} />}
 
         {list.listId && !loadError && footer}
+        {claimed}
       </PageFrame>
+      {reveal}
 
       {/* Undo stays in view at the bottom, in thumb reach on a phone, lined
           up with the list's column (design/ui.md > My list). Its 6 s wait

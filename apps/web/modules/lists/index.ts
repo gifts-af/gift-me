@@ -3,9 +3,13 @@
 // boundaries/entry-point enforces it.
 export { default as GiftApp, GiftAppSkeleton } from "./components/gift-app";
 export { default as SharedList } from "./components/shared-list";
+export { default as ClaimedSection } from "./components/claimed-section";
+export { default as RevealDialog } from "./components/reveal-dialog";
+export { markRevealsSeenAction } from "./actions/lists";
 export {
   getMyList,
   getMyListSummary,
+  getMyReveals,
   getOwnerBirthday,
   getOwnerSizes,
   getPersonListPhotos,

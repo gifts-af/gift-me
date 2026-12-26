@@ -20,7 +20,16 @@ import type { SizeKind } from "@/lib/size-kinds";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { saveOneSizeAction } from "@/app/settings/sizes-actions";
-import { cameThroughShare, GiftApp, GiftAppSkeleton, getMyList } from "@/modules/lists";
+import {
+  cameThroughShare,
+  ClaimedSection,
+  GiftApp,
+  GiftAppSkeleton,
+  getMyList,
+  getMyReveals,
+  markRevealsSeenAction,
+  RevealDialog,
+} from "@/modules/lists";
 import { hideShortcutLinkAction } from "./actions";
 
 // The favorites limit (list_max_favorites). A failed read hides the stars
@@ -80,7 +89,7 @@ async function ListLoader({ searchParams }: { searchParams: SearchParams }) {
   // The same row says whether the account is done with the iPhone Shortcut
   // link; a failed read shows it rather than hiding it for good.
   const profileRead = Promise.resolve(supabase.from("profiles").select("display_name, iphone_shortcut_hidden_at").maybeSingle());
-  const [sharing, birthday, birthdayOn, profile, sizes, sizesOn, favoritesLimit, shortcut] = await Promise.all([
+  const [sharing, birthday, birthdayOn, profile, sizes, sizesOn, favoritesLimit, shortcut, reveals] = await Promise.all([
     userId ? getSharing(supabase, userId) : Promise.resolve<Sharing>({ kind: "unavailable" }),
     userId ? getMyBirthday(supabase, userId) : Promise.resolve<MyBirthday>({ kind: "unavailable" }),
     userId ? birthdaySharingOn(appSettingInt) : false,
@@ -92,6 +101,7 @@ async function ListLoader({ searchParams }: { searchParams: SearchParams }) {
       searchParams,
       profileRead.then((read) => !!read.data?.iphone_shortcut_hidden_at),
     ),
+    userId ? getMyReveals(userId) : null,
   ]);
   // Sizes not saved yet, which adding a gift may ask for. Unread sizes ask for none.
   const missingSizes =
@@ -112,6 +122,17 @@ async function ListLoader({ searchParams }: { searchParams: SearchParams }) {
       installTip={installTip}
       shareHint={birthdayOn && birthday.kind === "none" ? <BirthdayHint /> : null}
       footer={<ShareAddressSwitch sharing={sharing} saveAction={saveMyAddressAction} setSharingAction={setSharingAction} />}
+      claimed={reveals && <ClaimedSection groups={reveals.groups} />}
+      reveal={
+        reveals?.unseen && (
+          <RevealDialog
+            greeting={reveals.unseen.greeting}
+            gifts={reveals.unseen.gifts}
+            stillOnList={initial.items.length}
+            onSeen={markRevealsSeenAction}
+          />
+        )
+      }
     />
   );
 }
