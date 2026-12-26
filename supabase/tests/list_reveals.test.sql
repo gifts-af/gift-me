@@ -9,7 +9,7 @@ update concierge.app_settings s set value = v.value::jsonb
   from (values ('fee_part_ai_cents', '25'), ('fee_part_running_cents', '20'), ('zinc_fee_cents', '100'),
                ('card_fee_bps', '290'), ('card_fee_fixed_cents', '30')) v(key, value)
  where s.key = v.key;
-select plan(48);
+select plan(52);
 
 select tests.create_user('rv-owner@example.com', 'Olive') as owner \gset
 select tests.create_user('rv-sam@example.com', 'Sam') as sam \gset
@@ -235,6 +235,32 @@ select is((select last_cutoff::text from lists.lists where id = :'hal_list'), '2
 select is((concierge.launch_numbers('2028-01-01') #>> '{gifts_claimed,total}')::int,
   (select count(*)::int from lists.gift_claims) + (select count(*)::int from lists.archived_gifts),
   'AC-20: claims include archived ones');
+
+-- A birthday's save date can't be backdated, and saving it unchanged keeps it (planning decision 73).
+select tests.reset_role();
+select tests.create_user('rv-bday@example.com', 'Bo') as bo \gset
+select tests.act_as(:'bo');
+insert into public.account_birthdays (user_id, month, day, updated_at) values (:'bo', 3, 1, '2000-01-01');
+select tests.reset_role();
+select ok((select updated_at > now() - interval '1 minute' from public.account_birthdays where user_id = :'bo'),
+  'a new birthday is stamped now, whatever the insert says');
+update public.account_birthdays set updated_at = '2026-01-01' where user_id = :'bo';
+select tests.act_as(:'bo');
+insert into public.account_birthdays (user_id, month, day) values (:'bo', 3, 1)
+  on conflict (user_id) do update set month = excluded.month, day = excluded.day;
+select tests.reset_role();
+select is((select updated_at::date::text from public.account_birthdays where user_id = :'bo'), '2026-01-01',
+  'saving the same birthday again keeps when it was set');
+select tests.act_as(:'bo');
+update public.account_birthdays set updated_at = '2000-01-01' where user_id = :'bo';
+select tests.reset_role();
+select is((select updated_at::date::text from public.account_birthdays where user_id = :'bo'), '2026-01-01',
+  'the save date can''t be backdated');
+select tests.act_as(:'bo');
+update public.account_birthdays set day = 2 where user_id = :'bo';
+select tests.reset_role();
+select ok((select updated_at > now() - interval '1 minute' from public.account_birthdays where user_id = :'bo'),
+  'changing the date stamps it now');
 
 select * from finish();
 rollback;

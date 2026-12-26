@@ -19,7 +19,7 @@ const dbUp = stack !== null;
 
 const RULES = { delayDays: 7, joinDays: 60, catchUpDays: 14 };
 // Every key a reveal event may carry (E6: ids and counts only).
-const EVENT_KEYS = new Set(["list_id", "reveal_id", "kind", "gifts", "late", "sent", "lists", "reveals", "emails", "name", "code", "status"]);
+const EVENT_KEYS = new Set(["list_id", "reveal_id", "kind", "gifts", "late", "held", "sent", "lists", "reveals", "emails", "name", "code", "status"]);
 
 describe.skipIf(!dbUp)("revealList on local Supabase", () => {
   const s = stack?.supabase;
@@ -196,6 +196,15 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
     expect(await live(rose)).toBe(true);
     expect(await run(l.listId, "2027-03-08")).toMatchObject({ reveals: 1, gifts: 1 });
     expect(sent.at(-1)?.subject).toBe("Hope you had a great Valentine's Day and birthday!");
+  });
+
+  it("a partner who claimed nothing doesn't put Valentine's Day in the birthday email", async () => {
+    const l = await ownerList({ month: 3, day: 1 });
+    await friend(l, [{ kind: "valentines_day" }], true);
+    await run(l.listId, "2027-01-01");
+    await claimed(l.listId, "Mug", "2027-02-20T12:00:00Z");
+    expect(await run(l.listId, "2027-03-08")).toMatchObject({ reveals: 1, gifts: 1 });
+    expect(sent.at(-1)?.subject).toBe("Hope you had a great birthday!");
   });
 
   it("a Feb 1 birthday reveal holds back only the partner's claims since Christmas, until Valentine's", async () => {

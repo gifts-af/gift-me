@@ -32,8 +32,8 @@ Each list keeps `last_cutoff`, the last day already revealed (none at first).
 
 1. **Find the next occasion** after `last_cutoff` that counts. Valentine's only counts if the friend has claimed a gift by then.
 2. **Close dates are revealed together.** If another counting date falls within 60 days after it (`list_reveal_join_days`), the reveal waits for that date, and the same check runs again from there, so dates can chain. The one exception: a shared holiday never waits for another shared holiday, and Valentine's Day never holds anything back, because it only counts once a friend has claimed and we can't know that in advance (Jim, 2026-12-25). Valentine's Day itself still waits for a personal date (birthday, linked-back anniversary) within 60 days after it, like Christmas does, and is then revealed with that date, e.g. "Valentine's Day and birthday" on Mar 8 for a Mar 1 birthday (Jim, 2026-12-26). The other way round, a reveal within 60 days before Valentine's Day (say a Feb 1 birthday joined to Christmas, revealed Feb 8) holds back only the partner's claims made after Christmas, which wait for the Valentine's reveal; everyone else's, and the partner's Christmas claims, are revealed (Jim, 2026-12-26). Without this, a gift claimed before Christmas for a birthday soon after would be revealed under the wrong occasion.
-   - Dec 1 birthday: one reveal on Jan 1, for "your birthday and Christmas" (personal waits for shared).
-   - Jan 14 birthday: one reveal on Jan 21, for "Christmas and your birthday" (shared waits for personal).
+   - Dec 1 birthday: one reveal on Jan 1, for "birthday and Christmas" (personal waits for shared).
+   - Jan 14 birthday: one reveal on Jan 21, for "Christmas and birthday" (shared waits for personal).
    - Anniversary Nov 20 and birthday Dec 10: they chain on into Christmas, so one reveal on Jan 1.
    - A friend with Valentine's on doesn't hold back Christmas: Christmas reveals Jan 1, and that friend's Valentine's gift reveals Feb 21.
 3. **Cutoff:** the last occasion day of the group. A reveal holds the gifts claimed by the end of that day in Hawaii time (the latest US zone), so a claim made late on the day anywhere in the US still counts. A gift claimed after the cutoff stays hidden until the next reveal.
@@ -62,8 +62,8 @@ A copy of each gift, in a new table `lists.archived_gifts`: name, price, photo, 
 |---|---|---|---|
 | AC-1 | A gift claimed Dec 10, and no personal date within 60 days after Christmas | The job runs on Jan 1 | A "Christmas 2026" reveal is made, and the gift moves to the archive and off the live list |
 | AC-2 | Same | The job runs on Dec 31 | Nothing happens |
-| AC-3 | Birthday Jan 14, gifts claimed Dec 10 and Jan 10 | Job runs Jan 1, then Jan 21 | No reveal Jan 1; one reveal Jan 21 for "Christmas and your birthday", with both gifts |
-| AC-4 | Birthday Dec 1, gifts claimed Nov 20 and Dec 20 | Job runs Dec 8, then Jan 1 | No reveal Dec 8; one reveal Jan 1 for "your birthday and Christmas", with both gifts |
+| AC-3 | Birthday Jan 14, gifts claimed Dec 10 and Jan 10 | Job runs Jan 1, then Jan 21 | No reveal Jan 1; one reveal Jan 21 for "Christmas and birthday", with both gifts |
+| AC-4 | Birthday Dec 1, gifts claimed Nov 20 and Dec 20 | Job runs Dec 8, then Jan 1 | No reveal Dec 8; one reveal Jan 1 for "birthday and Christmas", with both gifts |
 | AC-4b | Anniversary Nov 20 (turned on by a linked friend) and birthday Dec 10 | Job runs Nov 27, Dec 17, Jan 1 | One reveal, on Jan 1, for all three occasions |
 | AC-5 | A gift claimed Dec 27 | The Jan 1 reveal | The gift stays on the live list, still hidden from the owner |
 | AC-6 | A linked friend has Valentine's on and claimed a gift Jan 20; a sister claimed a gift Jan 25 | Job runs Feb 21 | A Valentine's reveal with the friend's gift only; the sister's gift stays live |
@@ -81,6 +81,9 @@ A copy of each gift, in a new table `lists.archived_gifts`: name, price, photo, 
 | AC-17 | `list_reveal_enabled` = 0 | The job runs | Nothing is revealed; archived gifts still show |
 | AC-18 | The reveal step throws, or the email fails | The daily tick runs | The rounds and the other housekeeping steps still run; the failure is logged with ids only; a made reveal still stands and shows its pop-up |
 | AC-19 | Any event the job logs | — | Ids and counts only, never names, gift names or emails (E6) |
+| AC-21 | Birthday Mar 1, saved in 2026; the owner saves it after Mar 1 2027, or saves Oct 1 on Oct 5 | Job runs a week after | A re-save of the same date keeps it counting; a birthday saved after its date doesn't count that year; a signed-in owner can't set its save date |
+| AC-22 | Birthday Mar 1 (or a date on Feb 14 itself); a linked-back friend with Valentine's on claimed Feb 10; a sister claimed Feb 20 | Job runs Feb 21, then Mar 8 | No Valentine's reveal Feb 21; one reveal Mar 8, "Valentine's Day and birthday", with both. If the friend claimed nothing since Christmas, it reads "birthday" |
+| AC-23 | Birthday Feb 1 (joins Christmas); the friend with Valentine's on claimed Dec 20 and Jan 20; a sister Jan 21 | Job runs Feb 8, then Feb 21 | Feb 8 reveals the Dec 20 and sister's gifts; the Jan 20 gift stays live and is revealed Feb 21. A guest's claim is never held |
 | AC-20 | Gifts archived | The health email's launch numbers | Claim totals include archived claims, so they don't drop |
 
 ### Out of scope
@@ -138,7 +141,7 @@ None. Planning decision 73 records the product rules.
 - Cutoff: gifts claimed before the start of the day after the cutoff in `Pacific/Honolulu` (a true constant, next to the code that uses it). A Valentine's reveal also needs `claimed_at` on or after the start of Dec 26 before it, same zone.
 - Chains stop after 365 days from their first date, so dates can't hold a reveal back forever.
 - Events (E6): `list.reveal_made` {list_id, reveal_id, kind, gifts, late}, `list.reveal_email` {list_id, reveal_id, sent}, `list.reveals_run` {lists, reveals, gifts, emails}, `list.reveal_failed` {list_id, ...errorFields}. Never names, gift names or emails.
-- Copy, exactly: greeting (owner only) `Hope you had a great ${occasions}!`; the pop-up's nudge `${n} gifts are still on your list. Remove any you don't want anymore.` (1 gift: "1 gift is still on your list…"); button `Review my list`; archive heading `Claimed`; a row reads `<gift> — from <name>`; group label `${occasions} ${year}` e.g. "Christmas 2026", "Birthday and Christmas 2026" (neutral words, since friends and visitors see it). Words: `birthday`, `Christmas`, `anniversary`, `Valentine's Day`, in the greeting too ("Hope you had a great your birthday" reads wrong, so there's no owner voice; changed while building). Joined with ", " and a final " and "; capitalize the first letter of a label or greeting's occasion phrase only where it starts the line.
+- Copy, exactly: greeting (owner only) `Hope you had a great ${occasions}!`; the pop-up's nudge `${n} gifts are still on your list. Remove any you don't want anymore.` (1 gift: "1 gift is still on your list…"); button `Review my list`; archive heading `Gift Archive` with its count (`18 gifts`, `1 gift`), each occasion its own dropdown with its count; a row reads `<gift> — from <name>`; group label `${occasions} ${year}` e.g. "Christmas 2026", "Birthday and Christmas 2026" (neutral words, since friends and visitors see it). Words: `birthday`, `Christmas`, `anniversary`, `Valentine's Day`, in the greeting too ("Hope you had a great your birthday" reads wrong, so there's no owner voice; changed while building). Joined with ", " and a final " and "; capitalize the first letter of a label or greeting's occasion phrase only where it starts the line.
 - Email: subject `Hope you had a great ${occasions}!`, one paragraph `See who your gifts were from on your list.`, button `See your gifts` to `${siteUrl}/lists`. No gift or claimer names.
 
 ### Review focus
@@ -260,7 +263,7 @@ export function occasionWords(occasions: RevealOccasion[]): string; // "birthday
 - `<ClaimedSection groups={ArchiveGroup[]} />`: renders nothing for no groups; used by Task 5 too.
 - `<RevealDialog greeting gifts stillOnList onClose />`.
 
-- [ ] **Step 1: Write the failing component tests:** the dialog shows `Hope you had a great Christmas!`, each `<gift> — from <name>`, the exact nudge for 3 and for 1 gift, and `Review my list`; closing calls `onClose` once. `ClaimedSection` shows the `Claimed` heading, the group label, and no Claim button; renders nothing for `[]`.
+- [ ] **Step 1: Write the failing component tests:** the dialog shows `Hope you had a great Christmas!`, each `<gift> — from <name>`, the exact nudge for 3 and for 1 gift, and `Review my list`; closing calls `onClose` once. `ClaimedSection` shows the `Gift Archive` heading, the group label, and no Claim button; renders nothing for `[]`.
 - [ ] **Step 2:** `pnpm --filter web test reveal-dialog claimed-section` fails.
 - [ ] **Step 3:** build both components with the lists module's existing `Modal` and card styles; wire `getMyReveals` into `app/lists/page.tsx` (a failure hides the pop-up and section, never the list; log `lists.reveals_unreadable` with the user id); closing calls `markRevealsSeenAction`. Put `ClaimedSection` at the very bottom of My list.
 - [ ] **Step 4:** the tests pass.
@@ -270,7 +273,7 @@ export function occasionWords(occasions: RevealOccasion[]): string; // "birthday
 
 **Files:** Modify `apps/web/modules/lists/lib/lists.ts` (`SharedList.archived` from `get_shared_list`), `apps/web/modules/lists/components/shared-list.tsx` (the section at the very bottom, and the owner banner), `apps/web/components/tour/tour-data.ts` and its test, `apps/web/components/home/list-preview.tsx` (comment citing 39), `apps/web/app/terms/page.tsx`, `apps/web/app/privacy/page.tsx`; create `apps/web/e2e/claimed-reveal.spec.ts`. Docs: `design/decisions.md` (T131), `design/technical-design.md` (lists section), `design/operations.md` (`?only=list_reveals`, the switch, the dry run before switching on, and the account-erasure runbook clearing `archived_gifts` names).
 
-- [ ] **Step 1: Write the failing Playwright journey** `claimed-reveal.spec.ts` against local Supabase: seed a list with two claimed gifts and one unclaimed, run the tick's `?only=list_reveals` with `?now=2027-01-01`; as a signed-out visitor the share page shows `Claimed`, "Christmas 2026" and both "— from" rows, with no Claim button on them; the owner (`signIn(page)`) sees the pop-up with "1 gift is still on your list…", closes it, reloads, and it's gone while the Gift Archive stays.
+- [ ] **Step 1: Write the failing Playwright journey** `claimed-reveal.spec.ts` against local Supabase: seed a list with two claimed gifts and one unclaimed, run the tick's `?only=list_reveals` with `?now=2027-01-01`; as a signed-out visitor the share page shows `Gift Archive`; opened, "Christmas 2026" and both "— from" rows, with no Claim button on them; the owner (`signIn(page)`) sees the pop-up with "1 gift is still on your list…", closes it, reloads, and it's gone while the Gift Archive stays.
 - [ ] **Step 2:** `pnpm --filter web e2e claimed-reveal` fails.
 - [ ] **Step 3:** render `ClaimedSection` on the shared list. Copy: tour caption `You don't see who got what until a week after the occasion.`; owner banner `This is your list. Claims stay hidden until a week after the occasion, so your gifts stay a surprise.`; terms and privacy say claims are hidden from the owner until a week after the occasion, then shown to the owner and everyone with the link, and kept with the list.
 - [ ] **Step 4:** the journey passes; `pnpm lint && pnpm typecheck && pnpm test && pnpm build` pass.

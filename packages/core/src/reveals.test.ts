@@ -107,7 +107,8 @@ describe("dueValentineReveal", () => {
 });
 
 describe("Valentine's Day waits for a personal date soon after", () => {
-  const after = { lastCutoff: "2026-12-25", valentines: true };
+  // The partner claimed on Feb 10, so this Valentine's Day counts.
+  const after = { lastCutoff: "2026-12-25", valentines: true, valentineClaims: ["2027-02-10"] };
 
   it("a March 1 birthday: no Valentine's reveal on its own, one reveal for both on March 8", () => {
     const birthday = { month: 3, day: 1 };
@@ -147,6 +148,19 @@ describe("Valentine's Day waits for a personal date soon after", () => {
       cutoff: "2027-01-20",
       occasions: ["anniversary"],
     });
+  });
+
+  it("a partner who claimed nothing since Christmas doesn't make the birthday reveal name Valentine's", () => {
+    const birthday = { month: 3, day: 1 };
+    const noClaim = { ...after, valentineClaims: ["2026-12-20"], birthday, today: "2027-03-08" };
+    expect(dueGroupReveal(facts(noClaim), rules)).toMatchObject({ first: "2027-03-01", occasions: ["birthday"] });
+  });
+
+  it("a date on Feb 14 itself: one reveal, named for both", () => {
+    const anniversaries = [{ month: 2, day: 14 }];
+    const f = facts({ ...after, anniversaries, today: "2027-02-21" });
+    expect(dueValentineReveal(f, rules)).toBeNull();
+    expect(dueGroupReveal(f, rules)).toMatchObject({ cutoff: "2027-02-14", occasions: ["anniversary", "valentines_day"] });
   });
 
   it("with no friend who has Valentine's on, the birthday reveal doesn't name it", () => {

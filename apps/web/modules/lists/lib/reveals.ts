@@ -91,7 +91,8 @@ export async function revealList(db: Db, list: ListToReveal, ctx: RevealContext)
     if (out.status !== "made" || !out.reveal_id) return;
     counts.reveals += 1;
     counts.gifts += out.gifts ?? 0;
-    logEvent("list.reveal_made", { list_id: list.id, reveal_id: out.reveal_id, kind, gifts: out.gifts ?? 0, late: due.late });
+    logEvent("list.reveal_made", { list_id: list.id, reveal_id: out.reveal_id, kind, gifts: out.gifts ?? 0, late: due.late,
+      held: Boolean(due.holdValentineClaimsFrom) });
     if (!due.late && ctx.emailOn) await email(out.reveal_id, due);
   };
 
@@ -113,6 +114,17 @@ export async function revealList(db: Db, list: ListToReveal, ctx: RevealContext)
   };
 
   // Each reveal moves the cutoff on, and none is due after today, so this ends.
+  // When those friends made the claims still on the list: Valentine's counts only once one claimed.
+  let valentineClaims: string[] = [];
+  if (valentineBuyers.length > 0) {
+    const claims = await lists
+      .from("gift_claims")
+      .select("claimed_at, list_items!inner(list_id)")
+      .eq("list_items.list_id", list.id)
+      .in("claimer_id", valentineBuyers);
+    if (claims.error) throw new Error(`Reading the claims failed: ${claims.error.message}`);
+    valentineClaims = claims.data.map((c) => hawaiiDay(new Date(c.claimed_at)));
+  }
   const b = birthday.data;
   const facts: RevealFacts = {
     today: ctx.today,
@@ -122,6 +134,7 @@ export async function revealList(db: Db, list: ListToReveal, ctx: RevealContext)
     birthday: b ? { month: b.month, day: b.day, savedOn: hawaiiDay(new Date(b.updated_at)) } : null,
     anniversaries,
     valentines: valentineBuyers.length > 0,
+    valentineClaims,
   };
   let lastCutoff = list.lastCutoff;
   for (;;) {

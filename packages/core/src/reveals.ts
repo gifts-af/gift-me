@@ -23,6 +23,8 @@ export type RevealFacts = {
   anniversaries: { month: number; day: number }[];
   /** Whether a friend the owner linked back has Valentine's Day on. */
   valentines?: boolean;
+  /** The days (Hawaii) those friends made the claims still on the list. */
+  valentineClaims?: CalendarDate[];
 };
 /**
  * `first` is the group's first day, for its label's year. `holdValentineClaimsFrom`: in a group
@@ -59,7 +61,14 @@ function personalDates(facts: RevealFacts, year: number): { date: CalendarDate; 
 /** Whether this Valentine's Day waits for a personal date within joinDays after it. */
 function valentineWaits(facts: RevealFacts, v: CalendarDate, rules: RevealRules): boolean {
   const until = addDays(v, rules.joinDays);
-  return personalDates(facts, parseDate(v).year).some((p) => compareDates(p.date, v) > 0 && compareDates(p.date, until) <= 0);
+  // A date on Feb 14 itself counts too: one reveal, named for both.
+  return personalDates(facts, parseDate(v).year).some((p) => compareDates(p.date, v) >= 0 && compareDates(p.date, until) <= 0);
+}
+
+/** Whether a Valentine's friend claimed after that Christmas and by this Valentine's Day, so it counts. */
+function partnerClaimed(facts: RevealFacts, v: CalendarDate): boolean {
+  const from = addDays(occasionDateInYear({ kind: "christmas" }, parseDate(v).year - 1), 1);
+  return (facts.valentineClaims ?? []).some((d) => compareDates(d, from) >= 0 && compareDates(d, v) <= 0);
 }
 
 function datesFrom(facts: RevealFacts, start: CalendarDate): Dated[] {
@@ -98,7 +107,7 @@ export function dueGroupReveal(facts: RevealFacts, rules: RevealRules): DueRevea
   if (facts.valentines) {
     for (let year = parseDate(start).year; year <= parseDate(last).year; year++) {
       const v = occasionDateInYear({ kind: "valentines_day" }, year);
-      if (compareDates(v, start) >= 0 && compareDates(v, last) <= 0 && valentineWaits(facts, v, rules)) {
+      if (compareDates(v, start) >= 0 && compareDates(v, last) <= 0 && valentineWaits(facts, v, rules) && partnerClaimed(facts, v)) {
         joined.push({ date: v, occasions: ["valentines_day"] });
       }
     }

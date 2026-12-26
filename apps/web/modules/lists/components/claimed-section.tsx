@@ -41,8 +41,8 @@ export default function ClaimedSection({ groups }: { groups: ArchiveGroup[] }) {
         </summary>
         <div className="flex flex-col gap-1 pb-2">
           {groups.map((group, i) => (
-            // Index keys: two occasions can share a label in one year.
-            <details key={i} open={i === 0} className="group/occasion rounded-lg border px-3">
+            // Keyed by label and first gift: two occasions can share a label in one year.
+            <details key={`${group.label}-${group.gifts[0]?.id}`} open={i === 0} className="group/occasion rounded-lg border px-3">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
                 <h3 className="text-[15px] font-medium">{group.label}</h3>
                 <span className="text-[13px] text-muted-foreground">{count(group.gifts.length)}</span>
