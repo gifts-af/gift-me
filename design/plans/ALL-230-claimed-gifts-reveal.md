@@ -31,10 +31,11 @@ Mother's Day and Father's Day are left out for now (scope freeze rule 2); parked
 Each list keeps `last_cutoff`, the last day already revealed (none at first).
 
 1. **Find the next occasion** after `last_cutoff` that counts. Valentine's only counts if the friend has claimed a gift by then.
-2. **Personal dates hold back a reveal.** If a personal date (birthday, or an anniversary someone has turned on) falls within 60 days after it (`list_reveal_join_days`), the reveal waits for that date instead, and the same check runs again from there. A shared holiday never holds back a reveal (Jim). That's because a gift claimed before Christmas might really be for a birthday 20 days later.
-   - A birthday on Jan 14: one reveal on Jan 21, for "Christmas and your birthday".
-   - A birthday on Dec 1: the birthday reveals Dec 8 and Christmas reveals Jan 1, because Christmas is a shared holiday and doesn't hold the birthday back.
-   - A friend with Valentine's turned on doesn't hold back Christmas (Jim). Christmas reveals Jan 1, and that friend's Valentine's gift reveals Feb 21.
+2. **Close dates are revealed together.** If another counting date falls within 60 days after it (`list_reveal_join_days`), the reveal waits for that date, and the same check runs again from there, so dates can chain. The one exception: a shared holiday never waits for another shared holiday, and Valentine's Day never holds anything back, because it only counts once a friend has claimed and we can't know that in advance (Jim, 2026-12-25). Without this, a gift claimed before Christmas for a birthday soon after would be revealed under the wrong occasion.
+   - Dec 1 birthday: one reveal on Jan 1, for "your birthday and Christmas" (personal waits for shared).
+   - Jan 14 birthday: one reveal on Jan 21, for "Christmas and your birthday" (shared waits for personal).
+   - Anniversary Nov 20 and birthday Dec 10: they chain on into Christmas, so one reveal on Jan 1.
+   - A friend with Valentine's on doesn't hold back Christmas: Christmas reveals Jan 1, and that friend's Valentine's gift reveals Feb 21.
 3. **Cutoff:** the last occasion day of the group. A reveal holds the gifts claimed by the end of that day, in US Pacific time, so a claim made late on the day anywhere in the US still counts. A gift claimed after the cutoff stays hidden until the next reveal.
 4. **When it runs:** a reveal is due on any run where *cutoff + 7 days* (`list_reveal_delay_days`) is today or earlier and the cutoff is after `last_cutoff`. It doesn't wait for an exact day, so a run missed because the birthday changed between runs, or the job was down, still catches up.
 5. **A Valentine's reveal on its own holds only that friend's claims.** Anyone else's claims wait for the owner's next normal reveal, so a sister's birthday gift never shows under a Valentine's greeting.
@@ -62,7 +63,8 @@ A copy of each gift, in a new table `lists.archived_gifts`: name, price, photo, 
 | AC-1 | A gift claimed Dec 10, and no personal date within 60 days after Christmas | The job runs on Jan 1 | A "Christmas 2026" reveal is made, and the gift moves to the archive and off the live list |
 | AC-2 | Same | The job runs on Dec 31 | Nothing happens |
 | AC-3 | Birthday Jan 14, gifts claimed Dec 10 and Jan 10 | Job runs Jan 1, then Jan 21 | No reveal Jan 1; one reveal Jan 21 for "Christmas and your birthday", with both gifts |
-| AC-4 | Birthday Dec 1, gifts claimed Nov 20 and Dec 20 | Job runs Dec 8, then Jan 1 | Dec 8: a birthday reveal with the Nov 20 gift; Jan 1: a Christmas reveal with the Dec 20 gift |
+| AC-4 | Birthday Dec 1, gifts claimed Nov 20 and Dec 20 | Job runs Dec 8, then Jan 1 | No reveal Dec 8; one reveal Jan 1 for "your birthday and Christmas", with both gifts |
+| AC-4b | Anniversary Nov 20 (turned on by a linked friend) and birthday Dec 10 | Job runs Nov 27, Dec 17, Jan 1 | One reveal, on Jan 1, for all three occasions |
 | AC-5 | A gift claimed Dec 27 | The Jan 1 reveal | The gift stays on the live list, still hidden from the owner |
 | AC-6 | A linked friend has Valentine's on and claimed a gift Jan 20; a sister claimed a gift Jan 25 | Job runs Feb 21 | A Valentine's reveal with the friend's gift only; the sister's gift stays live |
 | AC-7 | A friend has Valentine's on but claimed nothing; or their link is stale | Job runs Feb 21 | No Valentine's reveal |
@@ -97,7 +99,7 @@ None. Planning decision 73 records the product rules.
 | Where does it run? | A step in the existing daily `/api/health` route, after the health checks and fenced so a failure can't stop them; new T# revises T87, which describes that route as read-only (review) | E1: no new scheduled job |
 | Delay | 7 days (Jim) | — |
 | Which dates | Birthday and Christmas always; anniversary when a friend has it on; Valentine's when that friend also claimed (Jim) | The greeting never hints at something the reveal doesn't show |
-| What holds a reveal back | Only a personal date within 60 days (Jim) | A gift claimed before Christmas may be meant for a birthday soon after; shared holidays don't have that problem |
+| What holds a reveal back | Any counting date within 60 days after, chaining; except a shared holiday never waits for another shared holiday, and Valentine's never holds anything back (Jim) | Gifts for close dates can't be told apart, so they're revealed together |
 | Does Valentine's hold back Christmas? | No (Jim) | We can't know on Jan 1 whether someone will claim for Valentine's |
 | Claims made before launch | Revealed in the first reveal (Jim: "We want Christmas to show") | — |
 | Claims after the cutoff | Hidden until the next reveal (Jim) | — |
