@@ -1,7 +1,7 @@
 {
   "_about": "The hand-written part of the database map (pnpm db:map). Each lane lists its tables top to bottom; strip is the bottom row. notes is the one line shown under each table's name. A table the database has but this file doesn't goes in the strip with no note, and db:map says so: add it to a lane and give it a note.",
   "lanes": {
-    "lists": ["lists.lists", "lists.list_items", "lists.gift_claims", "lists.photo_repairs", "lists.person_links"],
+    "lists": ["lists.lists", "lists.list_items", "lists.gift_claims", "lists.reveals", "lists.archived_gifts", "lists.photo_repairs", "lists.person_links"],
     "public": ["public.profiles", "public.people", "public.account_addresses", "public.account_birthdays", "public.account_sizes"],
     "person": ["concierge.occasions", "concierge.budgets", "concierge.profile_facts", "concierge.questions",
                "concierge.captures", "concierge.capture_reads", "concierge.inbound_messages", "concierge.saved_gifts"],
@@ -41,6 +41,8 @@
     "lists.list_items": "a gift on a list",
     "lists.gift_claims": "who's buying it",
     "lists.person_links": "your person ↔ their list",
+    "lists.reveals": "a week after an occasion",
+    "lists.archived_gifts": "claimed gifts, revealed",
     "lists.amazon_lookups": "daily paste-lookup count",
     "lists.photo_deletions": "photos waiting to delete",
     "lists.photo_repairs": "missing-photo retries, backoff",

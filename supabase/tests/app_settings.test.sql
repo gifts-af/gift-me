@@ -69,6 +69,8 @@ select set_eq(
     'person_photo_stored_max_bytes', 'storage_files_per_account',
     'idea_busy_retry_seconds', 'idea_busy_retries_max',
     'list_birthday_enabled', 'list_sizes_enabled',
+    'list_reveal_enabled', 'list_reveal_email_enabled', 'list_reveal_delay_days', 'list_reveal_join_days',
+    'list_reveal_catch_up_days', 'list_reveal_batch_max', 'list_reveal_since',
     'photo_repair_enabled', 'photo_repair_per_run', 'photo_repair_budget_ms', 'photo_repair_claim_minutes', 'photo_repair_max_attempts',
     'photo_repair_backoff_days', 'photo_repair_max_age_days', 'photo_repair_min_px',
     'connect_enabled', 'zinc_fee_cents', 'card_fee_bps', 'card_fee_fixed_cents',
