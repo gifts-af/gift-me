@@ -19,7 +19,7 @@ function fakeDb(settings: Record<string, unknown>) {
     schema: (name: string) =>
       name === "concierge"
         ? { from: () => ({ select: () => ({ in: async () => ({ data: Object.entries(settings).map(([key, value]) => ({ key, value })), error: null }) }) }) }
-        : { from: listsFrom },
+        : { rpc: listsFrom },
   } as unknown as SupabaseClient<Database>;
   return { db, listsFrom };
 }

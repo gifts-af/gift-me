@@ -62,8 +62,13 @@ export async function revealList(db: Db, list: ListToReveal, ctx: RevealContext)
   const anniversaries = (occasions.data ?? [])
     .filter((o) => o.kind === "anniversary" && personOf.get(o.person_id)?.linked_back && o.month && o.day)
     .map((o) => ({ month: o.month as number, day: o.day as number }));
+  // Valentine's too, from friends linked back only.
   const valentineBuyers = [
-    ...new Set((occasions.data ?? []).filter((o) => o.kind === "valentines_day").map((o) => personOf.get(o.person_id)?.buyer_id)),
+    ...new Set(
+      (occasions.data ?? [])
+        .filter((o) => o.kind === "valentines_day" && personOf.get(o.person_id)?.linked_back)
+        .map((o) => personOf.get(o.person_id)?.buyer_id),
+    ),
   ].filter((id): id is string => Boolean(id));
 
   const make = async (kind: "group" | "valentines", due: DueReveal, after: string | null, only: string[] | null) => {
@@ -151,11 +156,8 @@ export async function runReveals(
   }
   if (Number(s.list_reveal_enabled) !== 1) return total;
 
-  const claimed = await db.schema("lists").from("list_items").select("list_id, gift_claims!inner(item_id)");
-  if (claimed.error) throw new Error(`Reading claimed gifts failed: ${claimed.error.message}`);
-  const ids = [...new Set((claimed.data ?? []).map((r) => r.list_id))].slice(0, Number(s.list_reveal_batch_max));
-  if (ids.length === 0) return total;
-  const rows = await db.schema("lists").from("lists").select("id, owner_id, last_cutoff").in("id", ids);
+  // The lists revealed longest ago first, so the cap never skips the same ones every day.
+  const rows = await db.schema("lists").rpc("lists_to_reveal", { p_limit: Number(s.list_reveal_batch_max) });
   if (rows.error) throw new Error(`Reading lists failed: ${rows.error.message}`);
 
   const ctx: RevealContext = {

@@ -162,7 +162,7 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
 
   it("AC-6, AC-6b: Valentine's reveals only the friend's claims since Christmas", async () => {
     const l = await ownerList();
-    const bea = await friend(l, [{ kind: "valentines_day" }]);
+    const bea = await friend(l, [{ kind: "valentines_day" }], true);
     const early = await claimed(l.listId, "Early", "2026-12-20T12:00:00Z", bea);
     const rose = await claimed(l.listId, "Rose", "2027-01-20T12:00:00Z", bea);
     const sister = await claimed(l.listId, "Sister", "2027-01-25T12:00:00Z");
@@ -174,9 +174,17 @@ describe.skipIf(!dbUp)("revealList on local Supabase", () => {
     expect(sent.at(-1)?.subject).toBe("Hope you had a great Valentine's Day!");
   });
 
+  it("no Valentine's reveal from a friend the owner hasn't linked back", async () => {
+    const l = await ownerList();
+    const stranger = await friend(l, [{ kind: "valentines_day" }]);
+    const rose = await claimed(l.listId, "Rose", "2027-01-20T12:00:00Z", stranger);
+    expect(await run(l.listId, "2027-02-21")).toMatchObject({ reveals: 0 });
+    expect(await live(rose)).toBe(true);
+  });
+
   it("AC-7: no Valentine's reveal when the friend claimed nothing", async () => {
     const l = await ownerList();
-    await friend(l, [{ kind: "valentines_day" }]);
+    await friend(l, [{ kind: "valentines_day" }], true);
     await claimed(l.listId, "Sister", "2027-01-25T12:00:00Z");
     expect(await run(l.listId, "2027-02-21")).toMatchObject({ reveals: 0 });
   });
